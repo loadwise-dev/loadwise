@@ -8,6 +8,29 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
+func TestLoadFileUpToRemembersOversizeUntilLimitAllowsRead(t *testing.T) {
+	file := tspath.NormalizeSlashes(t.TempDir()) + "/page.md"
+	if err := os.WriteFile(file, []byte("large"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scan := newDiskScanFS()
+	scan.LoadFileUpTo(file, 3)
+	if err := os.WriteFile(file, []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sibling := scan.sibling()
+	for _, limit := range []int64{3, 2, 4} {
+		sibling.LoadFileUpTo(file, limit)
+		if _, loaded := scan.contents.Load(scan.diskKey(file)); loaded {
+			t.Fatalf("opened oversized file again at limit %d", limit)
+		}
+	}
+	sibling.LoadFileUpTo(file, 5)
+	if _, loaded := scan.contents.Load(scan.diskKey(file)); !loaded {
+		t.Fatal("did not load file with sufficient limit")
+	}
+}
+
 func TestLoadFileUpToAnswersSizeAndTextFromOneOpen(t *testing.T) {
 	directory := tspath.NormalizeSlashes(t.TempDir())
 	small, large, missing := directory+"/small.md", directory+"/large.md", directory+"/missing.md"

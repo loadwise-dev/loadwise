@@ -13,8 +13,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 )
 
-// maxFrameBytes bounds the length a frame header may announce.
-const maxFrameBytes = 1 << 32
+// Bound how much of an invalid frame Serve must drain. The CLI retries
+// requests beyond the session limit through the one-shot scan path.
+const maxFrameBytes = 256 << 20
 
 var syntaxCacheRelease func()
 

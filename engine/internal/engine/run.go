@@ -2,11 +2,13 @@ package engine
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -229,6 +231,7 @@ func (r *scanRun) newScan(request *protocol.Request, fileSystem *scanFS) *rule.S
 		SQLParser:        request.SQLParser,
 
 		SharesDiskAnswers: request.OmitInputs,
+		ProofOnlyRules:    request.ProofOnlyRules,
 	}
 	fileSystem.scan = scan
 	if request.Only != nil {
@@ -291,11 +294,9 @@ func largestFirst(jobs []protocol.Job) []int {
 	for index := range order {
 		order[index] = index
 	}
-	for left := 1; left < len(order); left++ {
-		for right := left; right > 0 && jobs[order[right]].SourceBytes > jobs[order[right-1]].SourceBytes; right-- {
-			order[right], order[right-1] = order[right-1], order[right]
-		}
-	}
+	slices.SortStableFunc(order, func(left, right int) int {
+		return cmp.Compare(jobs[right].SourceBytes, jobs[left].SourceBytes)
+	})
 	return order
 }
 

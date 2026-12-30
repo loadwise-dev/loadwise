@@ -8,7 +8,44 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+type scopedPathFS struct {
+	vfs.FS
+	program *rule.Program
+	scan    *rule.Scan
+	probes  int
+}
+
+func (files *scopedPathFS) LoadwiseProgram() *rule.Program { return files.program }
+func (files *scopedPathFS) LoadwiseScan() *rule.Scan       { return files.scan }
+func (files *scopedPathFS) FileExists(path string) bool {
+	files.probes++
+	return files.FS.FileExists(path)
+}
+
+func TestScopedPathRecordsMarkerReadsOncePerProgram(t *testing.T) {
+	files := &scopedPathFS{
+		FS:      vfstest.FromMap(map[string]string{"/app/..src/package.json": "{}"}, true),
+		program: &rule.Program{},
+		scan:    &rule.Scan{CurrentDirectory: "/app"},
+	}
+	const file = "/app/..src/index.ts"
+	if relative := RootRelativePath(files, file); relative != "..src/index.ts" {
+		t.Fatalf("relative path %q", relative)
+	}
+	probes := files.probes
+	if TestRelativePath(files, file) != "..src/index.ts" || files.probes != probes {
+		t.Fatal("repeated marker walk in the same program")
+	}
+	files.program = &rule.Program{}
+	RootRelativePath(files, file)
+	if files.probes == probes {
+		t.Fatal("marker reads were not recorded by the next program")
+	}
+}
 
 func processEntrySource(source string) *ast.SourceFile {
 	const path = "/tool.ts"

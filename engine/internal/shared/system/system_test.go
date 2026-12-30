@@ -262,12 +262,13 @@ func TestConnectionVariableSuffixes(t *testing.T) {
 func TestChildEnvironment(t *testing.T) {
 	t.Setenv("LOADWISE_TEST_DATABASE_URL", "postgres://secret")
 	t.Setenv("PGPASSWORD", "secret")
+	t.Setenv("MYSQL_PWD", "placeholder")
 	t.Setenv("LOADWISE_TEST_KEEP", "yes")
 	overrides := jskit.NewMap[string, string]()
 	overrides.Set("LOADWISE_TEST_KEEP", "overridden")
 	overrides.Set("LOADWISE_TEST_NEW", "1")
 	environment := ChildEnvironment(overrides)
-	if environment.Has("LOADWISE_TEST_DATABASE_URL") || environment.Has("PGPASSWORD") {
+	if environment.Has("LOADWISE_TEST_DATABASE_URL") || environment.Has("PGPASSWORD") || environment.Has("MYSQL_PWD") {
 		t.Error("connection variables must be left out")
 	}
 	if value, _ := environment.Get("LOADWISE_TEST_KEEP"); value != "overridden" {

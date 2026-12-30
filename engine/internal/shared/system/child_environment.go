@@ -15,7 +15,7 @@ import (
 // --url-env names an arbitrary variable only for perf db itself. Never read values to guess their type.
 // This ASCII suffix pattern needs no JavaScript extensions or backtracking clock.
 var connectionVariable = regexp.MustCompile(
-	`(?:^|_)(?:(?:DATABASE|DB|POSTGRES|MYSQL|MONGO|MONGODB|REDIS)_(?:URL|URI|PASSWORD)|PGPASSWORD)$`)
+	`(?:^|_)(?:(?:DATABASE|DB|POSTGRES|MYSQL|MONGO|MONGODB|REDIS)_(?:URL|URI|PASSWORD)|PGPASSWORD|MYSQL_PWD)$`)
 
 func isConnectionVariable(name string) bool {
 	if runtime.GOOS == "windows" {

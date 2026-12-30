@@ -90,7 +90,8 @@ func scanRootOf(fileName string, relativeFile string) string {
 // home folder, would otherwise make the graph below read every file under it.
 func findPackageRoot(fileSystem vfs.FS, fileName string, scanRoot string) string {
 	current := tspath.GetDirectoryPath(tspath.ResolvePath(fileName))
-	for current != scanRoot && strings.HasPrefix(current, scanRoot) {
+	prefix := tspath.EnsureTrailingDirectorySeparator(scanRoot)
+	for current != scanRoot && strings.HasPrefix(current, prefix) {
 		if fileSystem.FileExists(fileSystemPath(tspath.CombinePaths(current, "package.json"))) {
 			return current
 		}

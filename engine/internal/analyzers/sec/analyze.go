@@ -49,10 +49,20 @@ var movedRuleIDs = map[string]bool{
 // modelGroups is `modelGroups` of lib/shared/project-models.ts.
 var modelGroups = []string{"sanitizers", "validators", "rateLimiters", "csrfProtections", "authChecks"}
 
+type reportKey struct {
+	start  int
+	ruleID string
+}
+
 var (
 	reviewComments = rule.NewKey[bool]("sec.has-review-comments")
-	reportedKeys   = rule.NewKey[map[string]bool]("sec.reported")
+	reportedKeys   = rule.NewKey[map[reportKey]bool]("sec.reported")
+	hasModels      = rule.NewKey[bool]("sec.has-project-models")
 )
+
+func hasProjectModels(scan *rule.Scan) bool {
+	return hasModels.InScan(scan, func() bool { return declaresProjectModels(scan.Policy) })
+}
 
 // declaresProjectModels is the condition of projectModels(program, policy) in project-models.ts under which it builds
 // a ProjectModels: `policy.security.models` has a non-empty list in some group.
@@ -153,8 +163,8 @@ func report(context *rule.Context, call rule.Report) {
 	node, ruleID, message := call.Node, call.RuleID, call.Message
 	contextualReason, details := call.ContextualReason, call.Details
 	start := context.Start(node)
-	key := jskit.NumberToString(float64(start)) + ":" + ruleID
-	reported := reportedKeys.InFile(context, func() map[string]bool { return map[string]bool{} })
+	key := reportKey{start: start, ruleID: ruleID}
+	reported := reportedKeys.InFile(context, func() map[reportKey]bool { return map[reportKey]bool{} })
 	if reported[key] {
 		return
 	}
@@ -166,7 +176,7 @@ func report(context *rule.Context, call rule.Report) {
 		reason = analyzers.ReviewedReason(context, line, ruleID)
 	}
 	// A declared function that covers the finding is named ahead of the rule's own context.
-	if reason == "" && declaresProjectModels(context.Scan.Policy) {
+	if reason == "" && hasProjectModels(context.Scan) {
 		reason = declaredProtectionReason(context, node, ruleID, details)
 	}
 	if reason == "" {
@@ -300,7 +310,7 @@ func AnalyzeWith(checks map[rule.Hook][]*rule.Entry) func(context *rule.Context)
 func analyzeWith(context *rule.Context, run func(hook rule.Hook, node *ast.Node)) {
 	// The context is built before the walk: createFileContext and `projectModels(program, policy)`, which resolves the
 	// declarations of `security.models`.
-	if _, linked := SecurityContext(context); !linked && declaresProjectModels(context.Scan.Policy) {
+	if _, linked := SecurityContext(context); !linked && hasProjectModels(context.Scan) {
 		panic(rule.NotPorted("O-sec-exposure", "ProjectModels"))
 	}
 	context.Reporter = report

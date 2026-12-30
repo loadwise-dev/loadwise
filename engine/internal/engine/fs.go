@@ -77,8 +77,8 @@ type fileContent struct {
 	failure string
 	// info is the metadata of the handle the disk read used, set when the read succeeded.
 	info vfs.FileInfo
-	// overLimit is whether the read stopped because the file is larger than asked for.
-	overLimit bool
+	// oversize is the file's size when a bounded read skipped its contents.
+	oversize int64
 }
 
 func (content *fileContent) isValidUTF8() bool {
@@ -109,6 +109,7 @@ type directoryListing struct {
 // scanCaches are what a scanFS read: a Session's requests share them, each through its own scanFS.
 type scanCaches struct {
 	contents   sync.Map // path -> *fileContent
+	oversizes  sync.Map // path -> int64, separate so a full read still loads the file
 	listings   sync.Map // directory -> *directoryListing
 	realpaths  sync.Map // path -> *resolvedPath
 	migrations *schema.MigrationCache
@@ -193,11 +194,16 @@ func (fileSystem *scanFS) LoadFileUpTo(path string, limit int64) {
 	if _, known := fileSystem.contents.Load(key); known || !fileSystem.onDisk || bundled.IsBundled(path) {
 		return
 	}
+	if size, known := fileSystem.oversizes.Load(key); known && limit > 0 && size.(int64) > limit {
+		return
+	}
 	content := &fileContent{}
 	content.once.Do(func() { content.readDisk(path, limit) })
-	if !content.overLimit {
-		fileSystem.contents.LoadOrStore(key, content)
+	if content.oversize > 0 {
+		fileSystem.oversizes.Store(key, content.oversize)
+		return
 	}
+	fileSystem.contents.LoadOrStore(key, content)
 }
 
 // Match osvfs's bound on blocking reads when the compiler loads many roots concurrently.
@@ -236,6 +242,7 @@ func (read *diskRead) readFile(name string) ([]byte, error) {
 		size = info.Size()
 	}
 	if read.limit > 0 && size > read.limit {
+		read.info = info
 		return nil, errOverLimit
 	}
 	const minBuffer = 512
@@ -275,7 +282,7 @@ func (content *fileContent) readDisk(path string, limit int64) {
 	read := &diskRead{FS: observed.DirFS(normalized[:rootLength]), limit: limit}
 	content.text, content.ok = iovfs.From(read, true).ReadFile("/" + normalized[rootLength:])
 	if read.err == errOverLimit {
-		content.overLimit = true
+		content.oversize = read.info.Size()
 		return
 	}
 	observed.Opened(normalized, read.err)
@@ -365,22 +372,38 @@ func (listing *directoryListing) mayHideEntries() bool {
 	return listing.exists && len(listing.files) == 0 && len(listing.directories) == 0
 }
 
-// isDirectory answers from the parent's listing when that is already read: asking the disk about a folder costs a third
-// of listing it.
 func (fileSystem *scanFS) isDirectory(directory string) bool {
-	if parent, name, ok := splitEntry(directory); ok && fileSystem.onDisk {
-		if known, found := fileSystem.listings.Load(fileSystem.diskKey(parent)); found && known.(*directoryListing).loaded.Load() {
-			listing := known.(*directoryListing)
-			if _, listed := listing.directories[fileSystem.entryName(name)]; listed {
-				return true
-			}
-			// A folder that may not be listed looks empty.
-			if len(listing.nonSymlinkNames) > 0 && hasOneSpelling(name) {
-				return false
-			}
+	if fileSystem.onDisk {
+		if exists, known := fileSystem.directoryFromListings(directory); known {
+			return exists
 		}
 	}
 	return fileSystem.listed.DirectoryExists(directory)
+}
+
+// Module resolution probes deep package paths even when a listing already rules out node_modules.
+// Only a direct listing can confirm existence. A failed stat or an unreadable folder cannot prove absence.
+func (fileSystem *scanFS) directoryFromListings(directory string) (exists, known bool) {
+	// Cover node_modules/@scope/package/subpath without repeatedly hashing unbounded path prefixes.
+	const maxListingProbes = 4
+	current := directory
+	for range maxListingProbes {
+		parent, name, ok := splitEntry(current)
+		if !ok || name == ".." {
+			return false, false
+		}
+		loaded, found := fileSystem.listings.Load(fileSystem.diskKey(parent))
+		if !found || !loaded.(*directoryListing).loaded.Load() || !loaded.(*directoryListing).exists {
+			current = parent
+			continue
+		}
+		listing := loaded.(*directoryListing)
+		if _, listed := listing.directories[fileSystem.entryName(name)]; listed {
+			return true, current == directory
+		}
+		return false, len(listing.nonSymlinkNames) > 0 && hasOneSpelling(name)
+	}
+	return false, false
 }
 
 // hasOneSpelling is whether a folder lists the name just as it is written here, but for its case. Windows also finds a

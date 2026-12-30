@@ -568,6 +568,23 @@ func TestACrashWhileStoringLeavesNothingThatIsRead(t *testing.T) {
 	sim.mustReplay(read)
 }
 
+func TestDecodeLargeTextList(t *testing.T) {
+	const count = 4096
+	values := make([]string, count)
+	values[count-1] = "last"
+	encoded := encoder{file: make([]byte, count+32)}
+	encoded.texts(values)
+	input := decoder{rest: encoded.file[:encoded.size]}
+	if got := input.texts(); input.failed || len(input.rest) != 0 || !slices.Equal(got, values) {
+		t.Fatal("large text list did not round-trip")
+	}
+
+	input = decoder{rest: encoded.file[:encoded.size-1]}
+	if got := input.texts(); !input.failed || got != nil {
+		t.Fatal("truncated list returned partial values")
+	}
+}
+
 func TestTheEntryFormatRoundTrips(t *testing.T) {
 	original := &entry{
 		key:     [digestSize]byte{1, 2, 3},
