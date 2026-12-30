@@ -642,14 +642,20 @@ type blockExtraction struct {
 }
 
 // blockExtraction is the busiest statement that moves into a named function within site-fix's hunk limit.
-func (r *run) blockExtraction(fn *ast.Node, file *sitefix.File, edits []sitefix.Edit) *blockExtraction {
+func (r *run) blockExtraction(fn *ast.Node, file *sitefix.File, edits []sitefix.Edit, simplified float64) *blockExtraction {
 	type candidate struct {
 		statement *ast.Node
 		decisions int
 	}
 	var candidates []candidate
 	for _, statement := range ownStatements(fn) {
-		if decisions := decisionCount(statement); decisions >= minExtractedDecisions {
+		if !fitsHelperDeclaration(statement) {
+			continue
+		}
+		// Decisions are tried in descending order. If a candidate would not lower the
+		// score enough, no later candidate can qualify either.
+		decisions := decisionCount(statement)
+		if decisions >= minExtractedDecisions && (decisions >= minClearReduction || simplified-float64(decisions) < branchLimit) {
 			candidates = append(candidates, candidate{statement, decisions})
 		}
 	}
@@ -690,7 +696,7 @@ func (r *run) branchComplexity(input sitefix.Input) *sitefix.Result {
 	plain := plainEdits(edits)
 	var extraction *blockExtraction
 	if finite && simplified >= branchLimit {
-		extraction = r.blockExtraction(fn, file, plain)
+		extraction = r.blockExtraction(fn, file, plain, simplified)
 		if extraction != nil {
 			expected := simplified - float64(extraction.decisions)
 			// A function that stays over the limit is worth it only when it moves a clear share of decisions, and the
@@ -699,8 +705,7 @@ func (r *run) branchComplexity(input sitefix.Input) *sitefix.Result {
 			if expected >= branchLimit {
 				target = expected
 			}
-			if (expected >= branchLimit && extraction.decisions < minClearReduction) ||
-				float64(r.measuredEdits(file, fn, branchRuleID, append(append([]sitefix.Edit(nil), plain...), extraction.edits...)).after) != target {
+			if float64(r.measuredEdits(file, fn, branchRuleID, append(append([]sitefix.Edit(nil), plain...), extraction.edits...)).after) != target {
 				extraction = nil
 			}
 		}
@@ -722,7 +727,8 @@ func (r *run) branchComplexity(input sitefix.Input) *sitefix.Result {
 		after -= float64(extraction.decisions)
 	}
 	// The checker discounts early guards when deciding whether the raw score still warrants a finding.
-	findingRemains := after >= branchLimit && r.measuredEdits(file, fn, branchRuleID, all).after > 0
+	// A retained extraction already passed the same measurement with this exact edit list.
+	findingRemains := after >= branchLimit && (extraction != nil || r.measuredEdits(file, fn, branchRuleID, all).after > 0)
 	note := ""
 	if finite {
 		note = "Lowers the branch complexity from " + formatNumber(complexity) + " to " + formatNumber(after) + "."
