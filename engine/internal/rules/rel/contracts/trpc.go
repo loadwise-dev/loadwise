@@ -344,8 +344,11 @@ func (l *lookup) validator(scope *moduleScope, expression *ast.Node, depth int) 
 	if call.name != "min" || len(call.arguments) != 1 || call.arguments[0].Kind != ast.KindNumericLiteral {
 		return nil
 	}
+	number, ok := jskit.ToNumber(call.arguments[0].Text())
+	if !ok {
+		return nil
+	}
 	base := l.validator(scope, call.receiver, depth+1)
-	number, _ := jskit.ToNumber(call.arguments[0].Text())
 	minimum := math.Ceil(number)
 	if base == nil || base.kind != "string" || base.hasLiteral || math.Abs(minimum) > 1<<53-1 || math.IsNaN(minimum) {
 		return nil

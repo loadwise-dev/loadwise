@@ -30,6 +30,32 @@ func checkAsyncReports(t *testing.T, check func(*ast.Node, *rule.Context), sourc
 	}
 }
 
+func TestTimerIdentifierVariants(t *testing.T) {
+	testprogram.IdentifierVariants(t, "schedule", `
+import { setTimeout as schedule } from "node:timers";
+declare function work(): Promise<void>;
+function timer() { {{ref}}(async () => { await work() }, 1) }
+function local(schedule: any) { {{ref}}(async () => { await work() }, 1) }
+`, func(t *testing.T, source string) {
+		checkAsyncReports(t, Check, source, []string{"timer"})
+	})
+}
+
+func TestWorkerPortRequiresActualBinding(t *testing.T) {
+	checkAsyncReports(t, Check, `
+// import { parentPort } from "node:worker_threads";
+const docs = "require('worker_threads')";
+declare function work(): Promise<void>;
+function unrelated(parentPort: any) { parentPort.on("message", async () => { await work() }) }
+`, []string{"unrelated"})
+	checkAsyncReports(t, Check, `
+const { parentPort } = require("worker_threads");
+declare function work(): Promise<void>;
+function worker() { parentPort.on("message", async () => { await work() }) }
+function shadowed(parentPort: any) { parentPort.on("message", async () => { await work() }) }
+`, []string{"shadowed"})
+}
+
 func TestCallbackPrivateRecoveryBindings(t *testing.T) {
 	checkAsyncReports(t, Check, `
 declare function load(): Promise<string>;

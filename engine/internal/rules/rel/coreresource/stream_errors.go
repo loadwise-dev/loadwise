@@ -14,8 +14,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/asyncasync"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -116,21 +116,12 @@ func isNodeType(node *ast.Node, context *rule.Context) bool {
 
 // The value a local `const` was initialised with, so `const file = fs.createReadStream(p);
 // file.pipe(res)` resolves. Nil where the TS returns undefined.
-func localInitializer(identifier *ast.Node) *ast.Node {
-	scope := perfmisc.FunctionBody(identifier)
-	var found *ast.Node
-	perfmisc.ForEachInScope(scope, func(node *ast.Node) {
-		if found != nil || !ast.IsVariableDeclaration(node) || !ast.IsIdentifier(node.Name()) {
-			return
-		}
-		if node.Name().Text() == identifier.Text() && node.Initializer() != nil {
-			found = node.Initializer()
-		}
-	})
-	if found == nil {
+func localInitializer(identifier *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	declaration := localDeclaration(identifier, typeChecker)
+	if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
 		return nil
 	}
-	return sharedmisc.UnwrapExpression(tsx.Unreparse(found))
+	return sharedmisc.UnwrapExpression(tsx.Unreparse(declaration.Initializer()))
 }
 
 // ---- stream-pipe-unhandled-error ----
@@ -188,7 +179,7 @@ func streamEvidence(node *ast.Node, context *rule.Context) streamEvidenceKind {
 		return streamEvidenceClear
 	}
 	if ast.IsIdentifier(value) {
-		initializer := localInitializer(value)
+		initializer := localInitializer(value, context.Checker)
 		if initializer != nil && (isStreamFactoryCall(initializer) || isMethodCall(initializer, pipeMethod)) {
 			return streamEvidenceClear
 		}
@@ -367,8 +358,8 @@ func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Ch
 }
 
 // completionReason returns "" where the TS returns undefined.
-func completionReason(source *ast.Node) string {
-	if surfacesErrorsThroughCompletion(source) {
+func completionReason(source *ast.Node, typeChecker *checker.Checker) string {
+	if surfacesErrorsThroughCompletion(source, typeChecker) {
 		return "The source stream hands back an awaited completion function inside try/catch, so its failures are caught there; destination errors still need a listener."
 	}
 	return ""
@@ -379,22 +370,26 @@ var completionPromiseName = jsre.MustCompile(`^(?:complete|completed|completion|
 // `const { archive, complete } = await build()`: the producer hands back its stream together with a
 // completion function, and the code awaits that function inside try/catch right after piping, so
 // stream failures surface there.
-func surfacesErrorsThroughCompletion(source *ast.Node) bool {
+func surfacesErrorsThroughCompletion(source *ast.Node, typeChecker *checker.Checker) bool {
 	value := sharedmisc.UnwrapExpression(source)
 	if !ast.IsIdentifier(value) {
 		return false
 	}
-	declaration := tsx.FindAncestor(localDeclaration(value), ast.IsVariableDeclaration)
+	binding := localDeclaration(value, typeChecker)
+	if binding == nil || !ast.IsBindingElement(binding) {
+		return false
+	}
+	declaration := tsx.FindAncestor(binding, ast.IsVariableDeclaration)
 	if declaration == nil || !ast.IsObjectBindingPattern(declaration.Name()) {
 		return false
 	}
-	var completionNames []string
+	var completions []*ast.Node
 	for _, element := range declaration.Name().Elements() {
 		if ast.IsIdentifier(element.Name()) && completionPromiseName.Test(element.Name().Text()) {
-			completionNames = append(completionNames, element.Name().Text())
+			completions = append(completions, element)
 		}
 	}
-	if len(completionNames) == 0 {
+	if len(completions) == 0 {
 		return false
 	}
 	awaitedInTry := false
@@ -407,25 +402,23 @@ func surfacesErrorsThroughCompletion(source *ast.Node) bool {
 			return
 		}
 		callee := tsx.Unreparse(call.Expression())
-		for _, name := range completionNames {
-			if name == callee.Text() && isInsideTry(node) {
-				awaitedInTry = true
-				return
-			}
+		if isInsideTry(node) && slices.Contains(completions, localDeclaration(callee, typeChecker)) {
+			awaitedInTry = true
 		}
 	})
 	return awaitedInTry
 }
 
-// localDeclaration returns nil where the TS returns undefined.
-func localDeclaration(identifier *ast.Node) *ast.Node {
-	var found *ast.Node
-	perfmisc.ForEachInScope(perfmisc.FunctionBody(identifier), func(node *ast.Node) {
-		if found == nil && ast.IsBindingElement(node) && node.Name() != nil && ast.IsIdentifier(node.Name()) && node.Name().Text() == identifier.Text() {
-			found = node
-		}
-	})
-	return found
+func localDeclaration(identifier *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	symbol := typeChecker.GetSymbolAtLocation(identifier)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return nil
+	}
+	declaration := symbol.ValueDeclaration
+	if (!ast.IsVariableDeclaration(declaration) && !ast.IsBindingElement(declaration)) || perfmisc.FunctionBody(declaration) != perfmisc.FunctionBody(identifier) {
+		return nil
+	}
+	return declaration
 }
 
 func checkPipe(node *ast.Node, context *rule.Context) {
@@ -466,14 +459,14 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 	}
 	reason := "Only the names suggest these are Node streams; skip this if `.pipe()` belongs to another library."
 	if hasClearEvidence {
-		reason = completionReason(source)
+		reason = completionReason(source, context.Checker)
 	}
 	if reason == "" {
 		reason = unreferencedExportReason(node, context)
 	}
 	var details *rule.Object
 	if reason == "" && endsServerOnError(node, streams[len(streams)-1], unheard, context) {
-		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", relevidence.ServerCrash)
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", ruleproof.ServerCrash)
 	}
 	context.Report(node, pipeRule, pipeMessage, reason, details)
 }
@@ -547,20 +540,31 @@ func isAsync(function *ast.Node) bool {
 	return tsx.HasModifier(function, ast.KindAsyncKeyword)
 }
 
-var outsideInput = perfmisc.CreateJsonInputOrigin(perfmisc.JsonInputScopeLookups{
-	LocalInitializer:  localInitializer,
-	EnclosingFunction: coresyntaxast.EnclosingFunction,
-})
+type jsonParseLookups struct {
+	outsideInput perfmisc.OutsideInput
+	jsonParseContext
+}
 
-var jsonParseContextOfStreamErrors = createJsonParseContext(jsonParseHelpers{
-	READ_FILE:          perfmisc.READ_FILE,
-	STRING_CONVERSIONS: perfmisc.STRING_CONVERSIONS,
-	MAX_ALIAS_DEPTH:    perfmisc.MAX_ALIAS_DEPTH,
-	PATH_BUILDERS:      perfmisc.PATH_BUILDERS,
-	localInitializer:   localInitializer,
-	enclosingFunction:  coresyntaxast.EnclosingFunction,
-	isMethodCall:       isMethodCall,
-})
+var jsonLookups = rule.NewKey[jsonParseLookups](unitID + ".jsonLookups")
+
+func newJSONParseLookups(typeChecker *checker.Checker) jsonParseLookups {
+	initializer := func(identifier *ast.Node) *ast.Node { return localInitializer(identifier, typeChecker) }
+	return jsonParseLookups{
+		outsideInput: perfmisc.CreateJsonInputOrigin(perfmisc.JsonInputScopeLookups{
+			LocalInitializer:  initializer,
+			EnclosingFunction: coresyntaxast.EnclosingFunction,
+		}),
+		jsonParseContext: createJsonParseContext(jsonParseHelpers{
+			READ_FILE:          perfmisc.READ_FILE,
+			STRING_CONVERSIONS: perfmisc.STRING_CONVERSIONS,
+			MAX_ALIAS_DEPTH:    perfmisc.MAX_ALIAS_DEPTH,
+			PATH_BUILDERS:      perfmisc.PATH_BUILDERS,
+			localInitializer:   initializer,
+			enclosingFunction:  coresyntaxast.EnclosingFunction,
+			isMethodCall:       isMethodCall,
+		}),
+	}
+}
 
 // Array methods call an async callback without awaiting it: `await list.forEach(async ...)` awaits `undefined`
 // and `await list.map(async ...)` an array of promises, so the callback's rejection escapes the catch.
@@ -588,6 +592,7 @@ func isCallbackAwaitedInTry(node *ast.Node, typeChecker *checker.Checker) bool {
 	if callback == nil {
 		return false
 	}
+	callback = sharedmisc.OutermostExpression(callback)
 	call := tsx.Parent(callback)
 	if call == nil || !ast.IsCallExpression(call) ||
 		!anyNode(tsx.Arguments(call), func(argument *ast.Node) bool { return tsx.Unreparse(argument) == callback }) {
@@ -596,12 +601,9 @@ func isCallbackAwaitedInTry(node *ast.Node, typeChecker *checker.Checker) bool {
 	if discardsCallbackPromise(call, typeChecker) {
 		return false
 	}
-	awaited := tsx.Parent(call)
+	awaited := tsx.Parent(sharedmisc.OutermostExpression(call))
 	if !ast.IsAwaitExpression(awaited) {
 		return false
-	}
-	for ast.IsParenthesizedExpression(tsx.Parent(awaited)) {
-		awaited = tsx.Parent(awaited)
 	}
 	return isInsideTry(awaited)
 }
@@ -623,11 +625,8 @@ func isThrowingSchemaParse(call *ast.Node, argument *ast.Node) bool {
 
 // `Schema.parse(JSON.parse(text))`, or `const raw = JSON.parse(text); Schema.parse(raw)`: a bad file fails the same
 // way whether it is malformed or only invalid, so the parse adds no new failure mode.
-func feedsThrowingSchemaParse(node *ast.Node) bool {
-	outer := node
-	for ast.IsParenthesizedExpression(tsx.Parent(outer)) {
-		outer = tsx.Parent(outer)
-	}
+func feedsThrowingSchemaParse(node *ast.Node, typeChecker *checker.Checker) bool {
+	outer := sharedmisc.OutermostExpression(node)
 	if isThrowingSchemaParse(tsx.Parent(outer), outer) {
 		return true
 	}
@@ -638,27 +637,27 @@ func feedsThrowingSchemaParse(node *ast.Node) bool {
 	name := declaration.Name().Text()
 	fed := false
 	perfmisc.ForEachInScope(perfmisc.FunctionBody(node), func(candidate *ast.Node) {
-		fed = fed ||
-			(ast.IsIdentifier(candidate) &&
-				candidate.Text() == name &&
-				candidate != declaration.Name() &&
-				isThrowingSchemaParse(tsx.Parent(candidate), candidate))
+		if fed || !ast.IsIdentifier(candidate) || candidate.Text() != name || candidate == declaration.Name() {
+			return
+		}
+		argument := sharedmisc.OutermostExpression(candidate)
+		fed = isThrowingSchemaParse(tsx.Parent(argument), argument) && localDeclaration(candidate, typeChecker) == declaration
 	})
 	return fed
 }
 
 // parseContext returns "" where the TS returns undefined.
-func parseContext(node *ast.Node, kind perfmisc.OutsideInputKind, context *rule.Context) string {
+func parseContext(node *ast.Node, kind perfmisc.OutsideInputKind, context *rule.Context, lookups jsonParseContext) string {
 	if kind == perfmisc.OutsideInputLocalFile {
 		return "This parse reads a file from the project's own folder, not request data, so a malformed file is a deployment fault rather than bad input."
 	}
-	if jsonParseContextOfStreamErrors.isResponseJsonWrapper(node) {
+	if lookups.isResponseJsonWrapper(node) {
 		return "This `json()` method mirrors `Response.json()`, which throws on malformed bodies by contract; callers are expected to handle it."
 	}
-	if manifestReason := jsonParseContextOfStreamErrors.localManifestReason(node); manifestReason != "" {
+	if manifestReason := lookups.localManifestReason(node); manifestReason != "" {
 		return manifestReason
 	}
-	if jsonParseContextOfStreamErrors.isCommandCallback(node) {
+	if lookups.isCommandCallback(node) {
 		return "This parse runs in a command-line command callback, where failing on a malformed file may be intended."
 	}
 	if isCallbackAwaitedInTry(node, context.Checker) {
@@ -667,7 +666,7 @@ func parseContext(node *ast.Node, kind perfmisc.OutsideInputKind, context *rule.
 	if isSignatureCheckedBefore(node, context.Checker) {
 		return "The text is checked against a signature or HMAC earlier in this function, so a malformed body can only come from the signer rather than from an arbitrary caller."
 	}
-	if kind == perfmisc.OutsideInputFile && feedsThrowingSchemaParse(node) {
+	if kind == perfmisc.OutsideInputFile && feedsThrowingSchemaParse(node, context.Checker) {
 		return "The parsed file is passed straight to a throwing schema `parse`, so a malformed file fails the same way as an invalid one; check that failing fast is intended."
 	}
 	if handler := requestsources.EnclosingRequestHandler(node); handler != nil {
@@ -729,12 +728,13 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	if isInsideTry(node) || requestnode.IsTestSource(context.FS(), context.File.FileName()) {
 		return
 	}
-	kind := outsideInput(tsx.Unreparse(arguments[0]), context.Checker, 0, false)
+	lookups := jsonLookups.InProgram(context.Program, func() jsonParseLookups { return newJSONParseLookups(context.Checker) })
+	kind := lookups.outsideInput(tsx.Unreparse(arguments[0]), context.Checker, 0, false)
 	if kind == "" || isGuardedByEveryCaller(node, context.Checker) ||
 		(kind == perfmisc.OutsideInputCall && isSWRFetcher(coresyntaxast.EnclosingFunction(node), context.Checker)) {
 		return
 	}
-	reason := parseContext(node, kind, context)
+	reason := parseContext(node, kind, context, lookups.jsonParseContext)
 	if reason == "" && kind == perfmisc.OutsideInputEnv {
 		reason = envParseReason
 	}

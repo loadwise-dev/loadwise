@@ -424,7 +424,7 @@ func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Conte
 				continue
 			}
 			readIndex := slices.Index(statements, declaration)
-			if readIndex+2 >= len(statements) || readIndex+2 < 0 || statements[readIndex+2] != update.statement ||
+			if readIndex < 0 || readIndex+2 >= len(statements) || statements[readIndex+2] != update.statement ||
 				!isExitGuard(statements[readIndex+1], binding.Name(), field.Name().Text(), typeChecker) {
 				continue
 			}

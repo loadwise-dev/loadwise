@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -25,6 +26,7 @@ var (
 	reactionMethod = jsre.MustCompile(`^(?:then|catch|finally)$`, "")
 	waitsForEvery  = jsre.MustCompile(`^(?:all|allSettled)$`, "")
 	projectLimits  = rule.NewKey[map[model.HttpLibrary]bool]("queryloopsrequest.projectLimits")
+	remoteOrigin   = jsre.MustCompile(`^https?://(?:[a-z0-9-]+\.)+[a-z]{2,}(?::[0-9]+)?(?:[/?#]|$)`, "i")
 )
 
 // Text that gives every call of a client a limit from another file.
@@ -39,6 +41,9 @@ func containsAny(text string, parts []string) bool {
 
 // projectSetsLimit reports a project that may limit all its fetch or axios calls in one place.
 func projectSetsLimit(library model.HttpLibrary, context *rule.Context) bool {
+	if context.Program == nil || context.Program.TS == nil {
+		return containsAny(context.Text, limitSetters[library])
+	}
 	return projectLimits.InProgram(context.Program, func() map[model.HttpLibrary]bool {
 		found := map[model.HttpLibrary]bool{}
 		for _, file := range context.Program.TS.GetSourceFiles() {
@@ -225,4 +230,97 @@ func holdsUserRequest(call *ast.Node, library model.HttpLibrary, context *rule.C
 	}
 	point := waitPoint(call, handler, context)
 	return point != nil && !alreadyAnswered(point, handler) && !passesBodyOn(point, context) && !projectSetsLimit(library, context)
+}
+
+// A template can substitute a different host unless its fixed part already ends the authority.
+func explicitRemoteURL(argument *ast.Node, context *rule.Context) bool {
+	url := sharedmisc.UnwrapExpression(argument)
+	if ast.IsIdentifier(url) {
+		url = sharedmisc.ConstInitializer(url, context.Checker)
+	}
+	if url == nil {
+		return false
+	}
+	var prefix string
+	switch {
+	case ast.IsTemplateExpression(url):
+		template := url.AsTemplateExpression()
+		prefix = template.Head.Text()
+		// A literal base bound to a const can establish the host, provided
+		// the following text closes the authority before any dynamic input.
+		if prefix == "" && len(template.TemplateSpans.Nodes) > 0 {
+			first := template.TemplateSpans.Nodes[0].AsTemplateSpan()
+			base := sharedmisc.UnwrapExpression(first.Expression)
+			if ast.IsIdentifier(base) {
+				base = sharedmisc.ConstInitializer(base, context.Checker)
+			}
+			if base == nil || !ast.IsStringLiteralLike(base) {
+				return false
+			}
+			prefix = base.Text() + first.Literal.Text()
+		}
+		_, authority, found := strings.Cut(prefix, "://")
+		if !found || !strings.ContainsAny(authority, "/?#") {
+			return false
+		}
+	case ast.IsStringLiteralLike(url):
+		prefix = url.Text()
+	default:
+		return false
+	}
+	lower := strings.ToLower(prefix)
+	return remoteOrigin.Test(lower) && !strings.Contains(lower, ".local")
+}
+
+func directRequest(call *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
+	arguments := tsx.Arguments(call)
+	if target.OptionsIndex == 0 || !explicitRemoteURL(arguments[0], context) {
+		return false
+	}
+	if len(arguments) <= target.OptionsIndex {
+		return true
+	}
+	options := sharedmisc.UnwrapExpression(arguments[target.OptionsIndex])
+	if !ast.IsObjectLiteralExpression(options) || !literalLacksLimit(options, target.LimitKeys) {
+		return false
+	}
+	return !slices.ContainsFunc(options.Properties(), ast.IsSpreadAssignment)
+}
+
+func awaitedRequest(call *ast.Node) *ast.Node {
+	parent := tsx.Parent(sharedmisc.OutermostExpression(call))
+	if parent != nil && ast.IsAwaitExpression(parent) {
+		return parent
+	}
+	return nil
+}
+
+func importsServerOnly(source *ast.SourceFile) bool {
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if !ast.IsImportDeclaration(statement) {
+			continue
+		}
+		declaration := statement.AsImportDeclaration()
+		if declaration.ImportClause == nil && ast.IsStringLiteral(declaration.ModuleSpecifier) && declaration.ModuleSpecifier.Text() == "server-only" {
+			return true
+		}
+	}
+	return false
+}
+
+func deadlineEvidence(call *ast.Node, target *model.HttpCallDescription, runtime sharedmisc.ExecutionRuntime, context *rule.Context) string {
+	handlerWaits := holdsUserRequest(call, target.Library, context)
+	server := runtime == sharedmisc.RuntimeNodeServer || (runtime == sharedmisc.RuntimeUnknown && importsServerOnly(context.File))
+	if !handlerWaits && (!server || requestsources.EnclosingRequestHandler(call) != nil ||
+		standInServer.Test(requestnode.RootRelativePath(context.FS(), context.File.FileName())) || prebuiltRoute.Test(context.Text)) {
+		return ""
+	}
+	if await := awaitedRequest(call); await != nil && directRequest(call, target, context) &&
+		(handlerWaits || (!passesBodyOn(await, context) && !projectSetsLimit(target.Library, context))) {
+		return evidence.NoDeadline
+	}
+	if handlerWaits {
+		return handlerCallEvidence
+	}
+	return ""
 }

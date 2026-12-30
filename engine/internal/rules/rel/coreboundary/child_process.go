@@ -742,25 +742,29 @@ func receiverSymbol(expression *ast.Node, typeChecker *checker.Checker) *ast.Sym
 
 // Where an alias read its method from the module object. Named imports never read it there.
 func aliasMemberRead(identifier *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	symbol := typeChecker.GetSymbolAtLocation(identifier)
-	if symbol == nil || symbol.ValueDeclaration == nil {
-		return nil
+	seen := map[*ast.Symbol]bool{}
+	for {
+		symbol := typeChecker.GetSymbolAtLocation(identifier)
+		if symbol == nil || symbol.ValueDeclaration == nil || seen[symbol] {
+			return nil
+		}
+		declaration := symbol.ValueDeclaration
+		if ast.IsBindingElement(declaration) {
+			return declaration
+		}
+		if !ast.IsVariableDeclaration(declaration) {
+			return nil
+		}
+		initializer := sharedmisc.UnwrapExpression(declaration.Initializer())
+		if initializer == nil {
+			return nil
+		}
+		if !ast.IsIdentifier(initializer) {
+			return declaration
+		}
+		seen[symbol] = true
+		identifier = initializer
 	}
-	declaration := symbol.ValueDeclaration
-	if ast.IsBindingElement(declaration) {
-		return declaration
-	}
-	if !ast.IsVariableDeclaration(declaration) {
-		return nil
-	}
-	initializer := sharedmisc.UnwrapExpression(declaration.Initializer())
-	if initializer == nil {
-		return nil
-	}
-	if ast.IsIdentifier(initializer) {
-		return aliasMemberRead(initializer, typeChecker)
-	}
-	return declaration
 }
 
 func topLevelReadPosition(read *ast.Node) *int {

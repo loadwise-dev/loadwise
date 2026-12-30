@@ -106,6 +106,19 @@ func isTestCallback(node *ast.Node) bool {
 
 // testCallback returns nil where TypeScript returns undefined.
 func testCallback(context *rule.Context, call *ast.Node, bindings coreboundary.RequireBindings) testCallbackNode {
+	// Most calls have no block callback. Resolve the runner only for compatible overloads.
+	arguments := tsx.Arguments(call)
+	callback := sharedmisc.UnwrapExpression(last(arguments))
+	if !isTestCallback(callback) {
+		// Jest's timeout and Vitest's legacy timeout/options overloads follow the callback.
+		if len(arguments) != 3 {
+			return nil
+		}
+		callback = sharedmisc.UnwrapExpression(arguments[1])
+		if !isTestCallback(callback) {
+			return nil
+		}
+	}
 	callee := sharedmisc.UnwrapExpression(expressionOf(call))
 	runner := callee
 	if name, ok := coresyntaxast.StaticMemberName(callee); sharedcoreresource.IsAccess(callee) && ok && name == "only" {
@@ -115,20 +128,7 @@ func testCallback(context *rule.Context, call *ast.Node, bindings coreboundary.R
 	if name == "" || !testNames[name] {
 		return nil
 	}
-	arguments := tsx.Arguments(call)
-	lastArgument := sharedmisc.UnwrapExpression(last(arguments))
-	if isTestCallback(lastArgument) {
-		return lastArgument
-	}
-	// Jest's timeout and Vitest's legacy timeout/options overloads follow the callback.
-	if len(arguments) != 3 {
-		return nil
-	}
-	middle := sharedmisc.UnwrapExpression(arguments[1])
-	if isTestCallback(middle) {
-		return middle
-	}
-	return nil
+	return callback
 }
 
 // A test double written as an object literal listens to nothing, whatever its name.
@@ -669,20 +669,27 @@ func CheckTestCleanupAfterAwait(context *rule.Context, file string) []*rule.Find
 	})
 	for _, callback := range callbacks {
 		var awaits []*ast.Node
+		lastAwaitPosition := -1
 		var declarations []*ast.Node
 		callbackBody := callback.Body()
 		coresyntaxast.ForEachExecutedNode(callbackBody, func(node *ast.Node) {
+			if node.Kind != ast.KindAwaitExpression && node.Kind != ast.KindVariableDeclaration {
+				return
+			}
 			if sharedcoreresource.InsideNestedFunction(node, callbackBody) {
 				return
 			}
 			if node.Kind == ast.KindAwaitExpression {
 				awaits = append(awaits, node)
-			}
-			if node.Kind == ast.KindVariableDeclaration {
+				lastAwaitPosition = max(lastAwaitPosition, node.Pos())
+			} else {
 				declarations = append(declarations, node)
 			}
 		})
 		for _, declaration := range declarations {
+			if declaration.End() > lastAwaitPosition {
+				continue
+			}
 			method := cleanupMethod(context, declaration, bindings)
 			if method == "" {
 				continue

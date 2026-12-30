@@ -233,6 +233,14 @@ func TestReactDirectivesAndRuntime(t *testing.T) {
 		{"/** @jsxImportSource react */ 'use client';", "vue", true, false},
 		{"/** @jsxImportSource\u00a0@builder.io/qwik */", "react", false, true},
 		{"import x from '@vue/runtime';", "react", false, true},
+		{"/** @jsxImportSource solid-js */\nconst text = 0;", "react", false, true},
+		{"/** @jsxImportSource solid-js */\n/** @jsxImportSource react */", "solid-js", false, false},
+		{"const text = '@jsxImportSource solid-js';", "react", false, false},
+		{"const text = 0; /* @jsxImportSource solid-js */", "react", false, false},
+		{"// @jsxImportSource solid-js\nconst text = 0;", "react", false, false},
+		{"import type { Component } from 'solid-js';", "react", false, false},
+		{"import { type Component } from 'solid-js';", "react", false, false},
+		{"import { type Component, createSignal } from 'solid-js';", "react", false, true},
 	} {
 		file := parseReactSource(test.source)
 		if isClientComponent(file) != test.client || usesKeylessJsx(file, test.project) != test.keyless {

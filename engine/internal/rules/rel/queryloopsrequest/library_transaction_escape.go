@@ -78,26 +78,7 @@ func writeMethod(library, method string) (int, bool) {
 			return 2, true
 		}
 	}
-	switch library {
-	case "Knex", "Objection", "Drizzle", "Kysely", "Sequelize", "Mongoose", "MongoDB":
-		if inheritedObjectProperty(method) {
-			return inheritedWriteMethod, true
-		}
-	}
 	return 0, false
-}
-
-// WRITE_METHODS is a plain object in TS: a method named like an Object.prototype member reads as a
-// defined entry whose options index compares as neither -1 nor >= 0.
-const inheritedWriteMethod = -2
-
-func inheritedObjectProperty(method string) bool {
-	switch method {
-	case "constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__",
-		"__lookupSetter__", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString":
-		return true
-	}
-	return false
 }
 
 // Chain steps that bind a query to a connection, transaction or session the rule cannot follow.

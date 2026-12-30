@@ -159,9 +159,9 @@ func vueOptionsShape(options *ast.Node) bool {
 		case "render":
 			render = ast.IsMethodDeclaration(field)
 		case "props":
-			hasVueProp = ast.IsPropertyAssignment(field) && (ast.IsObjectLiteralExpression(field.Initializer()) || ast.IsArrayLiteralExpression(field.Initializer()))
+			hasVueProp = hasVueProp || ast.IsPropertyAssignment(field) && (ast.IsObjectLiteralExpression(field.Initializer()) || ast.IsArrayLiteralExpression(field.Initializer()))
 		case "mixins":
-			hasVueProp = ast.IsPropertyAssignment(field) && ast.IsArrayLiteralExpression(field.Initializer())
+			hasVueProp = hasVueProp || ast.IsPropertyAssignment(field) && ast.IsArrayLiteralExpression(field.Initializer())
 		}
 	}
 	if !render {

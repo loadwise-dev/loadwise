@@ -46,6 +46,9 @@ func (n *jsonNode) child(segment string) *jsonNode {
 func newJSONLocator(text string) func(segments []string) position {
 	scanner := jsonScanner{text: text}
 	root := scanner.value()
+	if root == nil {
+		return func([]string) position { return position{line: 1, column: 1} }
+	}
 	lines := newLineIndex(text)
 	return func(segments []string) position {
 		node := root
@@ -56,11 +59,7 @@ func newJSONLocator(text string) func(segments []string) position {
 			}
 			node = child
 		}
-		offset := 0
-		if node != nil {
-			offset = node.start
-		}
-		return lines.position(offset)
+		return lines.position(node.start)
 	}
 }
 

@@ -84,6 +84,18 @@ run = async () => { throw Error() };
 async function stable(options?: Options) {
   try { await work() } catch (error) { if (options?.propagate) throw error }
 }
+async function braced(options?: Options) {
+  try { await work() } catch (error) { if (options?.propagate) { throw error } }
+}
+async function assertedAwait() {
+  try { return (await work()) as any } catch {}
+}
+async function nonNullAwait() {
+  try { return (await work())! } catch {}
+}
+async function unawaited() {
+  try { return work()! } catch {}
+}
 async function empty() {}
 async function riskyDefault(value = JSON.parse("{")) {}
 let changed = async () => {};
@@ -101,6 +113,11 @@ async function publish(hooks: Hooks, service: Service, args: [string, Options]) 
   setup();
   run();
   stable();
+  braced();
+  braced({propagate: true});
+  assertedAwait();
+  nonNullAwait();
+  unawaited();
   eventEmitter.emitAsync("refresh");
   connection.emitAsync("refresh");
   hooks.after();
@@ -129,6 +146,7 @@ async function publish(hooks: Hooks, service: Service, args: [string, Options]) 
 	want := []string{
 		"service.clear (contextual)", "service.clear", "service.clear", "replaced", "recovery", "setup",
 		"run", "stable (contextual)",
+		"braced (contextual)", "braced", "assertedAwait (contextual)", "nonNullAwait (contextual)", "unawaited",
 		"eventEmitter.emitAsync (contextual)", "connection.emitAsync", "hooks.after (contextual)", "empty (contextual)",
 		"changed", "riskyDefault", "enqueue (contextual)", "enqueue",
 	}

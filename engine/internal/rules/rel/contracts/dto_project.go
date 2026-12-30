@@ -3,13 +3,16 @@ package contracts
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-var forbidNonWhitelisted = jsre.MustCompile(`new ValidationPipe\(\s*\{[\s\S]{0,600}?forbidNonWhitelisted\s*:\s*true`, "")
+const forbidNonWhitelisted = "forbidNonWhitelisted"
 
 var relativeImport = jsre.MustCompile(`\bfrom\s+(['"])(\.[^'"\r\n]*)\1`, "g")
 
@@ -43,8 +46,48 @@ func (run *comparisonRun) projectForbidsUnknownInput(files []string) bool {
 			continue
 		}
 		text, ok := run.readDtoSource(file)
-		if ok && strings.Contains(text, "forbidNonWhitelisted") && forbidNonWhitelisted.Test(text) {
+		if !ok || !strings.Contains(text, forbidNonWhitelisted) || !strings.Contains(text, "ValidationPipe") {
+			continue
+		}
+		var strict bool
+		if err := contractPanic(func() { strict = hasStrictValidationPipe(parseTypeScript(file, text).AsNode()) }); err != nil {
+			run.skip("Skipped " + file + ": " + err.Error())
+			continue
+		}
+		if strict {
 			return true
+		}
+	}
+	return false
+}
+
+func hasStrictValidationPipe(node *ast.Node) bool {
+	if node.Kind == ast.KindNewExpression {
+		constructor := tsx.SkipParentheses(node.Expression())
+		args := tsx.Arguments(node)
+		if constructor.Kind == ast.KindIdentifier && constructor.Text() == "ValidationPipe" && len(args) > 0 && rejectsUnknownFields(tsx.SkipParentheses(args[0])) {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, hasStrictValidationPipe)
+}
+
+func rejectsUnknownFields(options *ast.Node) bool {
+	if options.Kind != ast.KindObjectLiteralExpression {
+		return false
+	}
+	// A later spread or computed property can replace an earlier setting.
+	for _, member := range slices.Backward(options.AsObjectLiteralExpression().Properties.Nodes) {
+		name := member.Name()
+		if name == nil || name.Kind == ast.KindComputedPropertyName {
+			return false
+		}
+		if (name.Kind == ast.KindIdentifier || name.Kind == ast.KindStringLiteral) && name.Text() == forbidNonWhitelisted {
+			if member.Kind != ast.KindPropertyAssignment {
+				return false
+			}
+			value := tsx.SkipParentheses(member.AsPropertyAssignment().Initializer)
+			return value != nil && value.Kind == ast.KindTrueKeyword
 		}
 	}
 	return false

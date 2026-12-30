@@ -110,11 +110,30 @@ func declaresBodyType(node *ast.Node) bool {
 }
 
 var axiosImportByFile = rule.NewKey[bool]("R-rel-core-boundary.axiosImportByFile")
-var axiosImport = jsre.MustCompile(`['"]axios['"]`, "")
 
 // Cached because every .data read in the file asks.
 func importsAxios(context *rule.Context) bool {
-	return axiosImportByFile.InFile(context, func() bool { return axiosImport.Test(context.Text) })
+	return axiosImportByFile.InFile(context, func() bool {
+		if !strings.Contains(context.Text, "axios") {
+			return false
+		}
+		found := false
+		relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
+			if !ast.IsImportOrImportEqualsDeclaration(node) && !ast.IsRequireCall(node, true) && !ast.IsImportCall(node) {
+				return false
+			}
+			module := ast.GetExternalModuleName(node)
+			if module == nil || !ast.IsStringLiteralLike(module) || module.Text() != "axios" {
+				return false
+			}
+			if ast.IsImportDeclaration(node) && node.ImportClause() != nil && node.ImportClause().IsTypeOnly() {
+				return false
+			}
+			found = !ast.IsTypeOnlyImportDeclaration(node)
+			return found
+		}, nil)
+		return found
+	})
 }
 
 // axios resolves await axios.get(url) to a response whose data is any.

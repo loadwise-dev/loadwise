@@ -65,6 +65,22 @@ shared.get('/nine');
 const local = { create: (opts: {}) => ({get(url: string) {}}) };
 const other = local.create({});
 other.get('/ten');
+class Service {
+  private api = axios.create({ baseURL: '/private' });
+  private bounded = axios.create({ baseURL: '/bounded' });
+  private escaped = axios.create({ baseURL: '/escaped' });
+  private unused = axios.create({ baseURL: '/outer' });
+  load() {
+    class Nested {
+      unused = local.create({});
+      load() { this.unused.get('/local'); }
+    }
+    this.api.get('/orders');
+    this.bounded.get('/orders', { timeout: 500 });
+    this.escaped.get('/orders');
+    return this.escaped;
+  }
+}
 read('https://example.test');
 read('https://example.test', {timeout: 500});
 read('https://example.test', {signal});
@@ -112,6 +128,7 @@ inheritedGlobal.get('/eleven');`
 	want := []string{
 		"axios.create({ baseURL: 'https://example.test' })", "axios.create()",
 		"axios.create({ timeout: 0 })", "axios.create(undefined)",
+		"axios.create({ baseURL: '/private' })",
 		"read('https://example.test')", "read('https://example.test/optional', undefined)",
 		"fetch('https://example.test/rates', void 0)", "axios.get('https://example.test/stock', undefined)",
 	}

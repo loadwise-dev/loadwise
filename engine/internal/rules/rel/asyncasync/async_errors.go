@@ -48,7 +48,6 @@ const expressModule = "express"
 
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
 var expressTypePackages = []string{expressModule, "@types/express", "@types/express-serve-static-core"}
-var workerThreadsModule = jsre.MustCompile(`['"](?:node:)?worker_threads['"]`, "")
 
 // The caches below are the module-level WeakMaps of the TypeScript, keyed by checker: one checker serves one program.
 var helperContainmentCache = rule.NewKey[map[*ast.Node]helperContainment]("asyncasync.helperContainmentByChecker")
@@ -994,7 +993,12 @@ func registeredCallback(node, callee *ast.Node, method string, context *rule.Con
 // never comes.
 func isWorkerPortHandler(callee *ast.Node, context *rule.Context) bool {
 	receiver := skipOuterExpressions(expressionOf(callee))
-	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "parentPort" && workerThreadsModule.Test(context.Text)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "parentPort" {
+		return false
+	}
+	binding := coresyntaxast.ImportedMember(receiver, context.Checker)
+	return binding != nil && binding.Exported != nil && *binding.Exported == "parentPort" &&
+		(binding.Module == "worker_threads" || binding.Module == "node:worker_threads")
 }
 
 // Probot awaits its webhook handlers. An ordinary emitter with the same event names

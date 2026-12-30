@@ -171,6 +171,23 @@ func TestBoundaryBodyAndLibrarySyntax(t *testing.T) {
 	}
 }
 
+func TestAxiosImportRequiresModuleSyntax(t *testing.T) {
+	for source, want := range map[string]bool{
+		"// import client from 'axios'":              false,
+		"const name = 'axios'":                       false,
+		"const hint = \"require('axios')\"":          false,
+		"import type { AxiosResponse } from 'axios'": false,
+		"client('axios')":                            false,
+		"const http = require('axios')":              true,
+		"import client = require('axios')":           true,
+		"const http = await import('axios')":         true,
+	} {
+		if got := importsAxios(boundaryContext(source)); got != want {
+			t.Errorf("importsAxios(%q) = %v, want %v", source, got, want)
+		}
+	}
+}
+
 func TestBoundaryFilePatternsAndPosition(t *testing.T) {
 	for filename, want := range map[string]bool{"a.config.mts": true, "a.config.jsx": true, "a.config.tsx.bak": false, "a.CONFIG.js": false} {
 		if configFile.Test(filename) != want {

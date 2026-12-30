@@ -165,6 +165,47 @@ export function registered() { const peer = net.connect(2).on("error", console.e
 	}
 }
 
+func TestStreamCompletionTracksDestructuredBindings(t *testing.T) {
+	const source = `async function run() {
+  { const { archive, done } = await build(); }
+  const { archive, complete } = await build();
+  archive.pipe(dest);
+  try { const complete = other; await complete(); } catch {}
+  const { stream, finished } = await build();
+  stream.pipe(dest);
+  try { await finished(); } catch {}
+}`
+	project := testprogram.New(t, map[string]string{"server.ts": source})
+	got := map[string]bool{}
+	for _, node := range tsx.Preorder(project.File(t, "server.ts")) {
+		if ast.IsCallExpression(node) && isMethodCall(node, pipeMethod) {
+			receiver := streamMethodReceiver(node)
+			got[receiver.Text()] = surfacesErrorsThroughCompletion(receiver, project.Engine.Checker)
+		}
+	}
+	if want := map[string]bool{"archive": false, "stream": true}; !maps.Equal(got, want) {
+		t.Errorf("completion by receiver = %v, want %v", got, want)
+	}
+}
+
+func TestPipeCrashRequiresRealCommandLineUse(t *testing.T) {
+	const source = `import fs from "node:fs";
+declare const app: any;
+app.get("/read", (req: any, res: any) => { fs.createReadStream("a").pipe(res) });
+`
+	for extra, want := range map[string]string{
+		"// process.argv":                                       "confirmed",
+		"const label = 'parseArgs('":                            "confirmed",
+		"function shadow(process: any) { return process.argv }": "confirmed",
+		"const args = process.argv":                             "plain",
+		"import { parseArgs } from 'node:util'; parseArgs ()":   "plain",
+	} {
+		if got := pipeReports(t, source+extra)[`fs.createReadStream("a").pipe(res)`]; got != want {
+			t.Errorf("with %q: got %q, want %q", extra, got, want)
+		}
+	}
+}
+
 func TestPipeCrashEvidence(t *testing.T) {
 	got := pipeReports(t, `
 import fs from "node:fs";

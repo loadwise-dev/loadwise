@@ -20,6 +20,10 @@ func crlfTestExpression(source string) *ast.Node {
 
 func TestCrlfStringAndRegexLiterals(test *testing.T) {
 	scan := &boundary.Scan{}
+	malformed := ast.NewNodeFactory(ast.NodeFactoryHooks{}).NewRegularExpressionLiteral("missing", 0)
+	if endAnchoredRegex(malformed, scan, 0) {
+		test.Error("missing regexp delimiters")
+	}
 	for source, want := range map[string]string{"'x'": "x", "''": "", "'a\\r'": "", "('🦊' as string)": "🦊", "42": ""} {
 		if got := lineLiteral(crlfTestExpression(source), scan); got != want {
 			test.Errorf("lineLiteral(%s) = %q, want %q", source, got, want)
