@@ -22,7 +22,7 @@ import {
 
 const workflow = fs.readFileSync(new URL('../workflows/ai-review-rotation.yml', import.meta.url), 'utf8');
 const ids = (reviewers) => reviewers.map((reviewer) => reviewer.id);
-const START = Date.parse('2026-12-05T10:00:00Z');
+const START = Date.parse('2027-01-01T00:00:00Z');
 const SHA = 'a'.repeat(40);
 const NEXT_SHA = 'b'.repeat(40);
 
@@ -421,6 +421,8 @@ const COMMIT_PLACEHOLDER = '{commit}';
 function simulate({
   prNumber,
   behaviours,
+  baseRepo = { stargazers_count: 10 },
+  startMs = START,
   reviewers = SCENARIO_REVIEWERS,
   existing = [],
   manualReview,
@@ -439,7 +441,7 @@ function simulate({
   failingLabelDeletes = false,
   failingMinimize = false,
 }) {
-  let clock = START;
+  let clock = startMs;
   let pullCalls = 0;
   const requested = [];
   const reviewCommentReads = [];
@@ -499,6 +501,7 @@ function simulate({
         state: 'open',
         draft: draftAfterRequest && requested.length > 0,
         user: author,
+        base: { repo: baseRepo },
         head: { sha: headAt(clock, pullCalls) },
         labels: [...labels].map((name) => ({ name })),
         created_at: isoAfter(pullCreatedAtMs),
@@ -898,6 +901,68 @@ test('a manual review by another reviewer ends the rotation without asking a sec
 
 const singlePass = { singlePass: true, settleSeconds: 0 };
 const resume = { ...singlePass, resumeOnly: true };
+
+test('CodeRabbit requires at least ten confirmed stars on the base repository', async () => {
+  for (const stars of [0, 7, 9, 10, 11, undefined, null, '10', 10.1]) {
+    const world = simulate({
+      prNumber: 1200,
+      reviewers: REVIEWERS,
+      behaviours: {},
+      baseRepo: { stargazers_count: stars },
+    });
+    await world.run(singlePass);
+    assert.deepEqual(ids(world.requested), [stars === 10 || stars === 11 ? 'coderabbit' : 'sourcery']);
+  }
+});
+
+test('dropping below ten stars keeps an outstanding CodeRabbit review valid', async () => {
+  const baseRepo = { stargazers_count: 10 };
+  const world = simulate({
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    behaviours: { coderabbit: succeeds('coderabbit') },
+    baseRepo,
+  });
+  await world.run(singlePass);
+  baseRepo.stargazers_count = 9;
+  world.advanceMinutes(5);
+  assert.equal((await world.run(resume)).reviewedBy, 'coderabbit');
+  assert.deepEqual(ids(world.requested), ['coderabbit']);
+});
+
+test('Sourcery returns at the January UTC reset and quota notices advance without a timeout', async () => {
+  const options = {
+    prNumber: 1200,
+    reviewers: REVIEWERS,
+    baseRepo: {},
+    behaviours: {
+      sourcery: () => [
+        'comment',
+        "Sorry @author, Sourcery didn't review this pull request. You've used all 10,000 of your free open source reviewed lines for this month.",
+      ],
+      revix: () => [
+        'comment',
+        "<!-- revix:command-reply -->\n\nThis repository has used up today's free open-source reviews. They refill daily — ask again tomorrow.",
+      ],
+    },
+  };
+  const beforeReset = simulate({ ...options, startMs: START - 1 });
+  await beforeReset.run(singlePass);
+  assert.equal((await beforeReset.run(resume)).status, 'deferred');
+  assert.deepEqual(ids(beforeReset.requested), ['revix']);
+
+  const afterReset = simulate(options);
+  await afterReset.run(singlePass);
+  await afterReset.run(resume);
+  const final = await afterReset.run(resume);
+  assert.equal(final.status, 'deferred');
+  assert.deepEqual(ids(afterReset.requested), ['sourcery', 'revix']);
+  assert.deepEqual(
+    final.attempts.map((attempt) => attempt.outcome),
+    ['failed', 'failed'],
+  );
+  assert.equal(afterReset.minutes(), 0);
+});
 
 test('short jobs leave a pending request alone and record a later review only once', async () => {
   const world = simulate({ prNumber: 1200, reviewers: REVIEWERS, behaviours: { coderabbit: succeeds('coderabbit') } });

@@ -12,6 +12,8 @@ export { createClient };
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
+const CODERABBIT_MIN_STARS = 10;
+const SOURCERY_RESUME_AT = Date.parse('2027-01-01T00:00:00Z');
 // All jobs resuming a rotation share this wall-clock budget.
 export const TOTAL_BUDGET_MINUTES = 65;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
@@ -103,6 +105,7 @@ export const REVIEWERS = [
     timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     botLogins: ['sourcery-ai[bot]'],
     reviewCountsAsSuccess: true,
+    failureComment: /used all [\d,]+ of your free open source reviewed lines for this month/i,
     // Sourcery's "Sourcery review" check is skipped when a rate limit or the re-review cap applies, and fails only
     // when it found blocking issues, which still means it reviewed.
     checkRun: {
@@ -119,6 +122,7 @@ export const REVIEWERS = [
     timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
     botLogins: ['revix-ai-review[bot]'],
     reviewCountsAsSuccess: true,
+    failureComment: /this repository has used up today's free open-source reviews/i,
     // Revix can submit a summary with a quota notice in place of a full review.
     failureReview: /\/badges\/free-quota-reached\.svg|free open-source reviews are in cooldown/i,
     // Both findings and skipped reviews can produce a neutral check.
@@ -140,6 +144,16 @@ export const REVIEWERS = [
 
 export function enabledReviewers(reviewers = REVIEWERS) {
   return reviewers.filter((reviewer) => reviewer.enabled);
+}
+
+// Apply availability only to new requests, so a response to an earlier request still counts.
+function canRequestReviewer(reviewer, pull, timestamp) {
+  if (reviewer.reviewsBotAuthors === false && isBotAuthored(pull)) return false;
+  if (reviewer.id === 'coderabbit') {
+    const stars = pull.base?.repo?.stargazers_count;
+    return Number.isSafeInteger(stars) && stars >= CODERABBIT_MIN_STARS;
+  }
+  return reviewer.id !== 'sourcery' || timestamp >= SOURCERY_RESUME_AT;
 }
 
 /** Enabled reviewers in the order to ask them: the list rotated so PR number mod N comes first. */
@@ -617,9 +631,7 @@ export async function runRotation({
         await save();
       }
 
-      const askable = isBotAuthored(pull)
-        ? reviewers.filter((reviewer) => reviewer.reviewsBotAuthors !== false)
-        : reviewers;
+      const askable = enabled.filter((reviewer) => canRequestReviewer(reviewer, pull, now()));
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
       if (waitingForOtherReview && now() < deadline) {
         if (singlePass) return save();
