@@ -168,6 +168,7 @@ interface ScoredSite {
   line: number;
   stats: RuleStats;
   claimed: boolean;
+  ambiguous?: boolean;
 }
 
 interface LabelMatch {
@@ -231,24 +232,43 @@ function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string | u
 function matchLabels(labels: readonly Label[], sites: readonly ScoredSite[], unit: ScanUnit): Map<Label, LabelMatch> {
   const matches = new Map<Label, LabelMatch>();
   const sitesAt = groupBy(sites, locationKey);
-  for (const [key, group] of groupBy(labels, locationKey)) matchGroup(group, sitesAt.get(key) ?? [], matches);
-  if (!unit.sourceDir) return matches;
+  for (const [key, group] of groupBy(labels, locationKey)) {
+    const exact = sitesAt.get(key);
+    if (!exact) continue;
+    // Every distance is zero here. Reserve disputed findings for review so a moved label cannot claim them.
+    if (exact.length < group.length && group.some((label) => isFpVerdict(label) !== isFpVerdict(group[0]))) {
+      for (const label of group) matches.set(label, { ambiguous: true });
+      for (const site of exact) site.ambiguous = true;
+      continue;
+    }
+    for (let index = 0; index < Math.min(group.length, exact.length); index++) {
+      matches.set(group[index], {});
+      exact[index].claimed = true;
+    }
+  }
+  if (!unit.sourceDir || !sites.length || matches.size === labels.length) return matches;
+  const target = ({ ruleId, file }: Pick<Label, 'ruleId' | 'file'>) => `${ruleId}\0${file}`;
+  const pending = groupBy(labels, (label) => (label.code && !matches.has(label) ? target(label) : undefined));
+  if (!pending.size) return matches;
+  // Reading a pinned source can launch Git. Only open files that could still supply a matching finding.
+  const available = groupBy(sites, (site) => {
+    if (site.claimed || site.ambiguous) return undefined;
+    const key = target(site);
+    return pending.has(key) ? key : undefined;
+  });
   const readLines = createLineReader(unit.sourceDir, unit.sourceCommit);
-  const shiftKey = (ruleId: string, file: string, code: string | undefined) =>
-    code === undefined ? undefined : `${ruleId}\0${file}\0${code}`;
-  // A label whose own line still holds its code has not moved: the finding there is gone, and an
-  // identical line elsewhere in the file is a different site, not the label's new position.
-  const unmatched = labels.filter(
-    (label) => label.code && !matches.has(label) && codeAtLine(readLines(label.file), label.line) !== label.code,
-  );
-  const openSites = sites.filter(
-    (site) => !site.claimed && unmatched.some(({ ruleId, file }) => ruleId === site.ruleId && file === site.file),
-  );
-  const sitesByHash = groupBy(openSites, (site) =>
-    shiftKey(site.ruleId, site.file, codeAtLine(readLines(site.file), site.line)),
-  );
-  for (const [key, group] of groupBy(unmatched, (label) => shiftKey(label.ruleId, label.file, label.code)))
-    matchGroup(group, sitesByHash.get(key) ?? [], matches);
+  for (const [key, candidates] of pending) {
+    const open = available.get(key);
+    if (!open) continue;
+    const lines = readLines(candidates[0].file);
+    // If the original line is unchanged, identical text elsewhere belongs to another site.
+    const moved = groupBy(candidates, (label) =>
+      codeAtLine(lines, label.line) === label.code ? undefined : label.code,
+    );
+    if (!moved.size) continue;
+    const sitesByHash = groupBy(open, (site) => codeAtLine(lines, site.line));
+    for (const [hash, group] of moved) matchGroup(group, sitesByHash.get(hash) ?? [], matches);
+  }
   return matches;
 }
 
@@ -352,6 +372,7 @@ function findRegressions(
 ): string[] {
   const regressions: string[] = [];
   for (const result of current.labelResults) {
+    if (result.ambiguous) continue;
     const wasPresent = baseline.labels?.[result.key];
     if (wasPresent === undefined) continue;
     if (result.label.verdict !== 'fp' && wasPresent && !result.present) {

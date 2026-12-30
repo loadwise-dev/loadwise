@@ -242,7 +242,10 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   const candidateClusters = ruleClusters(
     selectRules(scoreUnits(units, scoredLabels, { includePolicyHidden: true })).labelResults,
   );
-  const scoredRuleKeys = new Set(current.labelResults.map(({ label }) => ruleKey(label.pillar, label.ruleId)));
+  const ambiguousLabels = current.labelResults.filter(({ ambiguous }) => ambiguous).map(({ key }) => key);
+  const scoredRuleKeys = new Set(
+    current.labelResults.filter(({ ambiguous }) => !ambiguous).map(({ label }) => ruleKey(label.pillar, label.ruleId)),
+  );
   const unscoredRules = [...(requestedRules ?? [])].filter((key) => !scoredRuleKeys.has(key));
   const unitsByName = new Map(units.map((unit) => [`${unit.repo}.${unit.pillar}`, unit]));
   const ordinal = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
@@ -353,6 +356,8 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     { compareMetrics: compareMetrics && !corpusChange },
   );
   if (strict && !baseline.labels) strictFailures.push('A reviewed label baseline is required.');
+  if (strict && ambiguousLabels.length)
+    strictFailures.push(`Cannot verify ${ambiguousLabels.length} ambiguous labels. Resolve competing verdicts first.`);
   if (strict)
     for (const repo of unverifiableHashes)
       strictFailures.push(`No checkout of ${repo} at its pin, so its line-hash label matches cannot be verified.`);
@@ -436,7 +441,6 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   }
 
   const hashMatchedLabels = current.labelResults.filter(({ viaHash }) => viaHash).length;
-  const ambiguousLabels = current.labelResults.filter(({ ambiguous }) => ambiguous).map(({ key }) => key);
   if (options.json) {
     console.log(
       JSON.stringify(

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { packagePath } from '../lib/shared/package-root.js';
+import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import { digest } from './score-corpus-evidence.js';
 import { validCorpusName } from './score-corpus-runner.js';
@@ -26,11 +27,33 @@ export function readManifest(holdout = false) {
   return manifest;
 }
 
+// A mistyped verdict would otherwise count as a positive when scoring and disappear from admission.
+export function readReviewedLabels(file: string): Label[] {
+  const entries = parseJsonFile(file);
+  if (!Array.isArray(entries)) throw new Error(`${file}: expected an array of labels`);
+  const invalid = entries.findIndex(
+    (entry) =>
+      !isRecord(entry) ||
+      typeof entry.pillar !== 'string' ||
+      !entry.pillar ||
+      typeof entry.ruleId !== 'string' ||
+      !entry.ruleId ||
+      typeof entry.file !== 'string' ||
+      !entry.file ||
+      typeof entry.line !== 'number' ||
+      !Number.isSafeInteger(entry.line) ||
+      entry.line < 1 ||
+      (entry.verdict !== 'tp' && entry.verdict !== 'fp' && entry.verdict !== 'missed'),
+  );
+  if (invalid !== -1) throw new Error(`${file}: invalid label ${invalid + 1}`);
+  return entries;
+}
+
 export function readLabels(repoNames: readonly string[], holdout = false): Record<string, Label[]> {
   const labelsByRepo: Record<string, Label[]> = {};
   for (const repo of repoNames) {
     const file = path.join(holdout ? HOLDOUT_DIR : CORPUS_DIR, 'labels', `${repo}.json`);
-    labelsByRepo[repo] = fs.existsSync(file) ? parseJsonFile<Label[]>(file) : [];
+    labelsByRepo[repo] = fs.existsSync(file) ? readReviewedLabels(file) : [];
   }
   return labelsByRepo;
 }
