@@ -237,7 +237,7 @@ test('the cleanup script rejects children created after any parent was stopped',
   assert.match(script, /\$ended = @\{ \$leader = \$endedAt \}/);
   assert.match(
     script,
-    /Stop-Process -InputObject \$live[^\n]*\n\s*\$live\.WaitForExit\(\)[\s\S]*?\$ended\[\[int\]\$process\.ProcessId\] = Get-Date/,
+    /\$live\.Kill\(\)\s+\$live\.WaitForExit\(\)[\s\S]*?\$ended\[\[int\]\$process\.ProcessId\] = \[datetime\]::Now/,
   );
   assert.match(script, /\$parentEnded = \$ended\[\[int\]\$process\.ParentProcessId\]/);
   assert.match(script, /\$process\.CreationDate -ge \$parentEnded\) \{ continue \}/);
