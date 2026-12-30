@@ -452,6 +452,7 @@ test('a failed close keeps inspection results and reports no driver secrets', as
   const report = JSON.parse(stdout);
   assert.ok(report.findings.length);
   assert.match(report.notes.join(' '), /could not confirm connection closure/);
+  assert.equal(adapter.destroyed, true);
   assertNoSentinels(stdout, stderr);
 });
 

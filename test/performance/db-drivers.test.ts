@@ -53,6 +53,81 @@ test('takes the connection from DATABASE_URL and derives the engine from the sch
   assert.equal(connection.redact(`failed ${sentinelUrl} sentinel_password`), 'failed [redacted] [redacted]');
 });
 
+test('a PostgreSQL setup failure closes the client and preserves the connection error', async () => {
+  const failure = new Error('connection failed');
+  let ended = 0;
+  const driver: PgDriver = {
+    Client: class {
+      on() {}
+      async connect() {
+        throw failure;
+      }
+      async query() {
+        return { rows: [] };
+      }
+      async end() {
+        ended++;
+        throw new Error('cleanup failed');
+      }
+    },
+  };
+  const connection = resolveConnection({ env: { DB_HOST: 'fixture', DB_PORT: '5432' } });
+  await assert.rejects(connect(driver, connection), (error) => error === failure);
+  assert.equal(ended, 1);
+});
+
+for (const stage of ['connect', 'select database']) {
+  test(`MongoDB releases the client on a failed ${stage} and preserves the setup error`, async () => {
+    const failure = new Error(stage);
+    const closes: (boolean | undefined)[] = [];
+    const driver: MongoDriver = {
+      MongoClient: class {
+        async connect() {
+          if (stage === 'connect') throw failure;
+        }
+        db(): never {
+          throw failure;
+        }
+        async close(force?: boolean) {
+          closes.push(force);
+          throw new Error('cleanup failed');
+        }
+      },
+    };
+    const connection = resolveConnection({ env: { DB_HOST: 'fixture', DB_PORT: '27017', DB_NAME: 'shop' } });
+    await assert.rejects(connect(driver, connection), (error) => error === failure);
+    assert.deepEqual(closes, [true]);
+  });
+}
+
+test('MongoDB reuses the selected database after an explicit command override', async () => {
+  const selected: string[] = [];
+  const driver: MongoDriver = {
+    MongoClient: class {
+      async connect() {}
+      db(databaseName = 'default') {
+        selected.push(databaseName);
+        async function command<Result>(): Promise<Result>;
+        async function command(): Promise<unknown> {
+          return databaseName;
+        }
+        return { databaseName, command };
+      }
+      async close() {}
+    },
+  };
+  for (const name of ['', 'shop']) {
+    const connection = resolveConnection({ env: { DATABASE_URL: `mongodb://localhost/${name}` } });
+    const adapter = await connect(driver, connection);
+    assert.ok(adapter.engine === 'mongo');
+    assert.equal(adapter.databaseName, name || 'default');
+    assert.equal(await adapter.command({ ping: 1 }, 'admin'), 'admin');
+    assert.equal(await adapter.command({ ping: 1 }), adapter.databaseName);
+    await adapter.close();
+  }
+  assert.deepEqual(selected, ['default', 'admin', 'shop', 'admin']);
+});
+
 test('client query timeouts leave room for the server measurement limit', async () => {
   const timeouts: number[] = [];
   const postgres: PgDriver = {
