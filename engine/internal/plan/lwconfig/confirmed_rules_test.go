@@ -44,10 +44,15 @@ func TestDefaultCheckRunsHiddenRulesWithConfirmedFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skipped := SkipRules(options.Settings, options, func(string) string { return "" })
+	getenv := func(string) string { return "" }
+	skipped := SkipRules(options.Settings, options, getenv)
+	proofOnly := ProofOnlyRules(options, getenv)
 	for ruleID := range ruleproof.ShownWhenConfirmed {
 		if !isRuleHiddenByDefault(ruleID) || slices.Contains(skipped, ruleID) {
 			t.Errorf("%s must be hidden by default and still run", ruleID)
+		}
+		if !proofOnly[ruleID] {
+			t.Errorf("%s must require proof in default reports", ruleID)
 		}
 	}
 	if !slices.Contains(skipped, "swallowed-error") {
