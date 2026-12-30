@@ -3,24 +3,25 @@ package system
 
 import (
 	"os"
+	"regexp"
 	"runtime"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 )
 
 // Only `perf db` may read a connection string. Copying the whole environment for a child process
 // would read it too, and no other child needs it, so the copy leaves it out.
 // --url-env names an arbitrary variable only for perf db itself. Never read values to guess their type.
-var connectionVariable = jsre.MustCompile(
-	`(?:^|_)(?:(?:DATABASE|DB|POSTGRES|MYSQL|MONGO|MONGODB|REDIS)_(?:URL|URI|PASSWORD)|PGPASSWORD)$`, "")
+// This ASCII suffix pattern needs no JavaScript extensions or backtracking clock.
+var connectionVariable = regexp.MustCompile(
+	`(?:^|_)(?:(?:DATABASE|DB|POSTGRES|MYSQL|MONGO|MONGODB|REDIS)_(?:URL|URI|PASSWORD)|PGPASSWORD)$`)
 
 func isConnectionVariable(name string) bool {
 	if runtime.GOOS == "windows" {
 		name = jskit.ToUpperCase(name)
 	}
-	return connectionVariable.Test(name)
+	return connectionVariable.MatchString(name)
 }
 
 // ChildEnvironment is the parent's environment for a child process, without connection strings, with `overrides`

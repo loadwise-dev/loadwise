@@ -246,6 +246,19 @@ func TestWindowsOrphanScript(t *testing.T) {
 	}
 }
 
+func TestConnectionVariableSuffixes(t *testing.T) {
+	for _, name := range []string{"DB_URI", "CI_DATABASE_URL", "APP_MONGODB_PASSWORD", "PGPASSWORD", "CI_PGPASSWORD"} {
+		if !isConnectionVariable(name) {
+			t.Errorf("missed connection variable %q", name)
+		}
+	}
+	for _, name := range []string{"NOTDB_URL", "PGPASSWORD_HINT", "CI_REDIS_URL_BACKUP", "LOADWISE_CONFIG"} {
+		if isConnectionVariable(name) {
+			t.Errorf("unexpected connection variable %q", name)
+		}
+	}
+}
+
 func TestChildEnvironment(t *testing.T) {
 	t.Setenv("LOADWISE_TEST_DATABASE_URL", "postgres://secret")
 	t.Setenv("PGPASSWORD", "secret")
