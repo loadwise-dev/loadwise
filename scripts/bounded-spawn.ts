@@ -73,7 +73,10 @@ export function spawnCaptured(
   args: readonly string[],
   cwd: string,
   label: string,
-  maxOutputBytes = MAX_OUTPUT_BYTES,
+  {
+    maxOutputBytes = MAX_OUTPUT_BYTES,
+    timeoutMs = RUN_TIMEOUT_MS,
+  }: { maxOutputBytes?: number; timeoutMs?: number } = {},
 ): Promise<CapturedRun> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -82,7 +85,7 @@ export function spawnCaptured(
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`${label}: timed out`));
-    }, RUN_TIMEOUT_MS);
+    }, timeoutMs);
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
     child.on('error', (error: Error) => {
@@ -121,5 +124,5 @@ export async function spawnWithBoundedOutput(
   label: string,
   maxOutputBytes = MAX_OUTPUT_BYTES,
 ): Promise<string> {
-  return (await spawnCaptured(command, args, cwd, label, maxOutputBytes)).stdout;
+  return (await spawnCaptured(command, args, cwd, label, { maxOutputBytes })).stdout;
 }
