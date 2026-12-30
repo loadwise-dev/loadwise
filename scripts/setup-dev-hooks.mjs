@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { findProgram } from '../.github/scripts/find-program.mjs';
 
@@ -29,12 +29,26 @@ if (!gitProgram) process.exit(0);
 const git = (...args) => spawnSync(gitProgram, args, { cwd: root, encoding: 'utf8', windowsHide: true });
 const gitPath = (result) => realpathSync.native(result.stdout.replace(/\r?\n$/, ''));
 
+// Changing hooksPath redirects every hook, including unrelated ones installed in .git/hooks.
+function defaultHooksUnused(gitDirectory) {
+  try {
+    return readdirSync(path.join(gitDirectory, 'hooks')).every((name) => name.endsWith('.sample'));
+  } catch (error) {
+    return error.code === 'ENOENT';
+  }
+}
+
 const checkout = git('rev-parse', '--show-toplevel');
 if (checkout.status === 0 && gitPath(checkout) === root) {
   const directory = git('rev-parse', '--absolute-git-dir');
   const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
-  if (directory.status === 0 && common.status === 0 && gitPath(directory) === gitPath(common)) {
-    if (git('config', '--get', 'core.hooksPath').status === 1) {
+  if (directory.status === 0 && common.status === 0) {
+    const gitDirectory = gitPath(directory);
+    if (
+      gitDirectory === gitPath(common) &&
+      git('config', '--get', 'core.hooksPath').status === 1 &&
+      defaultHooksUnused(gitDirectory)
+    ) {
       git('config', '--local', 'core.hooksPath', 'hooks');
     }
   }

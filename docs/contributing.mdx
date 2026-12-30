@@ -339,7 +339,7 @@ When branches touch the same behavior, coordinate the order of edits. Resolve ov
 
 When GitHub requests the `check` workflow for a ready pull request from this repository, the review workflow checks the current commit and asks one reviewer at a time. CodeRabbit, Sourcery and Revix rotate automatically. Each push starts a new review for the latest commit without a manual label. Mintlify and Dependabot pull requests use Sourcery and Revix. Forks and other bots are excluded.
 
-Check the commit shown in the review status comment or the Actions job summary. A deferred result means the rotation has no completed review, even if the job passed. Re-run the rotation from Actions to retry. See [Automatic AI review](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md#automatic-ai-review) for reviewer settings and manual commands.
+The request job saves progress and exits. Every five minutes a scheduled check looks for pending reviews of current commits. If GitHub delays that check, the response may appear later. Check the commit and outcome in the status comment. A deferred result means the rotation has no completed review, even if the job passed. To retry, re-run the original rotation for that commit in Actions. See [Automatic AI review](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md#automatic-ai-review) for reviewer settings and manual commands.
 
 ## Review comments
 

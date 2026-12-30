@@ -14,15 +14,10 @@ function collectLineStarts(text: string) {
   const lineStartBytes = [0];
   let byteOffset = 0;
   for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    if (code < 0x80) byteOffset += 1;
-    else if (code < 0x800) byteOffset += 2;
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      // A surrogate pair is one 4-byte UTF-8 sequence.
-      byteOffset += 4;
-      index += 1;
-    } else byteOffset += 3;
-    if (code === 10) {
+    const codePoint = text.codePointAt(index) ?? 0;
+    byteOffset += utf8Length(codePoint);
+    if (codePoint > 0xffff) index += 1;
+    if (codePoint === 10) {
       lineStartChars.push(index + 1);
       lineStartBytes.push(byteOffset);
     }

@@ -12,7 +12,7 @@ export { createClient };
 export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
-// Reserve five minutes of the 70-minute job for setup and recording the final outcome.
+// All jobs resuming a rotation share this wall-clock budget.
 export const TOTAL_BUDGET_MINUTES = 65;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
 const POLL_INTERVAL_SECONDS = 60;
@@ -29,7 +29,7 @@ const GITHUB_ACTIONS_LOGIN = 'github-actions[bot]';
 export const REVIEWED_BOT_AUTHORS = ['mintlify[bot]', 'dependabot[bot]'];
 const SHORT_SHA_LENGTH = 7;
 const RETRY_HINT =
-  "To retry, re-run this workflow run from the Actions tab, or comment a reviewer's command (see CONTRIBUTING.md).";
+  "To retry, re-run the original AI review rotation for this commit from the Actions tab, or comment a reviewer's command (see CONTRIBUTING.md).";
 const OUTCOME_REASONS = {
   failed: 'reported a limit or failure',
   timeout: 'posted nothing in time',
@@ -286,6 +286,7 @@ export function parseState(commentBody, reviewers = REVIEWERS) {
     if (!persistedStatuses.has(state?.status) || !validTimestamp(state.startedAt)) return undefined;
     if (typeof state.sha !== 'string' || !/^[0-9a-f]{40}$/.test(state.sha)) return undefined;
     if (state.evidenceSince !== undefined && !validTimestamp(state.evidenceSince)) return undefined;
+    if (state.workflowRequestedAt !== undefined && !validTimestamp(state.workflowRequestedAt)) return undefined;
     const reviewerIds = new Set(reviewers.map((reviewer) => reviewer.id));
     if (state.status === 'reviewed' && !reviewerIds.has(state.reviewedBy)) return undefined;
     if (!Array.isArray(state.attempts) || !state.attempts.every((attempt) => validAttempt(attempt, reviewerIds)))
@@ -305,6 +306,7 @@ export function parseState(commentBody, reviewers = REVIEWERS) {
 export function statusLine(state, reviewers = REVIEWERS) {
   const nameOf = (id) => reviewers.find((reviewer) => reviewer.id === id)?.name ?? id;
   const commit = `commit ${String(state.sha).slice(0, SHORT_SHA_LENGTH)}`;
+  if (state.status === 'inactive') return `No active AI review for ${commit}. Nothing posted.`;
   if (state.status === 'duplicate')
     return `AI review: ${commit} was already handled; this duplicate run posted nothing.`;
   if (state.status === 'superseded') {
@@ -351,7 +353,8 @@ async function trigger(triggerClient, number, reviewer) {
  * limited or silent) or "exhausted" (a reviewer could not be asked). The state comment is keyed by `headSha`: a new
  * commit starts a new rotation, and a run for a commit that is no longer the PR head returns "superseded" without
  * writing anything. A run for a commit already handled returns "duplicate", unless `retry` re-asks a deferred or
- * exhausted one.
+ * exhausted one. A single pass hands pending requests back to the scheduler. A resume-only pass can only
+ * advance the saved rotation for this head.
  * `client` reads and keeps the state comment; `triggerClient` adds labels and posts and deletes request comments (the
  * token that triggers reviewers, see CONTRIBUTING.md). `now` and `sleep` are injectable for tests.
  */
@@ -360,8 +363,11 @@ export async function runRotation({
   triggerClient = client,
   prNumber,
   headSha,
+  initialPull,
   workflowRequestedAt,
   retry = false,
+  singlePass = false,
+  resumeOnly = false,
   reviewers = REVIEWERS,
   now = () => Date.now(),
   sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
@@ -374,10 +380,12 @@ export async function runRotation({
   if (enabled.length === 0) throw new Error('No AI reviewer is enabled in REVIEWERS.');
   const reviewerOf = (attempt) => attempt && reviewers.find((candidate) => candidate.id === attempt.id);
 
-  const requestedAtMs = Date.parse(workflowRequestedAt);
+  let requestedAtMs = Date.parse(workflowRequestedAt);
   // Submitted reviews' definitive comment classifications are shared by all polls in this rotation.
   const newInlineComments = new Map();
   const emptyCommentLookups = new Map();
+  // An inline review can appear before its comments. A later job must not renew the wait for that review.
+  const commentDeadlines = new Map();
   const pollIntervalMs = pollIntervalSeconds * 1000;
   async function verdictFor(reviewer, evidence, sinceMs, waitUntil) {
     const verdict = evaluateReviewer(reviewer, evidence, sinceMs, headSha, requestedAtMs);
@@ -387,14 +395,18 @@ export async function runRotation({
       if (review.state !== 'COMMENTED' || !Number.isSafeInteger(review.id)) continue;
       if (!newInlineComments.has(review.id)) {
         const lookup = emptyCommentLookups.get(review.id);
-        const expiresAt = Math.min(waitUntil, lookup?.expiresAt ?? now() + reviewer.timeoutMinutes * 60_000);
+        const expiresAt = Math.min(
+          waitUntil,
+          commentDeadlines.get(review.id) ?? now() + reviewer.timeoutMinutes * 60_000,
+        );
         if (lookup && now() < Math.min(lookup.retryAt, expiresAt)) {
           waitingForComments = true;
           continue;
         }
         const hasNewComment = await client.hasTopLevelReviewComment(prNumber, review.id);
         if (hasNewComment === undefined && now() < expiresAt) {
-          emptyCommentLookups.set(review.id, { retryAt: now() + pollIntervalMs, expiresAt });
+          commentDeadlines.set(review.id, expiresAt);
+          emptyCommentLookups.set(review.id, { retryAt: now() + pollIntervalMs });
           waitingForComments = true;
           continue;
         }
@@ -407,8 +419,8 @@ export async function runRotation({
   }
 
   // Every write first confirms this run's commit is still the PR head, so a superseded run never posts.
-  async function headPull() {
-    const pull = await client.getPull(prNumber);
+  async function headPull(snapshot) {
+    const pull = snapshot ?? (await client.getPull(prNumber));
     if (pull.head.sha !== headSha) throw new SupersededError();
     return pull;
   }
@@ -445,12 +457,13 @@ export async function runRotation({
   }
 
   async function rotate() {
-    await headPull();
+    const pull = await headPull(initialPull);
     const comments = await client.listIssueComments(prNumber);
     const stateComment = comments.find(
       (comment) => comment.user?.login === GITHUB_ACTIONS_LOGIN && comment.body?.includes(MARKER_PREFIX),
     );
     const stored = stateComment ? parseState(stateComment.body, reviewers) : undefined;
+    if (resumeOnly && stored?.sha !== headSha) return { status: 'inactive', sha: headSha };
     // A rotation for this commit that began longer ago than the budget (a PR flipped back to draft and made ready
     // much later, say) would only be marked deferred on resume; it starts again instead, still counting a review
     // completed since the old start that a stopped run did not record.
@@ -458,9 +471,11 @@ export async function runRotation({
       stored?.sha === headSha &&
       stored.status === 'running' &&
       now() >= Date.parse(stored.startedAt) + totalBudgetMinutes * 60_000;
-    if (stored?.sha === headSha && !staleRunning) {
-      if (stored.status === 'running') return drive(stored, stateComment);
-      if (!retry || stored.status === 'reviewed') return { status: 'duplicate', sha: headSha, handled: stored.status };
+    // Scheduled checks may settle an expired attempt but must never begin a fresh rotation.
+    if (stored?.sha === headSha && (resumeOnly || !staleRunning)) {
+      if (stored.status === 'running') return drive(stored, stateComment, { pull, comments });
+      if (resumeOnly || !retry || stored.status === 'reviewed')
+        return { status: 'duplicate', sha: headSha, handled: stored.status };
     }
     if (!retry) {
       // A newer push during the wait makes headPull throw, so that push's run asks the reviewer instead.
@@ -480,6 +495,7 @@ export async function runRotation({
         startedAt: new Date(now()).toISOString(),
         status: 'running',
         attempts: [],
+        ...(validTimestamp(workflowRequestedAt) ? { workflowRequestedAt } : {}),
         askLast: carriedAskLast(stored),
         ...(staleRunning ? { evidenceSince: stored.evidenceSince ?? stored.startedAt } : {}),
       },
@@ -488,17 +504,28 @@ export async function runRotation({
   }
 
   // The PR keeps one state comment, edited in place for each new head commit.
-  async function drive(initialState, initialComment) {
+  async function drive(initialState, initialComment, snapshot) {
     let state = initialState;
     let comment = initialComment;
+    if (state.workflowRequestedAt) requestedAtMs = Date.parse(state.workflowRequestedAt);
+    for (const [id, expiresAt] of Object.entries(state.commentDeadlines ?? {})) {
+      if (Number.isSafeInteger(Number(id)) && Number.isFinite(expiresAt)) commentDeadlines.set(Number(id), expiresAt);
+    }
+    let savedBody = comment?.body;
     async function save() {
+      if (singlePass && state.status === 'running' && commentDeadlines.size)
+        state.commentDeadlines = Object.fromEntries(commentDeadlines);
       const body = renderState(state, reviewers);
+      if (body === savedBody) return state;
       await headPull();
       if (comment) await client.updateComment(comment.id, body);
       else comment = await client.createComment(prNumber, body);
+      savedBody = body;
+      return state;
     }
     async function finish(status, reviewedBy) {
       state = { ...state, status, ...(reviewedBy ? { reviewedBy } : {}) };
+      delete state.commentDeadlines;
       await save();
       // A reviewed commit needs nothing more, so its status is collapsed; the job summary repeats it. A deferred or
       // exhausted status asks someone to retry, so it stays expanded, even if an earlier commit's status was collapsed.
@@ -518,7 +545,8 @@ export async function runRotation({
 
     const deadline = Date.parse(state.startedAt) + totalBudgetMinutes * 60_000;
     for (;;) {
-      const pull = await headPull();
+      // Immediately resumed jobs already read the head and comments. Every later pass needs fresh evidence.
+      const pull = snapshot?.pull ?? (await headPull());
       const current = state.attempts.find((attempt) => !attempt.outcome);
       const currentReviewer = reviewerOf(current);
       if (!isEligible(pull)) {
@@ -532,13 +560,14 @@ export async function runRotation({
       const evidence = {
         prNumber,
         pullCreatedAtMs: Date.parse(pull.created_at),
-        issueComments: await client.listIssueComments(prNumber),
+        issueComments: snapshot?.comments ?? (await client.listIssueComments(prNumber)),
         // A review of an earlier commit does not cover this one.
         reviews: (await client.listReviews(prNumber)).filter(
           (review) => !review.commit_id || review.commit_id === headSha,
         ),
         checkRuns: await client.listCheckRuns(headSha),
       };
+      snapshot = undefined;
       // Only a review with an explicit head commit can count from before this rotation started.
       const rotationStartMs = Date.parse(state.evidenceSince ?? state.startedAt) - CLOCK_SLACK_MS;
 
@@ -578,6 +607,7 @@ export async function runRotation({
           return finish('reviewed', reviewer.id);
         }
         if ((verdict === 'pending' || verdict === 'pending-comments') && !timedOut && now() < deadline) {
+          if (singlePass) return save();
           await sleep(pollIntervalMs);
           continue;
         }
@@ -592,6 +622,7 @@ export async function runRotation({
         : reviewers;
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
       if (waitingForOtherReview && now() < deadline) {
+        if (singlePass) return save();
         await sleep(pollIntervalMs);
         continue;
       }
@@ -617,6 +648,7 @@ export async function runRotation({
             attempt.triggered = true;
             attempt.triggerCommentId = accepted.id;
             await save();
+            if (singlePass) return state;
             continue;
           }
         } else if ((await headPull()).labels.some((label) => label.name === next.trigger.label)) {
@@ -624,6 +656,7 @@ export async function runRotation({
           log(`Asking ${next.name} failed (${error.message}), but the request label is present.`);
           attempt.triggered = true;
           await save();
+          if (singlePass) return state;
           continue;
         }
         // The request is known not to have gone out, so the next pass asks the next reviewer without waiting.
@@ -637,6 +670,7 @@ export async function runRotation({
       // Kept in the state so whichever run settles the attempt can delete the comment.
       if (triggerCommentId) attempt.triggerCommentId = triggerCommentId;
       await save();
+      if (singlePass) return state;
     }
   }
 
@@ -666,7 +700,10 @@ async function main() {
     triggerClient,
     prNumber,
     headSha,
+    initialPull: pull,
     workflowRequestedAt: process.env.REVIEW_WORKFLOW_REQUESTED_AT,
+    singlePass: true,
+    resumeOnly: process.env.REVIEW_RESUME_ONLY === 'true',
     // A manual re-run of a deferred or failed rotation asks the reviewers again.
     retry: Number(process.env.GITHUB_RUN_ATTEMPT) > 1,
     log: (message) => console.log(String(message).replaceAll(/[\r\n]/g, ' ')),
