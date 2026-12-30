@@ -18,6 +18,7 @@ import { temporarySibling } from '../../lib/shared/system/atomic-write.js';
 import { packageManifest, packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
+import { installEditorServerFixture } from './setup-server-fixture.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 
@@ -33,20 +34,10 @@ test('interactive editor hints guide setup and starting an inactive task', async
   assert.match((await hint(code)) ?? '', /automatic tasks.*Loadwise: watch/);
 });
 
-// Setup prepares the per-user server with npm. This stand-in installs only the CLI entry, or fails.
+// Setup prepares the per-user server with npm.
 function perUserFixture(directory: string, npmSucceeds: boolean) {
   const npmCli = path.join(directory, 'npm-cli.js');
-  fs.writeFileSync(
-    npmCli,
-    npmSucceeds
-      ? `const fs = require('node:fs');
-const path = require('node:path');
-const stage = process.argv[process.argv.indexOf('--prefix') + 1];
-const bin = path.join(stage, 'node_modules', 'loadwise', 'dist', 'bin');
-fs.mkdirSync(bin, { recursive: true });
-fs.writeFileSync(path.join(bin, 'loadwise.js'), '');`
-      : 'process.exitCode = 1;',
-  );
+  fs.writeFileSync(npmCli, npmSucceeds ? installEditorServerFixture : 'process.exitCode = 1;');
   const home = path.join(directory, 'home');
   const data = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : home;
   const servers = path.join(data, 'loadwise', 'editor', 'servers');
