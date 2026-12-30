@@ -84,7 +84,16 @@ func isBlockHookNode(node *ast.Node) bool {
 func accepts(hook rule.Hook, node *ast.Node) bool {
 	switch hook {
 	case HookNode:
-		return true
+		// Union of the node kinds consumed by CheckFrontendNode and CheckPhase5PerfNode.
+		// Descendants of other nodes are still visited, including arguments and callbacks.
+		switch node.Kind {
+		case ast.KindCallExpression, ast.KindImportDeclaration, ast.KindClassDeclaration,
+			ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement,
+			ast.KindFunctionDeclaration, ast.KindMethodDeclaration, ast.KindArrowFunction, ast.KindFunctionExpression,
+			ast.KindForStatement, ast.KindForOfStatement, ast.KindForInStatement, ast.KindWhileStatement, ast.KindDoStatement:
+			return true
+		}
+		return false
 	case HookBlock:
 		return isBlockHookNode(node)
 	}
@@ -107,20 +116,17 @@ func analyzeFile(context *rule.Context) {
 	}
 	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
+	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
 		if checksBlocks && isBlockHookNode(node) {
 			context.RunNode(HookBlock, node)
 		}
 		if hook := nodeHook(node); hook != "" {
 			context.RunNode(hook, node)
 		}
-		if runFullFileRules {
+		if runFullFileRules && accepts(HookNode, node) {
 			context.RunNode(HookNode, node)
 		}
-		tsx.ForEachChild(node, visit)
-	}
-	visit(context.File.AsNode())
+	})
 	context.RunFile(HookFileEnd)
 	if runFullFileRules {
 		context.RunFile(HookFileEndFull)
