@@ -25,3 +25,14 @@ func TestProjectPathAcrossCheckouts(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectPathSkipsExternalVolumeProbes(t *testing.T) {
+	for _, file := range []string{"//./nul/vfs/App.tsx", "//server/share/App.tsx"} {
+		// No backing filesystem: looking for a repository on either volume would panic.
+		files := countingScanFiles{scan: &rule.Scan{CurrentDirectory: "C:/work"}}
+		context := &RuleContext{Document: &template.MarkupDocument{File: file}, FileSystem: files}
+		if actual := projectPath(context); actual != file {
+			t.Errorf("got %q, want %q", actual, file)
+		}
+	}
+}

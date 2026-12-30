@@ -206,6 +206,10 @@ func projectPath(context *RuleContext) string {
 		absolute := system.AbsolutePath(context.FileSystem, file)
 		// Another checkout may share a name prefix with the working directory.
 		if !strings.HasPrefix(absolute, tspath.EnsureTrailingDirectorySeparator(directory)) {
+			// Windows device and UNC paths cannot be mounted as subdirectories of the virtual filesystem.
+			if strings.HasPrefix(absolute, "//") {
+				return file
+			}
 			if root := coreproject.RepositoryRoot(context.FileSystem, tspath.GetDirectoryPath(absolute), nil); root != nil {
 				return strings.TrimPrefix(absolute, *root)
 			}
