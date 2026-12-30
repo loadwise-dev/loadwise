@@ -137,10 +137,14 @@ function validatedConfig(
   };
 }
 
-function parseLocalConfig(parsed: ConfigSource, parent?: LoadedConfig): LoadedConfig {
+function parseLocalConfig(
+  parsed: ConfigSource,
+  parent?: LoadedConfig,
+  onDependency?: (filename: string) => void,
+): LoadedConfig {
   const knownRules = configuredRuleIds();
   const declarativeRules = parsed.packPaths.length
-    ? loadRulePacks(parsed.directory, parsed.packPaths, knownRules)
+    ? loadRulePacks(parsed.directory, parsed.packPaths, knownRules, onDependency)
     : undefined;
   return validatedConfig(parsed, knownRules, declarativeRules, parent);
 }
@@ -196,9 +200,9 @@ function readInheritedEditorConfig(identity: string): string {
 function loadConfigChain(
   filename: string,
   visited: Set<string>,
-  options: { getEditorRoot?: () => string; source?: string; onParent?: (filename: string) => void },
+  options: { getEditorRoot?: () => string; source?: string; onDependency?: (filename: string) => void },
 ): LoadedConfig {
-  const { getEditorRoot, source, onParent } = options;
+  const { getEditorRoot, source, onDependency } = options;
   let identity: string | undefined;
   if (visited.size && getEditorRoot) {
     try {
@@ -216,11 +220,11 @@ function loadConfigChain(
     source ?? (identity ? readInheritedEditorConfig(identity) : readConfigFile(filename)),
   );
   if (parsed.parentPath || visited.size) recordConfig(visited, identity ?? fs.realpathSync.native(filename), filename);
-  if (parsed.parentPath) onParent?.(parsed.parentPath);
+  if (parsed.parentPath) onDependency?.(parsed.parentPath);
   const parent = parsed.parentPath
-    ? loadConfigChain(parsed.parentPath, visited, { getEditorRoot, onParent })
+    ? loadConfigChain(parsed.parentPath, visited, { getEditorRoot, onDependency })
     : undefined;
-  return parseLocalConfig(parsed, parent);
+  return parseLocalConfig(parsed, parent, onDependency);
 }
 
 function loadEditorConfigFile(filename: string, source: string, directory: string): LoadedConfig {
@@ -359,12 +363,12 @@ function loadConfig({
   directory,
   explicit,
   editorDirectory = isEditorScan() ? directory : undefined,
-  onParent,
+  onDependency,
 }: {
   directory: string;
   explicit?: string;
   editorDirectory?: string;
-  onParent?: (filename: string) => void;
+  onDependency?: (filename: string) => void;
 }): LoadedConfig | undefined {
   if (explicit !== undefined && !explicit.trim()) throw new Error('Expected a configuration file path.');
   const filename = explicit === undefined ? projectConfigFile(directory) : path.resolve(explicit);
@@ -372,7 +376,7 @@ function loadConfig({
   let editorRoot: string | undefined;
   const getEditorRoot =
     editorDirectory === undefined ? undefined : () => (editorRoot ??= editorPolicyRoot(editorDirectory));
-  return loadConfigChain(filename, new Set(), { getEditorRoot, onParent });
+  return loadConfigChain(filename, new Set(), { getEditorRoot, onDependency });
 }
 
 function levelOf(setting: RuleSetting | undefined): string | undefined {
