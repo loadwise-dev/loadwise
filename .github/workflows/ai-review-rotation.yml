@@ -2,7 +2,7 @@ name: AI review rotation
 
 # Expose the triggering check identity before any runner starts.
 run-name: >-
-  AI review from ${{ github.event.workflow_run.event }}
+  AI review from ${{ github.event.workflow_run.event || github.event_name }}
   | PR ${{ github.event.workflow_run.pull_requests[0].number || 'none' }}
   | head ${{ github.event.workflow_run.head_sha }}
   | source workflow run ${{ github.event.workflow_run.id }}
@@ -12,6 +12,8 @@ run-name: >-
 # timeout ends as a visible "deferred" outcome without failing the job.
 # The default-branch workflow runs after a PR check is requested. It never consumes PR artifacts or code.
 on:
+  schedule:
+    - cron: '2-59/5 * * * *'
   workflow_run:
     workflows: [check]
     types: [requested]
@@ -23,18 +25,31 @@ jobs:
   # Filter obsolete events before they occupy a slot in the per-PR queue.
   current-head:
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
+      github.event_name == 'schedule' ||
+      (github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].number != null
+      github.event.workflow_run.pull_requests[0].number != null)
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      current: ${{ steps.head.outputs.current }}
+      targets: ${{ steps.head.outputs.targets || steps.pending.outputs.targets }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'schedule'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: pending
+        if: github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/ai-review-pending.mjs
       - id: head
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEW_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
@@ -54,19 +69,23 @@ jobs:
             });
           ')
           if [[ "$live_head" == "$REVIEW_HEAD_SHA" ]]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
+            printf 'targets=[{"number":%s,"sha":"%s"}]\n' "$REVIEW_PR_NUMBER" "$live_head" >> "$GITHUB_OUTPUT"
           else
-            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo 'targets=[]' >> "$GITHUB_OUTPUT"
             echo "AI review: commit ${REVIEW_HEAD_SHA:0:7} is no longer the open PR head; nothing to do." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   rotate:
     needs: current-head
-    if: needs.current-head.outputs.current == 'true'
-    runs-on: ubuntu-latest
-    # Up to three enabled reviewers (plus at most one resumed pending disabled attempt) at 15 minutes each, plus setup,
-    # settle wait, and polling overhead.
-    timeout-minutes: 70
+    if: needs.current-head.outputs.targets != '' && needs.current-head.outputs.targets != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.current-head.outputs.targets) }}
+    runs-on: ubuntu-slim
+    # The comment carries the original deadlines across jobs. No runner waits for a review.
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: write
@@ -74,7 +93,7 @@ jobs:
     # Preflight checks can finish out of order. Never let an older event replace a pending or active review.
     # The rotation checks the live head again after leaving the queue.
     concurrency:
-      group: ai-review-rotation-${{ github.event.workflow_run.pull_requests[0].number }}
+      group: ai-review-rotation-${{ matrix.number }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,9 +104,9 @@ jobs:
       - name: Ask one AI reviewer at a time
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          REVIEW_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
-          # The commit this run reviews; state is keyed by it, and the run stops without posting once it is not the head.
-          REVIEW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REVIEW_PR_NUMBER: ${{ matrix.number }}
+          REVIEW_HEAD_SHA: ${{ matrix.sha }}
+          REVIEW_RESUME_ONLY: ${{ github.event_name == 'schedule' }}
           REVIEW_WORKFLOW_REQUESTED_AT: ${{ github.event.workflow_run.created_at }}
           # Optional. A personal access token or GitHub App token that makes the trigger label or comment come
           # from a real user, for reviewers that ignore github-actions[bot]. Falls back to GITHUB_TOKEN when unset.
