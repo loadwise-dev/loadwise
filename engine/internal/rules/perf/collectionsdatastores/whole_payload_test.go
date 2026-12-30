@@ -52,9 +52,11 @@ app.get("/split", (req, res) => {
 
 func TestBufferConcatRequiresNodeBuffer(t *testing.T) {
 	for source, want := range map[string]bool{
-		"import { Buffer } from 'node:buffer'; Buffer.concat(list)":          true,
-		"import { Other as Buffer } from 'node:buffer'; Buffer.concat(list)": false,
-		"import { Buffer } from 'other'; Buffer.concat(list)":                false,
+		"import { Buffer } from 'node:buffer'; Buffer.concat(list)":                             true,
+		"import { Other as Buffer } from 'node:buffer'; Buffer.concat(list)":                    false,
+		"import { Buffer } from 'other'; Buffer.concat(list)":                                   false,
+		"declare const Buffer: { concat(list: Uint8Array[]): Uint8Array }; Buffer.concat(list)": true,
+		"const Buffer = { concat: merge }; Buffer.concat(list)":                                 false,
 	} {
 		project := testprogram.New(t, map[string]string{"src.ts": source})
 		call := project.File(t, "src.ts").Statements.Nodes[1].Expression()

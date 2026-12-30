@@ -701,6 +701,14 @@ func isBufferConcat(access *ast.Node, typeChecker *checker.Checker) bool {
 	if coresyntaxast.IsUnshadowedGlobal(receiver, "Buffer", typeChecker) {
 		return true
 	}
+	// An inline declare const describes the runtime global without creating a local value.
+	if symbol := typeChecker.GetSymbolAtLocation(receiver); symbol != nil {
+		declaration := symbol.ValueDeclaration
+		if declaration != nil && ast.IsVariableDeclaration(declaration) && declaration.Initializer() == nil &&
+			ast.GetCombinedModifierFlags(declaration)&ast.ModifierFlagsAmbient != 0 {
+			return true
+		}
+	}
 	binding := coresyntaxast.ImportedMember(receiver, typeChecker)
 	return binding != nil && binding.Exported != nil && *binding.Exported == "Buffer" &&
 		(binding.Module == "node:buffer" || binding.Module == "buffer")
