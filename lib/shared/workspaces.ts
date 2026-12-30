@@ -13,7 +13,7 @@ import { realDirectory } from './project-root.js';
 import { fileKey } from './system/file-key.js';
 import { listFiles, readChildDirectory } from './system/project-files.js';
 import { workspaceGitEntries } from './system/git-inventory.js';
-import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
+import { unmatchedWorkspaceMessage, workspaceLookup, workspaceNameLookup } from './workspace-selector-names.js';
 import { scopedWorkspaceDirectories, workspaceBoundary, workspaceBoundaryError } from './workspace-selection.js';
 import { normalizeSlashes, relativePosix } from './system/posix-path.js';
 
@@ -133,17 +133,19 @@ function packageDirectories(
   target?: string,
   resolvePath = containedWorkspacePath(workspaceBoundary(root)),
 ): string[] {
-  const included = new Set<string>();
+  // Glob expansion uses disk spelling, while literal segments keep the manifest's casing.
+  const included = new Map<string, string>();
   for (const pattern of patterns) {
     const exclude = pattern.startsWith('!');
     const glob = exclude ? pattern.slice(1) : pattern;
     for (const directory of expandPattern(root, glob, target, resolvePath)) {
-      if (exclude) included.delete(directory);
-      else included.add(directory);
+      const key = fileKey(directory);
+      if (exclude) included.delete(key);
+      else if (!included.has(key)) included.set(key, directory);
     }
   }
-  included.delete(root);
-  return [...included]
+  included.delete(fileKey(root));
+  return [...included.values()]
     .filter((directory) => workspaceGlobStat(path.join(directory, 'package.json'), resolvePath)?.isFile())
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -253,22 +255,24 @@ function selectWorkspaces<Workspace extends WorkspaceDirectory>(
   const withinBoundary = workspaceBoundary(root);
   const contained = packages.filter(({ directory }) => withinBoundary(directory));
   if (!selectors.length) return contained;
+  const multiple = selectors.length > 1;
+  const byName = workspaceNameLookup(contained, multiple);
+  // Even one selector can resolve against two distinct base directories.
+  const multiplePaths = multiple || caller !== root;
+  const byDeclared = workspaceLookup(contained, ({ directory }) => fileKey(directory), multiplePaths);
+  const byCanonical = workspaceLookup(contained, ({ directory }) => fileKey(realDirectory(directory)), multiplePaths);
   const chosen = new Set<Workspace>();
   for (const selector of selectors) {
-    const resolvedCandidates = [path.resolve(caller, selector), path.resolve(root, selector)];
+    const resolvedCandidates = [...new Set([path.resolve(caller, selector), path.resolve(root, selector)])];
     const candidates = new Set(resolvedCandidates.map(fileKey));
     const realCandidates = new Set(
       resolvedCandidates.filter(withinBoundary).map((entry) => fileKey(realDirectory(entry))),
     );
-    const matched = contained.filter(
-      ({ name, directory }) =>
-        name === selector ||
-        candidates.has(fileKey(directory)) ||
-        realCandidates.has(fileKey(realDirectory(directory))),
-    );
-    if (!matched.length) matched.push(...matchUnscopedName(contained, selector));
-    if (!matched.length) throw new Error(unmatchedWorkspaceMessage(selector, contained));
-    for (const entry of matched) chosen.add(entry);
+    const paths = [...candidates].flatMap(byDeclared).concat([...realCandidates].flatMap(byCanonical));
+    const names = byName(selector, paths.length > 0);
+    if (!paths.length && !names.length) throw new Error(unmatchedWorkspaceMessage(selector, contained));
+    for (const entry of paths) chosen.add(entry);
+    for (const entry of names) chosen.add(entry);
   }
   return packages.filter((entry) => chosen.has(entry));
 }

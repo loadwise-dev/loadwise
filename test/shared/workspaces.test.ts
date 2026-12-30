@@ -94,6 +94,106 @@ test('workspace paths read only the selected package manifest and still reject a
     ['package.json', 'packages/app/package.json'],
   );
   assert.throws(() => discoverWorkspaces(root, ['./packages/broken'], root), /Invalid JSON in .*broken/);
+  assert.throws(() => discoverWorkspaces(root, ['app', './packages/broken'], root), /Invalid JSON in .*broken/);
+});
+
+test('workspace paths retain declarations for each alias and relative base', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*', 'nested/packages/*', 'alias'] },
+    ...packageFiles('packages/app', 'app'),
+    ...packageFiles('nested/packages/app', 'nested-app'),
+  });
+  fs.symlinkSync(
+    path.join(root, 'packages/app'),
+    path.join(root, 'alias'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  const { packages } = discoverWorkspaces(root, ['./packages/app'], path.join(root, 'nested'));
+  assert.deepEqual(
+    packages.map(({ directory }) => path.relative(root, directory).replaceAll('\\', '/')),
+    ['alias', 'nested/packages/app', 'packages/app'],
+  );
+});
+
+function selectorMonorepo(context: TestContext) {
+  return monorepo(context, {
+    'package.json': { workspaces: ['packages/*'] },
+    ...packageFiles('packages/app', 'app'),
+    ...packageFiles('packages/lib', 'lib'),
+    ...packageFiles('packages/other', 'other'),
+  });
+}
+
+test('many selectors preserve duplicate names, unique aliases and discovery order', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*', 'web'] },
+    ...packageFiles('packages/a', '@first/api'),
+    ...packageFiles('packages/b', '@first/lib'),
+    ...packageFiles('packages/c', '@second/lib'),
+    ...packageFiles('packages/d', 'web'),
+    ...packageFiles('packages/e', 'web'),
+    ...packageFiles('packages/f', '@org/web'),
+    ...packageFiles('web', 'legacy'),
+  });
+  const selectors = ['web', '@second/lib', 'api', 'web'];
+  const expected = ['@first/api', '@second/lib', 'web', 'web', 'legacy'];
+  const { packages } = discoverWorkspaces(root);
+  let reads = 0;
+  const tracked = packages.map((workspace) => ({
+    directory: workspace.directory,
+    get name() {
+      reads++;
+      return workspace.name;
+    },
+  }));
+  const selected = selectWorkspaces(tracked, root, selectors, root);
+  assert.ok(reads <= 2 * packages.length, `read ${reads} names for ${packages.length} packages`);
+  assert.deepEqual(
+    selected.map(({ name }) => name),
+    expected,
+  );
+  assert.deepEqual(
+    discoverWorkspaces(root, selectors, root).packages.map(({ name }) => name),
+    expected,
+  );
+  const ambiguous = ['@first/lib', 'lib'];
+  assert.throws(() => selectWorkspaces(packages, root, ambiguous, root), /--workspace lib matches no/);
+  assert.throws(() => discoverWorkspaces(root, ambiguous, root), /--workspace lib matches no/);
+});
+
+test('repeated workspace selectors share candidate lookups only for the current discovery', (context) => {
+  const root = selectorMonorepo(context);
+  const resolve = context.mock.method(fs.realpathSync, 'native');
+  const read = context.mock.method(fs, 'readFileSync');
+  const selectors = ['./packages/lib', 'app', './packages/app', 'lib'];
+  const discovered = discoverWorkspaces(root, selectors, root);
+  assert.deepEqual(
+    discovered.packages.map(({ name }) => name),
+    ['app', 'lib'],
+  );
+  const other = path.join(root, 'packages', 'other');
+  const manifest = path.join(root, 'packages', 'app', 'package.json');
+  assert.equal(resolve.mock.calls.filter(({ arguments: [filename] }) => filename === other).length, 1);
+  assert.equal(read.mock.calls.filter(({ arguments: [filename] }) => filename === manifest).length, 1);
+  fs.writeFileSync(manifest, '{"name":"renamed"}');
+  assert.equal(discoverWorkspaces(root, ['./packages/app'], root).packages[0].name, 'renamed');
+});
+
+test('filtering discovered workspaces resolves unselected directories independently of the selector count', (context) => {
+  const root = selectorMonorepo(context);
+  const { packages } = discoverWorkspaces(root);
+  const resolve = context.mock.method(fs.realpathSync, 'native');
+  const other = path.join(root, 'packages', 'other');
+  const otherProbes = () => resolve.mock.calls.filter(({ arguments: [filename] }) => filename === other).length;
+  selectWorkspaces(packages, root, ['app'], root);
+  const singleSelectorProbes = otherProbes();
+  resolve.mock.resetCalls();
+  const selected = selectWorkspaces(packages, root, ['app', 'lib', './packages/lib'], root);
+  assert.deepEqual(
+    selected.map(({ name }) => name),
+    ['app', 'lib'],
+  );
+  assert.equal(otherProbes(), singleSelectorProbes);
 });
 
 test('workspace names ignore unrelated external paths while explicit paths must stay inside the root', (context) => {
@@ -465,6 +565,17 @@ test('package.json workspaces as { packages } is read', (context) => {
     ...packageFiles('pkgs/a', 'a'),
   });
   assert.deepEqual(names(root), ['a']);
+});
+
+test('overlapping workspace paths use Windows file identity for includes and exclusions', (context) => {
+  if (process.platform !== 'win32') return context.skip('Windows paths');
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*', 'packages/web'] },
+    ...packageFiles('packages/Web', 'web'),
+  });
+  assert.deepEqual(names(root), ['web']);
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ workspaces: ['packages/*', '!packages/web'] }));
+  assert.deepEqual(names(root), []);
 });
 
 test('workspace globs can re-include an excluded member and preserve quoted YAML values', (context) => {
