@@ -49,22 +49,34 @@ func (s *sharedParses) get(options ast.SourceFileParseOptions, text string, scri
 		// maintainability scan and the other programs parse instead of parsing the file again.
 		defaultOptions := options
 		defaultOptions.ExternalModuleIndicatorOptions = ast.ExternalModuleIndicatorOptions{}
-		if file := s.parse(defaultOptions, text, scriptKind); indicatorIgnoresOptions(file) {
+		if file := s.parse(defaultOptions, text, scriptKind); defaultIndicatorApplies(file, options.ExternalModuleIndicatorOptions) {
 			return file
 		}
 	}
 	return s.parse(options, text, scriptKind)
 }
 
-// indicatorIgnoresOptions says a tree parsed with the default module indicator options has the indicator every option
-// gives it. The parser writes the indicator once, before the tree is published, and nothing changes it afterwards.
-func indicatorIgnoresOptions(file *ast.SourceFile) bool {
+// defaultIndicatorApplies follows ast.getExternalModuleIndicator without changing the shared tree.
+func defaultIndicatorApplies(file *ast.SourceFile, options ast.ExternalModuleIndicatorOptions) bool {
 	// A nil tree is a parse that panicked: the caller parses with its own options and meets the panic itself.
-	return file != nil && (file.ExternalModuleIndicator != nil || file.IsDeclarationFile || file.ScriptKind == core.ScriptKindJSON)
+	if file == nil {
+		return false
+	}
+	if file.ExternalModuleIndicator != nil || file.IsDeclarationFile || file.ScriptKind == core.ScriptKindJSON {
+		return true
+	}
+	// React's automatic runtime needs a JSX tag. Use the parsed variant (a .ts file may have
+	// recovered as TSX) and immutable source text while another program may be binding the tree.
+	return options.JSX && !options.Force &&
+		(file.LanguageVariant != core.LanguageVariantJSX || !strings.Contains(file.Text(), "<"))
 }
 
 func (s *sharedParses) parse(options ast.SourceFileParseOptions, text string, scriptKind core.ScriptKind) *ast.SourceFile {
-	loaded, _ := s.entries.LoadOrStore(parseKey{options, scriptKind}, &parseEntry{})
+	key := parseKey{options, scriptKind}
+	loaded, found := s.entries.Load(key)
+	if !found {
+		loaded, _ = s.entries.LoadOrStore(key, &parseEntry{})
+	}
 	entry := loaded.(*parseEntry)
 	entry.once.Do(func() {
 		s.parsed.Add(1)
