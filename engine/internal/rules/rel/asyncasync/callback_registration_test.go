@@ -54,6 +54,24 @@ declare function work(): Promise<void>;
 function worker() { parentPort.on("message", async () => { await work() }) }
 function shadowed(parentPort: any) { parentPort.on("message", async () => { await work() }) }
 `, []string{"shadowed"})
+	checkAsyncReports(t, Check, `
+declare const require: any;
+declare function work(): Promise<void>;
+const { parentPort } = require("node:worker_threads");
+function worker() { parentPort.on("message", async () => { await work() }) }
+function customLoader(require: any) {
+  const { parentPort } = require("node:worker_threads");
+  parentPort.on("message", async () => { await work() })
+}
+function unrelatedMember() {
+  const { other: parentPort } = require("node:worker_threads");
+  parentPort.on("message", async () => { await work() })
+}
+function unrelatedModule() {
+  const { parentPort } = require("custom");
+  parentPort.on("message", async () => { await work() })
+}
+`, []string{"customLoader", "unrelatedMember", "unrelatedModule"})
 }
 
 func TestCallbackPrivateRecoveryBindings(t *testing.T) {
