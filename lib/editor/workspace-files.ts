@@ -188,20 +188,22 @@ interface FolderInputs {
 }
 
 // A creation event can name a directory, or arrive through a link the full probe never follows.
-async function isProbeFile(root: string, filename: string): Promise<boolean> {
-  if (!isPathInside(root, filename)) return false;
+async function probeFileDirectories(root: string, filename: string): Promise<string[] | undefined> {
+  if (!isPathInside(root, filename)) return;
   const segments = path.relative(root, filename).split(path.sep);
   let directory = root;
+  const directories: string[] = [];
   try {
     for (const name of segments.slice(0, -1)) {
-      if (isIgnoredFolder(root, directory, name)) return false;
+      if (isIgnoredFolder(root, directory, name)) return;
       directory = path.join(directory, name);
-      if (!(await fs.lstat(directory)).isDirectory()) return false;
+      if (!(await fs.lstat(directory)).isDirectory()) return;
+      directories.push(directory);
     }
-    return (await fs.lstat(filename)).isFile();
+    if ((await fs.lstat(filename)).isFile()) return directories;
   } catch {
     // The entry may already have disappeared.
-    return false;
+    return;
   }
 }
 
@@ -261,7 +263,7 @@ async function probeWorkspaceFiles(root: string, includeKotlin: boolean, signal:
 export {
   classifyChange,
   ignoredFolders,
-  isProbeFile,
+  probeFileDirectories,
   probeWorkspaceFiles,
   recordInputFile,
   sourceSuffixes,

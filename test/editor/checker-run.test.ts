@@ -77,7 +77,7 @@ test('checkerTimeout defaults to 5 minutes for editor scans and honors explicit 
   assert.equal(checkerTimeout({ LOADWISE_CHECKER_TIMEOUT_MS: 'invalid' }), 0);
 });
 
-test('editor scans serialize and skip spawning when aborted while queued', async (context) => {
+test('editor scans release the slot when cancelled in the queue or during handoff', async (context) => {
   const children: Array<EventEmitter & { stdout: PassThrough; stderr: PassThrough }> = [];
   context.mock.method(childProcess, 'spawn', () => {
     const child = Object.assign(new EventEmitter(), {
@@ -95,40 +95,39 @@ test('editor scans serialize and skip spawning when aborted while queued', async
     syncBuiltinESMExports();
   });
 
-  const firstController = new AbortController();
-  const secondController = new AbortController();
-  const thirdController = new AbortController();
-
-  const first = readFindings(
-    { cli: 'custom.js', defaultCli: 'default.js', root: process.cwd(), signal: firstController.signal, env: {} },
-    ['maint'],
-  );
-  const second = readFindings(
-    { cli: 'custom.js', defaultCli: 'default.js', root: process.cwd(), signal: secondController.signal, env: {} },
-    ['maint'],
-  );
-  const third = readFindings(
-    { cli: 'custom.js', defaultCli: 'default.js', root: process.cwd(), signal: thirdController.signal, env: {} },
-    ['maint'],
-  );
+  const runScan = (signal: AbortSignal) =>
+    readFindings({ cli: 'custom.js', defaultCli: 'default.js', root: process.cwd(), signal, env: {} }, ['maint']);
+  const queued = new AbortController();
+  const handoff = new AbortController();
+  const removeListener = handoff.signal.removeEventListener.bind(handoff.signal);
+  // Cancel after the queue listener detaches but before the waiting scan resumes.
+  context.mock.method(handoff.signal, 'removeEventListener', (...args: Parameters<typeof removeListener>) => {
+    removeListener(...args);
+    queueMicrotask(() => handoff.abort());
+  });
+  const first = runScan(new AbortController().signal);
+  const second = runScan(queued.signal);
+  const cancelled = assert.rejects(runScan(handoff.signal), { name: 'AbortError' });
+  const last = runScan(new AbortController().signal);
 
   // Let the slot microtask settle so only the first scan spawns while active.
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(children.length, 1);
 
   // Aborting the queued second scan prevents it from ever spawning.
-  secondController.abort();
+  queued.abort();
   await assert.rejects(second, { name: 'AbortError' });
   assert.equal(children.length, 1);
 
-  // Completing the first scan allows the third scan to spawn next.
+  // The cancelled handoff must leave the slot available for the last scan.
   children[0].stdout.write('{"findings":[]}');
   children[0].emit('close', 0);
   assert.deepEqual(await first, { findings: [] });
+  await cancelled;
 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(children.length, 2);
   children[1].stdout.write('{"findings":[]}');
   children[1].emit('close', 0);
-  assert.deepEqual(await third, { findings: [] });
+  assert.deepEqual(await last, { findings: [] });
 });

@@ -111,10 +111,11 @@ async function withEditorScanSlot<T>(signal: AbortSignal, run: () => Promise<T>)
       signal.addEventListener('abort', onAbort, { once: true });
       editorScanQueue.push(entry);
     });
-    signal.throwIfAborted();
   }
   editorScanActive = true;
   try {
+    // Cancellation can land after the slot is granted but before the waiter resumes.
+    signal.throwIfAborted();
     return await run();
   } finally {
     const next = editorScanQueue.shift();
@@ -129,7 +130,6 @@ async function runEditorProcess(options: EditorProcess) {
 }
 
 async function spawnEditorProcess({ command, args, cwd, signal, env }: EditorProcess) {
-  signal.throwIfAborted();
   const child = startEditorChecker(command, args, cwd, env);
   const output = new ChildOutput();
   const diagnostics = new ChildOutput();
