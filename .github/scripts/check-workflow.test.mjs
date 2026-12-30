@@ -410,6 +410,13 @@ const capacityTest = '.github/scripts/ci-capacity-retry.test.mjs';
 // `jobs` are check.yml's besides `CI passed`; `engines` the targets built; `windows` and `node22` their shard counts.
 const cases = [
   {
+    title: 'isolated workflow tests run in lint',
+    changed: [capacityTest, '.github/scripts/check-workflow.test.mjs'],
+    jobs: ['scope', 'lint'],
+    engines: [],
+    workflows: ['codeql'],
+  },
+  {
     title: 'CI capacity retry changes run their tests in lint',
     changed: [capacityScript, capacityTest, 'changes/retry.md'],
     jobs: ['scope', 'lint'],
@@ -445,8 +452,8 @@ const cases = [
   {
     title: 'Go tests and replay data only',
     changed: [engineTest, engineReplay, 'changes/replay.md'],
-    jobs: linuxJobs,
-    engines: ['linux-x64'],
+    jobs: ['scope', 'lint'],
+    engines: [],
     workflows: engineWorkflows,
   },
   {

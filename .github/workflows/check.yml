@@ -139,10 +139,10 @@ jobs:
             elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$HAS_FULL_CI_LABEL" != true &&
                     -f .github/scripts/ci-capacity-retry.test.mjs ]] &&
               git diff --quiet --no-renames "$base" HEAD -- . ':(exclude).github/scripts/ci-capacity-retry.mjs' \
-                ':(exclude).github/scripts/ci-capacity-retry.test.mjs' ':(exclude,glob)changes/*.md'; then
+                ':(exclude,glob).github/scripts/*.test.mjs' ':(exclude,glob)changes/*.md'; then
               # The retry helper runs only in Actions. Its tests run in lint via npm run test:workflows.
               tooling_only=true
-              echo "::notice::Only the CI capacity retry helper changed. Running workflow tests, formatting and lint."
+              echo "::notice::Only workflow tests or the CI capacity retry helper changed. Running workflow tests, formatting and lint."
             fi
 
             # The npm package ships compiled runtime code as well as source assets.
@@ -162,8 +162,9 @@ jobs:
             elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$HAS_FULL_CI_LABEL" != true ]] &&
               git diff --quiet --no-renames "$base" HEAD -- . ':(exclude,glob)engine/internal/**/*_test.go' \
                 ':(exclude)engine/internal/engine/testdata/replay/' ':(exclude,glob)changes/*.md'; then
-              # These inputs are exercised by go-engine.yml and never shipped in the benchmark binary.
+              # These inputs are exercised by go-engine.yml and never shipped in the CLI or benchmark binary.
               detection_bench=false
+              if [[ "$package_smoke" == false ]]; then tooling_only=true; fi
             fi
 
             # release.yml builds and signs all 6 VSIXs on tag push, so CI builds VSIXs only when editor/packaging inputs change or full-ci is set.

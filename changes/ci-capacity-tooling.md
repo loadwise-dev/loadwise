@@ -2,4 +2,4 @@
 section: Changed
 ---
 
-Pull requests limited to the CI capacity retry helper, its tests and changelog entries run the workflow tests and lint checks without rebuilding the CLI or scan engine. Mixed changes, full CI requests and merge queue runs retain normal coverage.
+Pull requests limited to workflow tests, the CI capacity retry helper or Go tests and replay fixtures run their respective test suites and lint checks without rebuilding the CLI or scan engine. Mixed changes, full CI requests and merge queue runs retain normal coverage.
