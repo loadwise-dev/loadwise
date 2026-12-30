@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -420,7 +421,9 @@ func awaitFloatingCall(input sitefix.Input) *sitefix.Result {
 	iter, hasIter := enclosingIteration(statement)
 	inLoop := hasIter && iter.callback == nil
 	looksLikeBackground := backgroundWorkNameRe.Test(calleeNameOf(call, skipOuter))
-	requiresReview := inLoop || looksLikeBackground || jsv.Truthy(input.Finding.Get("contextualReason"))
+	// An unhandled rejection proves the need to handle errors, but awaiting the call also changes ordering.
+	requiresReview := inLoop || looksLikeBackground || jsv.Truthy(input.Finding.Get("contextualReason")) ||
+		input.Finding.Get("confidenceReason") == evidence.DiscardedRejection
 	note := "The caller now waits for this call and receives its rejection instead of carrying on before it finishes."
 	if inLoop {
 		note = "Each iteration now waits for this call before the next one starts. Use Promise.all if the calls are independent and may run together."

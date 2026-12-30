@@ -28,6 +28,8 @@ type promiseAllRead struct {
 	statement  *ast.Node
 }
 
+const typeormCountNote = "Check the grouping column before applying this rewrite. A custom transformer may receive In(...) instead of a scalar, and raw group keys must match the input values."
+
 var (
 	repoSuffixRe = jsre.MustCompile(`(?:Repository|Repo|repository|repo)$`, "")
 	typeormModes = map[string]string{
@@ -281,6 +283,7 @@ func typeormLookup(call *ast.Node, sourceFile *ast.SourceFile) *sitefix.Result {
 			},
 		}
 	default:
+		notes = append(notes, typeormCountNote)
 		counts := usableName(sourceFile, base+"Counts")
 		byKey := ""
 		if counts != "" {

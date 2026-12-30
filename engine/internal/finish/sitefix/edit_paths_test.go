@@ -64,3 +64,49 @@ func TestEditOrderingAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestValidFixRejectsInvalidRangesBeforeRendering(t *testing.T) {
+	file := NewFile("a.html", "/a.html", "abc", nil)
+	for _, edits := range [][]Edit{
+		{{Start: 2, End: 1, NewText: "+"}},
+		{{Start: -1, End: 0}},
+		{{Start: 1, End: 4}},
+		{{Start: 1, End: 3}, {Start: 0, End: 2}},
+		{{Start: 1, End: 1, NewText: "+"}, {Start: 0, End: 2}},
+	} {
+		if ValidFix(file, edits) {
+			t.Errorf("accepted invalid edits %+v", edits)
+		}
+	}
+	if !ValidFix(file, []Edit{{Start: 0, End: 2}, {Start: 0, End: 0, NewText: "+"}}) {
+		t.Fatal("rejected an insertion at the start of a replacement")
+	}
+}
+
+func TestHunksNormalizeInsertedLinesToFileEndings(t *testing.T) {
+	for _, ending := range []string{"\n", "\r\n"} {
+		file := NewFile("a.html", "/a.html", "one"+ending+"two", nil)
+		edits := []Edit{{Start: 0, End: 3, NewText: "a\nb\r\nc"}}
+		changes := Hunks(file, HunkEdits(edits), 0)
+		if len(changes) != 1 || changes[0].Before != "one" || changes[0].After != "a"+ending+"b"+ending+"c" {
+			t.Errorf("unexpected %q hunk %+v", ending, changes)
+		}
+	}
+}
+
+func TestHunksPreserveTheByteOrderMarkAcrossFirstLineEdits(t *testing.T) {
+	file := NewFile("a.html", "/a.html", bom+"abc", nil)
+	for _, scenario := range []struct {
+		edit Edit
+		want string
+	}{
+		{Edit{Start: 0, End: len(bom)}, bom + "abc"},
+		{Edit{Start: 0, End: len(bom) + 1, NewText: "x"}, bom + "xbc"},
+		{Edit{Start: 0, End: 0, NewText: "x"}, bom + "xabc"},
+	} {
+		changes := Hunks(file, HunkEdits([]Edit{scenario.edit}), 0)
+		if len(changes) != 1 || changes[0].Before != file.Text || changes[0].After != scenario.want {
+			t.Errorf("edit %+v produced %+v, want %q", scenario.edit, changes, scenario.want)
+		}
+	}
+}

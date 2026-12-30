@@ -9,6 +9,13 @@ import (
 func TestCallbackWrapCannotCatchAnUnawaitedReturn(t *testing.T) {
 	sourcetest.RunSiteCases(t, "async-callback-unhandled-rejection", asyncCallbackFix, []sourcetest.SiteCase{
 		{
+			Name: "CRLF wrapper", File: "timer.ts", Target: "async",
+			Code: "setTimeout(async () => {\r\n  await load();\r\n  await save();\r\n}, 1);\r\n",
+			Want: "setTimeout(async () => {\r\n  try {\r\n    await load();\r\n    await save();\r\n" +
+				"  } catch (error) {\r\n    globalThis.console.error(error);\r\n  }\r\n}, 1);\r\n",
+			RequireReview: true,
+		},
+		{
 			Name: "rejected recovery", File: "timer.ts", Target: "async",
 			Code: `setTimeout(async () => {
   try { await load() } catch (error) { return Promise.reject(error) }

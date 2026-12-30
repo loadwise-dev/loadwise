@@ -114,6 +114,37 @@ func TestNewMethodHelperKeepsTheHeaderAndSkipsOccupiedNames(t *testing.T) {
 	}
 }
 
+func TestExistingHelperRequiresANamedExport(t *testing.T) {
+	for _, example := range []struct {
+		declaration string
+		reuse       bool
+	}{
+		{"export async function", true},
+		{"export /* shared */ async function", true},
+		{"export default async function", false},
+		{"export function", false},
+	} {
+		t.Run(example.declaration, func(t *testing.T) {
+			root := t.TempDir()
+			files := languageProject("", "\n")
+			for _, name := range controllerFiles {
+				files[name] = strings.Replace(files[name], "private detectLanguage(request: Request): string",
+					"private async detectLanguage(request: Request)", 1)
+				files[name] = strings.Replace(files[name], "greet(request: Request): string { return 'hello:' + this.",
+					"async greet(request: Request): Promise<string> { return 'hello:' + await this.", 1)
+			}
+			helper := strings.Replace(exportedHelper("en"), "export function", example.declaration, 1)
+			files["src/language-of.ts"] = strings.Replace(helper, "): string", ")", 1)
+			writeAll(t, root, files)
+			after, created := duplicateFix(t, root, files, controllerFiles, "detectLanguage(request: Request)")
+			reused := strings.Contains(after[controllerFiles[0]], "import { languageOf } from '../language-of';")
+			if reused != example.reuse || (len(created) == 0) != example.reuse {
+				t.Errorf("reused = %v, created = %v, want reuse = %v", reused, created, example.reuse)
+			}
+		})
+	}
+}
+
 func TestExistingHelperIsReadInItsEncodingAndKeptInsideTheProject(t *testing.T) {
 	root := t.TempDir()
 	files := languageProject("", "\n")

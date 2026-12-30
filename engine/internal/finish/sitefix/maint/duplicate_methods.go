@@ -278,13 +278,14 @@ func (r *run) exportedFunctionsIn(file string) []*functionInFile {
 		return nil
 	}
 	content = strings.TrimPrefix(content, "\uFEFF")
-	if !strings.Contains(content, "export function") {
+	if !strings.Contains(content, "export") || !strings.Contains(content, "function") {
 		return nil
 	}
 	source := sitefix.Parse(file, content, core.GetScriptKindFromFileName(file))
 	var functions []*functionInFile
 	for _, statement := range tsx.Statements(source.AsNode()) {
-		if isNamedFunctionDeclaration(statement) && exported(statement) {
+		// Reuse inserts a named import, which cannot reference a default-only export.
+		if isNamedFunctionDeclaration(statement) && exported(statement) && !tsx.HasModifier(statement, ast.KindDefaultKeyword) {
 			functions = append(functions, &functionInFile{fn: statement, source: source, fileName: file})
 		}
 	}
@@ -302,7 +303,6 @@ type exportMatch struct {
 	site       *duplicateSite
 	references []methodReference
 	key        string
-	keyOK      bool
 	typeText   string
 	typed      bool
 }
@@ -316,7 +316,7 @@ func (r *run) matchingExport(file string, method exportMatch) *functionInFile {
 			continue
 		}
 		key, keyOK := maintgraph.CanonicalKey(existing.source, existing.fn, true)
-		if key == method.key && keyOK == method.keyOK && r.sameReferences(method.site, method.references, existing) {
+		if keyOK && key == method.key && r.sameReferences(method.site, method.references, existing) {
 			return existing
 		}
 	}
@@ -330,11 +330,14 @@ func (r *run) findExistingHelper(group []methodCandidate, projectRoot string) *f
 	site, references := group[0].site, group[0].references
 	fn := site.fn
 	methodKey, methodKeyOK := maintgraph.CanonicalKey(site.source, fn, true)
+	if !methodKeyOK {
+		return nil
+	}
 	methodType, methodTyped := "", fn.Type() != nil
 	if methodTyped {
 		methodType = text(fn.Type())
 	}
-	method := exportMatch{site, references, methodKey, methodKeyOK, methodType, methodTyped}
+	method := exportMatch{site, references, methodKey, methodType, methodTyped}
 	paths := r.paths()
 	groupFiles := map[string]bool{}
 	for _, member := range group {

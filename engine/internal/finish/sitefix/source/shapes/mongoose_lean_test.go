@@ -5,10 +5,18 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 )
 
 func TestMongooseLeanFix(t *testing.T) {
 	sourcetest.RunSiteCases(t, "mongoose-missing-lean", Builders()["mongoose-missing-lean"], []sourcetest.SiteCase{
+		{
+			Name:   "repository already returns a plain object",
+			File:   "users.ts",
+			Code:   "return repository.findOne(filter);",
+			Target: "repository.findOne(filter)",
+			Extra:  []jsv.Member{{Key: "confidenceReason", Value: evidence.HydratedProjection}},
+		},
 		{
 			Name:          "simple find",
 			File:          "users.ts",

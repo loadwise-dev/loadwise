@@ -3,6 +3,7 @@ package shapes
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -20,6 +21,10 @@ func mongooseLeanFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	if reason, _ := input.Finding.Get("contextualReason").(string); reason != "" {
+		return nil
+	}
+	// The repository returns a plain object. Only its internal query has a lean method.
+	if input.Finding.Get("confidenceReason") == evidence.HydratedProjection {
 		return nil
 	}
 	source := input.File.Source

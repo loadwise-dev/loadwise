@@ -435,7 +435,11 @@ func appendedSpecifier(content string, namedImports *ast.Node, specifier string)
 	indentation := indentationAt(content, start(last))
 	anchor := last.End()
 	if trailingComma {
-		anchor = strings.IndexByte(content[last.End():], ',') + last.End() + 1
+		kind, comma := nextToken(content, last.End())
+		if comma >= namedImports.End() || kind != ast.KindCommaToken {
+			return sitefix.Edit{}, false
+		}
+		anchor = comma + 1
 	}
 	inserted := newlineOf(content) + indentation + specifier
 	if trailingComma {

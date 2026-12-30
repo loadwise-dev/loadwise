@@ -51,7 +51,9 @@ func RunSiteCases(t *testing.T, ruleID string, builder sitefix.Builder, cases []
 			if res.RequiresReview != tc.RequireReview {
 				t.Errorf("RequiresReview = %v, want %v", res.RequiresReview, tc.RequireReview)
 			}
-			if got := sitefix.ApplyEdits(tc.Code, res.Edits); got != tc.Want {
+			got := sitefix.ApplyEdits(tc.Code, res.Edits)
+			CheckSyntax(t, tc.File, tc.Code, got)
+			if got != tc.Want {
 				t.Errorf("got %q, want %q", got, tc.Want)
 			}
 		})

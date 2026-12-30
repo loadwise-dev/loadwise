@@ -135,18 +135,18 @@ func namePattern(name string) string {
 // The history proves one index when a single CREATE TABLE declares both constraints and no other statement about
 // the table can have added, replaced or removed either of them.
 func onlyInlineConstraint(statements []drizzleStatement, table string, columns []string) bool {
-	mentionsTable := regexp.MustCompile(`(?i)` + namePattern(table))
-	createsTable := regexp.MustCompile(`(?is)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"public"|public)\.)?(?:"` +
-		regexp.QuoteMeta(table) + `"|` + regexp.QuoteMeta(table) + `\b)\s*\((.*)\)`)
-	mentionsColumns := make([]*regexp.Regexp, 0, len(columns))
-	for _, column := range columns {
-		mentionsColumns = append(mentionsColumns, regexp.MustCompile(`(?i)`+namePattern(column)))
-	}
+	var createsTable, mentionsTable *regexp.Regexp
+	var mentionsColumns []*regexp.Regexp
 	loweredTable := strings.ToLower(table)
 	declared := 0
 	for _, statement := range statements {
 		if !strings.Contains(statement.lowered, loweredTable) {
 			continue
+		}
+		if createsTable == nil {
+			escaped := regexp.QuoteMeta(table)
+			createsTable = regexp.MustCompile(`(?is)\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"public"|public)\.)?(?:"` +
+				escaped + `"|` + escaped + `\b)\s*\((.*)\)`)
 		}
 		if body := createsTable.FindStringSubmatch(statement.text); body != nil {
 			if !statement.createsTables || !declaresBothConstraints(body[1], columns) {
@@ -156,6 +156,12 @@ func onlyInlineConstraint(statements []drizzleStatement, table string, columns [
 			continue
 		}
 		own := referencedTable.ReplaceAllString(statement.text, "")
+		if mentionsTable == nil {
+			mentionsTable = regexp.MustCompile(`(?i)` + namePattern(table))
+			for _, column := range columns {
+				mentionsColumns = append(mentionsColumns, regexp.MustCompile(`(?i)`+namePattern(column)))
+			}
+		}
 		if mentionsTable.MatchString(own) && changesKeys(own, mentionsColumns) {
 			return false
 		}

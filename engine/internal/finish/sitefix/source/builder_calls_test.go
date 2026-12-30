@@ -95,6 +95,7 @@ func (c builderCall) run(t *testing.T) *builderResult {
 	if result == nil {
 		return nil
 	}
+	sourcetest.CheckAutomaticFix(t, file, loader, result)
 	edits := result.Edits
 	for _, target := range result.Targets {
 		edits = append(edits, target.Edits...)

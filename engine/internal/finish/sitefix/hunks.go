@@ -49,7 +49,8 @@ func (c Change) Object() *jsv.Object {
 }
 
 // ApplyEdits is fix-hunks applyEdits: the old span is replaced before inserting at its start, and insertions at one
-// position keep their input order.
+// position keep their input order. Call ValidFix before publishing edits. This low-level renderer
+// preserves the reference behavior for overlapping and clamped offsets.
 func ApplyEdits(text string, edits []Edit) string {
 	if len(edits) == 0 {
 		return text
@@ -195,10 +196,10 @@ func Hunks(file *File, edits []HunkEdit, joinDistance int) []Change {
 		}
 		shifted := make([]Edit, len(ordered))
 		for index, edit := range ordered {
-			text := edit.NewText
-			// Builders write "\n"; the rows they insert take the file's line ending.
+			// Only normalize replacement text. Offsets refer to the original bytes.
+			text := Normalize(edit.NewText)
 			if crlf {
-				text = strings.ReplaceAll(Normalize(text), "\n", "\r\n")
+				text = strings.ReplaceAll(text, "\n", "\r\n")
 			}
 			shifted[index] = Edit{Start: max(0, edit.Start-codeStart), End: max(0, edit.End-codeStart), NewText: text}
 		}

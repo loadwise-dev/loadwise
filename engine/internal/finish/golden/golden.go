@@ -249,6 +249,7 @@ func readJSON(file string) (jsv.Value, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
+		defer unzipped.Close()
 		reader = unzipped
 	}
 	text, err := io.ReadAll(reader)

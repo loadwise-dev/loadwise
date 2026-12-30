@@ -4,14 +4,49 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
+
+func TestVueTrackingFixPreservesComponent(t *testing.T) {
+	const name = "List.vue"
+	const before = `<script setup lang="ts">const items: { id: number }[] = []</script>
+<template><span v-for="item of items" v-bind:id="item.id" /></template>`
+	loops := func(text string) []vueLoopEntry {
+		t.Helper()
+		document := coreautofocustemplate.ReadVueTemplate(name, text, nil)
+		if document == nil || len(document.Roots) != 1 || document.Roots[0].TagName != "span" {
+			t.Fatalf("expected a template with one span in %q", text)
+		}
+		return collectVueLoops(document, document.Roots, trackingLineStarts(text), map[*template.MarkupElement][]markupAttr{})
+	}
+	candidates := loops(before)
+	if len(candidates) != 1 {
+		t.Fatalf("expected one unkeyed loop, got %d", len(candidates))
+	}
+	finding := jsv.NewObject()
+	finding.Set("file", name)
+	finding.Set("line", float64(candidates[0].line))
+	finding.Set("column", float64(candidates[0].column))
+	result := vueTrackingFix(sitefix.Input{Finding: finding, File: sitefix.NewFile(name, "/project/"+name, before, nil)})
+	if result == nil || !result.RequiresReview {
+		t.Fatal("expected a review-only tracking edit")
+	}
+	after := sitefix.ApplyEdits(before, result.Edits)
+	sourcetest.CheckSyntax(t, name, before, after)
+	if after != strings.Replace(before, " v-bind:id", ` :key="item.id" v-bind:id`, 1) || len(loops(after)) != 0 {
+		t.Fatalf("expected only a tracking key and no unkeyed loops, got %q", after)
+	}
+}
 
 // The candidates are what the TypeScript angularTrackingCandidate returned.
 func TestAngularTrackingCandidateMatchesTypeScript(t *testing.T) {

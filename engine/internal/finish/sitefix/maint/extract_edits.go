@@ -13,9 +13,7 @@ import (
 const maxSignatureLength = 100
 
 var (
-	typeScriptFile = regexp.MustCompile(`(?i)\.[cm]?tsx?$`)
-	// Without semicolons, a following line that starts with one of these would continue the inserted call.
-	continuingLine     = regexp.MustCompile(`^` + jsSpaceClass + `*[(\[` + "`" + `+\-/]`)
+	typeScriptFile     = regexp.MustCompile(`(?i)\.[cm]?tsx?$`)
 	leadingSpaceOrTabs = regexp.MustCompile(`^[ \t]+`)
 )
 
@@ -177,7 +175,12 @@ func statementEnding(plan *extractionPlan) (string, bool) {
 	if usesSemicolons(plan.fn) {
 		return ";", true
 	}
-	if continuingLine.MatchString(plan.file.Source.Text()[plan.statement.End():]) {
+	// A leading TypeScript assertion such as <T>(value) can become a generic call.
+	kind, _ := nextToken(plan.file.Source.Text(), plan.statement.End())
+	switch kind {
+	case ast.KindOpenParenToken, ast.KindOpenBracketToken, ast.KindTemplateHead, ast.KindNoSubstitutionTemplateLiteral,
+		ast.KindPlusToken, ast.KindMinusToken, ast.KindPlusPlusToken, ast.KindMinusMinusToken,
+		ast.KindSlashToken, ast.KindSlashEqualsToken, ast.KindLessThanToken:
 		return "", false
 	}
 	return "", true

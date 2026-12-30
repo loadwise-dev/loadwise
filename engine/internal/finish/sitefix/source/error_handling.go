@@ -66,7 +66,7 @@ func wrapBodyEdit(file *sitefix.File, fn *ast.Node, catchStatement string, tryLo
 		}
 	}
 	start := lineStart(text, nodeStart(source, first))
-	rawLines := strings.Split(text[start:last.End()], "\n")
+	rawLines := strings.Split(strings.ReplaceAll(text[start:last.End()], "\r\n", "\n"), "\n")
 	indented := make([]string, len(rawLines))
 	for i, line := range rawLines {
 		if jskit.Trim(line) != "" {
@@ -89,7 +89,7 @@ func wrapBodyEdit(file *sitefix.File, fn *ast.Node, catchStatement string, tryLo
 	return &sitefix.Edit{
 		Start:   start,
 		End:     last.End(),
-		NewText: strings.Join(wrapped, "\n"),
+		NewText: strings.Join(wrapped, eolOf(text)),
 	}
 }
 
