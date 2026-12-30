@@ -217,13 +217,31 @@ func TestVerdictStoreLaterVerifiedLiftsFalsePositive(t *testing.T) {
 	}
 }
 
+func TestVerdictStoreRequiresEvidenceAfterReplacingEarlierVerdict(t *testing.T) {
+	project := t.TempDir()
+	store := makeHistoryStore(t, t.TempDir(), project, "")
+	original := reviewOutcome{
+		ID: "finding", Checker: "perf", RuleID: "array-repeated-find", RootFile: "a.ts",
+		LineHash: hashVerdictLine("rows.find(match)"), Status: "false-positive", Evidence: "One lookup outside the loop",
+	}
+	writeReviewFile(t, store, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{original})
+	for _, evidence := range []string{"", "  ", "...", "Reviewed!", "n/a"} {
+		replacement := original
+		replacement.Status, replacement.Evidence = "intentional", evidence
+		writeReviewFile(t, store, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{replacement})
+		if stores := loadVerdictStores([]historyStorage{{root: project, directory: store}}); len(stores) != 0 {
+			t.Errorf("a verdict with evidence %q should leave the finding visible", evidence)
+		}
+	}
+}
+
 func TestVerdictStoreReplacesSameIDAfterFunctionRename(t *testing.T) {
 	project := t.TempDir()
 	store := makeHistoryStore(t, t.TempDir(), project, "")
 	original, renamed, sibling := "load", "reload", "other"
 	reviewed := reviewOutcome{
 		ID: "e6cba8a94d09", Checker: "perf", RuleID: "array-repeated-find", RootFile: "a.ts",
-		LineHash: hashVerdictLine("return rows.find(match);"), ContextHash: &original, Status: "false-positive",
+		LineHash: hashVerdictLine("return rows.find(match);"), ContextHash: &original, Status: "false-positive", Evidence: "One lookup per request",
 	}
 	other := reviewed
 	other.ID, other.ContextHash = "cbbf5253faf2", &sibling

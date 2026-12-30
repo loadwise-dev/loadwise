@@ -7,7 +7,7 @@ import { isRecord } from '../system/is-record.js';
 import { relativePosix } from '../system/posix-path.js';
 import type { ReviewOutcome } from '../types/review-history.js';
 import { saveReviewOutcomes } from '../fix/fix-history.js';
-import { primeVerdictContexts } from './remembered-verdicts.js';
+import { hasEvidence, primeVerdictContexts } from './remembered-verdicts.js';
 import { isReviewEvent } from './pending-review.js';
 
 type JsonRecord = Record<string, unknown>;
@@ -80,8 +80,6 @@ const checkerNames = new Map(
     [jsonKey, name],
   ]),
 );
-const emptyEvidence =
-  /^(?:n\/?a|none|tbd|todo|ok|done|passed|reviewed|fixed|verified|intentional|false[- ]positive|deferred)[.!]?$/i;
 
 function checkerNamed(value: unknown): string | undefined {
   return typeof value === 'string' ? checkerNames.get(value) : undefined;
@@ -122,8 +120,10 @@ function identity(finding: unknown, defaultChecker?: string): FindingIdentity | 
   return { checker, id };
 }
 
-function reviewLocation(finding: JsonRecord): Omit<ExpectedFinding, keyof FindingIdentity> {
-  const location: Omit<ExpectedFinding, keyof FindingIdentity> = {};
+type FindingLocation = Omit<ExpectedFinding, keyof FindingIdentity>;
+
+function reviewLocation(finding: JsonRecord): FindingLocation {
+  const location: FindingLocation = {};
   const { ruleId, file, line, column, lineHash, contextHash } = finding;
   if (typeof ruleId === 'string') location.ruleId = ruleId;
   if (typeof lineHash === 'string') location.lineHash = lineHash;
@@ -134,37 +134,50 @@ function reviewLocation(finding: JsonRecord): Omit<ExpectedFinding, keyof Findin
   return location;
 }
 
+function locationsConflict(previous: FindingLocation, current: FindingLocation): boolean {
+  for (const field of ['ruleId', 'file', 'line', 'column'] as const) {
+    if (previous[field] !== undefined && current[field] !== undefined && previous[field] !== current[field])
+      return true;
+  }
+  return false;
+}
+
 function recordFindings(
   rows: unknown,
   source: string,
   state: VerifyState,
-  checker?: string,
-  fileBase?: string,
+  scan: { checker?: string; fileBase?: string; locations: Map<string, FindingLocation> } = { locations: new Map() },
 ): unknown[] {
   const checked = requireArray(rows, source);
   for (const row of checked) {
-    const item = identity(row, checker);
+    const item = identity(row, scan.checker);
     if (!item || !isRecord(row)) throw new Error(source + ' contains a finding without a valid checker and id.');
     const key = JSON.stringify(item);
     const location = reviewLocation(row);
-    if (fileBase && location.file && !path.isAbsolute(location.file))
-      location.file = relativePosix(process.cwd(), path.resolve(fileBase, location.file));
+    if (scan.fileBase && location.file && !path.isAbsolute(location.file))
+      location.file = relativePosix(process.cwd(), path.resolve(scan.fileBase, location.file));
+    const previous = scan.locations.get(key);
+    if (previous && locationsConflict(previous, location))
+      throw new Error(`${source} contains conflicting locations for ${item.checker} finding ${item.id}.`);
+    scan.locations.set(key, previous ? { ...previous, ...location } : location);
     state.expected.set(key, { ...state.expected.get(key), ...item, ...location });
   }
   return checked;
 }
 
-function recordFixRun(run: unknown, source: string, state: VerifyState): void {
+function recordFixRun(run: unknown, source: string, state: VerifyState, checker?: string): void {
   const fields: JsonRecord = isRecord(run) ? run : {};
+  const scan = { locations: new Map<string, FindingLocation>() };
+  if (hasSkippedFiles(fields, source)) state.unavailable.push({ source, checker: checker ?? 'unknown' });
   for (const field of ['applied', 'manual', 'pendingReview'])
-    recordFindings(fields[field], source + '.' + field, state);
+    recordFindings(fields[field], source + '.' + field, state, scan);
   // Recovery receipts list intended edits separately until the whole write has completed.
-  if ('planned' in fields) recordFindings(fields.planned, source + '.planned', state);
+  if ('planned' in fields) recordFindings(fields.planned, source + '.planned', state, scan);
   // History receipts predate notApplied and never store it.
-  if ('notApplied' in fields) recordFindings(fields.notApplied, source + '.notApplied', state);
-  if ('alreadyApplied' in fields) recordFindings(fields.alreadyApplied, source + '.alreadyApplied', state);
+  if ('notApplied' in fields) recordFindings(fields.notApplied, source + '.notApplied', state, scan);
+  if ('alreadyApplied' in fields) recordFindings(fields.alreadyApplied, source + '.alreadyApplied', state, scan);
   if ('failed' in fields) {
-    for (const finding of recordFindings(fields.failed, source + '.failed', state)) {
+    for (const finding of recordFindings(fields.failed, source + '.failed', state, scan)) {
       state.failedApplications.push({
         ...identity(finding),
         source,
@@ -237,7 +250,7 @@ function recordStandaloneScan(report: JsonRecord, source: string, state: VerifyS
     const checkers = checker ? [checker] : new Set(findings.map((finding) => checkerNamed(declaredChecker(finding))));
     for (const name of checkers) if (name) state.unavailable.push({ source, checker: name });
   }
-  recordFindings(findings, source + '.findings', state, checker);
+  recordFindings(findings, source + '.findings', state, { checker, locations: new Map() });
 }
 
 // `agent triage --json` names its checkers, so an empty finding list is still a complete review of them, and the
@@ -261,7 +274,7 @@ function recordTriage(report: JsonRecord, source: string, state: VerifyState, se
     throw new Error(source + ' covers checkers other than --checker ' + selectedChecker + '.');
   const unavailable = unattributedTriageSkips(report, source, incomplete) ? checkers : incomplete;
   for (const checker of unavailable) state.unavailable.push({ source, checker });
-  const findings = recordFindings(report.findings, source + '.findings', state);
+  const findings = recordFindings(report.findings, source + '.findings', state, { locations: new Map() });
   if (findings.some((finding) => !checkers.includes(checkerNamed(declaredChecker(finding)) ?? '')))
     throw new Error(source + ' contains a finding outside its checkers.');
 }
@@ -312,6 +325,7 @@ function combinedCoverage(report: JsonRecord, source: string): JsonRecord {
 
 function recordCombinedScan(report: JsonRecord, source: string, state: VerifyState, checkCwd?: string): void {
   const coverage = combinedCoverage(report, source);
+  const locations = new Map<string, FindingLocation>();
   for (const [name, result] of Object.entries(report)) {
     if (name === '_coverage') continue;
     // Unused-dismissal comments are reported alongside the checkers; they are cleanup, not findings to review.
@@ -335,13 +349,11 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
       state.unavailable.push({ source, checker });
     // Maintainability already reports paths relative to the checked directory. Other checkers use the caller's cwd.
     if (result !== null)
-      recordFindings(
-        isRecord(result) ? result.findings : undefined,
-        source + '.' + name + '.findings',
-        state,
+      recordFindings(isRecord(result) ? result.findings : undefined, source + '.' + name + '.findings', state, {
         checker,
-        checker === 'maint' ? undefined : checkCwd,
-      );
+        fileBase: checker === 'maint' ? undefined : checkCwd,
+        locations,
+      });
   }
 }
 
@@ -366,11 +378,39 @@ function readReport(document: unknown, source: string, saving = false) {
     if (saving && command === 'check') checkCwd = document.cwd;
     report = document.report;
   }
-  return { command, checkCwd, report };
+  const exitCode = command && document.exitCode;
+  if (exitCode !== undefined && (typeof exitCode !== 'number' || !Number.isSafeInteger(exitCode) || exitCode < 0))
+    throw new Error(source + ' has an invalid saved review event exit code.');
+  return { command, checkCwd, report, failed: exitCode !== undefined && exitCode >= 2 };
 }
 
 function recordReport(document: unknown, source: string, state: VerifyState, selectedChecker?: string): void {
-  const { command, checkCwd, report } = readReport(document, source, state.saving);
+  const parsed = readReport(document, source, state.saving);
+  const unavailableBefore = state.unavailable.length;
+  const failuresBefore = state.failedApplications.length;
+  recordContents(parsed, source, state, selectedChecker);
+  // A fix can exit 2 for an individual failed edit. Its ID already requires a review outcome.
+  if (parsed.command === 'fix' && state.failedApplications.length > failuresBefore) return;
+  // Older events may carry only an overall failure. Keep precise per-checker coverage when available.
+  if (!parsed.failed || state.unavailable.length !== unavailableBefore) return;
+  const { report } = parsed;
+  const checkers = new Set(Object.keys(report).map(checkerNamed));
+  if (Array.isArray(report.checkers)) for (const name of report.checkers) checkers.add(checkerNamed(name));
+  if (Array.isArray(report.findings)) {
+    checkers.add(checkerNamed(report.checker));
+    for (const finding of report.findings) checkers.add(checkerNamed(declaredChecker(finding)));
+  }
+  checkers.delete(undefined);
+  if (!checkers.size) checkers.add(selectedChecker ?? 'unknown');
+  for (const checker of checkers) if (checker) state.unavailable.push({ source, checker });
+}
+
+function recordContents(
+  { command, checkCwd, report }: ReturnType<typeof readReport>,
+  source: string,
+  state: VerifyState,
+  selectedChecker?: string,
+): void {
   const isHistory = 'runs' in report || 'enabled' in report;
   const isFix = 'applied' in report || 'manual' in report || 'pendingReview' in report || 'notApplied' in report;
   const isScan = Object.keys(report).some((name) => checkerNames.has(name));
@@ -395,14 +435,10 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
   }
   if (isFix) {
     if (!command && isDirectFix(report)) recordDirectFix(report, source, state, selectedChecker);
-    else recordFixRun(report, source, state);
+    else recordFixRun(report, source, state, selectedChecker);
     return;
   }
   recordCombinedScan(report, source, state, checkCwd);
-}
-
-function hasEvidence(value: unknown): boolean {
-  return typeof value === 'string' && /[\p{L}\p{N}]/u.test(value) && !emptyEvidence.test(value.trim());
 }
 
 function reviewCoverage(state: VerifyState, outcomes: readonly unknown[]): CoverageResult {

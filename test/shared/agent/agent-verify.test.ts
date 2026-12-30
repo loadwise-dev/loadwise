@@ -190,6 +190,63 @@ test('saved review reports keep incomplete coverage and failed application detai
   assert.deepEqual(JSON.parse(fix.stdout).failedApplications, [{ ...lookup, source, reason: 'file changed' }]);
 });
 
+test('a failed saved scan cannot verify or save just because checker coverage was omitted', (context) => {
+  const project = fixture(context);
+  const source = 'scan.json';
+  const report = { performance: { findings: [lookup] }, reliability: { findings: [] } };
+  const event = { version: 1, command: 'check', directory: project.directory, report };
+  project.write('outcomes.json', { outcomes: [decisions[0]] });
+  project.write(source, { ...event, exitCode: 1 });
+  assert.equal(project.run(source).status, 0);
+  project.write(source, { ...event, exitCode: 2 });
+  const failed = project.run('--save', source);
+  assert.equal(failed.status, 1, failed.stderr);
+  const result = JSON.parse(failed.stdout);
+  assert.equal(result.saved, undefined);
+  assert.deepEqual(result.unavailable, [
+    { source, checker: 'perf' },
+    { source, checker: 'rel' },
+  ]);
+  project.write(source, { ...event, exitCode: 2, report: { ...report, reliability: null } });
+  assert.deepEqual(JSON.parse(project.run(source).stdout).unavailable, [{ source, checker: 'rel' }]);
+  project.write(source, { ...event, exitCode: 2, report: report.performance });
+  assert.equal(project.run('--checker', 'perf', source).status, 1);
+});
+
+test('bulk fix reports retain skipped coverage even when no edits are listed', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [] });
+  const report = { applied: [], manual: [], pendingReview: [] };
+  project.write('fix.json', { ...report, skippedFiles: 0 });
+  assert.equal(project.run('fix.json').status, 0);
+  project.write('fix.json', { ...report, skippedFiles: 2 });
+  assert.equal(project.run('fix.json').status, 1);
+  const scoped = project.run('--checker', 'perf', 'fix.json');
+  assert.deepEqual(JSON.parse(scoped.stdout).unavailable, [{ source: 'fix.json', checker: 'perf' }]);
+});
+
+test('a checker ID cannot represent conflicting locations within one scan but can move between scans', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [decisions[0]] });
+  const first = { ...lookup, file: 'first.ts', line: 3 };
+  const moved = { ...first, line: 10 };
+  project.write('before.json', { performance: { findings: [first] } });
+  project.write('after.json', { performance: { findings: [moved] } });
+  assert.equal(project.run('before.json', 'after.json').status, 0);
+  for (const report of [
+    { performance: { findings: [first, moved] } },
+    { applied: [], manual: [first, { ...first, file: 'other.ts' }], pendingReview: [] },
+    { applied: [first], manual: [], pendingReview: [moved] },
+    { findings: [first, { ...first, file: 'other.ts' }] },
+    { checkers: ['perf'], incompleteCheckers: [], findings: [first, moved] },
+  ]) {
+    project.write('conflict.json', report);
+    const conflict = project.run('conflict.json');
+    assert.equal(conflict.status, 2);
+    assert.match(conflict.stderr, /conflicting locations/);
+  }
+});
+
 test('malformed and unsupported saved review envelopes fail validation', (context) => {
   const project = fixture(context);
   project.write('outcomes.json', { outcomes: [] });

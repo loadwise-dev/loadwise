@@ -52,6 +52,7 @@ test('the overflow message names the checker, the limit and the remedy', () => {
   const message = overflowMessage(['maint', '.']);
   assert.match(message, /maintainability checker/);
   assert.ok(message.includes(String(defaultMaxOutputBytes)));
+  assert.match(message, /No complete report was returned.*verify every part/);
   assert.match(message, /--workspace, --only or --min-impact/);
 });
 

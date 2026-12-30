@@ -308,7 +308,12 @@ async function runLoadwise(binary, args, cwd, { deadline, wavesRemaining, hasPen
     else if (code !== 0 && code !== 1) diagnostic('returned incomplete coverage', checker);
     else if (code === 0 && provesCleanFile(checker, report)) diagnostic('completed clean scan', checker);
   }
-  return { report, canReuseWorker, outputLimitExceeded: size > MAX_OUTPUT_BYTES };
+  return {
+    report,
+    canReuseWorker,
+    outputLimitExceeded: size > MAX_OUTPUT_BYTES,
+    partial: !!report && code !== 0 && code !== 1,
+  };
 }
 
 function findingsFor(report, projectRoot, relativeFile, checkerCommand) {
@@ -350,6 +355,7 @@ function formatFeedback(projectRoot, relativeFile, findings) {
 async function checkFindings(local, relativeFile, deadline, checks) {
   const reports = [];
   const oversizedChecks = [];
+  const partialChecks = [];
   const pending = checks.entries();
   const workers = Math.min(CONCURRENT_CHECKERS, checks.length);
   let started = 0;
@@ -362,7 +368,7 @@ async function checkFindings(local, relativeFile, deadline, checks) {
         // Count checks still running on other workers too, so a check starting beside them gets only its wave's share.
         const wavesRemaining = Math.ceil((checks.length - finished) / workers);
         started++;
-        const { report, canReuseWorker, outputLimitExceeded } = await runLoadwise(
+        const { report, canReuseWorker, outputLimitExceeded, partial } = await runLoadwise(
           local.binary,
           [...args, '--json'],
           local.projectRoot,
@@ -374,13 +380,18 @@ async function checkFindings(local, relativeFile, deadline, checks) {
         finished++;
         reports[index] = findingsFor(report, local.projectRoot, relativeFile, fixCommand);
         if (outputLimitExceeded) oversizedChecks[index] = args[0];
+        if (partial) partialChecks[index] = args[0];
         // An unconfirmed polyglot stop can leave its native scanner active.
         if (!canReuseWorker && args[1] === 'polyglot') break;
       }
     }),
   );
-  if (interrupted) return { findings: [], oversizedChecks: [] };
-  return { findings: reports.flat(), oversizedChecks: [...new Set(oversizedChecks.filter(Boolean))] };
+  if (interrupted) return { findings: [], oversizedChecks: [], partialChecks: [] };
+  return {
+    findings: reports.flat(),
+    oversizedChecks: [...new Set(oversizedChecks.filter(Boolean))],
+    partialChecks: [...new Set(partialChecks.filter(Boolean))],
+  };
 }
 
 function hasInlineTemplate(filename) {
@@ -523,7 +534,7 @@ function saveFullFeedback(sections, characterLimit, findingCount, incomplete, cw
     report = path.join(directory, `feedback-${randomUUID()}.txt`);
     const locator =
       `Loadwise hook report: ${diagnosticData(report)}\nRead the entire report before reviewing the findings. It includes ${findingCount} finding(s) returned by the checks.` +
-      (incomplete ? ' Feedback is incomplete because a checker report exceeded the raw output limit.' : '');
+      (incomplete ? ' Feedback is incomplete. Read the coverage notes and rerun the affected checks.' : '');
     if (!fitsContext([locator], characterLimit)) throw new Error('Report locator exceeds the hook context budget');
     const descriptor = fs.openSync(report, 'wx', 0o600);
     createdReport = true;
@@ -792,6 +803,11 @@ async function main() {
       if (!isCheckedFile(filePath)) continue;
       const result = await checkEditedFile(filePath, input?.cwd, deadline);
       if (!result) continue;
+      if (result.partialChecks.length) {
+        coverage.push(
+          `Loadwise feedback is incomplete for ${diagnosticData(result.relativeFile)}: ${result.partialChecks.join(', ')} returned partial coverage. Review available findings and rerun the affected checks to inspect skipped inputs.`,
+        );
+      }
       if (result.oversizedChecks.length) {
         const maxMiB = MAX_OUTPUT_BYTES / (1024 * 1024);
         coverage.push(

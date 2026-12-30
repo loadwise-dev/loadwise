@@ -105,7 +105,8 @@ export function trackCheckerChild(child: ChildProcess, detached: boolean): void 
 export function overflowMessage(args: readonly string[], limitBytes = defaultMaxOutputBytes): string {
   return (
     `The ${checkerLabel(args)} printed more than ${limitBytes} bytes (${limitBytes / (1024 * 1024)} MB), the most loadwise keeps. ` +
-    'Narrow the scan with --workspace, --only or --min-impact and run again.\n'
+    'No complete report was returned. For full coverage, split the original scope by workspace or checker and verify every part. ' +
+    'Narrowing with --workspace, --only or --min-impact alone only covers the selected subset.\n'
   );
 }
 

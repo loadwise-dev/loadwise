@@ -384,6 +384,8 @@ function currentAnchor(reviewed: ReviewOutcome, anchor: VerdictAnchor | undefine
   const lineChanged = reviewed.lineHash !== undefined && reviewed.lineHash !== anchor.lineHash;
   const contextChanged = reviewed.contextHash !== undefined && reviewed.contextHash !== anchor.contextHash;
   if (!lineChanged && !contextChanged) return anchor;
+  // A successful edit normally changes the reviewed line. Only suppression decisions need a fresh anchor.
+  if (!isRemembered(reviewed)) return;
   console.error(
     terminalSafe(
       `Not remembering ${reviewed.checker}/${reviewed.id}: ${reviewed.file}:${reviewed.line} changed since the report was produced. Rescan and review it again.`,

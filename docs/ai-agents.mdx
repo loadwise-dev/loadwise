@@ -108,6 +108,8 @@ For an agent that uses Model Context Protocol (MCP), `npx loadwise agent init` r
 
 For a paged report, pass the report ID and `nextOffset` to `loadwise_read_report` until `nextOffset` is null. Concatenate the `text` fields to reconstruct the JSON. You can retry any page of the latest scan, including its last page, until another scan returns a report in that session. An MCP client can cancel a running or queued scan with `notifications/cancelled` and the original request ID.
 
+If a new scan would replace unread pages, Loadwise returns the report ID and the next unread offset. Resume from that offset. Reading the last page alone does not count as reading the intervening pages. To deliberately abandon the current report, pass its exact ID as `discardReportId` to `loadwise_check`. Report that gap in your review.
+
 Large `loadwise_check` results include a separate summary of reported findings by checker, impact and the ten most frequent rules. Set `limit` to an integer from 1 to 25 to change the number of rules in the summary. All matching findings remain in the pages. Set `minImpact` to `low`, `medium`, `high` or `critical` to include only findings at or above that impact.
 
 For a terminal report larger than the 16 MiB saved-review limit, redirect `npx loadwise check --json` to a file outside the project and have the agent read that file in chunks. Check stderr for incomplete coverage.

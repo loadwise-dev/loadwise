@@ -172,6 +172,18 @@ function isRemembered(outcome: ReviewOutcome): boolean {
   return rememberedStatuses.has(outcome.status);
 }
 
+const emptyEvidence =
+  /^(?:n\/?a|none|tbd|todo|ok|done|passed|reviewed|fixed|verified|intentional|false[- ]positive|deferred)[.!]?$/i;
+
+function hasEvidence(value: unknown): boolean {
+  return typeof value === 'string' && /[\p{L}\p{N}]/u.test(value) && !emptyEvidence.test(value.trim());
+}
+
+// Filter only after indexing so a damaged replacement cannot revive an older verdict.
+function canHideFinding(outcome: ReviewOutcome): boolean {
+  return isRemembered(outcome) && hasEvidence(outcome.evidence);
+}
+
 function readHistories(fileBase: string): HistoryStorage[] {
   try {
     return readableHistory(fileBase);
@@ -259,10 +271,10 @@ function verdictsIn(outcomes: Iterable<RecordedOutcome>): Set<ReviewOutcome> {
   // statement can still recover a superseded verdict through its old line hash.
   const active = new Set<ReviewOutcome>();
   for (const group of byLine.values())
-    for (const outcome of group) if (!outcome.contextHash && isRemembered(outcome)) active.add(outcome);
+    for (const outcome of group) if (!outcome.contextHash && canHideFinding(outcome)) active.add(outcome);
   for (const group of byContext.values()) {
     for (const outcome of group) {
-      if (!isRemembered(outcome)) continue;
+      if (!canHideFinding(outcome)) continue;
       // Renaming a declaration changes its context, but a unique unchanged line keeps its finding id.
       const newer = latestReceipt.size ? latestReceipt.get(lineIdentity(outcome)) : undefined;
       if (newer !== undefined && newer !== outcome.receipt) continue;
@@ -553,6 +565,7 @@ function verdictStats(project: string): RuleVerdictStats[] {
 
 export {
   createVerdictSourceReader,
+  hasEvidence,
   hashLine,
   isRemembered,
   listVerdicts,
