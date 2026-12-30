@@ -192,6 +192,7 @@ test('linear-time suites run after the others with GC exposed, unless an option 
     ['--experimental-test-isolation', 'none'],
     ['--experimental-test-coverage'],
     ['--test-shard=1/1'],
+    ['--test_shard', '1/1'],
   ]) {
     const output = runWithoutReporter(...options);
     assert.match(output, /gc undefined$/m, options.join(' '));
@@ -400,6 +401,31 @@ test('an incremental build ignores orphaned tests and reports missing output for
   assert.ifError(missing.error);
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /Missing compiled test .*new\.test\.js/);
+});
+
+test('a compiled-only checkout needs a test inventory before sharding', (context) => {
+  const { directory, fixtures, runTests } = runnerFixture(context);
+  for (const { file } of fixtures) fs.unlinkSync(path.join(directory, file));
+  for (const options of [[], ['--ci-shard=1/2']]) {
+    const run = runTests(...options);
+    assert.ifError(run.error);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /No compiled tests found\. Run npm run build\./);
+  }
+});
+
+test('CI sharding cannot be combined with Node sharding in either argument order', (context) => {
+  const { fixtures, runTests } = runnerFixture(context);
+  for (const options of [
+    ['--ci-shard=1/1', '--test-shard=1/1'],
+    ['--ci-shard=1/1', '--test_shard=1/1'],
+    ['--test-shard', '1/1', '--ci-shard=1/1'],
+  ]) {
+    const run = runTests(...options, fixtures[0].file);
+    assert.ifError(run.error);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /--ci-shard cannot be combined with --test-shard/);
+  }
 });
 
 test('CI shards run every suite exactly once from a compiled-only checkout', (context) => {
