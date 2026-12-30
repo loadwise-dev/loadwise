@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { killWindowsTree } from '../../lib/shared/check-watch-process.js';
+import { childEnvironment } from '../../lib/shared/system/child-environment.js';
 import { defaultMaxOutputBytes } from '../../lib/shared/reporting/child-output.js';
 import {
   abnormalExitMessage,
@@ -39,7 +40,11 @@ test('Windows tree cleanup returns immediately and reports a failed command with
     assert.equal(started.mock.callCount(), 1);
     const [, args, options] = started.mock.calls[0].arguments;
     assert.deepEqual(args, ['/pid', '123', '/t', '/f']);
-    assert.deepEqual(options, { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+    assert.ok(options && typeof options === 'object' && 'env' in options);
+    const { env, ...cleanup } = options;
+    assert.deepEqual(cleanup, { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
+    assert.ok(env);
+    assert.deepEqual(Object.keys(env).sort(), Object.keys(childEnvironment()).sort());
     command.emit('close', 1);
     assert.equal(await finished, false);
   } finally {

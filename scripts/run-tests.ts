@@ -275,8 +275,10 @@ function runNodeTests(
     stdio: 'inherit',
     env: testEnvironment(process.env),
   });
-  if (run.error) console.error(`Node test runner failed: ${run.error.message}`);
-  if (run.signal) console.error(`The Node test runner terminated with signal ${run.signal}.`);
+  if (run.error && 'code' in run.error && run.error.code === 'ETIMEDOUT') {
+    console.error(`The Node test runner timed out after ${suiteTimeoutMs} ms.`);
+  } else if (run.error) console.error(`Could not start the Node test runner: ${run.error.message}`);
+  else if (run.signal) console.error(`The Node test runner terminated with signal ${run.signal}.`);
   return run.status ?? 1;
 }
 
