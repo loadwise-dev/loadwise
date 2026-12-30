@@ -134,6 +134,14 @@ function reviewLocation(finding: JsonRecord): FindingLocation {
   return location;
 }
 
+function locationsConflict(previous: FindingLocation, current: FindingLocation): boolean {
+  for (const field of ['ruleId', 'file', 'line', 'column'] as const) {
+    if (previous[field] !== undefined && current[field] !== undefined && previous[field] !== current[field])
+      return true;
+  }
+  return false;
+}
+
 function recordFindings(
   rows: unknown,
   source: string,
@@ -149,12 +157,8 @@ function recordFindings(
     if (scan.fileBase && location.file && !path.isAbsolute(location.file))
       location.file = relativePosix(process.cwd(), path.resolve(scan.fileBase, location.file));
     const previous = scan.locations.get(key);
-    if (previous) {
-      for (const field of ['ruleId', 'file', 'line', 'column'] as const) {
-        if (previous[field] !== undefined && location[field] !== undefined && previous[field] !== location[field])
-          throw new Error(`${source} contains conflicting locations for ${item.checker} finding ${item.id}.`);
-      }
-    }
+    if (previous && locationsConflict(previous, location))
+      throw new Error(`${source} contains conflicting locations for ${item.checker} finding ${item.id}.`);
     scan.locations.set(key, previous ? { ...previous, ...location } : location);
     state.expected.set(key, { ...state.expected.get(key), ...item, ...location });
   }
