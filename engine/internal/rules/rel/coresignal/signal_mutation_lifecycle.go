@@ -43,18 +43,24 @@ func isSuperUpdate(node *ast.Node) bool {
 	if !ast.IsCallExpression(node) {
 		return false
 	}
-	callee := mutationOuter(node.Expression())
-	return ast.IsPropertyAccessExpression(callee) && tsx.Unreparse(callee.Expression()).Kind == ast.KindSuperKeyword && callee.Name().Text() == "update"
+	member, ok := coresyntaxast.MemberAccess(mutationOuter(node.Expression()))
+	return ok && member.Name == "update" && member.Receiver.Kind == ast.KindSuperKeyword
 }
 
-func superUpdateCanReach(call, site, owner *ast.Node) bool {
+func canReachMutation(event, site, owner *ast.Node) bool {
 	var exclusiveBranch, sharedLoop, crossesFinally, catchesThrow bool
 	var exits *ast.Node
-	for child, parent := call, tsx.Parent(call); parent != nil && child != owner; child, parent = parent, tsx.Parent(parent) {
+	for child, parent := event, tsx.Parent(event); parent != nil && child != owner; child, parent = parent, tsx.Parent(parent) {
 		if ast.IsIfStatement(parent) {
 			branch := parent.AsIfStatement()
 			if child == branch.ThenStatement && branch.ElseStatement != nil {
 				exclusiveBranch = exclusiveBranch || site.Pos() >= branch.ElseStatement.Pos() && site.End() <= branch.ElseStatement.End()
+			}
+		}
+		if ast.IsConditionalExpression(parent) {
+			branch := parent.AsConditionalExpression()
+			if child == branch.WhenTrue && site.Pos() >= branch.WhenFalse.Pos() && site.End() <= branch.WhenFalse.End() {
+				exclusiveBranch = true
 			}
 		}
 		if ast.IsIterationStatement(parent, false) {
@@ -65,7 +71,7 @@ func superUpdateCanReach(call, site, owner *ast.Node) bool {
 			crossesFinally = crossesFinally || attempt.FinallyBlock != nil
 			catchesThrow = catchesThrow || child == attempt.TryBlock && attempt.CatchClause != nil
 		}
-		if ast.IsBlock(parent) && ast.IsExpressionStatement(child) && tsx.Unreparse(child.Expression()) == call && parent.End() <= site.Pos() {
+		if ast.IsBlock(parent) && ast.IsExpressionStatement(child) && tsx.Unreparse(child.Expression()) == event && parent.End() <= site.Pos() {
 			statements := tsx.Statements(parent)
 			next := slices.Index(statements, child) + 1
 			exits = nil
@@ -84,7 +90,7 @@ func followsSuperUpdate(owner *ast.Node, change mutation) bool {
 	found := false
 	collections.WalkSkippingFunctions(owner, func(node *ast.Node) {
 		if !found && node.End() <= change.site.Pos() && isSuperUpdate(node) {
-			found = superUpdateCanReach(node, change.site, owner)
+			found = canReachMutation(node, change.site, owner)
 		}
 	})
 	return found
@@ -105,28 +111,41 @@ func isFreshAssignment(statement *ast.Node, target ReactiveTarget, typeChecker *
 		declarationNamed(assignment.AsBinaryExpression().Left, typeChecker) == target.Declaration
 }
 
-func pausesAfter(owner *ast.Node, position int) bool {
-	pauses := false
-	collections.WalkSkippingFunctions(owner, func(node *ast.Node) {
-		waits := ast.IsAwaitExpression(node) || ast.IsYieldExpression(node) || ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil
-		pauses = pauses || waits && node.End() > position
-	})
-	return pauses
+func pausesBeforeMutation(statements []*ast.Node, boundary, owner *ast.Node) bool {
+	var pauses func(*ast.Node) bool
+	pauses = func(node *ast.Node) bool {
+		if node.Pos() >= boundary.End() || ast.IsFunctionLike(node) {
+			return false
+		}
+		if ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil {
+			return canReachMutation(node, boundary, owner)
+		}
+		// An enclosing await or yield pauses after evaluating its operand.
+		if (ast.IsAwaitExpression(node) || ast.IsYieldExpression(node)) && (node.End() <= boundary.Pos() || node.Pos() >= boundary.Pos()) {
+			return canReachMutation(node, boundary, owner)
+		}
+		return tsx.ForEachChildUntil(node, pauses)
+	}
+	return slices.ContainsFunc(statements, pauses)
 }
 
 // `this.state = {...source}; this.state.name = value;`: Lit applies the update that the assignment requested in a
 // microtask, so changes made to the new object in the same synchronous run are rendered with it.
 func completesFreshValue(site, owner *ast.Node, target ReactiveTarget, typeChecker *checker.Checker) bool {
+	boundary := site
 	for child, parent := site, tsx.Parent(site); parent != nil && child != owner; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsIterationStatement(parent, false) {
+			// Later pauses in a loop can precede the mutation in its next iteration.
+			boundary = parent
+		}
 		if !ast.IsBlock(parent) {
 			continue
 		}
-		for _, statement := range tsx.Statements(parent) {
-			if statement == child {
-				break
-			}
-			if isFreshAssignment(statement, target, typeChecker) {
-				return !pausesAfter(owner, statement.End())
+		statements := tsx.Statements(parent)
+		current := slices.Index(statements, child)
+		for i := current - 1; i >= 0; i-- {
+			if isFreshAssignment(statements[i], target, typeChecker) {
+				return !pausesBeforeMutation(statements[i+1:current+1], boundary, owner)
 			}
 		}
 	}

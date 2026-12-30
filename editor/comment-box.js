@@ -5,6 +5,7 @@ const statusSeparator = ' · ';
 const markdownSpecials = /[\\<>*_[\]#|~]/gu;
 const markdownSpecialsAndBacktick = /[\\<>*_[\]#|~`]/gu;
 const minimumFenceLength = 3;
+const manualFixNote = '_No automatic fix — apply this change manually using the steps above._';
 
 // Text inside backticks is already code; everything else must not turn into formatting by accident.
 function escapeProse(text) {
@@ -37,7 +38,11 @@ export function recommendationMarkdown(row, languageId) {
         row.replacement,
         fence,
       ]
-    : [escapeProse(row.reason), '', ...row.steps.map((step) => '- ' + escapeProse(step))];
+    : [
+        escapeProse(row.reason),
+        ...(row.steps.length ? ['', ...row.steps.map((step) => '- ' + escapeProse(step))] : []),
+        ...(row.status === 'Manual fix' ? ['', manualFixNote] : []),
+      ];
   if (row.otherFindings > 0) lines.push('', otherFindingsNote(row.otherFindings));
   return lines.join('\n');
 }

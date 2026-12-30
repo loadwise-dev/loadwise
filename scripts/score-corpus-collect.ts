@@ -34,11 +34,11 @@ function replayCheckoutCandidates(corpusDir: string, name: string): string[] {
   return [path.join(corpusDir, name), path.join(corpusDir, '..', 'loadwise-holdout-blind', name)];
 }
 
-function findPinnedCheckout(name: string, commit: string, candidates: readonly string[]): string | undefined {
+function findPinnedCheckout(commit: string, candidates: readonly string[]): string | undefined {
   return candidates.find((candidate) => fs.existsSync(candidate) && gitHead(candidate) === commit);
 }
 
-function cleanCheckout(repoDir: string): boolean {
+function checkoutState(repoDir: string): 'clean' | 'modified' | 'unavailable' {
   const result = runGit(
     repoDir,
     [
@@ -53,7 +53,16 @@ function cleanCheckout(repoDir: string): boolean {
     ],
     { timeoutMs: GIT_TIMEOUT_MS },
   );
-  return result.ok && result.stdout === '';
+  if (!result.ok) return 'unavailable';
+  return result.stdout === '' ? 'clean' : 'modified';
+}
+
+function verifyCheckoutAfterScan(repoDir: string, { name, commit }: CorpusRepo): void {
+  const head = gitHead(repoDir);
+  if (!head) throw new Error('Could not verify HEAD after scanning: ' + name);
+  const state = head === commit ? checkoutState(repoDir) : 'modified';
+  if (state === 'unavailable') throw new Error('Could not verify Git status after scanning: ' + name);
+  if (state === 'modified') throw new Error('Corpus checkout changed during scanning: ' + name);
 }
 
 interface CollectionRequest {
@@ -117,24 +126,29 @@ export async function collectUnits({
       continue;
     }
     // A replay can only verify what was captured before the original scan.
-    if (!options.from && (options.strict || saveReportsDir) && !cleanCheckout(repoDir)) {
-      skipped.push(
-        `${repo.name}: modified or untracked files, ignored files, or Git could not verify a clean checkout`,
-      );
-      continue;
+    if (!options.from && (options.strict || saveReportsDir)) {
+      const state = checkoutState(repoDir);
+      if (state !== 'clean') {
+        const reason =
+          state === 'unavailable' ? 'could not verify Git status' : 'modified or untracked files, or ignored files';
+        skipped.push(`${repo.name}: ${reason}`);
+        continue;
+      }
     }
     if (head) pins[repo.name] = head;
     if (!options.from) repositoryPaths.set(repo.name, fs.realpathSync(repoDir));
     eligible.push(repo);
   }
-  const sourceDirs = new Map<string, string>();
+  const pinnedSources = new Map<string, { sourceDir: string; sourceCommit: string }>();
   for (const { name, commit } of eligible) {
-    const sourceDir = findPinnedCheckout(name, commit, [repoPath(name), ...replayCheckoutCandidates(corpusDir, name)]);
-    if (sourceDir) sourceDirs.set(name, sourceDir);
+    const sourceDir = options.from
+      ? findPinnedCheckout(commit, replayCheckoutCandidates(corpusDir, name))
+      : repoPath(name);
+    if (sourceDir) pinnedSources.set(name, { sourceDir, sourceCommit: commit });
   }
   const unverifiableHashes = eligible
     .map(({ name }) => name)
-    .filter((name) => !sourceDirs.has(name) && (labelsByRepo[name] ?? []).some(({ code }) => code));
+    .filter((name) => !pinnedSources.has(name) && (labelsByRepo[name] ?? []).some(({ code }) => code));
   const outputs: UnitOutput[] = [];
   const timings: UnitTiming[] = [];
   let scopes: Record<string, RepoScope> | undefined = recorded?.scope ? { ...recorded.scope } : undefined;
@@ -214,11 +228,10 @@ export async function collectUnits({
   }
 
   if (!options.from && (options.strict || saveReportsDir) && eligible.length) {
-    for (const { name, commit } of eligible) {
-      if (gitHead(repoPath(name)) !== commit || !cleanCheckout(repoPath(name)))
-        throw new Error('Corpus checkout changed during scanning: ' + name);
-    }
-    if (gitHead(loadwiseDir) !== source.commit || runtimeDigest(loadwiseDir, packageRoot) !== source.runtimeDigest)
+    for (const repo of eligible) verifyCheckoutAfterScan(repoPath(repo.name), repo);
+    const head = gitHead(loadwiseDir);
+    if (source.commit && !head) throw new Error('Could not verify Loadwise HEAD after scanning.');
+    if (head !== source.commit || runtimeDigest(loadwiseDir, packageRoot) !== source.runtimeDigest)
       throw new Error('Loadwise changed during scanning. Rebuild and repeat the measurement.');
   }
 
@@ -231,12 +244,11 @@ export async function collectUnits({
       skipped.push(`${name}.${pillar}: ${scan?.incompleteReason ?? 'no scan output'}`);
       continue;
     }
-    const sourceDir = sourceDirs.get(name);
     const unit: ScanUnit = {
       repo: name,
       pillar,
       findings: scan.findings,
-      ...(sourceDir && { sourceDir, sourceCommit: pins[name] }),
+      ...pinnedSources.get(name),
     };
     if (scan.engine || pillar === 'maint') engines[name + '.' + pillar] = scan.engine ?? 'maint';
     const paths = {

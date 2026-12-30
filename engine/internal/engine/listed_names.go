@@ -18,8 +18,8 @@ func listedNamesOf(jobs []protocol.Job, currentDirectory string, caseSensitive b
 		return nil
 	}
 	names := listedNames{}
-	for _, job := range jobs {
-		for _, file := range slices.Concat(job.Roots, job.Inputs) {
+	addFiles := func(files []string) {
+		for _, file := range files {
 			name := tspath.NormalizeSlashes(file)
 			path := tspath.ToPath(name, currentDirectory, false)
 			// Two spellings planned for one file leave no single listed name, so the program keeps its own.
@@ -27,6 +27,13 @@ func listedNamesOf(jobs []protocol.Job, currentDirectory string, caseSensitive b
 				name = ""
 			}
 			names[path] = name
+		}
+	}
+	for _, job := range jobs {
+		addFiles(job.Roots)
+		// A whole-project job often has the same files in both lists.
+		if !slices.Equal(job.Roots, job.Inputs) {
+			addFiles(job.Inputs)
 		}
 	}
 	return names

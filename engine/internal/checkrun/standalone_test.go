@@ -21,6 +21,16 @@ func TestStandaloneUsageOffersOnlyTheGoEngine(t *testing.T) {
 	}
 }
 
+func TestStandaloneUsageShowsSupportedWatchCommands(t *testing.T) {
+	for command, usage := range standaloneUsage {
+		for _, option := range standaloneOptionTable(command) {
+			if option.Name == "watch" && !strings.Contains(usage, "loadwise "+command+" --watch") {
+				t.Errorf("%s accepts --watch but omits it from help", command)
+			}
+		}
+	}
+}
+
 // The recordings in testdata/standalone are `loadwise <checker>` of the Node CLI, in the form of testdata/modes with
 // the checker as the first argument.
 func TestStandaloneMatchesNode(t *testing.T) {

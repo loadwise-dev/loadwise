@@ -285,7 +285,7 @@ const bash = process.env.LOADWISE_TEST_BASH || 'bash';
 const scopeStep = check.jobs.scope.steps.find(({ id }) => id === 'scope');
 
 // Answers for the three GitHub reads of the scope step; an empty answer reads as "no queue delay, no earlier run".
-const ghStub = 'gh() { case "$*" in */labels*) echo "$STUB_FULL_CI" ;; esac; }';
+const ghStub = 'gh() { case "$*" in */jobs*) echo "$STUB_QUEUE" ;; */labels*) echo "$STUB_FULL_CI" ;; esac; }';
 
 function temporaryRepository(context, files) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-check-scope-'));
@@ -404,14 +404,70 @@ const engineReplay = 'engine/internal/engine/testdata/replay/perf.jsonl.gz';
 const windowsGoFile = 'engine/internal/shared/system/git_windows.go';
 const engineWorkflows = ['codeql', 'go-engine', 'go-engine-cpu'];
 const everyTarget = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64'];
+const capacityScript = '.github/scripts/ci-capacity-retry.mjs';
+const capacityTest = '.github/scripts/ci-capacity-retry.test.mjs';
 
 // `jobs` are check.yml's besides `CI passed`; `engines` the targets built; `windows` and `node22` their shard counts.
 const cases = [
   {
+    title: 'a three-minute queue still runs parallel Linux shards',
+    changed: [engineRule],
+    queue: '2026-01-01T00:00:00Z 2026-01-01T00:03:00Z',
+    jobs: [...linuxJobs, 'detection-bench'],
+    engines: ['linux-x64'],
+  },
+  {
+    title: 'a longer queue switches Linux tests to one job and keeps the minimum Node smoke',
+    changed: [engineRule],
+    queue: '2026-01-01T00:00:00Z 2026-01-01T00:03:01Z',
+    jobs: ['scope', 'build', 'engine', 'lint', 'check-serial', 'node-minimum', 'detection-bench'],
+    engines: ['linux-x64'],
+  },
+  {
+    title: 'isolated workflow tests run in lint',
+    changed: [capacityTest, '.github/scripts/check-workflow.test.mjs'],
+    jobs: ['scope', 'lint'],
+    engines: [],
+    workflows: ['codeql'],
+  },
+  {
+    title: 'CI capacity retry changes run their tests in lint',
+    changed: [capacityScript, capacityTest, 'changes/retry.md'],
+    jobs: ['scope', 'lint'],
+    engines: [],
+    workflows: ['codeql'],
+  },
+  {
+    title: 'CI capacity retry alongside engine code',
+    changed: [capacityScript, capacityTest, engineRule],
+    jobs: [...linuxJobs, 'detection-bench'],
+    engines: ['linux-x64'],
+    workflows: engineWorkflows,
+  },
+  {
+    title: 'CI capacity retry on main',
+    changed: [capacityScript, capacityTest],
+    push: true,
+    jobs: [...linuxJobs, 'engine-other', 'check-compat', 'macos'],
+    engines: ['darwin-arm64', 'linux-x64', 'win32-x64'],
+    windows: 4,
+    node22: 4,
+  },
+  {
+    title: 'CI capacity retry with full-ci',
+    changed: [capacityScript, capacityTest],
+    fullCi: true,
+    jobs: [...linuxJobs, 'engine-other', 'check-compat', 'macos', 'editor-package'],
+    engines: everyTarget,
+    windows: 4,
+    node22: 4,
+    vsix: everyTarget,
+  },
+  {
     title: 'Go tests and replay data only',
     changed: [engineTest, engineReplay, 'changes/replay.md'],
-    jobs: linuxJobs,
-    engines: ['linux-x64'],
+    jobs: ['scope', 'lint'],
+    engines: [],
     workflows: engineWorkflows,
   },
   {
@@ -559,6 +615,17 @@ const cases = [
   },
 ];
 
+test('the tooling shortcut requires the retry test and leaves merge groups on normal CI', (context) => {
+  assert.ok(check.jobs.lint.steps.some((step) => !step.if && step.run === 'npm run test:workflows'));
+  assert.equal(manifest.scripts['test:workflows'], 'node --test ".github/scripts/*.test.mjs"');
+  const repository = temporaryRepository(context, ['README.md']);
+  repository.change([capacityScript]);
+  assert.equal(repository.run(scopeStep.run, { GITHUB_EVENT_NAME: 'pull_request' })['tooling-only'], 'false');
+  repository.change([capacityScript, capacityTest]);
+  const queued = repository.run(scopeStep.run, { GITHUB_EVENT_NAME: 'merge_group', MERGE_GROUP_BASE: repository.base });
+  assert.equal(queued['tooling-only'], 'false');
+});
+
 test('check runs the jobs and builds the engines each change needs, and CI passed expects exactly those', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const gate = check.jobs.passed.steps.find(({ name }) => name === 'Verify required job results').run;
@@ -570,10 +637,12 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
     const outputs = repository.run(scopeStep.run, {
       GITHUB_EVENT_NAME: event,
       PUSH_BEFORE: repository.base,
-      BUSY_QUEUE_SECONDS: '480',
+      BUSY_QUEUE_SECONDS: String(scopeStep.env.BUSY_QUEUE_SECONDS),
+      STUB_QUEUE: expected.queue ?? '',
       STUB_FULL_CI: String(Boolean(expected.fullCi)),
     });
     const results = startedJobs(outputs, github);
+    if (expected.changed.includes(capacityScript)) assert.equal(outputs['package-smoke'], 'false', expected.title);
     const started = Object.keys(results).filter((job) => results[job].result === 'success');
     assert.deepEqual(started.sort(), [...expected.jobs].sort(), expected.title);
 
@@ -598,6 +667,33 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
     });
     assert.equal(gateRun.status, 0, `${expected.title}: ${gateRun.stderr}`);
   }
+});
+
+test('Windows process launchers and shutdown paths run the Windows PR shards', (context) => {
+  const sources = [
+    'lib/shared/agent/agent-integrations.ts',
+    'lib/shared/check-watch-process.ts',
+    'lib/shared/check-watch.ts',
+    'lib/shared/fix/fix-presentation-biome.ts',
+    'lib/shared/fix/fix-scan.ts',
+    'lib/shared/report-fp.ts',
+    'lib/shared/reporting/spawn-checker.ts',
+    'lib/shared/tui/check-tui.ts',
+  ];
+  const repository = temporaryRepository(context, sources);
+  repository.change(['lib/shared/check-watch.ts']);
+  // Run one real scope decision and ask Git to apply the same pathspec to every other launcher.
+  const listSelected =
+    'git ls-files -- "${windows_paths[@]}" | while read -r file; do echo "$file=matched"; done >> "$GITHUB_OUTPUT"';
+  const github = { event_name: 'pull_request', ref: 'refs/pull/1/merge' };
+  const outputs = repository.run(`${scopeStep.run}\n${listSelected}`, {
+    GITHUB_EVENT_NAME: github.event_name,
+    STUB_FULL_CI: 'false',
+  });
+  for (const source of sources) assert.equal(outputs[source], 'matched', source);
+  assert.equal(startedJobs(outputs, github)['check-compat'].result, 'success');
+  const systems = JSON.parse(outputs['compat-matrix']).map(({ os }) => os);
+  assert.deepEqual(systems, ['windows-latest', 'windows-latest']);
 });
 
 test('Node 22 shards cannot use a cached Node release below the engine minimum', (context) => {
@@ -647,7 +743,7 @@ test('go-engine selects reproducibility builds on pull requests by toolchain, bu
     assert.equal(evaluate(build.if, { needs: { scope: { outputs: { build: output } } } }), started);
 });
 
-test('the CPU budget skips only pull requests limited to Go tests and replay data', (context) => {
+test('the CPU budget skips PRs limited to Go tests, replays and package pin checks', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const steps = workflow('go-engine-cpu').jobs['cpu-budget'].steps;
   const index = steps.findIndex(({ id }) => id === 'workflow');
@@ -657,6 +753,9 @@ test('the CPU budget skips only pull requests limited to Go tests and replay dat
     [[engineReplay, 'changes/replay.md'], true],
     [[engineTest, engineRule], false],
     [[engineReplay, 'bin/loadwise.ts'], false],
+    [['scripts/go-engine/engine-pins.mjs', 'scripts/go-engine/engine-pins.test.mjs', 'changes/pins.md'], true],
+    [['scripts/go-engine/engine-pins.mjs', 'scripts/go-engine/build.mjs'], false],
+    [['scripts/go-engine/engine-pins.test.mjs', engineRule], false],
     [['scripts/go-engine/cpu-gate.test.mjs'], false],
   ]) {
     repository.change(changed);

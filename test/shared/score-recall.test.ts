@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { verifyCloneOrigin } from '../../scripts/score-recall-git.js';
 import {
   AMBIGUOUS_LINE,
   assertStrictlyInside,
@@ -18,6 +19,9 @@ import {
   formatUncovered,
   loadCaseFiles,
   mapLineAcrossDiff,
+  parseRecallArgs,
+  parseRecallReport,
+  recallOutputMode,
   pillarIntervals,
   summarizePostFix,
   findingsForPillar,
@@ -46,6 +50,22 @@ test('a match that only appears with a contextual reason counts as contextual', 
     outcome: 'contextual',
     nearestLine: 21,
     contextualReason: 'cold path',
+  });
+});
+
+test('recall reports the closest line within the preferred visibility regardless of result order', () => {
+  const finding = { file: 'a.ts', ruleId: recallCase.ruleId };
+  const contextual = [
+    { ...finding, line: 22, contextualReason: 'background work' },
+    { ...finding, line: 20, contextualReason: 'test helper' },
+  ];
+  const mixed = [...contextual, { ...finding, line: 23 }, { ...finding, line: 19 }];
+  for (const findings of [mixed, mixed.toReversed()])
+    assert.deepEqual(classifyCase(recallCase, 'a.ts', findings), { outcome: 'default', nearestLine: 19 });
+  assert.deepEqual(classifyCase(recallCase, 'a.ts', contextual), {
+    outcome: 'contextual',
+    nearestLine: 20,
+    contextualReason: 'test helper',
   });
 });
 
@@ -150,6 +170,14 @@ test('findings are read from the pillar section of a check report', () => {
   assert.deepEqual(findingsForPillar(report, 'performance'), [{ ruleId: 'x', line: 1 }]);
 });
 
+test('historical recall refuses readable but failed scans and unreadable successful scans', () => {
+  const report = { performance: { findings: [] } };
+  const result = { stdout: JSON.stringify(report), stderr: '' };
+  for (const status of [0, 1]) assert.deepEqual(parseRecallReport({ ...result, status }), report);
+  for (const status of [2, null]) assert.throws(() => parseRecallReport({ ...result, status }), /exit (2|signal)/);
+  assert.throws(() => parseRecallReport({ status: 0, stdout: 'not JSON', stderr: '' }), /exit 0/);
+});
+
 test('a checker that produced no section is a scan error, not a miss', () => {
   const report = { accessibility: null, _coverage: { accessibility: { status: 'incomplete', exitCode: 2 } } };
   assert.throws(() => findingsForPillar(report, 'accessibility'), /accessibility checker produced no findings section/);
@@ -169,6 +197,17 @@ test('absolute finding paths are made relative to the scan directory', () => {
   const root = path.resolve('scan-root');
   const report = { performance: { findings: [{ ruleId: 'x', line: 1, file: path.join(root, 'src', 'a.ts') }] } };
   assert.equal(findingsForPillar(report, 'performance', root)[0].file, path.join('src', 'a.ts'));
+});
+
+test('recall rejects skipped files even when an older checker omitted the coverage block', () => {
+  const findings = [{ file: 'a.ts', line: 20, ruleId: recallCase.ruleId }];
+  for (const skippedFiles of [1, [{ file: 'a.ts' }]])
+    assert.throws(
+      () => findingsForPillar({ performance: { findings, skippedFiles } }, 'performance'),
+      /performance checker scan was incomplete/,
+    );
+  for (const skippedFiles of [0, []])
+    assert.deepEqual(findingsForPillar({ performance: { findings, skippedFiles } }, 'performance'), findings);
 });
 
 test('results are counted per pillar and outcome', () => {
@@ -262,6 +301,25 @@ test('clone directories carry the owner and reuse a legacy clone only for the sa
     path.join('m', 'n8n-io__n8n'),
   );
   assert.equal(chooseCloneDirectory('m', recallCase, undefined), path.join('m', 'n8n-io__n8n'));
+  assert.throws(() => chooseCloneDirectory('m', { repo: 'demo', url: 'invalid' }, 'unknown'), /cannot derive/);
+});
+
+test('a cached recall checkout requires an available, matching origin', () => {
+  const expected = 'https://github.com/example/project.git';
+  assert.doesNotThrow(() => verifyCloneOrigin(expected, 'git@github.com:Example/Project'));
+  assert.doesNotThrow(() => verifyCloneOrigin(expected, '/local/example/project.git'));
+  assert.doesNotThrow(() => verifyCloneOrigin(expected, 'C:\\mirrors\\example\\project.git'));
+  assert.throws(() => verifyCloneOrigin(expected, undefined), /could not verify/i);
+  assert.throws(() => verifyCloneOrigin(expected, 'invalid'), /could not verify/i);
+  assert.throws(() => verifyCloneOrigin(expected, 'https://github.com/other/project'), /different/i);
+});
+
+test('recall reports accept the documented report or stdout and reject arbitrary output paths', () => {
+  assert.equal(recallOutputMode(undefined), 'summary');
+  assert.equal(recallOutputMode('-'), 'stdout');
+  assert.equal(recallOutputMode('recall.json'), 'file');
+  assert.throws(() => recallOutputMode('package.json'), /--out/);
+  assert.throws(() => recallOutputMode('../recall.json'), /--out/);
 });
 
 test('uncovered cases are counted per pillar and never scored', () => {
@@ -273,6 +331,15 @@ test('uncovered cases are counted per pillar and never scored', () => {
   assert.deepEqual(countUncoveredByPillar(cases), { security: 1 });
   assert.equal(formatUncovered({ security: 1 }), 'No rule covers (not scored, not misses): security 1\n');
   assert.equal(formatUncovered({}), '');
+});
+
+test('historical recall rejects malformed scope flags before starting a full run', () => {
+  for (const args of [['--cases'], ['--limit-per-file'], ['--cases', '--post-fix'], ['--limt-per-file', '2']])
+    assert.throws(() => parseRecallArgs(args));
+  const options = parseRecallArgs(['--loadwise', '.', '--post-fix', '--cases', 'demo.json', '--limit-per-file', '1']);
+  assert.equal(options['post-fix'], true);
+  assert.equal(options.cases, 'demo.json');
+  assert.equal(options['limit-per-file'], '1');
 });
 
 test('case files are loaded with their set name and an optional per-file limit', () => {
@@ -288,6 +355,8 @@ test('case files are loaded with their set name and an optional per-file limit',
       ],
     );
     assert.equal(loadCaseFiles([file], 1).length, 1);
+    for (const limit of [0, -1, 0.5, NaN, Infinity])
+      assert.throws(() => loadCaseFiles([file], limit), /--limit-per-file/);
     fs.writeFileSync(file, '{}');
     assert.throws(() => loadCaseFiles([file]), /no cases array/);
   } finally {

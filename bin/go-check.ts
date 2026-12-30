@@ -28,6 +28,8 @@ const standaloneCommands = new Map([
   ['rel migrations', 'migrations'],
   ['sec dockerfile', 'dockerfile'],
 ]);
+// Only a leading crash flag, the command and its subcommand need original positions.
+const commandPrefixLength = 3;
 
 // The system is short of something, or the command line is too long: the engine file itself is fine.
 const limitErrors = new Set(['ENAMETOOLONG', 'E2BIG', 'EMFILE', 'EAGAIN']);
@@ -77,7 +79,8 @@ function namesRemovedEngine(options: readonly string[]): boolean {
 function commandLine(argv: readonly string[]) {
   const positions: number[] = [];
   const words: string[] = [];
-  const optionCount = optionsOf(argv).length;
+  const options = optionsOf(argv);
+  const optionCount = options.length;
   for (let index = 0; index < argv.length; index++) {
     const word = argv[index];
     if (index < optionCount && word === '--concurrency') {
@@ -85,17 +88,17 @@ function commandLine(argv: readonly string[]) {
       continue;
     }
     if (index < optionCount && word.startsWith('--concurrency=')) continue;
-    positions.push(index);
+    if (positions.length < commandPrefixLength) positions.push(index);
     words.push(index < optionCount && word === '--all-findings' ? '--include-contextual' : word);
   }
-  return { words, positions };
+  return { words, positions, options };
 }
 
 // Whether Node runs the command around the engine's scans: it watches for changes and applies fixes. A removed engine
 // never starts either, because the engine answers that option whatever else the command line asks for.
 function keptByNode(options: readonly string[], checker: string | undefined): boolean {
   if (namesRemovedEngine(options)) return false;
-  if (checker === undefined) return options.includes('--watch');
+  if (checker === undefined) return options.includes('--watch') || options.includes('--tui');
   return options.includes('--fix') || (options.includes('--watch') && watchedCheckers.has(checker));
 }
 
@@ -103,8 +106,8 @@ function keptByNode(options: readonly string[], checker: string | undefined): bo
 // Node CLI. `cli` and `checker` read the command line whole.
 function engineArguments(
   argv: readonly string[],
-  { words, positions }: ReturnType<typeof commandLine>,
-): string[] | undefined {
+  { words, positions, options }: ReturnType<typeof commandLine>,
+): readonly string[] | undefined {
   const first = words[0] === '--report-crashes' ? 1 : 0;
   const command = words[first] ?? '';
   const subcommand = words[first + 1] ?? '';
@@ -115,9 +118,9 @@ function engineArguments(
   }
   const isChecker = checkerSubcommands.get(command)?.has(subcommand) === false;
   if (!isChecker && command !== 'check' && recognizedCommands.has(command)) return undefined;
-  if (keptByNode(optionsOf(argv), isChecker ? command : undefined)) return undefined;
+  if (keptByNode(options, isChecker ? command : undefined)) return undefined;
   if (isChecker) return ['checker', ...argv];
-  return argv[0] === 'check' ? [...argv] : ['cli', ...argv];
+  return argv[0] === 'check' ? argv : ['cli', ...argv];
 }
 
 function optionsOf(args: readonly string[]): readonly string[] {

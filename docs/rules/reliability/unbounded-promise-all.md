@@ -12,6 +12,8 @@ fixable: manual
 
 Starting one asynchronous task per item of a list with no size limit, then awaiting `Promise.all`, can start too much work at once.
 
+`Promise.allSettled` also waits for the whole batch. For mapped work, Loadwise checks for a promise-returning task and an unbounded source both inline and through a single-use local constant.
+
 When the list is built inside the call, as in `Promise.all(items.map(...))`, it is reported only if `items` comes from outside data: a variable named `req` or `request` (such as `req.body.ids`), `request.json()`, or the result of `findMany`, `find` or `readdir`, also after steps such as `filter`, `map` or `split`. A plain function parameter such as `urls` is not reported there. An array built first and then passed by name is reported unless Loadwise can see that it is small. Maps that run a database read such as `findUnique` or `query` are left out. The rule recognizes common concurrency limits, including configured `p-limit` and `p-queue` calls in a mapper, and skips recognized chunking loops.
 
 A queue can limit active work while a loop keeps appending promises to an array. If the loop submits every item before calling `Promise.all(jobs)`, the array can retain a pending promise per item. Process bounded batches or wait for queue capacity before submitting more work.
@@ -21,6 +23,8 @@ An `async-sema` gate can limit active work while an eager map still creates one 
 The rule skips an unchanged local result when the awaited helper returns only scalar values or when a local helper builds the result only from already-awaited batches.
 
 A fresh local promise array also stays quiet when only fixed, non-spread `push` statements can reach it and their conservative total stays within the existing small-list limit. Escapes and appends in loops or callbacks keep the warning.
+
+For a local batch created with `Array.from({ length: count }, worker)`, a small literal count or a small upper bound from `Math.min` limits the number of promises. A worker loop whose count is capped by a function parameter still warrants checking the values passed by callers. A minimum count from `Math.max` alone leaves the batch unbounded.
 
 Check whether the collection is fixed by configuration. A short imported list of literal keys or a collection injected by NestJS can appear with `--all-findings`. Verify its runtime size before relying on that classification.
 

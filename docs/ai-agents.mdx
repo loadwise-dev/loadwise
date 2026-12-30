@@ -267,6 +267,8 @@ npx loadwise agent init --hook off     # removes only this block
 
 The hook runs `loadwise check --staged` from the project folder, so every tool that commits through git sees findings from the selected checkers on the staged lines. It writes a marked block into the hooks folder (honouring `core.hooksPath`) or into `.husky/pre-commit` when `.husky/` exists, appends to a hook you already have, and rerunning it replaces only its own block, including blocks written by earlier releases. With lefthook it edits nothing and prints the command to add. `git commit --no-verify` skips the hook.
 
+If the project folder is missing on another branch, warn mode prints the directory error and lets the remaining hooks run. Block mode stops the commit.
+
 ### Linked Git worktrees
 
 Git's default hooks directory is shared between linked worktrees. To change the hook for every checkout that inherits it, run the installer in the corresponding project in the primary checkout if its hooks directory is inside that checkout. A primary checkout created with an external `--separate-git-dir` can also refuse this operation.

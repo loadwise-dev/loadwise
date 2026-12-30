@@ -673,6 +673,9 @@ func CheckComponentInComponent(fn *ast.Node, context *rule.Context) {
 	if reason == "" {
 		reason = firstRenderReason(declaration, outer, typeChecker)
 	}
+	if reason == "" {
+		reason = decorativeMarkerReason(fn, typeChecker)
+	}
 	context.Report(
 		declaration,
 		"react-component-defined-in-component",

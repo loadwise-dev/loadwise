@@ -40,6 +40,11 @@ type language struct {
 	Rules      string   `json:"rules"`
 }
 
+type languageGroup struct {
+	language *language
+	files    []string
+}
+
 var loadLanguages = sync.OnceValues(func() ([]language, error) {
 	var data struct {
 		Languages []language `json:"languages"`
@@ -214,24 +219,20 @@ func AnalyzeContext(parent context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	type group struct {
-		language *language
-		files    []string
-	}
-	var groups []*group
-	groupOf := map[string]*group{}
-	seen := map[string]bool{}
-	for _, file := range request.Files {
-		if seen[file] {
+	var groups []*languageGroup
+	groupOf := map[string]*languageGroup{}
+	firstPosition := make(map[string]int, len(request.Files))
+	for index, file := range request.Files {
+		if _, seen := firstPosition[file]; seen {
 			continue
 		}
-		seen[file] = true
+		firstPosition[file] = index
 		language := languageOf(file)
 		if language == nil {
 			return Result{}, errors.New("Unsupported non-JavaScript extension: " + file)
 		}
 		if groupOf[language.Name] == nil {
-			groupOf[language.Name] = &group{language: language}
+			groupOf[language.Name] = &languageGroup{language: language}
 			groups = append(groups, groupOf[language.Name])
 		}
 		groupOf[language.Name].files = append(groupOf[language.Name].files, file)
@@ -368,22 +369,18 @@ func AnalyzeContext(parent context.Context, request Request) (Result, error) {
 		}
 		return jskit.LocaleCompare(left.RuleID, right.RuleID)
 	})
-	s.sortUnparsable()
-	return Result{Analysis: s.marshal(), Notes: s.notes}, nil
+	s.sortUnparsable(firstPosition)
+	return Result{Analysis: s.marshal(groups), Notes: s.notes}, nil
 }
 
 // sortUnparsable lists the skipped files in input order; ast-grep reports files in the order its threads finish.
-func (s *scan) sortUnparsable() {
-	position := make(map[string]int, len(s.request.Files))
-	for index, file := range s.request.Files {
-		position[file] = index
-	}
+func (s *scan) sortUnparsable(firstPosition map[string]int) {
 	jskit.SortStable(s.unparsable, func(left, right unparsableFile) int {
-		return position[left.File] - position[right.File]
+		return firstPosition[left.File] - firstPosition[right.File]
 	})
 }
 
-func (s *scan) marshal() json.RawMessage {
+func (s *scan) marshal(groups []*languageGroup) json.RawMessage {
 	var buffer bytes.Buffer
 	encode := func(value any) {
 		encoder := json.NewEncoder(&buffer)
@@ -402,44 +399,17 @@ func (s *scan) marshal() json.RawMessage {
 	buffer.WriteString(`{"findings":`)
 	encode(findings)
 	buffer.WriteString(`,"languageCounts":{`)
-	for index, entry := range s.languageCounts() {
+	for index, group := range groups {
 		if index > 0 {
 			buffer.WriteByte(',')
 		}
-		encode(entry.name)
-		buffer.WriteString(":" + strconv.Itoa(entry.count))
+		encode(group.language.Name)
+		buffer.WriteString(":" + strconv.Itoa(len(group.files)))
 	}
 	buffer.WriteString(`},"unparsable":`)
 	encode(unparsable)
 	buffer.WriteByte('}')
 	return json.RawMessage(buffer.Bytes())
-}
-
-type languageCount struct {
-	name  string
-	count int
-}
-
-// languageCounts lists each scanned language with its distinct file count, in first-seen order.
-func (s *scan) languageCounts() []languageCount {
-	languageOf, _ := s.request.languages()
-	var counts []languageCount
-	index := map[string]int{}
-	seen := map[string]bool{}
-	for _, file := range s.request.Files {
-		if seen[file] {
-			continue
-		}
-		seen[file] = true
-		name := languageOf(file).Name
-		if position, found := index[name]; found {
-			counts[position].count++
-			continue
-		}
-		index[name] = len(counts)
-		counts = append(counts, languageCount{name: name, count: 1})
-	}
-	return counts
 }
 
 // batchOutput is what one ast-grep process reported, before the matches are recorded.

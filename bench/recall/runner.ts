@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { Finding, Pillar } from '../../lib/shared/types.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { defaultTestTimeoutMilliseconds } from '../../scripts/test-timeout.js';
 import type { ScanReport } from '../../types/scan.js';
 
 interface RecallOptions {
@@ -57,6 +58,7 @@ const PILLAR_KEYS = {
 const MAX_CONCURRENT_SCANS = 4;
 const SCAN_CONCURRENCY = Math.min(MAX_CONCURRENT_SCANS, Math.max(1, Math.floor(os.availableParallelism() / 2)));
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+const LINE_TOLERANCE = 1;
 
 function parseArgs(argv: readonly string[]): RecallOptions {
   const options: RecallOptions = { caseIds: [] };
@@ -76,6 +78,8 @@ interface CheckerReport {
   scannedFiles?: number;
   sourceScannedFiles?: number;
   skippedFiles?: number | unknown[];
+  skippedRules?: readonly string[];
+  partialRules?: readonly string[];
 }
 
 type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>> &
@@ -96,7 +100,13 @@ function runCli(args: readonly string[], projectDir: string): Promise<CliRun> {
     execFile(
       process.execPath,
       [CLI_PATH, ...args],
-      { cwd: projectDir, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES },
+      {
+        cwd: projectDir,
+        encoding: 'utf8',
+        maxBuffer: MAX_OUTPUT_BYTES,
+        timeout: defaultTestTimeoutMilliseconds,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         if (!error) resolve({ status: 0, signal: null, stdout, stderr });
         else if (typeof error.code === 'number') resolve({ status: error.code, signal: null, stdout, stderr });
@@ -118,12 +128,21 @@ function parseCliReport(result: CliRun, incomplete: string): (CheckerReport & Co
   return result.stdout.trim() ? JSON.parse(result.stdout) : null;
 }
 
-async function scanProject(
-  projectDir: string,
-  pillar: Pillar,
-  expectedProjectFiles: number | undefined,
-  polyglotFiles?: readonly string[],
-): Promise<Finding[]> {
+interface ScanRequest {
+  projectDir: string;
+  pillar: Pillar;
+  expectedProjectFiles?: number;
+  polyglotFiles?: readonly string[];
+  ruleIds: Set<string>;
+}
+
+async function scanProject({
+  projectDir,
+  pillar,
+  expectedProjectFiles,
+  polyglotFiles,
+  ruleIds,
+}: ScanRequest): Promise<Finding[]> {
   if (polyglotFiles && pillar !== 'perf' && pillar !== 'rel' && pillar !== 'sec')
     throw new Error(`Unsupported polyglot recall checker: ${pillar}.`);
   // Recall measures detection, so findings the default visibility policy hides still count, as in project mode.
@@ -138,6 +157,10 @@ async function scanProject(
     throw new Error(`${incomplete}: checker reported incomplete coverage.`);
   const report = polyglotFiles ? parsed : parsed?.[key];
   if (!report || !Array.isArray(report.findings)) throw new Error(`${incomplete}: missing checker findings.`);
+  for (const ruleId of ruleIds) {
+    if (report.skippedRules?.includes(ruleId) || report.partialRules?.includes(ruleId))
+      throw new Error(`${incomplete}: incomplete coverage for ${ruleId}.`);
+  }
   const expectedFiles = polyglotFiles?.length ?? expectedProjectFiles;
   const mode = polyglotFiles ? 'polyglot' : 'project';
   const scannedFiles =
@@ -156,6 +179,33 @@ async function scanProject(
 
 function caseProjectDir(entry: RecallCase): string {
   return path.join(RECALL_DIR, 'cases', entry.project);
+}
+
+function isSourceLine(line: number | undefined): line is number {
+  return line !== undefined && Number.isSafeInteger(line) && line > 0;
+}
+
+function selectCases(manifest: RecallManifest, caseIds: readonly string[]): RecallCase[] {
+  const requested = new Set(caseIds);
+  const cases = requested.size ? manifest.cases.filter((entry) => requested.has(entry.id)) : manifest.cases;
+  const ids = new Set<string>();
+  const targetOwners = new Map<string, string>();
+  for (const entry of cases) {
+    if (ids.has(entry.id)) throw new Error(`Duplicate recall case ID: ${entry.id}.`);
+    ids.add(entry.id);
+    if (!isSourceLine(entry.line)) throw new Error(`Invalid recall target line for ${entry.id}.`);
+    // Changing the control or spelling a path differently must not count the same target twice.
+    const file = path.resolve(caseProjectDir(entry), entry.file.replaceAll('\\', '/'));
+    const target = JSON.stringify([entry.pillar, entry.mode, entry.ruleId, file, entry.line]);
+    const owner = targetOwners.get(target);
+    if (owner !== undefined) throw new Error(`Duplicate recall target for ${owner} and ${entry.id}.`);
+    targetOwners.set(target, entry.id);
+  }
+  for (const id of requested) {
+    if (!ids.has(id)) throw new Error(`Unknown recall case: ${id}.`);
+  }
+  if (!cases.length) throw new Error('No recall cases in the manifest.');
+  return cases;
 }
 
 function verifyProjectInventory(projectDir: string, expected: readonly string[]): void {
@@ -211,11 +261,15 @@ function findingsAtFile(entry: RecallCase, file: string, findings: Finding[]): F
   );
 }
 
-function evaluateCase(entry: RecallCase, findings: Finding[]): CaseResult {
-  const matched = findingsAtFile(entry, entry.file, findings).some(
-    (finding) => finding.line !== undefined && Math.abs(finding.line - entry.line) <= 1,
-  );
-  return { ...entry, matched };
+function evaluateCase(entry: RecallCase, findings: Finding[], claimed = new Set<Finding>()): CaseResult {
+  let earliest: Finding | undefined;
+  for (const finding of findingsAtFile(entry, entry.file, findings)) {
+    if (!isSourceLine(finding.line) || Math.abs(finding.line - entry.line) > LINE_TOLERANCE || claimed.has(finding))
+      continue;
+    if (earliest?.line === undefined || finding.line < earliest.line) earliest = finding;
+  }
+  if (earliest) claimed.add(earliest);
+  return { ...entry, matched: Boolean(earliest) };
 }
 
 function evaluateControl(entry: RecallCase, file: string, findings: Finding[]): ControlResult {
@@ -232,11 +286,11 @@ function evaluateControl(entry: RecallCase, file: string, findings: Finding[]): 
 
 // The cases share far fewer project and checker scans than they have entries, and each scan is one CLI run, so the
 // distinct scans run side by side.
-async function scanAll(scans: ReadonlyMap<string, () => Promise<Finding[]>>): Promise<Map<string, Finding[]>> {
+async function scanAll(scans: ReadonlyMap<string, ScanRequest>): Promise<Map<string, Finding[]>> {
   const findings = new Map<string, Finding[]>();
   const queue = [...scans];
   const scanNext = async (): Promise<void> => {
-    for (let next = queue.shift(); next; next = queue.shift()) findings.set(next[0], await next[1]());
+    for (let next = queue.shift(); next; next = queue.shift()) findings.set(next[0], await scanProject(next[1]));
   };
   await Promise.all(Array.from({ length: Math.min(SCAN_CONCURRENCY, queue.length) }, scanNext));
   return findings;
@@ -245,31 +299,38 @@ async function scanAll(scans: ReadonlyMap<string, () => Promise<Finding[]>>): Pr
 async function main(argv: readonly string[]): Promise<number> {
   const options = parseArgs(argv);
   const manifest: RecallManifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
-  for (const id of options.caseIds) {
-    if (!manifest.cases.some((entry) => entry.id === id)) throw new Error(`Unknown recall case: ${id}.`);
-  }
-  const cases = options.caseIds.length
-    ? manifest.cases.filter((entry) => options.caseIds.includes(entry.id))
-    : manifest.cases;
-  if (!cases.length) throw new Error('No recall cases in the manifest.');
+  const cases = selectCases(manifest, options.caseIds);
   const projectFiles = projectCoverage(cases, manifest);
-  const scans = new Map<string, () => Promise<Finding[]>>();
+  const scans = new Map<string, ScanRequest>();
   const scanKeys = cases.map((entry) => {
     const projectDir = caseProjectDir(entry);
     const polyglotFiles = polyglotTargets(projectDir, entry);
     const scanKey = JSON.stringify([projectDir, entry.pillar, polyglotFiles]);
-    if (!scans.has(scanKey))
-      scans.set(scanKey, () => scanProject(projectDir, entry.pillar, projectFiles.get(entry.project), polyglotFiles));
+    const scan = scans.get(scanKey);
+    if (scan) scan.ruleIds.add(entry.ruleId);
+    else
+      scans.set(scanKey, {
+        projectDir,
+        pillar: entry.pillar,
+        expectedProjectFiles: projectFiles.get(entry.project),
+        polyglotFiles,
+        ruleIds: new Set([entry.ruleId]),
+      });
     return scanKey;
   });
   const findingsByScan = await scanAll(scans);
   const results: CaseResult[] = [];
   const controls: ControlResult[] = [];
 
+  // Equal-width target windows can be matched in line order: claiming the earliest eligible finding
+  // leaves every later line available for the next target. Keep output in manifest order.
+  const claimed = new Set<Finding>();
+  for (const [index, entry] of [...cases.entries()].sort(([, left], [, right]) => left.line - right.line)) {
+    results[index] = evaluateCase(entry, findingsByScan.get(scanKeys[index]) ?? [], claimed);
+  }
   for (const [index, entry] of cases.entries()) {
-    const findings = findingsByScan.get(scanKeys[index]) ?? [];
-    results.push(evaluateCase(entry, findings));
-    if (entry.controlFile) controls.push(evaluateControl(entry, entry.controlFile, findings));
+    if (entry.controlFile)
+      controls.push(evaluateControl(entry, entry.controlFile, findingsByScan.get(scanKeys[index]) ?? []));
   }
 
   const hits = results.filter((r) => r.matched).length;

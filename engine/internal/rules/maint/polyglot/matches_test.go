@@ -35,13 +35,22 @@ func TestReadMatchesDecodesOnlyWhatItNeeds(t *testing.T) {
 }
 
 func TestReadMatchesRejectsBrokenLines(t *testing.T) {
-	complete := `{"text":"a","range":{"start":{"line":1,"column":2}},"file":"a.go"}`
+	complete := `{"text":"a","range":{"start":{"line":1,"column":2}},"file":"a.go","ruleId":"example"}`
 	for end := 1; end < len(complete); end++ {
 		if _, err := readAll(complete[:end]); err == nil {
 			t.Errorf("accepted %s", complete[:end])
 		}
 	}
-	for _, line := range []string{`{}`, `{"range":{}}`, `{"text":1,"range":{"start":{}}}`, complete + "x", `{"text" "a"}`, `{,}`, `{"text":}`} {
+	for _, line := range []string{
+		`{}`, `{"range":{}}`, `{"text":1,"range":{"start":{}}}`, complete + "x", `{"text" "a"}`, `{,}`, `{"text":}`,
+		strings.Replace(complete, `,"ruleId":"example"`, "", 1),
+		strings.Replace(complete, `,"file":"a.go"`, "", 1),
+		strings.Replace(complete, `"line":1`, `"line":-1`, 1),
+		strings.Replace(complete, `"column":2`, `"column":-2`, 1),
+		strings.Replace(complete, `"line":1,`, "", 1),
+		strings.Replace(complete, `"column":2`, `"column":null`, 1),
+		strings.Replace(complete, `"example"}`, `"example",}`, 1),
+	} {
 		if _, err := readAll(line); err == nil {
 			t.Errorf("accepted %s", line)
 		}

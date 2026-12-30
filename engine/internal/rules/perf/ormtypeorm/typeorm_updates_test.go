@@ -47,7 +47,9 @@ func TestTypeormUpdatesCheck(t *testing.T) {
 	const source = `
 	class Row { @orm.Column() count: number; @Column() name: string; }
 	class Versioned extends Row { @VersionColumn() version: number; }
+	class Composite extends Row { @PrimaryColumn() tenant: string; @PrimaryColumn() id: number; }
 	declare const repo: Repository<Row>, versioned: Repository<Versioned>;
+	declare const tenants: Repository<Composite>;
 	async function update() {
 		const row = await repo.findOneBy({ id:    12 });
 		if (!row) return;
@@ -65,6 +67,36 @@ func TestTypeormUpdatesCheck(t *testing.T) {
 		if (!row) return;
 		row.count++;
 		await versioned.save(row);
+	}
+	async function byId(id: number) {
+		const row = await repo.findOneBy({ id });
+		if (!row) return;
+		row.name = "updated";
+		await repo.save(row);
+	}
+	async function byName() {
+		const row = await repo.findOneBy({ name: "John" });
+		if (!row) return;
+		row.name = "updated";
+		await repo.save(row);
+	}
+	async function byList() {
+		const row = await repo.findOneBy({ id: In([1,2]) });
+		if (!row) return;
+		row.name = "updated";
+		await repo.save(row);
+	}
+	async function byOptionalKey(id?: number) {
+		const row = await repo.findOneBy({ id });
+		if (!row) return;
+		row.name = "updated";
+		await repo.save(row);
+	}
+	async function byPartialKey() {
+		const row = await tenants.findOneBy({ id: 1 });
+		if (!row) return;
+		row.name = "updated";
+		await tenants.save(row);
 	}
 	items.map(async () => {
 		const row = await repo.findOneBy({ id: 1 });
@@ -100,9 +132,12 @@ func TestTypeormUpdatesCheck(t *testing.T) {
 	}
 	const prefix = "`save(row)` after loading it only to change "
 	const suffix = ". Entity listeners and subscribers for update will not run, and @UpdateDateColumn is still set by update()."
+	const caution = prefix + "name costs a SELECT, an UPDATE and a transaction. Use a confirmed unique key for the UPDATE. Reusing this lookup filter could change multiple rows" + suffix
 	want := []string{
 		prefix + "count costs a SELECT, an UPDATE and a transaction; `repo.increment({ id: 12 }, 'count', ...)` is one atomic UPDATE" + suffix + " The `+=` on a loaded value can also lose concurrent updates; `increment()` is atomic.",
 		prefix + "name costs a SELECT, an UPDATE and a transaction; `repo.update(where, { name })` is one UPDATE" + suffix,
+		prefix + "name costs a SELECT, an UPDATE and a transaction; `repo.update({ id }, { name })` is one UPDATE" + suffix,
+		caution, caution, caution, caution,
 	}
 	if !slices.Equal(messages, want) {
 		t.Errorf("reports = %q, want %q", messages, want)

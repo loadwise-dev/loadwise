@@ -9,8 +9,7 @@ function sample(ruleId: string, files: FileMap): FixVerificationCase {
   return { ruleId, files: { 'package.json': packageManifest, ...files } };
 }
 
-// The comparison rules against NaN and typeof only read unchecked JavaScript; the compiler already
-// reports them in TypeScript.
+// The compiler already diagnoses bare NaN and invalid typeof comparisons in checked files.
 const nanComparison = [
   'export function parseCount(text) {',
   '  const value = Number(text);',
@@ -136,6 +135,9 @@ const reliabilityCases: FixVerificationCase[] = [
   sample('invalid-typeof-comparison', { 'describe.js': typeofTypo }),
   sample('unreachable-code', { 'status.ts': unreachableCode }),
   sample('loop-index-past-length', { 'sum.ts': loopPastLength }),
+  sample('numeric-array-default-sort', {
+    'scores.ts': 'export function rank(scores: number[]) { return scores.sort(); }\n',
+  }),
   sample('unguarded-boundary-access', { 'email.ts': boundaryAccess }),
   sample('file-handle-not-closed', { 'read.ts': fileHandleLeak, ...anyNodeModules }),
   // The stub has no package.json, so the project must not be an ES module package: Node's ESM

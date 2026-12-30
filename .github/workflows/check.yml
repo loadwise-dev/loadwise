@@ -41,6 +41,7 @@ jobs:
       macos: ${{ steps.scope.outputs.macos }}
       macos-full: ${{ steps.scope.outputs.macos-full }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
+      tooling-only: ${{ steps.scope.outputs.tooling-only }}
       package-smoke: ${{ steps.scope.outputs.package-smoke }}
       detection-bench: ${{ steps.scope.outputs.detection-bench }}
     steps:
@@ -56,7 +57,7 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           # Queue delay of this run's first job above which hosted runners are treated as busy.
-          BUSY_QUEUE_SECONDS: 480
+          BUSY_QUEUE_SECONDS: 180
         run: |
           # A merge group's commit sits on the queued pull requests ahead of it, so it is compared with the main commit
           # the group starts from. A pull request's merge commit is compared with its first parent, the base branch.
@@ -78,6 +79,7 @@ jobs:
           fi
           # An unknown base covers everything.
           docs_only=false
+          tooling_only=false
           package_smoke=true
           detection_bench=true
           build_vsix=true
@@ -134,6 +136,13 @@ jobs:
             if [[ "$HAS_FULL_CI_LABEL" != "true" ]] && git diff --quiet --no-renames "$base" HEAD -- . "${docs_excludes[@]}"; then
               docs_only=true
               echo "::notice::Documentation-only changes. Running fast docs-sync checks only."
+            elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$HAS_FULL_CI_LABEL" != true &&
+                    -f .github/scripts/ci-capacity-retry.test.mjs ]] &&
+              git diff --quiet --no-renames "$base" HEAD -- . ':(exclude).github/scripts/ci-capacity-retry.mjs' \
+                ':(exclude,glob).github/scripts/*.test.mjs' ':(exclude,glob)changes/*.md'; then
+              # The retry helper runs only in Actions. Its tests run in lint via npm run test:workflows.
+              tooling_only=true
+              echo "::notice::Only workflow tests or the CI capacity retry helper changed. Running workflow tests, formatting and lint."
             fi
 
             # The npm package ships compiled runtime code as well as source assets.
@@ -153,8 +162,9 @@ jobs:
             elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$HAS_FULL_CI_LABEL" != true ]] &&
               git diff --quiet --no-renames "$base" HEAD -- . ':(exclude,glob)engine/internal/**/*_test.go' \
                 ':(exclude)engine/internal/engine/testdata/replay/' ':(exclude,glob)changes/*.md'; then
-              # These inputs are exercised by go-engine.yml and never shipped in the benchmark binary.
+              # These inputs are exercised by go-engine.yml and never shipped in the CLI or benchmark binary.
               detection_bench=false
+              if [[ "$package_smoke" == false ]]; then tooling_only=true; fi
             fi
 
             # release.yml builds and signs all 6 VSIXs on tag push, so CI builds VSIXs only when editor/packaging inputs change or full-ci is set.
@@ -172,6 +182,9 @@ jobs:
             # that no Windows job runs are left to Linux.
             windows_paths=(
               editor/ hooks/ bin/ agent/ scripts/ lib/editor/ lib/shared/system/ lib/shared/changed-lines.ts
+              lib/shared/agent/agent-integrations.ts lib/shared/check-watch-process.ts lib/shared/check-watch.ts
+              lib/shared/fix/fix-presentation-biome.ts lib/shared/fix/fix-scan.ts lib/shared/report-fp.ts
+              lib/shared/reporting/spawn-checker.ts lib/shared/tui/check-tui.ts
               package.json package-lock.json ':(top,glob)tsconfig*.json'
               .github/workflows/check.yml .github/workflows/editor-package.yml .github/actions/build-scan-engine/
               .github/actions/scan-engine/ .github/actions/prepare-engine-packaging/
@@ -229,6 +242,7 @@ jobs:
           quoted=("${quoted[@]/%/\"}")
           {
             echo "docs-only=$docs_only"
+            echo "tooling-only=$tooling_only"
             echo "package-smoke=$package_smoke"
             echo "detection-bench=$detection_bench"
             echo "build-vsix=$build_vsix"
@@ -242,6 +256,8 @@ jobs:
   # Compiles TypeScript once and shares dist/ with every downstream test and benchmark job.
   build:
     name: build
+    needs: scope
+    if: needs.scope.outputs.tooling-only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -268,7 +284,7 @@ jobs:
   engine:
     name: scan engine (${{ matrix.target }})
     needs: scope
-    if: needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true'
+    if: needs.scope.outputs.tooling-only != 'true' && (needs.scope.outputs.docs-only != 'true' || needs.scope.outputs.package-smoke == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -651,20 +667,24 @@ jobs:
           const results = JSON.parse(process.env.RESULTS);
           const outputs = results.scope.outputs ?? {};
           const docsOnly = outputs['docs-only'] === 'true';
+          const toolingOnly = outputs['tooling-only'] === 'true';
+          const skipRuntime = toolingOnly || docsOnly;
+          const skipEngine = toolingOnly || (docsOnly && outputs['package-smoke'] !== 'true');
           const skipEditor = outputs['build-vsix'] === 'false';
           const skipFullMatrix = outputs['full-matrix'] === 'false';
           const serial = outputs.serial === 'true';
           const noEngineTargets = outputs['engine-targets'] === '[]';
           const skippedWhen = {
-            engine: docsOnly && outputs['package-smoke'] !== 'true',
+            build: toolingOnly,
+            engine: skipEngine,
             'engine-other': noEngineTargets,
             'docs-tests': !docsOnly,
-            check: docsOnly || serial,
-            'check-serial': docsOnly || !serial,
+            check: skipRuntime || serial,
+            'check-serial': skipRuntime || !serial,
             'editor-package': skipEditor,
             'check-compat': outputs['compat-matrix'] === '[]',
             'windows-smoke': skipFullMatrix || outputs['package-smoke'] !== 'true',
-            'node-minimum': docsOnly && outputs['package-smoke'] !== 'true',
+            'node-minimum': skipEngine,
             'detection-bench': outputs['detection-bench'] !== 'true',
             macos: outputs.macos === 'false',
           };

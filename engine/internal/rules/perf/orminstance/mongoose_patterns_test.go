@@ -79,6 +79,10 @@ func TestMongooseChangesId(t *testing.T) {
 		{"$project: {_id: '1'}", true},
 		{"$project: {_id: 0}", true},
 		{"$set: {_id: 1}", true},
+		{"$set: {['_id']: 1}", true},
+		{"$project: {['_id']: 1}", false},
+		{"$set: {[field]: 'text'}", true},
+		{"['$group']: {_id: 1}", true},
 		{"$addFields: {other: 1}", false},
 		{"$addFields: {...fields}", true},
 		{"$match: {_id: 'id'}, $group: {}", true},
@@ -103,13 +107,13 @@ func TestMongooseUnresolvedStoredResult(t *testing.T) {
 	if query == nil {
 		t.Fatal("expected findOne call")
 	}
-	if hydratesOnlyToConvert(query, replayResultReferences(context.Checker, "item")) {
+	if hydratesOnlyToConvert(query, context.Checker, replayResultReferences(context.Checker, "item")) {
 		t.Error("unresolved result was treated as a conversion")
 	}
-	if !hydratesOnlyToConvert(query, replayResultReferences(context.Checker, "another")) {
+	if !hydratesOnlyToConvert(query, context.Checker, replayResultReferences(context.Checker, "another")) {
 		t.Error("an unrelated unresolved name hid the result")
 	}
-	if !hydratesOnlyToConvert(query, resultReferencesOf(context.Checker)) {
+	if !hydratesOnlyToConvert(query, context.Checker, resultReferencesOf(context.Checker)) {
 		t.Error("the checker no longer resolves the stored result after replay")
 	}
 }
@@ -121,6 +125,18 @@ func TestMongooseHydrationChain(t *testing.T) {
 	}{
 		{"(await Model.findById(id).select('name').exec())?.toJSON()", true},
 		{"(await Model.findById(id).select('name').lean().exec()).toObject()", false},
+		{"(await Model.findById(id).lean(false)).toObject()", true},
+		{"(await Model.findById(id).lean().lean(false)).toObject()", true},
+		{"(await Model.findById(id).lean(false).lean()).toObject()", false},
+		{"(await Model.findById(id).lean().setOptions({lean:false})).toObject()", true},
+		{"(await Model.findById(id).lean(false).setOptions({lean:true})).toObject()", false},
+		{"(await Model.findById(id).lean(flag)).toObject()", false},
+		{"(await Model.findById(id).lean(false).setOptions(opts)).toObject()", false},
+		{"(await Model.findById(id, {lean:true})).toObject()", true},
+		{"(await Model.findById(id, null, {lean:true})).toObject()", false},
+		{"(await Model.findById(id, null, {lean:true}).lean(false)).toObject()", true},
+		{"(await Model.findById(id).setOptions({lean:true, ...{lean:false}})).toObject()", true},
+		{"(await Model.findById(id).setOptions({lean:false, ...{lean:true}})).toObject()", false},
 		{"(await Model.findOne()).toObject({virtuals:true})", false},
 		{"(await Model.find()).map(doc => doc.toObject())", true},
 		{"(await Model.find()).map(doc => other.toObject())", false},
@@ -137,9 +153,40 @@ func TestMongooseHydrationChain(t *testing.T) {
 				}
 			}
 		}
-		if query == nil || hydratesOnlyToConvert(query, nil) != example.converted {
+		if query == nil || hydratesOnlyToConvert(query, nil, nil) != example.converted {
 			t.Errorf("unexpected conversion result for %q", example.chain)
 		}
+	}
+}
+
+func TestMongooseHydrationOptions(t *testing.T) {
+	context := saveContext(t, `
+		async function run(runtimeFlag: boolean) {
+			const disabled = false;
+			const opts = {lean: true};
+			const explicit = {lean: false};
+			(await Model.findOne().lean(disabled)).toObject();
+			(await Model.findOne().lean(runtimeFlag)).toObject();
+			(await Model.findOne({}, null, opts)).toObject();
+			(await Model.findOne().setOptions(explicit)).toObject();
+			(await (Model.findOne().lean()).lean(false)).toObject();
+			(await (Model.findOne().lean(false)).lean()).toObject();
+		}
+	`)
+	t.Cleanup(context.Program.Track())
+	expected := []bool{true, false, false, true, true, false}
+	checked := 0
+	for _, node := range tsx.Preorder(context.File) {
+		if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(node.Expression()) || node.Expression().Name().Text() != "findOne" {
+			continue
+		}
+		if got := hydratesOnlyToConvert(node, context.Checker, resultReferencesOf(context.Checker)); got != expected[checked] {
+			t.Errorf("query %d reports hydration = %v, want %v", checked, got, expected[checked])
+		}
+		checked++
+	}
+	if checked != len(expected) {
+		t.Fatalf("checked %d queries, want %d", checked, len(expected))
 	}
 }
 
@@ -153,17 +200,21 @@ func TestMongooseMatchFilter(t *testing.T) {
 		{"$match: {_id: new Types.ObjectId(id)}", false},
 		{"$match: {_id: ObjectId.createFromHexString(id)}", false},
 		{"$match: {_id: {$in: ['plain']}}", false},
-		{"$match: {}, $match: {_id: 'second'}", false},
-		{"$match, $match: {_id: 'second'}", false},
+		{"$match: {}, $match: {_id: 'second'}", true},
+		{"$match, $match: {_id: 'second'}", true},
+		{"$match: {_id: 'first'}, $match: {}", false},
+		{"$match: {_id: 'ignored', _id: new Types.ObjectId(id)}", false},
+		{"$match: {_id: 'ignored', ...{_id: new Types.ObjectId(id)}}", false},
+		{"$match: {_id: 'unknown', ...options}", false},
+		{"$match: {_id: 'unknown', [key]: new Types.ObjectId(id)}", false},
+		{"$match: {...options, _id: 'final'}", true},
+		{"['$match']: {['_id']: 'plain'}", true},
 	} {
 		stage := parseORMPattern("({" + example.stage + "})").Statements.Nodes[0].Expression()
 		found := false
-		if filter := matchFilter(stage); filter != nil {
-			for _, property := range filter.Properties() {
-				if value := idValue(property); value != nil && isUncastStringId(value, nil) {
-					found = true
-				}
-			}
+		if filter := matchFilter(stage); !changesId(stage) && filter != nil {
+			value := idValue(filter)
+			found = value != nil && isUncastStringId(value, nil)
 		}
 		if found != example.uncast {
 			t.Errorf("unexpected uncast ID result for %q", example.stage)

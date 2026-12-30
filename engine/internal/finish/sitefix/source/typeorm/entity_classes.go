@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -173,22 +174,78 @@ func (classes *entityClasses) classNamed(file *sitefix.File, className string, h
 	return nil
 }
 
-// softDeleteColumn is the entity's @DeleteDateColumn property, on itself or a base class, or "" when it has none.
-// known is false when a class in the chain cannot be read.
-func (classes *entityClasses) softDeleteColumn(file *sitefix.File, className string) (column string, known bool) {
+func decoratorAliases(file *sitefix.File) map[string]string {
+	aliases := make(map[string]string)
+	for _, statement := range tsx.Statements(file.Source.AsNode()) {
+		if !ast.IsImportDeclaration(statement) || statement.ImportClause() == nil {
+			continue
+		}
+		bindings := statement.ImportClause().AsImportClause().NamedBindings
+		if bindings == nil || !ast.IsNamedImports(bindings) {
+			continue
+		}
+		for _, specifier := range bindings.AsNamedImports().Elements.Nodes {
+			if original := specifier.PropertyName(); original != nil {
+				aliases[specifier.Name().Text()] = original.Text()
+			}
+		}
+	}
+	return aliases
+}
+
+// Both @Column(options) and @Column(type, options) can declare a primary key.
+// Unknown options could also make a second column part of the key.
+func columnMayBePrimary(call *ast.Node) bool {
+	for _, argument := range call.Arguments() {
+		options := tsx.Unreparse(argument)
+		if ast.IsStringLiteralLike(options) {
+			continue
+		}
+		if !ast.IsObjectLiteralExpression(options) {
+			return true
+		}
+		for _, property := range options.AsObjectLiteralExpression().Properties.Nodes {
+			if !ast.IsPropertyAssignment(property) {
+				return true
+			}
+			key, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+			if !known || (key == "primary" && property.Initializer().Kind != ast.KindFalseKeyword) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// updateByID checks the entity and its bases for a soft-delete column and
+// primary keys that contradict the assumption that id alone selects one row.
+func (classes *entityClasses) updateByID(file *sitefix.File, className string) (deleteColumn string, ok bool) {
 	for hops := maxClassHops; hops > 0; hops-- {
 		found := classes.classNamed(file, className, hops)
 		if found == nil {
 			return "", false
 		}
+		aliases := decoratorAliases(found.file)
 		for _, member := range found.class.Members() {
-			if ast.IsPropertyDeclaration(member) && ast.IsIdentifier(member.Name()) && decoratorCalled(member, "DeleteDateColumn") {
-				return member.Name().Text(), true
+			if !ast.IsPropertyDeclaration(member) {
+				continue
 			}
+			primary, deleted := columnDecorators(member, aliases)
+			if primary &&
+				(!ast.IsIdentifier(member.Name()) || member.Name().Text() != uniqueKey) {
+				return "", false
+			}
+			if !deleted {
+				continue
+			}
+			if !ast.IsIdentifier(member.Name()) || deleteColumn != "" {
+				return "", false
+			}
+			deleteColumn = member.Name().Text()
 		}
 		base := ast.GetExtendsHeritageClauseElement(found.class)
 		if base == nil {
-			return "", true
+			return deleteColumn, true
 		}
 		if !ast.IsIdentifier(base.Expression()) {
 			return "", false

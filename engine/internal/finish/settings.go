@@ -274,7 +274,7 @@ func (s *Settings) IsIgnoredIn(fileBase, file string, subtree bool) bool {
 func (s *Settings) Apply(findings []*jsv.Object, fileBase string) []*jsv.Object {
 	var remembered func(*jsv.Object) string
 	if s.env.Remembered != nil {
-		remembered = s.env.Remembered(fileBase)
+		remembered = s.env.Remembered(fileBase, findings...)
 	}
 	kept := []*jsv.Object{}
 	defaults := s.settingsForFile("")

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { readChangedRanges } from '../../lib/shared/changed-lines.js';
+import { mergeBaseSince } from '../../lib/shared/system/git-merge-base.js';
 import { tempDirectory } from './temp-project.js';
 
 const threeLines = 'export const one = 1;\nexport const two = 2;\nexport const three = 3;\n';
@@ -37,6 +38,16 @@ function repositoryOnMain(context: TestContext): string {
 function changedFiles(root: string, since: string): string[] {
   return [...readChangedRanges(root, { since }, readOptions).keys()];
 }
+
+test('merge-base resolution preserves whitespace at the end of a repository name', (context) => {
+  // A nonbreaking space is a valid final character on Windows too.
+  const name = 'workspace\u00a0';
+  const root = path.join(tempDirectory(context), name);
+  fs.mkdirSync(root);
+  git(root, 'init', '-q');
+  git(root, 'commit', '--allow-empty', '-qm', 'base');
+  assert.equal(path.basename(mergeBaseSince('HEAD', root).top), name);
+});
 
 test('--changed-since ignores what the ref gained after the branch point', (context) => {
   const root = repositoryOnMain(context);

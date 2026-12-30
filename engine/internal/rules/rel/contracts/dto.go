@@ -204,41 +204,68 @@ func findDeclaration(file *ast.SourceFile, className string) *ast.Node {
 	return nil
 }
 
-func unionTypes(typeNode *ast.Node) []*ast.Node {
-	if typeNode.Kind == ast.KindUnionType {
-		return typeNode.AsUnionTypeNode().Types.Nodes
+func eachUnionMember(typeNode *ast.Node, visit func(*ast.Node)) {
+	typeNode = ast.SkipTypeParentheses(typeNode)
+	if typeNode.Kind != ast.KindUnionType {
+		visit(typeNode)
+		return
 	}
-	return []*ast.Node{typeNode}
+	for _, member := range typeNode.AsUnionTypeNode().Types.Nodes {
+		eachUnionMember(member, visit)
+	}
 }
 
-// literalUnionValues are the written literals of a type made only of literals; nil otherwise.
-func literalUnionValues(file *ast.SourceFile, typeNode *ast.Node) *jskit.Set[string] {
-	if typeNode == nil {
-		return nil
+func dtoLiteralKey(literal *ast.Node, written string) string {
+	if ast.IsStringLiteralLike(literal) {
+		return jskit.JSONStringify(literal.Text())
 	}
-	literals := jskit.NewSet[string]()
-	for _, member := range unionTypes(typeNode) {
+	negative := literal.Kind == ast.KindPrefixUnaryExpression && literal.AsPrefixUnaryExpression().Operator == ast.KindMinusToken
+	if negative {
+		literal = literal.AsPrefixUnaryExpression().Operand
+	}
+	if literal.Kind == ast.KindNumericLiteral {
+		// Parse the magnitude separately because Number("-0x10") is NaN.
+		if value, ok := jskit.ToNumber(strings.ReplaceAll(literal.Text(), "_", "")); ok {
+			if negative {
+				value = -value
+			}
+			return jskit.NumberToString(value)
+		}
+	}
+	return written
+}
+
+// Compare literal values while keeping the original spelling for diagnostics.
+// Only a union consisting entirely of literal types has a list of enum values.
+func (property *dtoProperty) readType(file *ast.SourceFile, typeNode *ast.Node) {
+	if typeNode == nil {
+		return
+	}
+	var display []string
+	property.members = jskit.NewSet[string]()
+	eachUnionMember(typeNode, func(member *ast.Node) {
 		if member.Kind != ast.KindLiteralType {
-			return nil
+			written := collapseSpace(textOf(file, member))
+			display = append(display, written)
+			property.members.Add(written)
+			property.literals = nil
+			return
 		}
-		literal := textOf(file, member.AsLiteralTypeNode().Literal)
-		if literal == "" {
-			return nil
+		if len(display) == 0 {
+			property.literals = jskit.NewMap[string, string]()
 		}
-		literals.Add(literal)
-	}
-	return literals
-}
-
-func unionMembers(file *ast.SourceFile, typeNode *ast.Node) *jskit.Set[string] {
-	members := jskit.NewSet[string]()
-	if typeNode == nil {
-		return members
-	}
-	for _, member := range unionTypes(typeNode) {
-		members.Add(collapseSpace(textOf(file, member)))
-	}
-	return members
+		literal := member.AsLiteralTypeNode().Literal
+		written := textOf(file, literal)
+		display = append(display, written)
+		key := dtoLiteralKey(literal, written)
+		property.members.Add(key)
+		if written == "" {
+			property.literals = nil
+		} else if property.literals != nil {
+			property.literals.Set(key, written)
+		}
+	})
+	property.typeText = strings.Join(display, " | ")
 }
 
 func isSubset(smaller *jskit.Set[string], larger *jskit.Set[string]) bool {
@@ -256,7 +283,7 @@ type dtoProperty struct {
 	hasDefault bool
 	// typeText is empty without a type annotation.
 	typeText string
-	literals *jskit.Set[string]
+	literals *jskit.Map[string, string]
 	members  *jskit.Set[string]
 	at       position
 }
@@ -269,6 +296,9 @@ func propertiesOf(file *ast.SourceFile, declaration *ast.Node) *dtoProperties {
 		var questionToken, initializer *ast.Node
 		switch member.Kind {
 		case ast.KindPropertyDeclaration:
+			if ast.HasStaticModifier(member) {
+				continue
+			}
 			questionToken = member.AsPropertyDeclaration().PostfixToken
 			initializer = member.AsPropertyDeclaration().Initializer
 		case ast.KindPropertySignature:
@@ -283,18 +313,13 @@ func propertiesOf(file *ast.SourceFile, declaration *ast.Node) *dtoProperties {
 		// TypeScript cannot decorate a property of an interface.
 		decorated := member.Kind == ast.KindPropertyDeclaration &&
 			slices.ContainsFunc(decoratorsOf(file, member), func(decorator decoratorInfo) bool { return optionalDecorators[decorator.name] })
-		typeNode := member.Type()
 		property := dtoProperty{
 			name:       nameNode.Text(),
 			optional:   decorated || (questionToken != nil && questionToken.Kind == ast.KindQuestionToken),
 			hasDefault: initializer != nil,
-			literals:   literalUnionValues(file, typeNode),
-			members:    unionMembers(file, typeNode),
 			at:         positionOf(file, nameNode),
 		}
-		if typeNode != nil {
-			property.typeText = collapseSpace(textOf(file, typeNode))
-		}
+		property.readType(file, member.Type())
 		properties.Set(property.name, property)
 	}
 	return properties
@@ -411,22 +436,22 @@ func (c *dtoComparison) breaksClients(oldProperty, newProperty dtoProperty) bool
 }
 
 func (c *dtoComparison) present(label string, oldProperty, newProperty dtoProperty) {
-	if c.isInput && oldProperty.optional && !newProperty.optional && !newProperty.hasDefault {
+	if c.isInput && (oldProperty.optional || oldProperty.hasDefault) && !newProperty.optional && !newProperty.hasDefault {
 		c.report("api-required-input", "new", newProperty,
 			"Request property "+label+" is now required. Clients that omit it get a 400 response.")
 	}
 	if oldProperty.literals != nil && newProperty.literals != nil {
 		var removed []string
-		for _, literal := range oldProperty.literals.Values() {
-			if !newProperty.literals.Has(literal) {
-				removed = append(removed, literal)
+		oldProperty.literals.Each(func(key, written string) {
+			if !newProperty.literals.Has(key) {
+				removed = append(removed, written)
 			}
-		}
+		})
 		if c.isInput && len(removed) > 0 {
 			c.report("api-enum-value-removed", "new", newProperty,
 				"Request property "+label+" no longer accepts "+strings.Join(removed, ", ")+". Clients that send it are rejected.")
 		}
-		if !c.isOutput || isSubset(newProperty.literals, oldProperty.literals) {
+		if !c.isOutput || isSubset(newProperty.members, oldProperty.members) {
 			return
 		}
 	}

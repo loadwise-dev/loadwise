@@ -73,12 +73,11 @@ func applyTimeoutSavepoint(transaction *timeoutTransaction, settings timeoutSett
 	return settings
 }
 
-// operationsWithoutLockTimeout lists the operations that run without a known positive lock_timeout.
-func operationsWithoutLockTimeout(operations []*migrationOperation) []*migrationOperation {
+// Only the first lock that can queue on an existing table is reported per file.
+func firstLockWithoutTimeout(operations []*migrationOperation) *migrationOperation {
 	settings := timeoutSettings{session: "unknown"}
 	var transaction *timeoutTransaction
 	var activeCallback number
-	var unprotected []*migrationOperation
 	for _, operation := range operations {
 		connection := transactionConnection(operation)
 		if !connection.same(activeCallback) {
@@ -106,9 +105,12 @@ func operationsWithoutLockTimeout(operations []*migrationOperation) []*migration
 		if settings.hasLocal {
 			effective = settings.local
 		}
-		if effective != "enabled" {
-			unprotected = append(unprotected, operation)
+		if effective == "enabled" || !lockTakingKinds[operation.Kind] || operation.Concurrent || operation.PostgresLockNowait {
+			continue
+		}
+		if holdsRows(operation) || isDropOfUnknownIndex(operation) {
+			return operation
 		}
 	}
-	return unprotected
+	return nil
 }

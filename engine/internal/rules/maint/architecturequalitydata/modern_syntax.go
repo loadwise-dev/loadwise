@@ -37,10 +37,11 @@ const (
 	promiseName      = "Promise"
 	argumentsName    = "arguments"
 	// Formatted source stays well below this; a longer line is minified or obfuscated code.
-	minifiedLineLength  = 300
-	testChainContext    = "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
-	oneStepChainContext = "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
-	settledChainContext = "The chain turns success and failure into one value for a variable, which `try`/`catch` would need a `let` for."
+	minifiedLineLength   = 300
+	testChainContext     = "This source is a test, where asserting on a request or client chain inside `.then()` is a common style."
+	oneStepChainContext  = "The chain only maps or probes the settled value in one step, which reads about as clearly as a separate `await`."
+	settledChainContext  = "The chain turns success and failure into one value for a variable, which `try`/`catch` would need a `let` for."
+	observedChainContext = "This wrapper observes a promise only after checking its type and returns synchronous results directly."
 )
 
 var (
@@ -134,10 +135,13 @@ const (
 	chainShapeNone      chainShape = ""
 	chainShapeOneStep   chainShape = "one-step"
 	chainShapeSettled   chainShape = "settled"
+	chainShapeObserved  chainShape = "observed"
 	chainShapeMultiStep chainShape = "multi-step"
 )
 
 type chainHandlers struct {
+	base             *ast.Node
+	success          *ast.Node
 	thenCount        int
 	oneStepSuccess   bool
 	oneStepRejection bool
@@ -161,6 +165,7 @@ func chainHandlersOf(expression *ast.Node) *chainHandlers {
 		second := firstArgumentAt(arguments, 1)
 		if method == "then" && len(arguments) >= 1 && len(arguments) <= maxThenArguments {
 			handlers.thenCount++
+			handlers.success = sharedmisc.UnwrapExpression(first)
 		}
 		// `.finally` handlers count with the success path: neither turns a failure into a value.
 		var success *ast.Node
@@ -190,6 +195,7 @@ func chainHandlersOf(expression *ast.Node) *chainHandlers {
 	if handlers.thenCount == 0 {
 		return nil
 	}
+	handlers.base = current
 	return handlers
 }
 
@@ -213,6 +219,9 @@ func thenChainShape(node *ast.Node) chainShape {
 	handlers := chainHandlersOf(asyncOperand(node))
 	if handlers == nil {
 		return chainShapeNone
+	}
+	if handlers.thenCount == 1 && !handlers.oneStepSuccess && handlers.oneStepRejection && observesConditionalPromise(node, handlers) {
+		return chainShapeObserved
 	}
 	if handlers.thenCount > 1 || !handlers.oneStepSuccess {
 		return chainShapeMultiStep
@@ -645,6 +654,9 @@ func thenChainContext(shape chainShape, isTest bool) string {
 	if shape == chainShapeSettled {
 		return settledChainContext
 	}
+	if shape == chainShapeObserved {
+		return observedChainContext
+	}
 	return ""
 }
 
@@ -759,8 +771,9 @@ func checkModernSyntaxCandidates(
 	}
 	if argumentsOwners.Len() > 0 && !declaresName(sourceFile, argumentsName, []string{}) {
 		for _, node := range argumentsOwners.Values() {
-			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, argumentsRule,
-				cmp.Or(deliberateArgumentsContext(node), forwardedArgumentsContext(argumentsOwner(node)), lint.switchedOffReason(preferRestParamsRules[0]))))
+			advice, reason := argumentsAdvice(node)
+			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, advice,
+				cmp.Or(reason, forwardedArgumentsContext(argumentsOwner(node)), lint.switchedOffReason(preferRestParamsRules[0]))))
 		}
 	}
 	findings = append(findings, checkNodeCallbackApis(isolatedChecker, sourceFile, file)...)

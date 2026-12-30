@@ -5,9 +5,53 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestRecordChangesRetainsUntrackedFilesInDiskOrder(t *testing.T) {
+	const diff = "D\x00a.ts\x00D\x00b.ts\x00M\x00c.ts\x00D\x00d.ts\x00D\x00e.ts\x00"
+	const untracked = "d.ts\x00f.ts\x00a.ts\x00"
+	run := &comparisonRun{}
+	run.recordChanges(diff, untracked)
+	if !slices.Equal(run.changedOrder, []string{"c.ts", "d.ts", "f.ts", "a.ts"}) {
+		t.Errorf("unexpected changes %q", run.changedOrder)
+	}
+	if !slices.Equal(run.deletedOrder, []string{"b.ts", "e.ts"}) || len(run.deleted) != 2 {
+		t.Errorf("unexpected deletions %q", run.deletedOrder)
+	}
+}
+
+func TestFormatFilesPreserveProjectThenDeletionOrder(t *testing.T) {
+	run := comparisonRun{
+		deletedOrder: []string{"a.ts", "removed.proto", "removed.ts", "removed.ts"},
+		includes:     func(file string) bool { return file != "ignored.ts" },
+	}
+	files := []string{"b.ts", "misc.md", "ignored.ts", "a.ts", "b.ts"}
+	if got := run.filesOfFormat(".ts", []string{"a.ts"}, files); !slices.Equal(got, []string{"b.ts", "a.ts", "removed.ts"}) {
+		t.Errorf("unexpected file order %q", got)
+	}
+	if got := run.filesOfFormat(".proto", []string{"a.ts"}, files); len(got) != 0 {
+		t.Errorf("unselected format yielded files %q", got)
+	}
+}
+
+func BenchmarkContractFormatFiles(b *testing.B) {
+	const unrelatedFiles = 8192
+	files := make([]string, unrelatedFiles)
+	for index := range files {
+		files[index] = strconv.Itoa(index) + ".ts"
+	}
+	files = append(files, "first.proto", "second.proto")
+	run := comparisonRun{includes: everyFile, deletedOrder: []string{"old.proto"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if len(run.filesOfFormat(".proto", run.deletedOrder, files)) != 3 {
+			b.Fatal("expected both project files and the deleted file")
+		}
+	}
+}
 
 func writeFiles(t *testing.T, directory string, files map[string]string) {
 	t.Helper()

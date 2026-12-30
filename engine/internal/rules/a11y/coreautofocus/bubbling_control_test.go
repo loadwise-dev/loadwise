@@ -33,6 +33,31 @@ func TestNativeButtonWhoseClickReachesTheRow(t *testing.T) {
 	})
 }
 
+func TestSelectionRowNeedsAReachableCheckbox(t *testing.T) {
+	const prefix = `export const Card = ({ selected, handleSelect }) => `
+	card := func(content string) string {
+		return `<div onClick={() => handleSelect()}>` + content + `<label htmlFor="event">Event type</label></div>`
+	}
+	row := func(content string) string { return prefix + card(content) }
+	const box = `<input id="event" type="checkbox" checked={selected} />`
+	expectControls(t, "/r/card.tsx", template.DialectHTML, []controlCase{
+		{"native activation bubbles", row(box), true},
+		{"negative zero", row(`<input type="checkbox" checked={selected} tabIndex={-0} />`), true},
+		{"negative tab order", row(`<input type="checkbox" checked={selected} tabIndex={-2} />`), false},
+		{"inert checkbox", row(`<input type="checkbox" checked={selected} inert />`), false},
+		{"inert ancestor", row(`<section inert>` + box + `</section>`), false},
+		{"hidden ancestor", row(`<section hidden>` + box + `</section>`), false},
+		{"disabled group", row(`<fieldset disabled>` + box + `</fieldset>`), false},
+		{"row in disabled group", prefix + `<fieldset disabled>` + card(box) + `</fieldset>`, false},
+		{"row in first legend", prefix + `<fieldset disabled><legend>` + card(box) + `</legend></fieldset>`, true},
+		{"first legend", row(`<fieldset disabled><legend>` + box + `</legend></fieldset>`), true},
+		{"second legend", row(`<fieldset disabled><legend>Name</legend><legend>` + box + `</legend></fieldset>`), false},
+		{"closed details", row(`<details><summary>Event</summary>` + box + `</details>`), false},
+		{"open details", row(`<details open><summary>Event</summary>` + box + `</details>`), true},
+		{"ancestor not tabbable", row(`<section tabIndex={-1}>` + box + `</section>`), true},
+	})
+}
+
 func TestNativeCheckboxWhoseClickReachesTheElement(t *testing.T) {
 	toggle := func(handler, content string) string {
 		return "<script>export let onClick; export let checked;</script>\n<div class=\"toggle\" on:click={" + handler + "}>" + content + "</div>"

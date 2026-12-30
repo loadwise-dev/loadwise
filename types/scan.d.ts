@@ -109,6 +109,7 @@ export interface CheckerResult {
   taintCoverage?: { status: 'incomplete'; callDepth: number; helperSize: number; callSiteCap: number };
   standaloneCoverage?: { checked: number; skipped: number; excluded: number };
   batchedConfigs?: readonly { config: string; batches: number }[];
+  packages?: readonly { name: string; directory: string }[];
   [detail: string]: unknown;
 }
 
@@ -128,7 +129,7 @@ export interface ScanReport {
 
 export interface IncompleteChecker {
   checker: 'performance' | 'reliability' | 'maintainability' | 'security' | 'accessibility';
-  /** The `_coverage` reason, `exit-code-<n>` or `no-report` when the checker gave none. */
+  /** The `_coverage` reason or `exit-code-<n>`. Without details, `skipped-files` or `no-report`. */
   reason: string;
 }
 

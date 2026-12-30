@@ -331,7 +331,7 @@ func verifiedDriver(target *ast.Node, driver *driverSpec, typeChecker *checker.C
 }
 
 func checkLostCheckout(query *ast.Node, callee *ast.Node, context *rule.Context) {
-	if len(astkit.Arguments(query)) == 0 || ast.IsOptionalChain(query) {
+	if len(astkit.Arguments(query)) == 0 || ast.IsOptionalChain(query) || ast.IsOptionalChain(callee) {
 		return
 	}
 	client := sharedmisc.UnwrapExpression(expressionOf(callee))
@@ -339,15 +339,15 @@ func checkLostCheckout(query *ast.Node, callee *ast.Node, context *rule.Context)
 		return
 	}
 	connect := sharedmisc.UnwrapExpression(expressionOf(client))
-	if !ast.IsCallExpression(connect) ||
-		len(astkit.Arguments(connect)) != 0 ||
-		!ast.IsPropertyAccessExpression(expressionOf(connect)) ||
-		expressionOf(connect).Name().Text() != "connect" ||
-		ast.IsOptionalChain(connect) {
+	if !ast.IsCallExpression(connect) || len(astkit.Arguments(connect)) != 0 || ast.IsOptionalChain(connect) {
+		return
+	}
+	method := skipOuterExpressions(connect.Expression())
+	if key := postgresMemberName(method); key == nil || key.Text() != "connect" || ast.IsOptionalChain(method) {
 		return
 	}
 	pg := pgDriver.declarations
-	if !isPackageType(context, expressionOf(expressionOf(connect)), pg, []string{"Pool"}) ||
+	if !isPackageType(context, expressionOf(method), pg, []string{"Pool"}) ||
 		!isPackageType(context, client, pg, []string{"PoolClient"}) {
 		return
 	}
@@ -365,12 +365,13 @@ func checkLostCheckout(query *ast.Node, callee *ast.Node, context *rule.Context)
 }
 
 func CheckPoolCreation(node *ast.Node, context *rule.Context) {
-	target := expressionOf(node)
-	if !ast.IsNewExpression(node) && ast.IsPropertyAccessExpression(target) {
-		if target.Name().Text() == "query" {
+	if !ast.IsNewExpression(node) {
+		target := skipOuterExpressions(node.Expression())
+		if name := postgresMemberName(target); name != nil && name.Text() == "query" {
 			checkLostCheckout(node, target, context)
+			return
 		}
-		if !creationMethods[target.Name().Text()] {
+		if ast.IsPropertyAccessExpression(target) && !creationMethods[target.Name().Text()] {
 			return
 		}
 	}

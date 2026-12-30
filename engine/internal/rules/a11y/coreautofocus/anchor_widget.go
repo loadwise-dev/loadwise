@@ -17,7 +17,7 @@ var activationKey = regexp.MustCompile(`(?i:\.(?:enter|space)\b|\b(?:enter|space
 
 // actsAsWidget accepts an anchor that spells out a widget: its role, a place in the Tab order and an activation key.
 func actsAsWidget(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	if !slices.ContainsFunc(enterWidgetRoles, func(role string) bool { return template.IsStaticValue(element, "role", role) }) ||
+	if !slices.Contains(enterWidgetRoles, template.ExplicitRole(element)) ||
 		!template.HasAttribute(element, "tabindex") || !IsKnownTabStop(element, nil) {
 		return false
 	}

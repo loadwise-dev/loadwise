@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"syscall"
 	"unsafe"
 )
@@ -26,6 +27,10 @@ type powerThrottlingState struct {
 // doubled the time of large checks from one run to the next. Failing only leaves that guess in place, as on Windows
 // versions without the setting.
 func avoidPowerThrottling() {
+	// Background editor scans yield to interactive IDE work and may run on efficiency cores.
+	if os.Getenv("LOADWISE_EDITOR_SCAN") == "1" {
+		return
+	}
 	process, err := syscall.GetCurrentProcess()
 	if err != nil {
 		return

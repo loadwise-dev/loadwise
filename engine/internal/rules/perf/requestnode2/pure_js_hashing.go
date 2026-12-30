@@ -104,26 +104,28 @@ func forEachBcryptjsCall(sourceFile *ast.SourceFile, typeChecker *checker.Checke
 	visit(sourceFile.AsNode())
 }
 
-func firstCostIn(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (float64, bool) {
-	var cost float64
-	var found bool
-	forEachBcryptjsCall(sourceFile, typeChecker, func(call *ast.Node) bool {
-		name := exportedName(call, typeChecker)
-		if name == "hash" || name == "genSalt" {
-			cost, found = costOf(call, typeChecker)
-		}
-		return found
-	})
-	return cost, found
+type bcryptjsSummary struct {
+	first     *ast.Node
+	cost      float64
+	knownCost bool
 }
 
-func isFirstBcryptjsCall(node *ast.Node, typeChecker *checker.Checker) bool {
-	var first *ast.Node
-	forEachBcryptjsCall(ast.GetSourceFileOfNode(node), typeChecker, func(call *ast.Node) bool {
-		first = call
-		return true
+var bcryptjsByFile = rule.NewKey[bcryptjsSummary](unitID + ".bcryptjsByFile")
+
+func summarizeBcryptjs(context *rule.Context) bcryptjsSummary {
+	return bcryptjsByFile.InFile(context, func() bcryptjsSummary {
+		var summary bcryptjsSummary
+		forEachBcryptjsCall(context.File, context.Checker, func(call *ast.Node) bool {
+			if summary.first == nil {
+				summary.first = call
+			}
+			if name := exportedName(call, context.Checker); name == "hash" || name == "genSalt" {
+				summary.cost, summary.knownCost = costOf(call, context.Checker)
+			}
+			return summary.knownCost
+		})
+		return summary
 	})
-	return first == node
 }
 
 func Check(node *ast.Node, context *rule.Context) {
@@ -136,7 +138,11 @@ func Check(node *ast.Node, context *rule.Context) {
 	}) != sharedmisc.TestPathNone {
 		return
 	}
-	if !isBcryptjsCall(node, context.Checker) || !isFirstBcryptjsCall(node, context.Checker) {
+	if !isBcryptjsCall(node, context.Checker) {
+		return
+	}
+	summary := summarizeBcryptjs(context)
+	if summary.first != node {
 		return
 	}
 	name := calledName(ast.SkipOuterExpressions(tsx.Unreparse(node.Expression()), ast.OEKAll))
@@ -144,8 +150,8 @@ func Check(node *ast.Node, context *rule.Context) {
 		return
 	}
 	costText := "a typical cost of 10-12"
-	if cost, found := firstCostIn(sourceFile, context.Checker); found {
-		costText = "cost " + jskit.NumberToString(cost)
+	if summary.knownCost {
+		costText = "cost " + jskit.NumberToString(summary.cost)
 	}
 	context.Report(name, "password-hash-pure-js",
 		"`bcryptjs` is pure JavaScript, so every hash or compare at "+costText+" burns roughly 50-400 ms of main-thread CPU (the async variant only yields between chunks), stalling every other request in the process. Use native `bcrypt`, `@node-rs/bcrypt` or `argon2`, which hash on the libuv threadpool. Reported once per file. Caveat: the native packages need a build or prebuilt binary at install time, and hashes stay compatible with bcryptjs.", "", nil)

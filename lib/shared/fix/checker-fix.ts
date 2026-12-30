@@ -5,7 +5,7 @@ import { checkerSubcommands } from '../system/checker-subcommands.js';
 import type { Finding, SkippedFile } from '../types.js';
 import { fixPresentation } from './fix-presentation.js';
 import { sourceHistoryProject } from './fix-history.js';
-import { startEngine } from './fix-scan.js';
+import { requireSafeTuiFixes, startEngine } from './fix-scan.js';
 
 /** The options of the command line, as the engine read them. */
 interface FixOptions {
@@ -101,6 +101,7 @@ async function runCheckerFix(command: string | undefined, args: readonly string[
   }
   process.stderr.write(stderr);
   const { fixScan }: { fixScan: FixScan } = JSON.parse(stdout);
+  requireSafeTuiFixes(fixScan.findings, fixScan.options.only);
   const exitCode =
     command === 'maint'
       ? await applyMaintainabilityScan({ ...fixScan, project: fixScan.project ?? path.resolve('.') })

@@ -5,7 +5,7 @@ description: "A Mongoose read query is returned or serialized without .lean(), p
 checker: performance
 group: "Source checks"
 impact: medium
-fixable: manual
+fixable: inline
 ---
 
 ## What it flags
@@ -16,7 +16,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Before adding `.lean()`, check whether callers use document methods or rely on getters, virtuals or serialization transforms. Compare the actual response fields, including any fields a transform removes. See [mongoose-hydrate-for-to-object](mongoose-hydrate-for-to-object.md) for explicit conversions.
+The suggested `.lean()` edit requires review. Check whether callers use document methods or rely on getters, virtuals or serialization transforms. Compare the actual response fields, including any fields a transform removes. See [mongoose-hydrate-for-to-object](mongoose-hydrate-for-to-object.md) for explicit conversions.
 
 ## Configuration
 

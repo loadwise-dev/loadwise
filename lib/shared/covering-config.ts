@@ -11,8 +11,8 @@ function isPackageRoot(directory: string): boolean {
   return isFile(path.join(directory, 'package.json')) || fs.existsSync(path.join(directory, '.git'));
 }
 
-function includesSourceUnder(config: string, directory: string): boolean {
-  return (readTsconfig(config).files ?? []).some(
+function includesSourceUnder(files: readonly string[] | null, directory: string): boolean {
+  return (files ?? []).some(
     (file) => /\.[cm]?[jt]sx?$/i.test(file) && !/\.d\.[cm]?ts$/i.test(file) && isPathInsideOrEqual(directory, file),
   );
 }
@@ -20,16 +20,21 @@ function includesSourceUnder(config: string, directory: string): boolean {
 // A folder inside a package is checked with the nearest ancestor config whose program includes
 // files under it, searching no higher than the package or repository root. A folder that is itself
 // that root has no ancestor config.
-function coveringConfig(directory: string): string | undefined {
+function coveringConfig(directory: string, dependencies?: string[]): string | undefined {
   let current = path.resolve(directory);
   while (!isPackageRoot(current)) {
     const parent = path.dirname(current);
     if (parent === current) return undefined;
     current = parent;
-    const config = projectConfigs
-      .map((name) => path.join(current, name))
-      .find((candidate) => isFile(candidate) && includesSourceUnder(candidate, directory));
-    if (config) return config;
+    for (const name of projectConfigs) {
+      const candidate = path.join(current, name);
+      // Creating or editing a nearer config can change which project covers the source folder.
+      dependencies?.push(candidate);
+      if (!isFile(candidate)) continue;
+      const { files, extendedFiles } = readTsconfig(candidate);
+      dependencies?.push(...extendedFiles);
+      if (includesSourceUnder(files, directory)) return candidate;
+    }
   }
   return undefined;
 }

@@ -18,6 +18,13 @@ func TestDeliberateArgumentsAreContextual(t *testing.T) {
 		contextual bool
 	}{
 		{"function send(...values) { deliver(arguments); }", 1, true},
+		{"function first(...items) { return arguments.length ? arguments[0] : null; }", 1, false},
+		{"function first(...items) { return () => arguments[0]; }", 1, false},
+		{"function compare(...items) { items.pop(); return arguments.length === items.length; }", 1, true},
+		{"function rewrite(...items) { arguments[0] = 5; return arguments.length; }", 1, true},
+		{"function inspect(...items) { return arguments['callee']; }", 1, true},
+		{"function send(...items) { if (arguments.length) deliver(arguments); }", 1, true},
+		{"function compare(...[first]) { return first === arguments[1]; }", 1, true},
 		{"function send() { deliver(arguments); }", 1, false},
 		{queue + script, 1, true},
 		{queue, 1, false},

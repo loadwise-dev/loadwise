@@ -344,27 +344,31 @@ func propertyCleanup(handle *ast.Node, typeChecker *checker.Checker) (owner *ast
 	return nil, nil
 }
 
-func collectHandledNames(context *rule.Context) handledNames {
+// Record both sides in one walk so timer aliases need resolving only once per call.
+func collectIntervalUsage(context *rule.Context) (handledNames, []*ast.Node) {
 	handled := handledNames{cleared: map[string]bool{}, unreferenced: map[string]bool{}, cleanupOwners: map[*ast.Node]map[*ast.Node]bool{}}
+	var intervals []*ast.Node
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
 			return false
 		}
 		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-		calledName, _ := coresyntaxast.CalleeName(node, nil)
-		if calledName == "clearInterval" || calledName == "clearTimeout" {
+		switch timerOperation(callee, context.Checker) {
+		case "setInterval":
+			intervals = append(intervals, node)
+		case "clearInterval", "clearTimeout":
 			arguments := tsx.Arguments(node)
 			if len(arguments) > 0 {
 				recordCleared(handled, arguments[0], context.Checker)
 			}
-		} else if calledName == "unref" && ast.IsPropertyAccessExpression(callee) {
+		case "unref":
 			if key, ok := handleKey(callee.Expression(), context.Checker); ok {
 				handled.unreferenced[key] = true
 			}
 		}
 		return false
 	}, nil)
-	return handled
+	return handled, intervals
 }
 
 // recordCleared notes the timer handle that a clearInterval or clearTimeout call releases.
@@ -388,23 +392,34 @@ var timerGlobals = map[string]bool{"window": true, "globalThis": true, "global":
 
 func IsIntervalCall(call *ast.Node, typeChecker *checker.Checker) bool {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
-	name := callee
-	if ast.IsPropertyAccessExpression(callee) {
-		name = callee.Name()
-	}
-	if !ast.IsIdentifier(name) || name.Text() != "setInterval" {
-		return false
+	return timerOperation(callee, typeChecker) == "setInterval"
+}
+
+var timerMethods = jskit.SetOf("setInterval", "clearInterval", "clearTimeout")
+
+func timerOperation(callee *ast.Node, typeChecker *checker.Checker) string {
+	if member, ok := coresyntaxast.MemberAccess(callee); ok {
+		name := member.Name
+		if name == "unref" {
+			return name
+		}
+		if !timerMethods[name] {
+			return ""
+		}
+		receiver := sharedmisc.UnwrapExpression(member.Receiver)
+		if ast.IsIdentifier(receiver) && timerGlobals[receiver.Text()] && coresyntaxast.IsGlobalIdentifier(receiver, typeChecker) {
+			return name
+		}
+	} else if !ast.IsIdentifier(callee) {
+		return ""
+	} else if timerMethods[callee.Text()] && coresyntaxast.IsGlobalIdentifier(callee, typeChecker) {
+		return callee.Text()
 	}
 	origin := importedReference(callee, typeChecker)
-	if origin != nil {
-		return origin.moduleName == "timers" && sameMembers(origin.members, []string{"setInterval"})
+	if origin != nil && origin.moduleName == "timers" && len(origin.members) == 1 && timerMethods[origin.members[0]] {
+		return origin.members[0]
 	}
-	if ast.IsPropertyAccessExpression(callee) {
-		receiver := sharedmisc.UnwrapExpression(tsx.Unreparse(callee.Expression()))
-		return ast.IsIdentifier(receiver) && timerGlobals[receiver.Text()] && coresyntaxast.IsGlobalIdentifier(receiver, typeChecker)
-	}
-	// A local function that happens to be named setInterval is not the timer.
-	return coresyntaxast.IsGlobalIdentifier(name, typeChecker)
+	return ""
 }
 
 func isDiscarded(node *ast.Node) bool {
@@ -425,7 +440,7 @@ func intervalLeaks(call *ast.Node, typeChecker *checker.Checker, handled handled
 	}
 	if ast.IsVariableDeclaration(parent) && tsx.Unreparse(parent.Initializer()) == node && ast.IsIdentifier(parent.Name()) {
 		statement := declaringStatement(parent)
-		if statement == nil {
+		if statement == nil || IsUsingDeclaration(parent) {
 			return false
 		}
 		// Anything beyond reading a property of the handle, clearing or returning it, ends the search.
@@ -571,23 +586,20 @@ func CheckIntervals(context *rule.Context) {
 	if importsModule(context.File, func(moduleName string) bool { return frontendFramework.Test(moduleName) }) {
 		return
 	}
-	handled := collectHandledNames(context)
-	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
-		if !ast.IsCallExpression(node) || !IsIntervalCall(node, context.Checker) {
-			return false
-		}
+	handled, intervals := collectIntervalUsage(context)
+	for _, node := range intervals {
 		owner := coresyntaxast.EnclosingFunction(node)
 		if owner == nil || isStartupFunction(owner) || insideFrontendLifecycle(node, context.Checker) {
-			return false
+			continue
 		}
 		if insideAppLifetimeService(node, context.Checker) || callbackExitsProcess(node, context.Checker) {
-			return false
+			continue
 		}
 		if isDiscarded(OutermostWrapper(node)) && isSingletonInitializer(owner) {
-			return false
+			continue
 		}
 		if !intervalLeaks(node, context.Checker, handled) {
-			return false
+			continue
 		}
 		finding := sharedresource.FindingAt(
 			context.File,
@@ -607,6 +619,5 @@ func CheckIntervals(context *rule.Context) {
 			finding.Set("contextualReason", "This timer starts from the constructor of a module-level instance. Check whether it should run for the lifetime of the application.")
 		}
 		context.Emit(finding)
-		return false
-	}, nil)
+	}
 }

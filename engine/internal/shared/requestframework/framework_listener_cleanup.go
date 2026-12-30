@@ -116,7 +116,7 @@ func RemovesVueRefListener(registration *ast.Node, hook *ast.Node, typeChecker *
 	}
 	ref := mountedRef(registration, typeChecker)
 	arguments := registration.Arguments()
-	if ref == nil || len(arguments) != 2 || !ast.IsStringLiteralLike(arguments[0]) || !ast.IsIdentifier(arguments[1]) {
+	if ref == nil || len(arguments) < 2 || !ast.IsStringLiteralLike(arguments[0]) || !ast.IsIdentifier(arguments[1]) {
 		return false
 	}
 	event, handler := arguments[0], arguments[1]
@@ -157,12 +157,13 @@ func RemovesVueRefListener(registration *ast.Node, hook *ast.Node, typeChecker *
 				continue
 			}
 			removalArguments := removal.Arguments()
-			if len(removalArguments) == 2 &&
+			if len(removalArguments) >= 2 &&
 				requestsql.ValueSymbol(tsx.Unreparse(receiver.Expression()), typeChecker) == ref &&
 				ast.IsStringLiteralLike(removalArguments[0]) &&
 				removalArguments[0].Text() == event.Text() &&
 				ast.IsIdentifier(removalArguments[1]) &&
-				requestsql.ValueSymbol(removalArguments[1], typeChecker) == listener {
+				requestsql.ValueSymbol(removalArguments[1], typeChecker) == listener &&
+				frontendlifecycle.SameListenerCapture(registration, removal, typeChecker) {
 				return true
 			}
 		}
@@ -282,20 +283,56 @@ func callsDisposer(returned *ast.Node, binding *ast.Symbol, typeChecker *checker
 	return false
 }
 
-// RemovesStoredSubscription: React Native and Expo emitters return a subscription, so `const subscription =
-// AppState.addEventListener(...)` is released by `subscription.remove()`.
+// Some native bridges return a promise for the subscription handle.
+func removesResolvedHandle(callback *ast.Node) bool {
+	if !ast.IsArrowFunction(callback) || len(tsx.Parameters(callback)) != 1 {
+		return false
+	}
+	handle := tsx.Parameters(callback)[0].Name()
+	body := tsx.Unreparse(callback.Body())
+	if !ast.IsIdentifier(handle) || !ast.IsCallExpression(body) || len(body.Arguments()) != 0 {
+		return false
+	}
+	callee := tsx.Unreparse(body.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "remove" {
+		return false
+	}
+	receiver := tsx.Unreparse(callee.Expression())
+	return ast.IsIdentifier(receiver) && receiver.Text() == handle.Text()
+}
+
+// RemovesStoredSubscription recognizes subscription.remove() and subscription.then(handle => handle.remove()).
 func RemovesStoredSubscription(registration *ast.Node, scope *ast.Node, typeChecker *checker.Checker) bool {
 	declaration := tsx.Parent(registration)
+	if ast.IsConditionalExpression(declaration) && declaration.AsConditionalExpression().Condition != registration {
+		declaration = tsx.Parent(declaration)
+	}
 	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return false
 	}
 	subscription := requestsql.ValueSymbol(declaration.Name(), typeChecker)
+	if subscription == nil {
+		return false
+	}
 	return requestsql.ContainsMatchingNode(scope, func(node *ast.Node) bool {
-		if !ast.IsCallExpression(node) || len(node.Arguments()) > 0 {
+		if !ast.IsCallExpression(node) || len(node.Arguments()) > 1 {
 			return false
 		}
 		callee := callsyntax.SkipOuterExpressions(node.Expression())
-		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "remove" {
+		if !ast.IsPropertyAccessExpression(callee) {
+			return false
+		}
+		arguments := node.Arguments()
+		switch callee.Name().Text() {
+		case "remove":
+			if len(arguments) != 0 {
+				return false
+			}
+		case "then":
+			if declaration.Parent.Flags&ast.NodeFlagsConst == 0 || len(arguments) != 1 || !removesResolvedHandle(tsx.Unreparse(arguments[0])) {
+				return false
+			}
+		default:
 			return false
 		}
 		receiver := callsyntax.SkipOuterExpressions(callee.Expression())

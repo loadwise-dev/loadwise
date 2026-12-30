@@ -3,6 +3,8 @@ package source
 // Fixes promise-return-escapes-catch and floating-promise.
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
@@ -17,6 +19,7 @@ import (
 var (
 	backgroundWorkNameRe = jsre.MustCompile(`^(?:publish|emit|notify|track|log|send|dispatch|enqueue|schedule|trigger|broadcast|warm|prefetch|refresh|report)`, "i")
 	listenerMethods      = jskit.NewSet("on", "once", "addListener", "addEventListener", "prependListener", "prependOnceListener")
+	callbackTimers       = jskit.NewSet("setTimeout", "setInterval", "setImmediate", "queueMicrotask")
 )
 
 func isGeneratorFunction(owner *ast.Node) bool {
@@ -34,37 +37,51 @@ func isGeneratorFunction(owner *ast.Node) bool {
 	return false
 }
 
-func isListenerCallback(owner *ast.Node) bool {
+func callsTimer(identifier *ast.Node) bool {
+	binding := importedBindingInFile(identifier)
+	if binding == nil || binding.Exported == nil {
+		return callbackTimers.Has(identifier.Text())
+	}
+	switch binding.Module {
+	case "timers", "node:timers":
+		return callbackTimers.Has(*binding.Exported)
+	case "process", "node:process":
+		return *binding.Exported == "nextTick"
+	}
+	return false
+}
+
+// Awaiting a dropped call only moves its rejection to the callback's own promise.
+func callbackPromiseIgnored(owner *ast.Node) bool {
 	if !ast.IsArrowFunction(owner) && !ast.IsFunctionExpression(owner) {
 		return false
 	}
-	callback := owner
-	for parent := tsx.Parent(callback); parent != nil && ast.IsOuterExpression(parent, ast.OEKAll) && tsx.Unreparse(parent.Expression()) == callback; parent = tsx.Parent(callback) {
-		callback = parent
-	}
+	callback := sharedmisc.OutermostExpression(owner)
 	call := tsx.Parent(callback)
-	if call == nil || !ast.IsCallExpression(call) {
+	if call == nil || (!ast.IsCallExpression(call) && !ast.IsNewExpression(call)) {
 		return false
 	}
-	isArg := false
-	for _, arg := range call.Arguments() {
-		if arg == callback {
-			isArg = true
-			break
-		}
-	}
-	if !isArg {
+	arguments := call.Arguments()
+	if !slices.Contains(arguments, callback) {
 		return false
 	}
 	callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
-	if ast.IsPropertyAccessExpression(callee) {
-		return listenerMethods.Has(propertyName(callee))
+	if ast.IsNewExpression(call) {
+		return arguments[0] == callback && ast.IsIdentifier(callee) && callee.Text() == "Promise"
 	}
-	if !ast.IsElementAccessExpression(callee) {
+	if ast.IsIdentifier(callee) {
+		return arguments[0] == callback && callsTimer(callee)
+	}
+	method, known := coresyntaxast.StaticMemberName(callee)
+	if !known {
 		return false
 	}
-	key := ast.SkipOuterExpressions(callee.AsElementAccessExpression().ArgumentExpression, ast.OEKAll)
-	return ast.IsStringLiteralLike(key) && listenerMethods.Has(key.Text())
+	if method == "schedule" && len(arguments) > 1 && arguments[1] == callback {
+		receiver := ast.SkipOuterExpressions(callee.Expression(), ast.OEKAll)
+		return ast.IsIdentifier(receiver) && (receiver.Text() == "cron" || receiver.Text() == "nodeCron")
+	}
+	return listenerMethods.Has(method) ||
+		(arguments[0] == callback && (callbackTimers.Has(method) || method == "nextTick" || method == "forEach"))
 }
 
 func guardingCatchOf(statement *ast.Node) *ast.Node {
@@ -349,7 +366,7 @@ func forEachToForOf(source *ast.SourceFile, node *ast.Node) *sitefix.Result {
 		return nil
 	}
 	owner := fixkit.Ancestor(parent, ast.IsFunctionLike)
-	if owner == nil || !hasAsyncModifier(owner) || isGeneratorFunction(owner) || isListenerCallback(owner) {
+	if owner == nil || !hasAsyncModifier(owner) || isGeneratorFunction(owner) || callbackPromiseIgnored(owner) {
 		return nil
 	}
 	name := p.Name().Text()
@@ -397,7 +414,7 @@ func awaitFloatingCall(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	owner := fixkit.Ancestor(statement, ast.IsFunctionLike)
-	if owner == nil || !hasAsyncModifier(owner) || isGeneratorFunction(owner) || isListenerCallback(owner) {
+	if owner == nil || !hasAsyncModifier(owner) || isGeneratorFunction(owner) || callbackPromiseIgnored(owner) {
 		return nil
 	}
 	iter, hasIter := enclosingIteration(statement)

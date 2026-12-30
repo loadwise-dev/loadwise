@@ -3,11 +3,12 @@
 // of a watch (checkrun/standalone_watch.go).
 import os from 'node:os';
 import path from 'node:path';
-import { configFileName, loadConfig } from './config.js';
+import { configFileName } from './config.js';
 import { resolveFormat } from './formats/index.js';
 import { findRepositoryRoot } from './formats/finding-location.js';
 import { resolveConfig } from './covering-config.js';
 import { readTsconfig } from './tsconfig-reading.js';
+import { watchConfig } from './watch-config.js';
 import type { LoadedConfig } from './types/settings.js';
 import type { SourceScanValues } from '../performance/types/source-scan-values.js';
 
@@ -46,35 +47,18 @@ async function watchSource(
   const schema = values.schema === undefined ? undefined : path.resolve(values.schema);
   const settingsFilename = values.settings.filename ?? path.join(directory, configFileName);
   const requiredSettings = settingsFilename === policyFilename ? settingsFilename : values['loadwise-config'];
-  let previousSettings: LoadedConfig | null = null;
-  let validSettingsChain: string[] = [];
-  function rememberSettings(): string[] {
-    const attempted: string[] = [];
-    try {
-      const loaded = loadConfig({
-        directory,
-        explicit: requiredSettings,
-        onParent: (filename) => attempted.push(filename),
-      });
-      previousSettings = loaded ?? null;
-      validSettingsChain = attempted;
-      return attempted;
-    } catch {
-      // Keep watching the last valid chain and any new parent, so their repair triggers a scan.
-      return [...validSettingsChain, ...attempted];
-    }
-  }
+  const settings = watchConfig(directory, requiredSettings);
   // Loaded here so one-shot scans do not load the watcher.
   const { watchCheck } = await import('./check-watch.js');
   return watchCheck({
     args,
     directory: watchedRoot(directory),
     format: resolveFormat(values) === 'json' ? 'json' : 'text',
-    dependencyFiles: [settingsFilename, policyFilename, config, schema].filter((file) => file !== undefined),
+    dependencyFiles: [...settings.files, policyFilename, config, schema].filter((file) => file !== undefined),
     inheritedConfigFiles: () => {
       // Extended configs can live in node_modules or outside the repository, where the folder watch does not look.
       // The scan reports what is wrong with a config, and the folder watch sees its repair.
-      return [...rememberSettings(), ...readTsconfig(config).extendedFiles];
+      return [...settings.dependencies(), ...readTsconfig(config).extendedFiles];
     },
     scanner: {
       command,
@@ -84,7 +68,7 @@ async function watchSource(
           config,
           requiredSettings,
           keepsPreviousSettings: settingsFilename !== policyFilename,
-          previousSettings,
+          previousSettings: settings.previousSettings,
         };
         return JSON.stringify(scan);
       },

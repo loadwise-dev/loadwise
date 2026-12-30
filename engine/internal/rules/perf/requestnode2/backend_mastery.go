@@ -205,7 +205,7 @@ func receiverOf(access *ast.Node) *ast.Node {
 
 func fieldOfReadModel(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	access := ast.SkipOuterExpressions(expression, ast.OEKAll)
-	if !ast.IsPropertyAccessExpression(access) {
+	if _, known := coresyntaxast.StaticMemberName(access); !known {
 		return nil
 	}
 	receiver := receiverOf(access)
@@ -220,11 +220,18 @@ func isNumberType(node *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func sameField(left, right *ast.Node, typeChecker *checker.Checker) bool {
+	leftName, known := coresyntaxast.StaticMemberName(left)
+	if !known {
+		return false
+	}
+	if rightName, _ := coresyntaxast.StaticMemberName(right); leftName != rightName {
+		return false
+	}
 	leftReceiver, rightReceiver := receiverOf(left), receiverOf(right)
 	if leftReceiver == nil || rightReceiver == nil {
 		return false
 	}
-	return typeChecker.GetSymbolAtLocation(leftReceiver) == typeChecker.GetSymbolAtLocation(rightReceiver) && left.Name().Text() == right.Name().Text()
+	return typeChecker.GetSymbolAtLocation(leftReceiver) == typeChecker.GetSymbolAtLocation(rightReceiver)
 }
 
 // doc.balance - amount or amount + doc.balance: arithmetic on the field that was read.
@@ -239,7 +246,7 @@ func arithmeticOn(expression, field *ast.Node, typeChecker *checker.Checker) boo
 	}
 	for _, operand := range []*ast.Node{binary.Left, binary.Right} {
 		access := ast.SkipOuterExpressions(tsx.Unreparse(operand), ast.OEKAll)
-		if ast.IsPropertyAccessExpression(access) && sameField(access, field, typeChecker) {
+		if sameField(access, field, typeChecker) {
 			return true
 		}
 	}
@@ -396,6 +403,10 @@ func plainDrizzleTransaction(write *ast.Node, typeChecker *checker.Checker) bool
 // value derived into another column ({ previousBalance: row.balance - amount }) loses nothing. An
 // untyped row (plain Knex) counts when the other operand is a number.
 func arithmeticRaceMessage(property, write *ast.Node, typeChecker *checker.Checker) string {
+	name := property.Name()
+	if !ast.IsIdentifier(name) && !ast.IsStringLiteral(name) {
+		return ""
+	}
 	value := requestframework.WrittenValue(property, typeChecker)
 	if !ast.IsBinaryExpression(value) {
 		return ""
@@ -406,8 +417,10 @@ func arithmeticRaceMessage(property, write *ast.Node, typeChecker *checker.Check
 	}
 	for _, operands := range [2][2]*ast.Node{{binary.Left, binary.Right}, {binary.Right, binary.Left}} {
 		field := fieldOfReadModel(tsx.Unreparse(operands[0]), typeChecker)
-		name := property.Name()
-		if field == nil || !(ast.IsIdentifier(name) || ast.IsStringLiteral(name)) || name.Text() != field.Name().Text() {
+		if field == nil {
+			continue
+		}
+		if fieldName, _ := coresyntaxast.StaticMemberName(field); name.Text() != fieldName {
 			continue
 		}
 		if !isNumberType(field, typeChecker) && !(requestframework.IsAnyType(field, typeChecker) && isNumberType(tsx.Unreparse(operands[1]), typeChecker)) {

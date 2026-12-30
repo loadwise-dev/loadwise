@@ -1,7 +1,8 @@
 // Code actions and code lenses for the published findings of one file.
 import { CodeActionKind } from 'vscode-languageserver';
 import type { CodeAction, CodeActionParams, CodeLens, Command, Diagnostic, Range } from 'vscode-languageserver';
-import { samePosition } from './editor-document.js';
+import { documentHash, samePosition } from './editor-document.js';
+import { fileKey } from './workspace-paths.js';
 import { canDismiss } from '../shared/system/can-dismiss.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders } from './fix-edits.js';
 import type { FixWorkspace } from './fix-edits.js';
@@ -217,7 +218,8 @@ function codeLenses(
     const { anchor } = entry;
     if (!anchor.fix) continue;
     const current = currentIssueRange(document, entry, root);
-    if (!current) {
+    const expectedHash = anchor.fix.savedHashes?.[fileKey(entry.filename)];
+    if (!current || (!document.isDirty && expectedHash !== undefined && expectedHash !== documentHash(document))) {
       hasStaleFix = true;
       continue;
     }

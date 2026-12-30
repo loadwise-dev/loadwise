@@ -29,7 +29,7 @@ type autofocusScope struct {
 }
 
 func hasManagedVisibilityOrFocus(root *template.MarkupElement) bool {
-	for _, element := range template.WalkElements([]*template.MarkupElement{root}) {
+	for element := range template.Elements([]*template.MarkupElement{root}) {
 		if element.TagName == "script" || element.TagName == "style" {
 			return true
 		}
@@ -113,10 +113,10 @@ func CompetingAutofocusFindings(document *template.MarkupDocument) []*rule.Findi
 			break
 		}
 	}
-	if body == nil || hasManagedVisibilityOrFocus(root) {
+	if body == nil || !autofocusWord.Test(document.Text) || template.ServerTemplateMarker.Test(document.Text) {
 		return []*rule.Finding{}
 	}
-	if !autofocusWord.Test(document.Text) || template.ServerTemplateMarker.Test(document.Text) {
+	if hasManagedVisibilityOrFocus(root) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}

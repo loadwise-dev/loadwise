@@ -6,15 +6,11 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
-var headingTag = jsre.MustCompile(`^h([1-6])$`, "")
-var headingAriaLevel = jsre.MustCompile(`^[1-6]$`, "")
 var typeDocParameterHeading = regexp.MustCompile(`^<h4>[^<]+</h4>\s*<ul class="tsd-type-parameter-list">`)
-var whitespaceRun = jsre.MustCompile(`\s+`, "")
 
 const defaultHeadingLevel = 2
 
@@ -32,6 +28,13 @@ func knownHeadingLevel(value int) headingLevel {
 	return headingLevel{present: true, value: value}
 }
 
+func nativeHeadingLevel(tag string) headingLevel {
+	if len(tag) == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' {
+		return knownHeadingLevel(int(tag[1] - '0'))
+	}
+	return noHeadingLevel
+}
+
 // An element with `role="heading"` is a heading at its `aria-level`. A computed role or level could make a heading of
 // any level, and a native heading with another role is not a heading at all.
 func headingLevelOf(element *template.MarkupElement) headingLevel {
@@ -39,22 +42,8 @@ func headingLevelOf(element *template.MarkupElement) headingLevel {
 	if role != nil && role.Value.Kind == template.MarkupValueDynamic {
 		return unknownHeadingLevel
 	}
-	nativeLevel := noHeadingLevel
-	if match := headingTag.Exec(element.TagName); match != nil {
-		digit, _ := match.Group(1)
-		// Number(...) || undefined: the digit is 1-6, so never zero.
-		parsed, _ := strconv.Atoi(digit)
-		nativeLevel = knownHeadingLevel(parsed)
-	}
-	activeRole := ""
-	if role != nil {
-		for _, token := range whitespaceRun.Split(jskit.ToLowerCase(role.Value.Text)) {
-			if template.ValidRoleNames.Has(token) {
-				activeRole = token
-				break
-			}
-		}
-	}
+	nativeLevel := nativeHeadingLevel(element.TagName)
+	activeRole, _ := template.ResolveRole(role)
 	if activeRole == "" {
 		return nativeLevel
 	}
@@ -72,15 +61,14 @@ func headingLevelOf(element *template.MarkupElement) headingLevel {
 		return unknownHeadingLevel
 	}
 	levelText := jskit.Trim(level.Value.Text)
-	if headingAriaLevel.Test(levelText) {
-		parsed, _ := strconv.Atoi(levelText)
-		return knownHeadingLevel(parsed)
+	if len(levelText) == 1 && levelText[0] >= '1' && levelText[0] <= '6' {
+		return knownHeadingLevel(int(levelText[0] - '0'))
 	}
 	return unknownHeadingLevel
 }
 
 func describeHeading(element *template.MarkupElement) string {
-	if headingTag.Test(element.TagName) {
+	if nativeHeadingLevel(element.TagName).present {
 		return "<" + element.TagName + ">"
 	}
 	return "<" + element.TagName + ` role="heading">`
@@ -195,7 +183,7 @@ func trackHeading(walk *headingWalk, element *template.MarkupElement, level head
 
 // ARIA makes the children of these roles presentational, so a heading inside one may be missing from the outline.
 var presentationalChildrenRoles = map[string]bool{
-	"button": true, "checkbox": true, "img": true, "menuitemcheckbox": true, "menuitemradio": true, "meter": true,
+	"button": true, "checkbox": true, "image": true, "img": true, "menuitemcheckbox": true, "menuitemradio": true, "meter": true,
 	"option": true, "progressbar": true, "radio": true, "scrollbar": true, "separator": true, "slider": true,
 	"switch": true, "tab": true,
 }
@@ -205,15 +193,8 @@ func hidesChildHeadings(element *template.MarkupElement) bool {
 	if role == nil {
 		return element.IsIntrinsic && element.TagName == "button"
 	}
-	if role.Value.Kind == template.MarkupValueDynamic {
-		return false
-	}
-	for _, token := range whitespaceRun.Split(jskit.ToLowerCase(role.Value.Text)) {
-		if template.ValidRoleNames.Has(token) {
-			return presentationalChildrenRoles[token]
-		}
-	}
-	return false
+	activeRole, _ := template.ResolveRole(role)
+	return presentationalChildrenRoles[activeRole]
 }
 
 // A certainly hidden element and everything in it are outside the outline, so they are skipped altogether.
@@ -233,6 +214,9 @@ func walkHeadings(walk *headingWalk, element *template.MarkupElement, isUncertai
 	level := headingLevelOf(element)
 	if level.present {
 		trackHeading(walk, element, level, isUncertainHere)
+	}
+	if len(element.Children) == 0 {
+		return
 	}
 	// Never reported, but authors do count these levels, so a heading after one is not a new gap.
 	isUncertainHere = isUncertainHere || hidesChildHeadings(element)

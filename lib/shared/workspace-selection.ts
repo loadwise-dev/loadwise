@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { realTarget } from './system/real-target.js';
-import { matchUnscopedName, unmatchedWorkspaceMessage } from './workspace-selector-names.js';
+import { unmatchedWorkspaceMessage, workspaceNameLookup } from './workspace-selector-names.js';
 import type { WorkspaceDirectory } from './workspaces.js';
 
 const workspaceBoundaryError = 'Workspace packages must stay within the configured project.';
@@ -42,11 +42,22 @@ function scopedWorkspaceDirectories(
 ): WorkspaceDirectory[] {
   const canonicalRoot = realTarget(root);
   const selected = new Map<string, WorkspaceDirectory>();
+  // A declaration and an alias can point to the same package. Keep both spellings in discovery order.
+  const byTarget = Map.groupBy(candidates, (candidate) => realTarget(candidate));
+  const loaded = new Map<string, WorkspaceDirectory>();
+  function loadWorkspace(directory: string): WorkspaceDirectory {
+    const existing = loaded.get(directory);
+    if (existing) return existing;
+    const workspace = readWorkspace(directory);
+    loaded.set(directory, workspace);
+    return workspace;
+  }
+  let matchName: ReturnType<typeof workspaceNameLookup<WorkspaceDirectory>> | undefined;
   let names: WorkspaceDirectory[] | undefined;
   const namedWorkspaces = () =>
     (names ??= candidates.flatMap((candidate) => {
       try {
-        return [readWorkspace(candidate)];
+        return [loadWorkspace(candidate)];
       } catch {
         // Unreadable or malformed manifests cannot identify a workspace by name.
         return [];
@@ -61,11 +72,10 @@ function scopedWorkspaceDirectories(
     const leavesProject = !localPaths.length || containedPaths.length !== localPaths.length;
     const explicitPath = isExplicitPath(selector);
     if (explicitPath && leavesProject) throw new Error(workspaceBoundaryError);
-    const requested = new Set(containedPaths.map((candidate) => realTarget(candidate)));
-    const matches = candidates.filter((candidate) => requested.has(realTarget(candidate))).map(readWorkspace);
+    const matches = containedPaths.flatMap((candidate) => byTarget.get(realTarget(candidate)) ?? []).map(loadWorkspace);
     if (!explicitPath) {
-      matches.push(...namedWorkspaces().filter(({ name }) => name === selector));
-      if (!matches.length) matches.push(...matchUnscopedName(namedWorkspaces(), selector));
+      matchName ??= workspaceNameLookup(namedWorkspaces(), selectors.length > 1);
+      matches.push(...matchName(selector, matches.length > 0));
     }
     if (!matches.length) {
       if (leavesProject) throw new Error(workspaceBoundaryError);

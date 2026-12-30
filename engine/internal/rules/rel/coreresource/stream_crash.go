@@ -68,13 +68,14 @@ func keepsDestination(pipe *ast.Node, context *rule.Context) bool {
 			return true
 		case ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()):
 			return hasOnlyKnownUses(parent, context)
-		case !ast.IsPropertyAccessExpression(parent) || !isKnownStreamUse(result):
+		case (!ast.IsPropertyAccessExpression(parent) && !ast.IsElementAccessExpression(parent)) || !isKnownStreamUse(result):
 			return false
-		case !isMethodCall(tsx.Parent(parent), errorListenerMethods):
-			return true
 		}
 		// `.on("finish", done)` returns the destination once more.
-		result = tsx.Parent(parent)
+		result = chainedMethodCall(result, errorListenerMethods)
+		if result == nil {
+			return true
+		}
 	}
 }
 
@@ -100,12 +101,16 @@ func isKnownStreamUse(use *ast.Node) bool {
 		return true
 	case ast.KindCallExpression:
 		return isMethodCall(parent, pipeMethod)
-	case ast.KindPropertyAccessExpression:
-		if !errorListenerMethods[parent.Name().Text()] {
+	case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
+		method, ok := coresyntaxast.StaticMemberName(parent)
+		if !ok || tsx.Unreparse(parent.Expression()) != value {
+			return false
+		}
+		if !errorListenerMethods[method] {
 			return true
 		}
-		call := tsx.Parent(parent)
-		if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != parent {
+		call := chainedMethodCall(value, errorListenerMethods)
+		if call == nil {
 			return false
 		}
 		arguments := tsx.Arguments(call)

@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { pillarOfRule } from '../lib/shared/rule-registry.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { compareText } from '../lib/shared/system/compare-text.js';
@@ -119,13 +120,18 @@ export function classifyCase(
   findings: readonly ReportedFinding[],
   tolerance = LINE_TOLERANCE,
 ): { outcome: RecallOutcome; nearestLine?: number; contextualReason?: string } {
-  const matches = findings.filter(
-    (finding) =>
-      finding.ruleId === recallCase.ruleId &&
-      typeof finding.line === 'number' &&
-      Math.abs(finding.line - recallCase.line) <= tolerance &&
-      sameFile(finding.file ?? '', caseFileInScan),
-  );
+  const matches = findings
+    .filter(
+      (finding): finding is ReportedFinding & { line: number } =>
+        finding.ruleId === recallCase.ruleId &&
+        typeof finding.line === 'number' &&
+        Math.abs(finding.line - recallCase.line) <= tolerance &&
+        sameFile(finding.file ?? '', caseFileInScan),
+    )
+    .sort(
+      (left, right) =>
+        Math.abs(left.line - recallCase.line) - Math.abs(right.line - recallCase.line) || left.line - right.line,
+    );
   const defaultMatch = matches.find((finding) => !finding.contextualReason);
   if (defaultMatch) return { outcome: 'default', nearestLine: defaultMatch.line };
   if (matches.length > 0)
@@ -192,7 +198,7 @@ export function countUncoveredByPillar(cases: readonly RecallCase[]): Record<str
 }
 
 export interface PillarIntervals {
-  // Found by default / (default + contextual + missed): scan errors are not a rule's fault and stay out.
+  // Not-applicable cases count as misses. Scan errors stay out of both recall estimates.
   defaultRecall: Interval | null;
   anyRecall: Interval | null;
   silence: Interval | null;
@@ -299,6 +305,8 @@ export function validateRecallCase(recallCase: RecallCase): void {
 }
 
 export function loadCaseFiles(files: readonly string[], limitPerFile?: number): RecallCase[] {
+  if (limitPerFile !== undefined && (!Number.isSafeInteger(limitPerFile) || limitPerFile < 1))
+    throw new Error('--limit-per-file must be a positive integer.');
   return files.flatMap((file) => {
     const parsed: { cases?: RecallCase[] } = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!Array.isArray(parsed.cases)) throw new Error(`${file} has no cases array`);
@@ -341,6 +349,9 @@ export function findingsForPillar(report: unknown, pillar: Pillar, scanRoot?: st
     throw new Error(
       `the ${pillar} checker scan was incomplete${typeof coverage.reason === 'string' ? ` (${coverage.reason})` : ''}`,
     );
+  const skipped = isRecord(section) ? section.skippedFiles : undefined;
+  if (Array.isArray(skipped) ? skipped.length : skipped)
+    throw new Error(`the ${pillar} checker scan was incomplete (skipped files)`);
   if (!scanRoot) return findings;
   return findings.map((finding) =>
     typeof finding.file === 'string' && path.isAbsolute(finding.file)
@@ -360,12 +371,19 @@ function runLoadwise(loadwiseDirectory: string, projectDirectory: string, pillar
     windowsHide: true,
   });
   if (run.error) throw run.error;
-  // Exit 1 means findings met the threshold; only an unreadable report is a failed scan.
-  try {
-    return JSON.parse(run.stdout);
-  } catch {
-    throw new Error(`exit ${run.status}: ${(run.stderr || run.stdout).slice(0, 400)}`);
+  return parseRecallReport(run);
+}
+
+export function parseRecallReport(run: { status: number | null; stdout: string; stderr: string }): unknown {
+  // The CLI may emit valid partial JSON after a checker failure. Only 0 and the findings threshold are complete.
+  if (run.status === 0 || run.status === 1) {
+    try {
+      return JSON.parse(run.stdout);
+    } catch {
+      // Surface the checker output below, as for a failed process.
+    }
   }
+  throw new Error(`exit ${run.status ?? 'signal'}: ${(run.stderr || run.stdout).slice(0, 400)}`);
 }
 
 interface ScanGroup {
@@ -514,7 +532,7 @@ function addPostFixOutcomes(
         } else if (scan.findings && scan.fileInScan !== undefined) {
           Object.assign(result, classifyPostFix(recallCase, mappedLine, scan.fileInScan, scan.findings));
         } else {
-          Object.assign(result, { postFix: 'scan-error', postFixError: scan.error });
+          Object.assign(result, { postFix: 'scan-error', postFixError: scan.error ?? scan.notApplicableReason });
         }
       } catch (error) {
         Object.assign(result, { postFix: 'scan-error', postFixError: errorMessage(error) });
@@ -584,53 +602,79 @@ export function formatUncovered(uncovered: Record<string, number>): string {
   return entries.length === 0 ? '' : `No rule covers (not scored, not misses): ${entries.join(', ')}\n`;
 }
 
-function readOption(argv: readonly string[], name: string): string | undefined {
-  const index = argv.indexOf(name);
-  return index >= 0 ? argv[index + 1] : undefined;
+export function parseRecallArgs(argv: string[]) {
+  return parseArgs({
+    args: argv,
+    options: {
+      loadwise: { type: 'string' },
+      cases: { type: 'string' },
+      'limit-per-file': { type: 'string' },
+      'post-fix': { type: 'boolean' },
+      mining: { type: 'string' },
+      out: { type: 'string' },
+    },
+  }).values;
 }
 
 const DEFAULT_CASE_FILES = ['cases.json', 'advisory-cases.json', 'sampled-cases.json'].map((file) =>
   path.join('bench', 'corpus', 'recall', file),
 );
 
-function main(argv: readonly string[]): number {
-  const loadwiseDirectory = readOption(argv, '--loadwise');
+const reportFile = 'recall.json';
+
+export function recallOutputMode(file: string | undefined) {
+  if (file === undefined) return 'summary';
+  if (file === '-') return 'stdout';
+  if (file !== reportFile) throw new Error('Use --out recall.json or redirect --out - to a custom path.');
+  return 'file';
+}
+
+function main(argv: string[]): number {
+  const options = parseRecallArgs(argv);
+  const loadwiseDirectory = options.loadwise;
   if (!loadwiseDirectory) {
     process.stderr.write(
-      'Usage: score-recall --loadwise <built loadwise dir> [--cases <a.json,b.json>] [--limit-per-file <n>] [--post-fix] [--mining <clones dir>] [--out <file>]\n',
+      'Usage: score-recall --loadwise <built loadwise dir> [--cases <a.json,b.json>] [--limit-per-file <n>] [--post-fix] [--mining <clones dir>] [--out recall.json|-]\n',
     );
     return 2;
   }
-  const caseFiles = readOption(argv, '--cases')?.split(',') ?? DEFAULT_CASE_FILES.filter((file) => fs.existsSync(file));
-  const limitOption = readOption(argv, '--limit-per-file');
-  const miningDirectory = path.resolve(readOption(argv, '--mining') ?? path.join('..', 'loadwise-recall-mining'));
+  const output = recallOutputMode(options.out);
+  if (output === 'file' && fs.existsSync(reportFile))
+    throw new Error('recall.json already exists. Move it or use --out -.');
+  const caseFiles = options.cases?.split(',') ?? DEFAULT_CASE_FILES.filter((file) => fs.existsSync(file));
+  const limitOption = options['limit-per-file'];
+  const miningDirectory = path.resolve(options.mining ?? path.join('..', 'loadwise-recall-mining'));
   const allCases = loadCaseFiles(caseFiles, limitOption === undefined ? undefined : Number(limitOption));
   const cases = allCases.filter((recallCase) => !isUncovered(recallCase));
-  try {
-    cases.forEach(validateRecallCase);
-  } catch (error) {
-    process.stderr.write(`${errorMessage(error)}\n`);
-    return 2;
-  }
+  if (!allCases.length) throw new Error('No historical recall cases selected.');
+  cases.forEach(validateRecallCase);
   const uncovered = countUncoveredByPillar(allCases);
   const resolvedLoadwise = path.resolve(loadwiseDirectory);
   const results = scorePreFix(cases, miningDirectory, resolvedLoadwise);
-  const postFixRequested = argv.includes('--post-fix');
+  const postFixRequested = options['post-fix'];
   if (postFixRequested) addPostFixOutcomes(results, cases, miningDirectory, resolvedLoadwise);
   const summary = summarizeByPillar(results);
   const intervals = pillarIntervals(results);
   const postFix = summarizePostFix(results);
-  const outFile = readOption(argv, '--out');
-  if (outFile)
-    fs.writeFileSync(
-      outFile,
-      `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`,
-    );
+  if (output !== 'summary') {
+    const report = `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`;
+    if (output === 'stdout') {
+      process.stdout.write(report);
+      return 0;
+    }
+    fs.writeFileSync(reportFile, report, { flag: 'wx' });
+  }
   process.stdout.write(formatSummary(summary, intervals));
   process.stdout.write(formatUncovered(uncovered));
   if (postFixRequested) process.stdout.write(`\n${formatPostFix(postFix, intervals)}`);
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename)
-  process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${errorMessage(error)}\n`);
+    process.exitCode = 2;
+  }
+}

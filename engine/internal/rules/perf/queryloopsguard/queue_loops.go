@@ -6,6 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
@@ -59,7 +60,7 @@ func queueLabel(receiver *ast.Node) string {
 
 func isQueueAdd(call *ast.Node, context *model.PerformanceRuleContext) bool {
 	callee := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "add" {
+	if name, known := coresyntaxast.StaticMemberName(callee); !known || name != "add" {
 		return false
 	}
 	isPackageType := queuePackageType.InFile(context.Context, func() func(*ast.Node, []string, []string) bool {
@@ -128,10 +129,18 @@ func wrappedQueueAdd(call *ast.Node, context *model.PerformanceRuleContext) *ast
 	return found
 }
 
+func isStaticLoopCallee(callee *ast.Node) bool {
+	if !ast.IsElementAccessExpression(callee) {
+		return ast.IsPropertyAccessExpression(callee) || ast.IsIdentifier(callee)
+	}
+	_, known := coresyntaxast.StaticMemberName(callee)
+	return known
+}
+
 // QueueLoopsCheck is check.
 func QueueLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) && !ast.IsIdentifier(callee) {
+	if !isStaticLoopCallee(callee) {
 		return
 	}
 	if !context.IsRepeated(node) {
@@ -165,14 +174,18 @@ func QueueLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 			"`"+context.NodeText(callee)+"()` enqueues one job per item through `"+label+".add`, and each call is its own Redis round trip (a MULTI/EXEC script). Add a variant that collects the jobs and sends them with `"+label+".addBulk(jobs)` in one call. Ignore if a later job needs the earlier job's result or id.", "", nil)
 		return
 	}
-	if !ast.IsPropertyAccessExpression(callee) {
-		return
-	}
 	label := queueLabel(tsx.Unreparse(callee.Expression()))
+	var anchor *ast.Node
 	var details *rule.Object
-	if kind := collectionKind(owner, context.Checker); kind != "" {
-		details = rule.NewObject().Set("collectionKind", kind)
+	if ast.IsElementAccessExpression(callee) {
+		// Only the dot-access form is supported by the addBulk rewrite.
+		anchor = callee.AsElementAccessExpression().ArgumentExpression
+	} else {
+		anchor = callee.Name()
+		if kind := collectionKind(owner, context.Checker); kind != "" {
+			details = rule.NewObject().Set("collectionKind", kind)
+		}
 	}
-	context.Report(callee.Name(), queueLoopsRuleID,
+	context.Report(anchor, queueLoopsRuleID,
 		"`"+label+".add` enqueues one job per item, and each call is its own Redis round trip (a MULTI/EXEC script). Collect the jobs and send them with `"+label+".addBulk(jobs)` in one call. Ignore if a later job needs the earlier job's result or id.", "", details)
 }

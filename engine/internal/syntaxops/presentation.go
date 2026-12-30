@@ -164,7 +164,8 @@ func (facts *styleFacts) row(offset int) int { return tsx.ECMALine(facts.source,
 
 // protect records the rows that start inside a string, template or comment, whose leading space belongs to that text.
 func (facts *styleFacts) protect(start, end int) {
-	for row := facts.row(start) + 1; row <= facts.row(end); row++ {
+	lastRow := facts.row(end)
+	for row := facts.row(start) + 1; row <= lastRow; row++ {
 		facts.insideText[row] = true
 	}
 }

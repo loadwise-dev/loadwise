@@ -98,12 +98,35 @@ func TestServeEndsAtEndOfInput(t *testing.T) {
 	}
 }
 
+func TestServeRejectsTrailingDataAndContinues(t *testing.T) {
+	request := echoRequest(t, "one")
+	input := frame(request+" junk") + frame(request+" "+request) + frame(request+" \t\r\n")
+	var output bytes.Buffer
+	if err := Serve(strings.NewReader(input), &output); err != nil {
+		t.Fatal(err)
+	}
+	replies, ends := sessionRequests(t, output.String())
+	if len(ends) != 3 {
+		t.Fatalf("%d requests answered, want 3", len(ends))
+	}
+	for index := range 2 {
+		if ends[index].Status != 1 || !strings.HasPrefix(ends[index].Message, "the scan request is not valid JSON") || len(replies[index]) != 0 {
+			t.Errorf("request %d with trailing data: %+v and %d replies", index, ends[index], len(replies[index]))
+		}
+	}
+	if ends[2].Status != 0 || len(replies[2]) != 3 {
+		t.Errorf("request with trailing whitespace: %+v and %d replies", ends[2], len(replies[2]))
+	}
+}
+
 func TestServeRejectsBrokenFrames(t *testing.T) {
+	request := echoRequest(t, "one")
 	for name, input := range map[string]string{
-		"header without newline": "12",
-		"header not a length":    "twelve\n{}",
-		"body cut short":         "100\n{}",
-		"negative length":        "-1\n{}",
+		"header without newline":             "12",
+		"header not a length":                "twelve\n{}",
+		"body cut short":                     "100\n{}",
+		"complete JSON in a truncated frame": fmt.Sprintf("%d\n%s", len(request)+1, request),
+		"negative length":                    "-1\n{}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var output bytes.Buffer

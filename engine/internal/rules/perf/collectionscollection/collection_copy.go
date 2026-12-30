@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -67,22 +68,32 @@ func copiesNestedArray(input, copied, item *ast.Node, typeChecker *checker.Check
 	})
 }
 
+// concat flattens each array argument once. A nested empty array is still an item.
+func concatArgumentAddsItems(argument *ast.Node) bool {
+	value := callsyntax.SkipOuterExpressions(argument)
+	return !ast.IsArrayLiteralExpression(value) || addsAnotherItem(value.Elements(), nil)
+}
+
 // target.concat(...) that adds at least one item. Returns the copied receiver.
 func growingConcat(result *ast.Node, isTarget func(*ast.Node) bool) *ast.Node {
 	if !ast.IsCallExpression(result) {
 		return nil
 	}
 	callee := tsx.Unreparse(result.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "concat" || ast.IsOptionalChain(result) {
+	method, known := coresyntaxast.StaticMemberName(callee)
+	if !known || method != "concat" || ast.IsOptionalChain(result) {
 		return nil
 	}
 	receiver := callsyntax.SkipOuterExpressions(callee.Expression())
 	addsItems := slices.ContainsFunc(tsx.Arguments(result), func(argument *ast.Node) bool {
 		if ast.IsSpreadElement(argument) {
-			return !emptySpreadSource(argument.Expression())
+			source := callsyntax.SkipOuterExpressions(argument.Expression())
+			if ast.IsArrayLiteralExpression(source) {
+				return slices.ContainsFunc(source.Elements(), concatArgumentAddsItems)
+			}
+			return !emptySpreadSource(source)
 		}
-		value := callsyntax.SkipOuterExpressions(argument)
-		return !ast.IsArrayLiteralExpression(value) || len(value.Elements()) > 0
+		return concatArgumentAddsItems(argument)
 	})
 	if addsItems && isTarget(receiver) {
 		return receiver
@@ -428,12 +439,33 @@ func awaitsFetchEachIteration(owner model.RepeatOwner, context *rule.Context) bo
 		if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
 			return false
 		}
-		if ast.IsAwaitExpression(node) && callsGlobalFetch(node.Expression(), context) {
+		if ast.IsAwaitExpression(node) && (callsGlobalFetch(node.Expression(), context) ||
+			awaitsAxiosResponse(node, owner.Statement(), context.Checker)) {
 			return true
 		}
 		return tsx.ForEachChildUntil(node, visit)
 	}
 	return visit(owner.Statement())
+}
+
+// A wrapped client can have any name. Require a direct request in the loop body
+// and the response type from axios itself, not a similarly named local type.
+func awaitsAxiosResponse(awaited, body *ast.Node, typeChecker *checker.Checker) bool {
+	declaration := tsx.Parent(awaited)
+	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() != awaited ||
+		!ast.IsCallExpression(callsyntax.SkipOuterExpressions(awaited.Expression())) {
+		return false
+	}
+	annotation := tsx.DeclaredType(declaration)
+	if annotation == nil || !ast.IsTypeReferenceNode(annotation) {
+		return false
+	}
+	statement := tsx.Parent(tsx.Parent(declaration))
+	if !ast.IsVariableStatement(statement) || tsx.Parent(statement) != body {
+		return false
+	}
+	name, imported := collections.ImportedName(annotation.AsTypeReferenceNode().TypeName, typeChecker, []string{"axios"})
+	return imported && name == "AxiosResponse"
 }
 
 func callsGlobalFetch(awaited *ast.Node, context *rule.Context) bool {
@@ -473,6 +505,9 @@ type copyReasonInput struct {
 }
 
 func copyReason(input copyReasonInput, context *rule.Context) string {
+	if requestnode.IsTestSource(context.FS(), ast.GetSourceFileOfNode(input.assignment).FileName()) {
+		return testSourceReason
+	}
 	if input.ancestorPath {
 		return "The loop follows parent links. The number of copies depends on the depth of one path."
 	}

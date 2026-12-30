@@ -1,0 +1,56 @@
+{
+  "rules": [
+    {
+      "ruleId": "array-repeated-find",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "array-shift-in-fifo-drain",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "await-before-early-exit",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "drizzle-last-insert-id",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "drizzle-query-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "filter-for-existence",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "graphql-n-plus-one-resolver",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "heavy-media-in-request-handler",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "js-fixed-regexp-in-loop",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    },
+    {
+      "ruleId": "json-roundtrip-clone",
+      "pillar": "perf",
+      "projects": ["detection-perf-collections-extra"]
+    }
+  ]
+}

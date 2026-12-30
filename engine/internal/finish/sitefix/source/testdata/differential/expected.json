@@ -34529,7 +34529,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34543,7 +34543,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34557,7 +34557,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34571,7 +34571,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34585,7 +34585,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34599,7 +34599,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34613,7 +34613,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",
@@ -34627,7 +34627,7 @@
       "file": "pool/transfer.ts",
       "line": 12,
       "before": "  try {\n    await pool.query('BEGIN');\n    await pool.query('DELETE FROM a WHERE id = $1', [id]);\n    await pool.query('COMMIT');\n  } catch (error) {\n    await pool.query('ROLLBACK');\n    throw error;\n  }",
-      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK');\n      throw error;\n    }\n  } finally {\n    client.release();\n  }"
+      "after": "  // Loadwise pg-transaction-on-pool: The transaction statements share one\n  // checked-out client, so they run on the same connection.\n  const client = await pool.connect();\n  let discardClient = true;\n  try {\n    try {\n      await client.query('BEGIN');\n      await client.query('DELETE FROM a WHERE id = $1', [id]);\n      await client.query('COMMIT');\n    } catch (error) {\n      await client.query('ROLLBACK'); discardClient = false;\n      throw error;\n    }\n    discardClient = false;\n  } finally { client.release(discardClient); }"
      }
     ],
     "note": "Queries now share one checked-out connection, so a transaction that never held now commits or rolls back as a unit. BEGIN through COMMIT now run on one checked-out connection, released in `finally`.",

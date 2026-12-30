@@ -30,7 +30,8 @@ func TestLeanOptionPrecedence(t *testing.T) {
 		{"{ 'le\\u0061n': true }", true, true},
 	} {
 		expression := ormReadExpression("(" + test.options + ")")
-		enabled, overrides := readLeanOption(expression, nil, 0)
+		mode := readLeanOption(expression, nil, 0)
+		enabled, overrides := mode == leanEnabled, mode != leanUnspecified
 		if enabled != test.enabled || overrides != test.overrides {
 			t.Errorf("readLeanOption(%q) = (%v,%v), want (%v,%v)", test.options, enabled, overrides, test.enabled, test.overrides)
 		}
@@ -46,6 +47,8 @@ func TestMongooseQueryChain(t *testing.T) {
 		{"Model.find({}, {}, {lean:true}).setOptions({limit:2}).exec()", true},
 		{"Model.find().lean().sort().setOptions({lean:false})", false},
 		{"Model.find().lean(false).lean().exec()", true},
+		{"(Model.find().lean()).lean(false)", false},
+		{"(Model.find().lean(false)).lean()", true},
 	} {
 		expression := ormReadExpression(test.source)
 		var readCall *ast.Node
@@ -81,7 +84,8 @@ func TestSequelizeShapeOptions(t *testing.T) {
 	}
 	for _, depth := range []int{7, 8} {
 		expression := ormReadExpression("(" + strings.Repeat("{...", depth) + "{lean:true}" + strings.Repeat("}", depth) + ")")
-		enabled, overrides := readLeanOption(expression, nil, 0)
+		mode := readLeanOption(expression, nil, 0)
+		enabled, overrides := mode == leanEnabled, mode != leanUnspecified
 		if !overrides || enabled != (depth < 8) || lacksShapeOptions(expression, nil, 0) != (depth < 8) {
 			t.Errorf("Unexpected spread depth limit at %d", depth)
 		}

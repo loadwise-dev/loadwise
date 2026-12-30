@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -50,8 +52,22 @@ func TestErrorValuesNonZeroAndThrowKinds(t *testing.T) {
 		{"+(1_000)", "a number", true},
 		{"0x10", "a number", true},
 		{"-0.5", "a number", true},
-		{"1n", "a number", false},
-		{"!1", "a number", false},
+		{"1n", "a bigint", false},
+		{"-1n", "a bigint", false},
+		{"~1n", "a bigint", false},
+		{"+1n", "", false},
+		{"+true", "a number", false},
+		{"-'1'", "a number", false},
+		{"~false", "a number", false},
+		{"-unknown", "", false},
+		{"typeof problem", "a string", false},
+		{"flag ? 'timeout' : 'cancelled'", "a string", false},
+		{"flag ? 'timeout' : new Error()", "", false},
+		{"flag ? new Error() : 'cancelled'", "", false},
+		{"flag ? 3 : 'cancelled'", "", false},
+		{"!1", "a boolean", false},
+		{"!error", "a boolean", false},
+		{"void 0", "undefined", false},
 		{"(-(-1))", "a number", false},
 		{"1 + 2", "", false},
 		{"1 + ('value' + code)", "a string", false},
@@ -64,6 +80,24 @@ func TestErrorValuesNonZeroAndThrowKinds(t *testing.T) {
 		kind, nonZero := nonErrorValueKind(expression, nil), isNonZeroLiteral(expression)
 		if kind != test.kind || nonZero != test.nonZero {
 			t.Errorf("%s: got %q, %t; want %q, %t", test.source, kind, nonZero, test.kind, test.nonZero)
+		}
+	}
+}
+
+func TestComputedNonErrorThrowsDoNotOfferStringEdits(t *testing.T) {
+	const file = "failure.ts"
+	project := testprogram.New(t, map[string]string{file: `export function fail(flag: boolean) {
+  if (flag) throw typeof flag;
+  throw flag ? "timeout" : "cancelled";
+}`})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	findings := CheckErrorValues(context, file, true, true)
+	if len(findings) != 2 {
+		t.Fatalf("got %d findings, want two computed string throws", len(findings))
+	}
+	for _, finding := range findings {
+		if finding.String("ruleId") != "throw-non-error" || finding.Plans != nil {
+			t.Errorf("line %d: want a throw-non-error diagnostic without a fix", finding.Line())
 		}
 	}
 }

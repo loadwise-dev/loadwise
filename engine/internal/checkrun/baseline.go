@@ -385,20 +385,30 @@ func (c *Context) findingKeys(baselineFile string, scan baselineScan, findings [
 	return keys
 }
 
+func unclaimedBaselineContexts(entries []*jsv.Object, remaining map[string]float64) map[string][]string {
+	byContext := map[string][]string{}
+	for _, entry := range entries {
+		key := entryKey(entry)
+		primary := key.text()
+		if remaining[primary] == 0 {
+			continue
+		}
+		for _, context := range recordedContexts(entry) {
+			index := contextKeyText(key.ruleID, key.file, context)
+			byContext[index] = append(byContext[index], primary)
+		}
+	}
+	return byContext
+}
+
 // matchBaseline is matchRecordedEntries: the findings no entry accounts for, and the recorded copies per entry key
 // that no finding claimed.
 func matchBaseline(document *jsv.Object, pillar string, findings []*jsv.Object, keys []findingKey) ([]*jsv.Object, map[string]float64) {
 	entries := recordedEntries(document, pillar, false)
 	remaining := map[string]float64{}
-	byContext := map[string][]string{}
 	for _, entry := range entries {
-		key := entryKey(entry)
-		for _, context := range recordedContexts(entry) {
-			index := contextKeyText(key.ruleID, key.file, context)
-			byContext[index] = append(byContext[index], key.text())
-		}
 		if count, ok := entry.Number("count"); ok && count == math.Trunc(count) && count > 0 && !math.IsInf(count, 0) {
-			remaining[key.text()] += count
+			remaining[entryKey(entry).text()] += count
 		}
 	}
 	claim := func(text string) bool {
@@ -418,6 +428,10 @@ func matchBaseline(document *jsv.Object, pillar string, findings []*jsv.Object, 
 		}
 	}
 	fresh := []*jsv.Object{}
+	if len(unmatched) == 0 {
+		return fresh, remaining
+	}
+	byContext := unclaimedBaselineContexts(entries, remaining)
 	for _, index := range unmatched {
 		key := keys[index]
 		if key.context == "" || !slices.ContainsFunc(byContext[contextKeyText(key.key.ruleID, key.key.file, key.context)], claim) {
@@ -430,38 +444,33 @@ func matchBaseline(document *jsv.Object, pillar string, findings []*jsv.Object, 
 // updatedBaseline is updatedPillarBaseline: the pillar's section replaced by findings, the others kept.
 func updatedBaseline(document *jsv.Object, pillar string, keys []findingKey, isOutsideScan func(baselineKey) bool) *jsv.Object {
 	type row struct {
-		key   baselineKey
-		value *jsv.Object
+		key      baselineKey
+		value    *jsv.Object
+		contexts []string
 	}
 	rows := map[string]*row{}
 	keep := func(entry *jsv.Object) {
 		key := entryKey(entry)
-		if existing := rows[key.text()]; existing != nil {
-			existing.key, existing.value = key, currentShape(entry)
-			return
-		}
-		rows[key.text()] = &row{key, currentShape(entry)}
+		rows[key.text()] = &row{key: key, value: currentShape(entry)}
 	}
 	for _, found := range keys {
 		existing := rows[found.key.text()]
 		if existing == nil {
-			entry := jsv.NewObject()
-			entry.Set("ruleId", found.key.ruleID)
-			entry.Set("file", found.key.file)
-			entry.Set("fingerprint", found.key.fingerprint)
-			entry.Set("count", float64(0))
-			existing = &row{found.key, entry}
+			entry := jsv.NewObject(
+				jsv.Member{Key: "ruleId", Value: found.key.ruleID},
+				jsv.Member{Key: "file", Value: found.key.file},
+				jsv.Member{Key: "fingerprint", Value: found.key.fingerprint},
+				jsv.Member{Key: "count", Value: float64(1)},
+			)
+			existing = &row{key: found.key, value: entry}
 			rows[found.key.text()] = existing
+		} else {
+			count, _ := existing.value.Number("count")
+			existing.value.Set("count", count+1)
 		}
-		count, _ := existing.value.Number("count")
-		existing.value.Set("count", count+1)
-		if found.context != "" {
-			contexts := recordedContexts(existing.value)
-			if !slices.Contains(contexts, found.context) {
-				contexts = append(contexts, found.context)
-				slices.SortFunc(contexts, jskit.CompareStrings)
-				existing.value.Set("contexts", stringValues(contexts))
-			}
+		contexts := existing.contexts
+		if found.context != "" && (len(contexts) == 0 || contexts[len(contexts)-1] != found.context) {
+			existing.contexts = append(contexts, found.context)
 		}
 	}
 	pillars := jsv.NewObject()
@@ -495,6 +504,11 @@ func updatedBaseline(document *jsv.Object, pillar string, keys []findingKey, isO
 	})
 	values := make([]any, len(sorted))
 	for index, entry := range sorted {
+		// One source line can occur in many declarations. Sort its contexts once, after counting all copies.
+		if len(entry.contexts) > 0 {
+			slices.SortFunc(entry.contexts, jskit.CompareStrings)
+			entry.value.Set("contexts", stringValues(slices.Compact(entry.contexts)))
+		}
 		values[index] = entry.value
 	}
 	section := jsv.NewObject()

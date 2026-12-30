@@ -142,7 +142,17 @@ func initializerSignature(declaration *ast.Node) []*ast.Node {
 	return functionSignature(initializer)
 }
 
+func defaultExportExpression(statement *ast.Node) *ast.Node {
+	if !ast.IsExportAssignment(statement) || statement.AsExportAssignment().IsExportEquals {
+		return nil
+	}
+	return ast.SkipParentheses(tsx.Unreparse(statement.Expression()))
+}
+
 func declarationSignatures(statement *ast.Node, exportsByLocal map[string][]string) []signatureOwner {
+	if expression := defaultExportExpression(statement); expression != nil && ast.IsFunctionLike(expression) {
+		return []signatureOwner{{owner: "default", parts: functionSignature(expression)}}
+	}
 	if ast.IsVariableStatement(statement) {
 		signatures := []signatureOwner{}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
@@ -194,6 +204,10 @@ func signatureExposure(statements []*ast.Node) *jskit.Map[string, *jskit.Set[str
 	for _, statement := range statements {
 		for _, declared := range declaredExports(statement) {
 			indexExport(declared.node, declared.name)
+		}
+		if expression := defaultExportExpression(statement); expression != nil {
+			indexExport(expression, "default")
+			continue
 		}
 		if !ast.IsExportDeclaration(statement) || statement.AsExportDeclaration().ModuleSpecifier != nil {
 			continue

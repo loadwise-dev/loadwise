@@ -214,6 +214,7 @@ func TestChangedRangesKeepNearbyEditsApart(t *testing.T) {
 	commitAll(t, root)
 	write(t, root, "edited.ts", strings.Replace(strings.Replace(fourLines, "one = 1", "one = 10", 1), "four = 4", "four = 40", 1))
 	git(t, root, "add", ".")
+	t.Setenv("GIT_DIFF_OPTS", "--unified=2")
 	want := map[string][]LineRange{"edited.ts": lines([2]int{1, 1}, [2]int{4, 4})}
 	for _, reader := range rangeReaders {
 		for _, selection := range []Selection{{Staged: true}, {Since: "HEAD"}} {

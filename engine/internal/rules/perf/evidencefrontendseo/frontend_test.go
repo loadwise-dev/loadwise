@@ -31,7 +31,24 @@ func TestFrontendRuleLocationsAndOrder(t *testing.T) {
 					fetch('/items').then(res => res.json()).then(setItems)
 					fetch('/later').then(setItems)
 				}, [])
-				return <button onClick={() => location.assign('/products')}>{items}</button>
+				return <>
+					<button onClick={() => location.assign('/products')}>{items}</button>
+					<Tile href="/products" onClick={() => location.assign('/products')}>Products</Tile>
+					<UI.Item onClick={() => location.assign('/account')} href={target}>Account</UI.Item>
+					<Tile href={null} onClick={() => location.assign('/null')}>Empty</Tile>
+					<Tile href="/old" href={undefined} onClick={() => location.assign('/new')}>New</Tile>
+					<span href="/span" onClick={() => location.assign('/span')}>Span</span>
+					<button onClick={() => location.assign('/obsolete')} onClick={save}>Save</button>
+					<button onClick={() => location.assign('/old')} {...{onClick: save}}>Save</button>
+					<button {...{onClick: save}} onClick={() => location.assign('/current')}>Current</button>
+					<button {...{onClick: () => location.assign('/spread')}}>Spread</button>
+					<Tile {...{href: '/linked'}} onClick={() => location.assign('/linked')}>Linked</Tile>
+					<Tile href="/removed" {...{href: null}} onClick={() => location.assign('/removed')}>Removed</Tile>
+					<Tile href="/nested" {...{...{href: null}}} onClick={() => location.assign('/nested')}>Nested</Tile>
+					<Tile {...{href: null, ...{href: '/linked'}}} onClick={() => location.assign('/linked')}>Linked</Tile>
+					<button {...{onClick: () => location.assign('/old'), ...{onClick: save}}}>Save</button>
+					<button {...{...{onClick: save}, onClick: () => location.assign('/last')}}>Last</button>
+				</>
 			}
 		`,
 		routes: `
@@ -75,6 +92,14 @@ func TestFrontendRuleLocationsAndOrder(t *testing.T) {
 	CheckAngularRouteTitles(routeContext.File, routeContext)
 	want := []string{
 		"frontend-navigation-without-link onClick={() => location.assign('/products')}",
+		"frontend-navigation-without-link onClick={() => location.assign('/null')}",
+		"frontend-navigation-without-link onClick={() => location.assign('/new')}",
+		"frontend-navigation-without-link onClick={() => location.assign('/span')}",
+		"frontend-navigation-without-link onClick={() => location.assign('/current')}",
+		"frontend-navigation-without-link onClick: () => location.assign('/spread')",
+		"frontend-navigation-without-link onClick={() => location.assign('/removed')}",
+		"frontend-navigation-without-link onClick={() => location.assign('/nested')}",
+		"frontend-navigation-without-link onClick: () => location.assign('/last')",
 		"next-client-fetched-page-content fetch('/items')",
 		"angular-route-missing-title { path: 'detail', component: Detail }",
 		"angular-route-missing-title { path: 'products', component: Products }",

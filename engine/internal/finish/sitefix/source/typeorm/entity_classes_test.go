@@ -33,10 +33,10 @@ func TestPackageBaseClassIsUnknown(t *testing.T) {
 	})
 	loader := sourcetest.NewDiskLoader(folder)
 	classes := newEntityClasses(loader)
-	if column, known := classes.softDeleteColumn(loader.Load("a.ts"), "User"); known {
+	if column, known := classes.updateByID(loader.Load("a.ts"), "User"); known {
 		t.Errorf("a package's class must stay unknown, got %q", column)
 	}
-	if column, known := classes.softDeleteColumn(loader.Load("a.ts"), "Team"); !known || column != "removedAt" {
+	if column, known := classes.updateByID(loader.Load("a.ts"), "Team"); !known || column != "removedAt" {
 		t.Errorf("local base class: got %q, %v", column, known)
 	}
 }

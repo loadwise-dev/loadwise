@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { packageManifest } from '../lib/shared/package-root.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { startLspClient } from '../test/editor/lsp-client.js';
 
@@ -18,6 +19,7 @@ export async function checkEditorCommands(
   run(['editor', 'setup', '--editor', 'code', '--no-extension']);
   const report = JSON.parse(run(['editor', 'doctor', '--json']));
   assert.equal(report.task?.status, 'configured', 'editor doctor must recognize the generated workspace task');
+  assert.equal(report.loadwise, packageManifest.version, 'Unexpected editor doctor version');
 
   const client = startLspClient(project, cli);
   const deadline = setTimeout(() => client.child.kill('SIGKILL'), 30_000);

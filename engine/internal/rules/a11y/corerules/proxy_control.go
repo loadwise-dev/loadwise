@@ -50,7 +50,7 @@ func mirrorsSwitch(element *template.MarkupElement, context *RuleContext) bool {
 		return false
 	}
 	button := context.Ancestors[len(context.Ancestors)-1]
-	if button.TagName != "button" || !template.IsStaticValue(button, "role", "switch") || !template.HasAttribute(button, "onclick") {
+	if button.TagName != "button" || template.ExplicitRole(button) != "switch" || !template.HasAttribute(button, "onclick") {
 		return false
 	}
 	written := func(node *template.MarkupElement, name string) string {

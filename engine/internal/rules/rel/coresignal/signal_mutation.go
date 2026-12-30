@@ -45,11 +45,8 @@ func mutationOuter(node *ast.Node) *ast.Node {
 
 func mutationOf(node *ast.Node) *mutation {
 	if ast.IsCallExpression(node) {
-		if callee := tsx.Unreparse(node.Expression()); ast.IsPropertyAccessExpression(callee) {
-			method := callee.Name().Text()
-			if !coreboundary.MutatingMethods.Has(method) {
-				return nil
-			}
+		callee := mutationOuter(node.Expression())
+		if method, known := coresyntaxast.StaticMemberName(callee); known && coreboundary.MutatingMethods.Has(method) {
 			return &mutation{site: node, receiver: tsx.Unreparse(callee.Expression()), method: method}
 		}
 	}
@@ -343,8 +340,9 @@ func (analysis mutationAnalysis) notifies(node *ast.Node, target ReactiveTarget,
 		if !ast.IsCallExpression(node) {
 			return false
 		}
-		callee := tsx.Unreparse(node.Expression())
-		return ast.IsPropertyAccessExpression(callee) && tsx.Unreparse(callee.Expression()).Kind == ast.KindThisKeyword && callee.Name().Text() == "requestUpdate"
+		callee := mutationOuter(node.Expression())
+		method, _ := coresyntaxast.StaticMemberName(callee)
+		return method == "requestUpdate" && mutationOuter(callee.Expression()).Kind == ast.KindThisKeyword
 	}
 	if !ast.IsCallExpression(node) {
 		return false
@@ -378,10 +376,11 @@ func (analysis mutationAnalysis) notifies(node *ast.Node, target ReactiveTarget,
 		return declarationNamed(node.Expression(), typeChecker) == target.Setter && !isPairedAccessor(argument, target, typeChecker) && !keepsValue()
 	}
 	callee := mutationOuter(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || declarationNamed(callee.Expression(), typeChecker) != target.Declaration {
+	method, known := coresyntaxast.StaticMemberName(callee)
+	if !known || declarationNamed(callee.Expression(), typeChecker) != target.Declaration {
 		return false
 	}
-	return callee.Name().Text() == "set" || callee.Name().Text() == "update" && !keepsValue()
+	return method == "set" || method == "update" && !keepsValue()
 }
 
 // A return or throw between the mutation and the node in an enclosing block prevents the node from running.
@@ -515,7 +514,7 @@ func updaterTarget(call *ast.Node, typeChecker *checker.Checker) *ReactiveTarget
 			return &ReactiveTarget{RuleID: solidMutation, Base: callee, Declaration: elements[0], Setter: elements[1]}
 		}
 	}
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "update" {
+	if method, _ := coresyntaxast.StaticMemberName(callee); method != "update" {
 		return nil
 	}
 	base := tsx.Unreparse(callee.Expression())
@@ -560,8 +559,8 @@ func (analysis mutationAnalysis) isKnownSafeCall(call *ast.Node, target Reactive
 	if target.Setter != nil && declarationNamed(callee, typeChecker) == target.Setter {
 		return true
 	}
-	if ast.IsPropertyAccessExpression(callee) && declarationNamed(callee.Expression(), typeChecker) == target.Declaration &&
-		(callee.Name().Text() == "set" || callee.Name().Text() == "update") {
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	if (method == "set" || method == "update") && declarationNamed(callee.Expression(), typeChecker) == target.Declaration {
 		return true
 	}
 	var symbol *ast.Symbol
@@ -585,7 +584,7 @@ func (analysis mutationAnalysis) isKnownSafeCall(call *ast.Node, target Reactive
 			}
 		}
 	}
-	if ast.IsPropertyAccessExpression(callee) && coreboundary.MutatingMethods.Has(callee.Name().Text()) {
+	if coreboundary.MutatingMethods.Has(method) {
 		return valuePath(callee.Expression(), func(base *ast.Node) bool {
 			return ast.IsIdentifier(base) && slices.ContainsFunc(tsx.Parameters(updater), func(parameter *ast.Node) bool {
 				return coreboundary.DeclarationOf(base, typeChecker) == parameter

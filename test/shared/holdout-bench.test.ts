@@ -79,6 +79,19 @@ if (incomplete) process.exitCode = 2;
   });
 }
 
+test('an empty holdout cannot pass as zero successful checks', (context) => {
+  const runner = 'dist/bench/holdout/runner.js';
+  const root = tempProject(context, {
+    'package.json': '{"type":"module"}',
+    [runner]: fs.readFileSync(packagePath(runner), 'utf8'),
+    'dist/lib/shared/package-root.js': fs.readFileSync(packagePath('dist/lib/shared/package-root.js'), 'utf8'),
+    'bench/holdout/manifest.json': '[]',
+  });
+  const result = spawnSync(process.execPath, [path.join(root, runner), '--strict'], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /holdout manifest has no entries/i);
+});
+
 test('holdout downloads retry transient failures and stop immediately on missing sources', (context) => {
   const recovered = runHoldout(context, false, [503, 200]);
   assert.equal(recovered.status, 0, recovered.stderr);

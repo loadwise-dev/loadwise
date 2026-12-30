@@ -1,0 +1,7 @@
+import type { Model } from 'mongoose';
+
+declare const orders: Model<{ status: string }>;
+
+export async function recentOrders(status: string) {
+  return await orders.find({ status }).limit(20);
+}

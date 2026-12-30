@@ -184,11 +184,11 @@ func (storage contractTable) modelTable(mapping contractMapping, name, source st
 		}))
 	}
 	for _, foreign := range storage.ForeignKeys {
+		columns := make([]string, len(foreign.Source.Columns))
 		for position, key := range foreign.Source.Columns {
-			if local, ok := table.Columns.Get(fields[key]); ok && position < len(foreign.Target.Columns) {
-				local.ForeignKey = &model.ColumnForeignKey{Table: foreign.Target.TableName, Column: foreign.Target.Columns[position], Position: &position}
-			}
+			columns[position] = fields[key]
 		}
+		setRelationColumns(table, foreign.Target.TableName, columns, foreign.Target.Columns)
 	}
 	add := func(index contractIndex, unique, primary bool) {
 		if len(index.Columns) == 0 || len(index.Where) > 0 {

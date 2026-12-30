@@ -162,7 +162,7 @@ function startServer(connection: Connection): void {
     settingsFor,
     documentFor,
     uriFor,
-    openFileKeys: () => openUris.keys(),
+    openFiles: openUris,
   });
 
   function snapshotText(filename: string, maximumBytes: number, diskFile = filename): string | undefined {

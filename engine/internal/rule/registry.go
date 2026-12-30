@@ -117,6 +117,9 @@ func Verify() error {
 	listed := map[Hook]map[string]bool{}
 	for _, analyzer := range analyzers {
 		for hook, names := range analyzer.Order {
+			if listed[hook] != nil {
+				return fmt.Errorf("more than one analyzer orders hook %q", hook)
+			}
 			listed[hook] = map[string]bool{}
 			if err := orderHook(result, listed[hook], hook, names); err != nil {
 				return err

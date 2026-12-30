@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyFix } from '../../editor/apply-fix.js';
+import { applyFix, locateChange } from '../../editor/apply-fix.js';
 import { fileKey } from '../system/file-key.js';
 import { realTarget } from '../system/real-target.js';
 import type { FixChange } from '../types.js';
@@ -72,17 +72,26 @@ export function stageFixes(
   directory: string,
   virtualFiles: ReadonlyMap<string, string>,
 ): StagedFixes {
-  const readText = (file: string): string | undefined => virtualFiles.get(file) ?? currentText(file);
+  const originals = new Map<string, string | undefined>();
   const matchingText = (file: string): string | undefined => {
-    const text = readText(file);
+    if (!originals.has(file)) originals.set(file, virtualFiles.get(file) ?? currentText(file));
+    const text = originals.get(file);
     return text === undefined ? text : withoutByteOrderMark(text);
   };
-  const changes = coalesceImportChanges(collectChanges(findings, directory), matchingText);
-  const originals = new Map<string, string | undefined>();
   const written: FileUpdate[] = [];
   const updates: FileUpdate[] = [];
   const refusals = new Map<string, string>();
   const hunksByFile = new Map<string, UpdateHunk[]>();
+  const changes = coalesceImportChanges(collectChanges(findings, directory), (file, imports) => {
+    const text = matchingText(file);
+    if (text === undefined) return;
+    // Merging rebuilds the hunks from current text. Check the original bindings before that evidence is lost.
+    const lines = text.split(/\r?\n/);
+    if (imports.some((change) => change.before && locateChange(lines, change, true) < 0))
+      refusals.set(file, `${file}: the imports changed since the scan`);
+    return text;
+  });
+  if (refusals.size) return { updates, refusals, hunksByFile };
   function capture(change: FixChange): void {
     const hunks = hunksByFile.get(change.file) ?? [];
     hunksByFile.set(change.file, hunks);
@@ -97,11 +106,7 @@ export function stageFixes(
     ? applyFix(
         { changes },
         {
-          readFile(file: string): string | undefined {
-            const text = readText(file);
-            originals.set(file, text);
-            return text === undefined ? text : withoutByteOrderMark(text);
-          },
+          readFile: matchingText,
           writeFile(file: string, text: string): void {
             const before = originals.get(file);
             written.push({ file, before, after: before?.startsWith(byteOrderMark) ? byteOrderMark + text : text });

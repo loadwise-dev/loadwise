@@ -260,21 +260,34 @@ func hasModuleLogger(source *ast.SourceFile, fn *ast.Node, bindings logBindingsI
 	return false
 }
 
-func containsOwnAwait(statement *ast.Node) bool {
-	found := false
-	var visit func(*ast.Node)
-	visit = func(node *ast.Node) {
-		if found || ast.IsFunctionLike(node) {
-			return
+// A catch around the body cannot intercept a rejection from a promise returned without awaiting it.
+func callbackCanBeWrapped(statements []*ast.Node) bool {
+	lastHasAwait := false
+	var mayReturnPromise func(*ast.Node) bool
+	mayReturnPromise = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
+		}
+		if ast.IsReturnStatement(node) && node.Expression() != nil {
+			value := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+			if !ast.IsLiteralExpression(value) && !ast.IsAwaitExpression(value) &&
+				value.Kind != ast.KindTrueKeyword && value.Kind != ast.KindFalseKeyword &&
+				value.Kind != ast.KindNullKeyword && value.Kind != ast.KindVoidExpression {
+				return true
+			}
 		}
 		if ast.IsAwaitExpression(node) || (ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil) {
-			found = true
-			return
+			lastHasAwait = true
 		}
-		tsx.ForEachChild(node, visit)
+		return tsx.ForEachChildUntil(node, mayReturnPromise)
 	}
-	visit(statement)
-	return found
+	for _, statement := range statements {
+		lastHasAwait = false
+		if mayReturnPromise(statement) {
+			return false
+		}
+	}
+	return lastHasAwait
 }
 
 func callbackTryCatch(input sitefix.Input) *sitefix.Result {
@@ -291,7 +304,7 @@ func callbackTryCatch(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	stmts := tsx.Statements(fn.Body())
-	if len(stmts) == 0 || !containsOwnAwait(stmts[len(stmts)-1]) {
+	if !callbackCanBeWrapped(stmts) {
 		return nil
 	}
 	bindings := collectLogBindings(source)

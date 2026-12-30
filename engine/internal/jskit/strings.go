@@ -134,8 +134,8 @@ func SliceFrom(text string, start int) string {
 
 // Substring is text.substring(start, end): negative offsets become 0 and swapped bounds are put in order.
 func Substring(text string, start int, end int) string {
-	length := Length(text)
-	from, to := min(max(start, 0), length), min(max(end, 0), length)
+	// Slice already clamps the upper bound, even when a short prefix of a large file is requested.
+	from, to := max(start, 0), max(end, 0)
 	if from > to {
 		from, to = to, from
 	}
@@ -222,9 +222,13 @@ func SplitLines(text string) []string {
 
 // NodeExtname is path.extname with either separator ending the directory part.
 func NodeExtname(file string) string {
+	if len(file) >= 2 && file[1] == ':' && (file[0] >= 'A' && file[0] <= 'Z' || file[0] >= 'a' && file[0] <= 'z') {
+		file = file[2:]
+	}
+	file = strings.TrimRight(file, `/\`)
 	base := file[strings.LastIndexAny(file, `/\`)+1:]
 	dot := strings.LastIndexByte(base, '.')
-	if dot <= 0 || strings.Trim(base, ".") == "" {
+	if dot <= 0 || base == ".." {
 		return ""
 	}
 	return base[dot:]

@@ -63,7 +63,11 @@ function writeTarball(file, entries) {
   fs.writeFileSync(file, zlib.gzipSync(Buffer.concat(blocks)));
 }
 
-function writeChild(folder, target, { manifest = {}, contents = binaryOf(target), mode = executableMode } = {}) {
+function writeChild(
+  folder,
+  target,
+  { manifest = {}, contents = binaryOf(target), mode = executableMode, license = 'license', notices = 'notices' } = {},
+) {
   const name = enginePackageName(target.platform, target.arch);
   writeTarball(path.join(folder, tarballName(name, version)), [
     {
@@ -71,6 +75,8 @@ function writeChild(folder, target, { manifest = {}, contents = binaryOf(target)
       contents: Buffer.from(JSON.stringify({ name, version, os: [target.platform], cpu: [target.arch], ...manifest })),
     },
     { name: engineBinaryRelativePath(target.platform), contents, mode },
+    ...(license === null ? [] : [{ name: 'LICENSE', contents: Buffer.from(license) }]),
+    ...(notices === null ? [] : [{ name: 'THIRD-PARTY-NOTICES.txt', contents: Buffer.from(notices) }]),
   ]);
 }
 
@@ -125,6 +131,18 @@ test('injection refuses pins that are incomplete, of another version, malformed 
 test('a release whose packed loadwise and six packed children match the pins passes', (context) => {
   const { folder, tarball } = release(context);
   assert.equal(checkRelease(tarball, folder), version);
+});
+
+test('packed engine packages must include the license and third-party notices', (context) => {
+  for (const [options, expected] of [
+    [{ license: null }, /engine-linux-x64.*LICENSE/],
+    [{ license: '' }, /engine-linux-x64.*LICENSE/],
+    [{ notices: null }, /engine-linux-x64.*THIRD-PARTY-NOTICES\.txt/],
+    [{ notices: '  \n' }, /engine-linux-x64.*THIRD-PARTY-NOTICES\.txt/],
+  ]) {
+    const { folder, tarball } = release(context, ({ folder: packages }) => writeChild(packages, linux, options));
+    assert.throws(() => checkRelease(tarball, folder), expected);
+  }
 });
 
 test('a packed loadwise that does not list every engine package at its exact version fails', (context) => {

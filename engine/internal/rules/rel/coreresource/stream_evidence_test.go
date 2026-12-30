@@ -38,6 +38,101 @@ export const count = (stream: any) => { stream.on("data", console.log) };`})
 	return reports
 }
 
+func TestPipeResultAliasThroughWrappers(t *testing.T) {
+	got := pipeReports(t, `
+import { PassThrough } from "node:stream";
+function wrapped() {
+  const source = new PassThrough(), target = new PassThrough();
+  source.on("error", console.error);
+  const output = (source.pipe(target) as PassThrough)!;
+  output.once("error", console.error);
+}
+function missingSourceHandler() {
+  const input = new PassThrough(), sink = new PassThrough();
+  const result = (input.pipe(sink));
+  result.once("error", console.error);
+}
+function shadowed() {
+  const from = new PassThrough(), into = new PassThrough();
+  from.on("error", console.error);
+  const result = (from.pipe(into));
+  { const result = new PassThrough(); result.on("error", console.error); }
+}
+`)
+	want := map[string]string{"input.pipe(sink)": "plain", "from.pipe(into)": "plain"}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
+func TestPipeLiteralMembers(t *testing.T) {
+	got := pipeReports(t, `
+import { PassThrough } from "node:stream";
+function raw() {
+  const source = new PassThrough(), dest = new PassThrough();
+  source['pipe'](dest);
+}
+function chain() {
+  const input = new PassThrough(), middle = new PassThrough(), last = new PassThrough();
+  input.pipe(middle)['pipe'](last);
+}
+function handled() {
+  const from = new PassThrough(), into = new PassThrough();
+  from['on']('error', console.error);
+  into["once"]("error", console.error);
+  from.pipe(into);
+}
+function named(method: string) {
+  const first = new PassThrough(), second = new PassThrough();
+  first[method](second);
+}
+`)
+	want := map[string]string{
+		"source['pipe'](dest)":             "plain",
+		"input.pipe(middle)['pipe'](last)": "plain",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
+func BenchmarkPipeStages(b *testing.B) {
+	const count = 512
+	source := "source" + strings.Repeat(".pipe(dest)", count)
+	project := testprogram.New(b, map[string]string{"pipes.ts": source})
+	call := project.File(b, "pipes.ts").Statements.Nodes[0].Expression()
+	b.ReportAllocs()
+	for b.Loop() {
+		root, stages := pipeStages(call)
+		if len(stages) != count || root.Text() != "source" {
+			b.Fatal("unexpected chain")
+		}
+	}
+}
+
+func TestPipeOperatorsUseTheImportedBinding(t *testing.T) {
+	got := pipeReports(t, `
+import { Effect as Task } from "effect";
+import { HttpClientRequest } from "effect/unstable/http";
+import * as operators from "rxjs/operators";
+import fs from "node:fs";
+declare const layer: any, build: any;
+const program = build.pipe(Task.succeed);
+program.pipe(Task.provide(layer));
+function adapt(request: any) { return request.pipe(HttpClientRequest.setUrl("/")) }
+function observe(response: any) { response.pipe(operators.map(String)) }
+function shadow(request: any, Task: any) { request.pipe(Task.provide(layer)) }
+function download(request: any) { request.pipe(fs.createWriteStream("output")) }
+`)
+	want := map[string]string{
+		"request.pipe(Task.provide(layer))":            "plain",
+		`request.pipe(fs.createWriteStream("output"))`: "plain",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
 func TestPipeStreamEvidence(t *testing.T) {
 	got := pipeReports(t, `
 import fs from "node:fs";

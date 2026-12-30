@@ -10,7 +10,11 @@ fixable: inline
 
 ## What it flags
 
-`JSON.parse` of request, queue-message, file, fetch, storage or environment input outside a try/catch. Framework handlers that turn a throw into a 500, startup parses, and exported file readers in CLI tooling are contextual. Check how commands handle a file reader's error before changing its contract.
+Browser storage reads include `window.localStorage.getItem(key)` and `globalThis.sessionStorage["getItem"](key)`. A local variable or parameter named `localStorage` or `sessionStorage` does not establish a browser storage read. The rule also recognizes awaited `response["text"]()` calls through parentheses and type assertions.
+
+`JSON.parse` of request, queue-message, file, fetch, storage or environment input outside a try/catch. A caller's catch can handle a private async helper's rejection when it awaits that helper. A bare `return readFileData()` inside the try can let the rejection escape.
+
+Framework handlers that turn a throw into a 500, startup parses, and exported file readers in CLI tooling are contextual. For file input, Loadwise also recognizes an ES module that compares `process.argv[1]` with its own filename. Check how commands handle a file reader's error before changing its contract.
 
 A parse of an environment variable is contextual: the deployment sets it, not a request. A parse of request data inside a handler that nothing there catches is marked `confidence: "confirmed"`, because any caller can send a malformed value.
 

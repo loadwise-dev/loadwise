@@ -40,13 +40,25 @@ func TestPnpmPatternsFlow(t *testing.T) {
 	}
 }
 
+func TestPnpmPatternsFlowHashesAndComments(t *testing.T) {
+	text := "packages: # members\r\n  [packages/a#b, apps/* # note, ignored/*\r\n  ]\r\n"
+	got := pnpmPatterns(text, "f")
+	if !reflect.DeepEqual(got, []string{"packages/a#b", "apps/*"}) {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestPnpmPatternsErrors(t *testing.T) {
+	const unsupported = "Unsupported packages list in f. Put each workspace glob on its own \"- pattern\" line under \"packages:\"."
 	cases := map[string]string{
 		"packages: [a, 1.5]\n":      "Invalid packages flow sequence in f. Use a list of non-empty workspace globs.",
 		"packages:\n  - true\n":     "Invalid unquoted workspace glob in f",
 		"packages:\n  - ''\n":       "Invalid quoted workspace glob in f",
-		"packages: {a: 1}\n":        "Unsupported packages list in f. Put each workspace glob on its own \"- pattern\" line under \"packages:\".",
+		"packages: {a: 1}\n":        unsupported,
 		"packages:\n  - 'a' junk\n": "Invalid quoted workspace glob in f",
+
+		"packages:\n  nested:\n    - apps/*": unsupported,
+		"packages:\n  - # empty":             unsupported,
 	}
 	for text, want := range cases {
 		if got := thrownMessage(func() { pnpmPatterns(text, "f") }); got != want {

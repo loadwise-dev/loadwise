@@ -86,7 +86,7 @@ var emptyHandler = jsre.MustCompile(`^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?\{\s*
 var cancelsFirst = jsre.MustCompile(`^[;\s]*\$event\.preventDefault\(\)\s*(?:;|$)`, "")
 var vueFocusHandler = jsre.MustCompile(`^([a-zA-Z_$][\w$]*)\??\.focus\(\);?$`, "")
 var angularThen = jsre.MustCompile(`(?:[;,]|\s)then(?:\s|:)`, "")
-var svelteTabindexNumber = jsre.MustCompile(`^[+-]?(?:0|[1-9]\d*)$`, "")
+var tabindexNumber = jsre.MustCompile(`^[+-]?(?:0|[1-9]\d*)$`, "")
 var nativePreventDefault = jsre.MustCompile(`^\s*event\.preventDefault\(\)\s*(?:;|$)`, "")
 
 func nonActivatingClick() normalizedAttribute {
@@ -123,6 +123,17 @@ func dynamicAttribute(name string) normalizedAttribute {
 	return normalizedAttribute{kind: normalizedAttributeKind, name: name, value: MarkupAttributeValue{Kind: MarkupValueDynamic}}
 }
 
+// Bindings normally need an expression evaluator. A literal integer tabindex is unambiguous in all three dialects.
+func boundAttribute(name, expression string) normalizedAttribute {
+	if name == "tabindex" {
+		value := jskit.Trim(expression)
+		if tabindexNumber.Test(value) {
+			return normalizedAttribute{kind: normalizedAttributeKind, name: name, value: MarkupAttributeValue{Kind: MarkupValueStatic, Text: value}}
+		}
+	}
+	return dynamicAttribute(name)
+}
+
 func twoWayBoundValue() normalizedAttribute {
 	return normalizedAttribute{
 		kind:          normalizedAttributeKind,
@@ -141,8 +152,8 @@ func plainAttribute(dialect TemplateDialect, name string, rawValue string, isBra
 		return dynamicAttribute(name)
 	}
 	source := rawValue
-	// Decode literal values before comparing browser-recognized focus and input-type tokens.
-	needsDecoding := name == "tabindex" || (dialect == DialectHTML && name == "type")
+	// Decode literal values before comparing browser-recognized roles, focus and input-type tokens.
+	needsDecoding := name == "role" || name == "tabindex" || (dialect == DialectHTML && name == "type")
 	text := source
 	if needsDecoding && strings.Contains(source, "&") {
 		text = DecodeCharacterReferences(source, nil)
@@ -251,7 +262,7 @@ func vueEventAttribute(eventName string, rawValue string) normalizedAttribute {
 
 func vueAttribute(name string, rawValue string, plain func() normalizedAttribute) normalizedAttribute {
 	if name == "v-bind" || name == "v-on" {
-		return spread
+		return normalizedAttribute{kind: normalizedSpreadKind, name: name}
 	}
 	boundName := ""
 	isBound := false
@@ -265,7 +276,7 @@ func vueAttribute(name string, rawValue string, plain func() normalizedAttribute
 		if strings.HasPrefix(argument, "[") {
 			return spread
 		}
-		return dynamicAttribute(argument)
+		return boundAttribute(argument, rawValue)
 	}
 	eventName := ""
 	isEvent := false
@@ -323,7 +334,7 @@ func angularProperty(inner string, rawValue string) normalizedAttribute {
 		}
 	}
 	if strings.HasPrefix(inner, "attr.") {
-		return dynamicAttribute(inner[5:])
+		return boundAttribute(inner[5:], rawValue)
 	}
 	if inner == "style.display" || inner == "style.visibility" {
 		return dynamicAttribute("style")
@@ -334,7 +345,7 @@ func angularProperty(inner string, rawValue string) normalizedAttribute {
 	if angularContentProperties.Has(inner) {
 		return dynamicAttribute(inner)
 	}
-	return dynamicAttribute(propertyToAttributeName(inner))
+	return boundAttribute(propertyToAttributeName(inner), rawValue)
 }
 
 // angularBoundField is the field a form field expression names, "" where it names none.
@@ -465,9 +476,8 @@ func svelteAttribute(name string, rawValue string, isBraced bool, plain func() n
 	if KeyboardHandlerNames.Has(name) && isBraced && rawValue != "" && emptyHandler.Test(rawValue) {
 		return ignored
 	}
-	value := jskit.Trim(rawValue)
-	if name == "tabindex" && isBraced && value != "" && svelteTabindexNumber.Test(value) {
-		return normalizedAttribute{kind: normalizedAttributeKind, name: name, value: MarkupAttributeValue{Kind: MarkupValueStatic, Text: value}}
+	if name == "tabindex" && isBraced {
+		return boundAttribute(name, rawValue)
 	}
 	if strings.HasPrefix(name, "bind:") {
 		bound := name[5:]

@@ -17,6 +17,7 @@ import type { LspClient } from './lsp-client.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { probeWorkspaceFiles } from '../../lib/editor/workspace-files.js';
 import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
+import { eventDeadlineMilliseconds } from '../shared/event-deadline.js';
 
 interface Workspace {
   /** The temporary folder holding the workspace and the fake checker. */
@@ -944,7 +945,7 @@ test('the CLI honors a dismissal saved by the language server and shows its reas
     spawnSync(
       process.execPath,
       [packagePath('dist/bin/loadwise.js'), 'check', '.', '--only', 'a11y', '--json', ...args],
-      { cwd: workspace.root, encoding: 'utf8', timeout: 30_000 },
+      { cwd: workspace.root, encoding: 'utf8', timeout: eventDeadlineMilliseconds() },
     );
   await until(() => codes(client.diagnostics.get(uri)).includes('a11y-img-missing-alt'), 'the original finding');
   const action = (await codeActions(client, uri, 0)).find((item) =>
@@ -1856,7 +1857,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
     .split(/(?<=\.) /)
     .map((sentence, index) => (index === 0 ? sentence : String.fromCodePoint(0x2460 + index - 1) + ' ' + sentence))
     .join('  ');
-  assert.equal(second.label, 'Manual · ' + numberedAdvice + ' +1');
+  assert.equal(second.label, 'Manual fix · ' + numberedAdvice + ' +1');
   const details = String(record(second.tooltip).value);
   assert.match(details, /Confirm the lookup contract afterwards/);
   assert.match(details, /Use the primary connection/);
@@ -1869,7 +1870,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
 
   const [longLine] = list(await hints(2, 3)).map(record);
   assert.deepEqual(longLine.position, { line: 2, character: text.split('\n')[2].length });
-  assert.equal(longLine.label, 'Manual · Group the arguments.');
+  assert.equal(longLine.label, 'Manual fix · Group the arguments.');
 
   const [reviewLine] = list(await hints(3, 4)).map(record);
   assert.equal(reviewLine.label, 'Tab to fix · ' + replacement);
@@ -1886,7 +1887,7 @@ test('inline recommendations show exact and manual guidance at the end of each v
     { status: rows[0].status, replacement: rows[0].replacement, reason: rows[0].reason, steps: rows[0].steps },
     { status: 'Tab to fix', replacement: 'ONE();', reason: '', steps: [] },
   );
-  assert.equal(rows[1].status, 'Manual');
+  assert.equal(rows[1].status, 'Manual fix');
   assert.equal(rows[1].reason, firstSentence);
   assert.deepEqual(rows[1].steps, laterSentences);
   assert.equal(rows[1].replacement, '');
@@ -2696,6 +2697,11 @@ test('a tracked fix never edits an identical line left at its former position', 
     }),
   );
   assert.ok(savedActions.some((action) => String(record(action).title).startsWith('Apply fix:')));
+  const oldLenses = list(await client.request('textDocument/codeLens', { textDocument: { uri } }));
+  const lastFix = oldLenses.find(
+    (lens) => startLine(lens) === 2 && record(record(lens).command).command === 'loadwise.applyFix',
+  );
+  assert.ok(lastFix);
   client.notify('textDocument/didChange', {
     textDocument: { uri, version: 2 },
     contentChanges: [{ text: 'one();\n' + repeatedText }],
@@ -2735,6 +2741,76 @@ test('a tracked fix never edits an identical line left at its former position', 
     context: { only: ['quickfix'], diagnostics: [noIdentity] },
   });
   assert.deepEqual(ambiguous, []);
+  // The old Code Lens for the last call now points at the first call, with identical text.
+  await client.request('workspace/executeCommand', {
+    command: 'loadwise.applyFix',
+    arguments: [commandArgument(lastFix)],
+  });
+  assert.equal(
+    client.serverRequests.some(({ method }) => method === 'workspace/applyEdit'),
+    false,
+  );
+});
+
+test('an old Code Lens checks secondary targets even if their edited lines still match', async (context) => {
+  const saved = 'function orders() {\n  load();\n}';
+  const workspace = createWorkspace(temporaryBase(), 'multi', {
+    'tsconfig.json': '{}',
+    'orders.ts': saved,
+    'helpers.ts': saved,
+  });
+  const finding = fixed(2, '  load();', '  batch();');
+  finding.fix.changes.push({ ...finding.fix.changes[0], file: 'helpers.ts' });
+  writeReport(workspace, 'watch.json', [finding]);
+  const client = await startServer(context, workspace);
+  const uri = fileUri(workspace, 'orders.ts');
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the two-file fix');
+  const [lens] = list(await client.request('textDocument/codeLens', { textDocument: { uri } }));
+  const apply = () => client.request('workspace/executeCommand', record(record(lens).command));
+  const edits = () => client.serverRequests.filter(({ method }) => method === 'workspace/applyEdit');
+  const secondary = path.join(workspace.root, 'helpers.ts');
+  fs.writeFileSync(secondary, saved.replace('orders', 'invoices'));
+  await apply();
+  assert.equal(edits().length, 0);
+  fs.writeFileSync(secondary, saved);
+  await apply();
+  assert.equal(edits().length, 1);
+  assert.equal(list(record(record(edits()[0].params).edit).documentChanges).length, 2);
+});
+
+test('only the newest open URI receives fixes until it closes', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
+  writeReport(workspace, 'watch.json', [fixed(1, 'one();', 'ONE();')]);
+  const client = await startServer(context, workspace, {
+    clientCapabilities: { ...capabilities, textDocument: { inlineCompletion: {} } },
+  });
+  const canonical = fileUri(workspace, 'orders.ts');
+  const escaped = canonical.replace('orders.ts', '%6Frders.ts');
+  const open = (uri: string, version: number) =>
+    client.notify('textDocument/didOpen', {
+      textDocument: { uri, languageId: 'typescript', version, text: ordersText },
+    });
+  const completion = (uri: string) =>
+    client.request('textDocument/inlineCompletion', {
+      textDocument: { uri },
+      position: { line: 0, character: 1 },
+      context: { triggerKind: 1 },
+    });
+  const checkActive = async (uri: string, version: number) => {
+    await until(() => client.diagnostics.get(uri)?.length === 1, 'the active URI diagnostic');
+    const [action] = await codeActions(client, uri, 0);
+    const [change] = list(record(record(action).edit).documentChanges);
+    assert.deepEqual(record(change).textDocument, { uri, version });
+    assert.equal(list(await completion(uri)).length, 1);
+  };
+  open(escaped, 1);
+  await checkActive(escaped, 1);
+  open(canonical, 2);
+  await checkActive(canonical, 2);
+  assert.deepEqual(await completion(escaped), []);
+  assert.deepEqual(await codeActions(client, escaped, 0), []);
+  client.notify('textDocument/didClose', { textDocument: { uri: canonical } });
+  await checkActive(escaped, 1);
 });
 
 test('closing either spelling of a Windows editor buffer keeps the other URI authoritative', async (context) => {

@@ -1,11 +1,15 @@
 export const StepViewer = ({ steps }) => {
-  const [index, setIndex] = useState(0);
-  const step = steps[index];
+  const [selectedIndex, setIndex] = useState(0);
+  if (!steps?.length) return null;
   const lastIndex = steps.length - 1;
+  const index = Math.min(selectedIndex, lastIndex);
+  const step = steps[index];
   const goTo = (target) => setIndex(Math.min(lastIndex, Math.max(0, target)));
   const onKeyDown = (event) => {
-    if (event.key === 'ArrowLeft') goTo(index - 1);
-    if (event.key === 'ArrowRight') goTo(index + 1);
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    goTo(index + (event.key === 'ArrowLeft' ? -1 : 1));
   };
   const buttonClass =
     'px-3 py-1 rounded-lg border border-zinc-950/20 dark:border-white/20 text-sm disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500';

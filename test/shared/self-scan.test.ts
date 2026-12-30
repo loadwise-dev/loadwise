@@ -95,7 +95,9 @@ test('self-scan baseline paths resolve relative to the baseline and identify del
 test(
   'loadwise reports no findings in its own source beyond the committed baseline',
   { timeout: SCAN_TIMEOUT_MS },
-  () => {
+  (context) => {
+    // A local review verdict can hide a finding before the committed baseline gets to match it.
+    const state = tempProject(context, {});
     const run = spawnSync(
       process.execPath,
       [cli, 'check', '.', '--config', configFile, '--baseline', baselineFile, '--fail-on', 'all', '--json'],
@@ -105,7 +107,7 @@ test(
         windowsHide: true,
         maxBuffer: 64 * 1024 * 1024,
         timeout: SCAN_TIMEOUT_MS,
-        env: { ...process.env, LOADWISE_NO_CACHE: '1' },
+        env: { ...process.env, LOADWISE_NO_CACHE: '1', LOCALAPPDATA: state, XDG_STATE_HOME: state },
       },
     );
     assert.ifError(run.error);

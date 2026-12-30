@@ -145,6 +145,73 @@ func callsWithFirstArgument(node *ast.Node, callees *jskit.Set[string], firstArg
 	})
 }
 
+// A direct adapter already gives callers a promise for modules without a native promise API.
+// Only recognize an error-first branch and settlement through the executor's own parameters.
+func isNodePromiseAdapter(callback, executor *ast.Node, typeChecker *checker.Checker) bool {
+	if !coresyntaxast.IsUnshadowedGlobal(tsx.Parent(executor).Expression(), "Promise", typeChecker) ||
+		!ast.IsBlock(callback.Body()) || !ast.IsBlock(executor.Body()) {
+		return false
+	}
+	// Registering several callbacks or scheduling one in a loop is not a one-call adapter.
+	for _, statement := range tsx.Statements(executor.Body()) {
+		if !ast.IsVariableStatement(statement) && statement != tsx.Parent(tsx.Parent(callback)) {
+			return false
+		}
+	}
+	parameters := tsx.Parameters(executor)
+	if len(parameters) != 2 {
+		return false
+	}
+	statements := tsx.Statements(callback.Body())
+	if len(statements) == 0 || len(statements) > 2 || !ast.IsIfStatement(statements[0]) {
+		return false
+	}
+	guard := statements[0].AsIfStatement()
+	errorName := tsx.Parameters(callback)[0].Name()
+	if !ast.IsIdentifier(guard.Expression) || guard.Expression.Text() != errorName.Text() {
+		return false
+	}
+
+	failure := adapterStatement(guard.ThenStatement)
+	success := guard.ElseStatement
+	if len(statements) == 2 {
+		if success != nil || failure == nil || !ast.IsReturnStatement(failure) {
+			return false
+		}
+		success = statements[1]
+	}
+	return callsExecutorParameter(failure, parameters[1], errorName, typeChecker) &&
+		callsExecutorParameter(adapterStatement(success), parameters[0], nil, typeChecker)
+}
+
+func adapterStatement(statement *ast.Node) *ast.Node {
+	if statement != nil && ast.IsBlock(statement) {
+		statements := tsx.Statements(statement)
+		if len(statements) != 1 {
+			return nil
+		}
+		return statements[0]
+	}
+	return statement
+}
+
+func callsExecutorParameter(statement, parameter, errorName *ast.Node, typeChecker *checker.Checker) bool {
+	if statement == nil || (!ast.IsExpressionStatement(statement) && !ast.IsReturnStatement(statement)) {
+		return false
+	}
+	call := statement.Expression()
+	if call == nil || !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(call.Expression())
+	if symbol == nil || symbol != typeChecker.GetSymbolAtLocation(parameter.Name()) {
+		return false
+	}
+	arguments := tsx.Arguments(call)
+	return errorName == nil || (len(arguments) == 1 && ast.IsIdentifier(arguments[0]) &&
+		typeChecker.GetSymbolAtLocation(arguments[0]) == typeChecker.GetSymbolAtLocation(errorName))
+}
+
 // addBindingNames adds every name a declaration name or destructuring pattern binds.
 func addBindingNames(names *jskit.Set[string], pattern *ast.Node) {
 	for _, binding := range architecture.BindingNames(pattern) {
@@ -175,8 +242,7 @@ func outerNames(outer *ast.Node) *jskit.Set[string] {
 
 // `function lookup(host, options, callback) { dns.lookup(host, options, (err, address) => callback(err, address)); }`
 // implements a callback API itself, such as an http agent's `lookup` hook, so the inner call cannot just be awaited.
-// Forwarding to a `new Promise` executor's `reject` is a hand-written promisify and stays reported.
-func forwardsErrorToOuterCallback(callback *ast.Node) bool {
+func forwardsErrorToOuterCallback(callback *ast.Node, module string, typeChecker *checker.Checker) bool {
 	literal := sharedmisc.UnwrapExpression(callback)
 	if literal == nil || (!ast.IsArrowFunction(literal) && !ast.IsFunctionExpression(literal)) {
 		return false
@@ -187,8 +253,11 @@ func forwardsErrorToOuterCallback(callback *ast.Node) bool {
 	}
 	errorName := parameters[0].Name()
 	outer := tsx.FindAncestor(tsx.Parent(literal), ast.IsFunctionLike)
-	if errorName == nil || !ast.IsIdentifier(errorName) || outer == nil || isPromiseExecutor(outer) {
+	if errorName == nil || !ast.IsIdentifier(errorName) || outer == nil {
 		return false
+	}
+	if isPromiseExecutor(outer) {
+		return promiseModuleFor[module] == "" && isNodePromiseAdapter(literal, outer, typeChecker)
 	}
 	return callsWithFirstArgument(literal.Body(), outerNames(outer), errorName.Text())
 }
@@ -242,7 +311,7 @@ func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *
 			return
 		}
 		arguments := tsx.Arguments(node)
-		if forwardsErrorToOuterCallback(arguments[len(arguments)-1]) {
+		if forwardsErrorToOuterCallback(arguments[len(arguments)-1], binding.Module, typeChecker) {
 			return
 		}
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))

@@ -485,7 +485,8 @@ func declaresName(sourceFile *ast.SourceFile, name string, definingModules []str
 			return
 		}
 		importDeclaration := tsx.FindAncestor(node, ast.IsImportDeclaration)
-		fromDefiningModule := importDeclaration != nil &&
+		fromDefiningModule := ast.IsImportSpecifier(node) && node.PropertyNameOrName().Text() == name &&
+			!ast.IsTypeOnlyImportDeclaration(node) && importDeclaration != nil &&
 			ast.IsStringLiteral(importDeclaration.AsImportDeclaration().ModuleSpecifier) &&
 			slices.Contains(definingModules, importDeclaration.AsImportDeclaration().ModuleSpecifier.Text())
 		if !fromDefiningModule {
@@ -493,6 +494,12 @@ func declaresName(sourceFile *ast.SourceFile, name string, definingModules []str
 		}
 	})
 	return declared
+}
+
+// BufferShadowed keeps the detector and rewriter on the same binding. The module
+// also exports unrelated functions that a named import may alias to Buffer.
+func BufferShadowed(source *ast.SourceFile) bool {
+	return strings.Contains(source.Text(), bufferName) && declaresName(source, bufferName, bufferModules)
 }
 
 func isBufferConstruction(node *ast.Node) bool {
@@ -637,7 +644,7 @@ func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bo
 	if !mentionsWatchedName(sourceFile.Text()) {
 		return []*rule.Finding{}
 	}
-	bufferShadowed := strings.Contains(sourceFile.Text(), bufferName) && declaresName(sourceFile, bufferName, bufferModules)
+	bufferShadowed := BufferShadowed(sourceFile)
 	bindings := collectFileBindings(sourceFile)
 	memberBindingList := withoutUnprovenBindings(bindings)
 	unshadowedRequire := usesNodeRequire(bindings)

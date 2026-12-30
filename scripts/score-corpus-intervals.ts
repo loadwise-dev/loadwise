@@ -102,7 +102,8 @@ export function clusteredInterval(clusters: readonly Trials[]): Interval | null 
 /** Same outcome rules as scoreUnits: a present non-fp label is a TP, an absent one is missed. */
 export function ruleClusters(labelResults: readonly LabelResult[]): RuleClusters {
   const clusters: RuleClusters = {};
-  for (const { repo, label, present } of labelResults) {
+  for (const { repo, label, present, ambiguous } of labelResults) {
+    if (ambiguous) continue;
     const byRepo = (clusters[`${label.pillar}/${label.ruleId}`] ??= {});
     const counts = (byRepo[repo] ??= { tp: 0, fp: 0, missed: 0 });
     if (label.verdict === 'fp') {

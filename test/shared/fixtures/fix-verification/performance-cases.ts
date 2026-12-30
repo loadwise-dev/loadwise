@@ -190,6 +190,21 @@ const angularStubs = {
 
 const frontendSamples = [
   sample(
+    'react-missing-cleanup',
+    `import { useEffect } from 'react';
+export function useResize(draw: () => void) {
+  useEffect(() => {
+    const onResize = () => draw();
+    window.addEventListener('resize', onResize, true);
+  }, [draw]);
+}
+`,
+    {
+      'node_modules/react/index.d.ts':
+        'export function useEffect(effect: () => void | (() => void), dependencies: unknown[]): void;',
+    },
+  ),
+  sample(
     'dom-unthrottled-scroll-resize',
     "export function track() {\n  window.addEventListener('touchstart', () => {\n    document.body.style.top = document.body.scrollTop + 'px';\n  });\n}\n",
   ),

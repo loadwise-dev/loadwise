@@ -38,6 +38,7 @@ func privateEntry(info os.FileInfo) bool {
 
 type reviewRecord struct {
 	name string
+	root string
 	raw  []byte
 }
 
@@ -65,7 +66,7 @@ func (record reviewRecord) outcomes() []reviewOutcome {
 func readReviewRecords(histories []historyStorage) []reviewRecord {
 	var records []reviewRecord
 	for _, history := range histories {
-		if stored, err := readHistoryRecords(history.directory); err == nil {
+		if stored, err := readHistoryRecords(history); err == nil {
 			records = append(records, stored...)
 		}
 	}
@@ -75,7 +76,8 @@ func readReviewRecords(histories []historyStorage) []reviewRecord {
 
 var errDamagedHistory = errors.New("damaged review history")
 
-func readHistoryRecords(directory string) ([]reviewRecord, error) {
+func readHistoryRecords(history historyStorage) ([]reviewRecord, error) {
+	directory := history.directory
 	entries, err := observed.ReadDir(directory)
 	if err != nil {
 		return nil, err
@@ -89,7 +91,7 @@ func readHistoryRecords(directory string) ([]reviewRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, reviewRecord{name: entry.Name(), raw: raw})
+		records = append(records, reviewRecord{name: entry.Name(), root: history.root, raw: raw})
 	}
 	return records, nil
 }

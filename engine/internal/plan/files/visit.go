@@ -57,7 +57,7 @@ func newVisitor(root string, opts Options) *visitor {
 	}
 	exclusions := make(map[string]bool, len(opts.Exclude))
 	for _, value := range opts.Exclude {
-		exclusions[normalizeExclusion(value)] = true
+		exclusions[fileKey(normalizeExclusion(value))] = true
 	}
 	isIgnored := opts.IsIgnored
 	if isIgnored == nil {
@@ -80,7 +80,7 @@ func newVisitor(root string, opts Options) *visitor {
 
 func (visitor *visitor) visit(stopAt func(file string) bool) (bool, error) {
 	visitor.stopAt = stopAt
-	if visitor.exclusions["."] {
+	if visitor.excluded(".") {
 		return false, nil
 	}
 	return visitor.scan(".", true)
@@ -117,12 +117,17 @@ func (visitor *visitor) buildOutputFolder(relative string) bool {
 	return false
 }
 
+// Git can append a slash to a nested repository. Preserve the original spelling for callbacks and reports.
+func (visitor *visitor) excluded(relative string) bool {
+	return len(visitor.exclusions) > 0 && visitor.exclusions[fileKey(strings.TrimSuffix(relative, "/"))]
+}
+
 // safeFolder: Git can still list an indexed child after its parent directory was replaced by a symlink.
 func (visitor *visitor) safeFolder(relative string) (bool, error) {
 	if known, ok := visitor.folders[relative]; ok {
 		return known, nil
 	}
-	visible := !visitor.ignoredFolder(relative) && !visitor.exclusions[relative]
+	visible := !visitor.ignoredFolder(relative) && !visitor.excluded(relative)
 	if visible {
 		parent, err := visitor.safeFolder(nodepath.Posix.Dirname(relative))
 		if err != nil {
@@ -144,7 +149,7 @@ func (visitor *visitor) safeFolder(relative string) (bool, error) {
 }
 
 func (visitor *visitor) ignoredPath(relative string, subtree bool) bool {
-	return visitor.exclusions[relative] || visitor.isIgnored(relative, subtree) || generatedFile(relative)
+	return visitor.excluded(relative) || visitor.isIgnored(relative, subtree) || generatedFile(relative)
 }
 
 func (visitor *visitor) addGitEntries(relative string, known GitEntries) (bool, error) {
@@ -297,7 +302,7 @@ func (visitor *visitor) recordUnopened(relative string, unopened []string) error
 
 func (visitor *visitor) excludedFolder(relative string) bool {
 	for folder := relative; folder != "."; folder = nodepath.Posix.Dirname(folder) {
-		if visitor.exclusions[folder] || visitor.ignoredFolder(folder) {
+		if visitor.excluded(folder) || visitor.ignoredFolder(folder) {
 			return true
 		}
 	}

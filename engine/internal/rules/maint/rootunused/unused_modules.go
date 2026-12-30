@@ -47,6 +47,7 @@ type pendingMark struct {
 // usageIndex is the interface UsageIndex.
 type usageIndex struct {
 	reexportsByFile map[string][]model.ModuleReexport
+	reexportsByName map[string]namedReexports
 	thenReadsModule map[string]bool
 	used            map[string]map[wantedName]bool
 }
@@ -204,7 +205,12 @@ func createUsageIndex(files []string, usages []model.ModuleUsage) *usageIndex {
 		used:            map[string]map[wantedName]bool{},
 	}
 	for position, file := range files {
-		index.reexportsByFile[file] = usages[position].Reexports
+		if exports := usages[position].Reexports; len(exports) > 0 {
+			index.reexportsByFile[file] = exports
+		} else {
+			// A later entry for the same file supersedes earlier exports.
+			delete(index.reexportsByFile, file)
+		}
 		if usages[position].ThenReadsModule {
 			index.thenReadsModule[file] = true
 		}
@@ -230,10 +236,75 @@ func (index *usageIndex) mark(file string, wanted wantedName) {
 		if next.wanted == named("then") && index.thenReadsModule[next.file] {
 			pending = append(pending, pendingMark{file: next.file, wanted: everything})
 		}
-		for _, reexport := range index.reexportsByFile[next.file] {
+		reexports := index.reexportsByFile[next.file]
+		if len(reexports) == 0 {
+			continue
+		}
+		if len(names) == minIndexedLookups && next.wanted.kind == wantedNamed {
+			index.indexNames(next.file, reexports)
+		}
+		if lookup, ok := index.reexportsByName[next.file]; ok && next.wanted.kind == wantedNamed {
+			pending = lookup.queueNamed(next.wanted.name, pending)
+			reexports = lookup.others
+		}
+		for _, reexport := range reexports {
 			pending = queueReexportDependencies(next.wanted, reexport, pending)
 		}
 	}
+}
+
+// Copying and sorting large named lists pays off only for repeated lookups.
+const minIndexedLookups = 32
+const minIndexedPairs = 128
+
+type namedReexport struct {
+	source *model.ModuleReexport
+	pair   *model.ReexportPair
+}
+
+type namedReexports struct {
+	pairs  []namedReexport
+	others []model.ModuleReexport
+}
+
+func (index *usageIndex) indexNames(file string, exports []model.ModuleReexport) {
+	count := 0
+	for _, item := range exports {
+		count += len(item.Pairs)
+	}
+	if count < minIndexedPairs {
+		return
+	}
+	lookup := namedReexports{pairs: make([]namedReexport, 0, count)}
+	for position := range exports {
+		item := &exports[position]
+		if item.Pairs == nil {
+			lookup.others = append(lookup.others, *item)
+		}
+		for i := range item.Pairs {
+			lookup.pairs = append(lookup.pairs, namedReexport{source: item, pair: &item.Pairs[i]})
+		}
+	}
+	slices.SortFunc(lookup.pairs, func(left, right namedReexport) int {
+		return strings.Compare(left.pair.Exported, right.pair.Exported)
+	})
+	if index.reexportsByName == nil {
+		index.reexportsByName = make(map[string]namedReexports)
+	}
+	index.reexportsByName[file] = lookup
+}
+
+func (lookup namedReexports) queueNamed(name string, pending []pendingMark) []pendingMark {
+	position, _ := slices.BinarySearchFunc(lookup.pairs, name, func(entry namedReexport, target string) int {
+		return strings.Compare(entry.pair.Exported, target)
+	})
+	for _, entry := range lookup.pairs[position:] {
+		if entry.pair.Exported != name {
+			break
+		}
+		pending = append(pending, pendingMark{file: entry.source.To, wanted: named(entry.pair.Local)})
+	}
+	return pending
 }
 
 func (index *usageIndex) markImport(item model.ModuleImport) {
@@ -253,6 +324,36 @@ func (index *usageIndex) markEverything(file string) {
 func (index *usageIndex) isUsed(file string, name string) bool {
 	names, found := index.used[file]
 	return found && (names[everything] || names[named(name)] || (name != "default" && names[namedExports]))
+}
+
+// Follow each signature once from its consumers. Walking up from each type separately repeats
+// the same work for every level of a chain and can recurse through an entire generated schema.
+func (index *usageIndex) usedSignatures(file string, exports []model.ExportedName) map[string]bool {
+	dependents := map[string][]string{}
+	var pending []string
+	for position := range exports {
+		exported := &exports[position]
+		for _, owner := range exported.ExposedBy {
+			if index.isUsed(file, owner) {
+				pending = append(pending, exported.Name)
+				break
+			}
+			dependents[owner] = append(dependents[owner], exported.Name)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	for len(pending) > 0 {
+		name := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if !used[name] {
+			used[name] = true
+			pending = append(pending, dependents[name]...)
+		}
+	}
+	return used
 }
 
 func queueReexportDependencies(wanted wantedName, reexport model.ModuleReexport, pending []pendingMark) []pendingMark {
@@ -612,31 +713,12 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			return shared.reason, shared.found
 		}
 		reported := map[string]bool{}
-		exportsByName := map[string]*model.ExportedName{}
+		signatureNames := index.usedSignatures(file, usage.Exports)
 		valueNames := map[string]bool{}
 		for exportPosition := range usage.Exports {
-			exportsByName[usage.Exports[exportPosition].Name] = &usage.Exports[exportPosition]
 			if !usage.Exports[exportPosition].TypeOnly {
 				valueNames[usage.Exports[exportPosition].Name] = true
 			}
-		}
-		// A type named in the signature of a used export is needed by whoever calls that export.
-		var exposedByUsedExport func(exported *model.ExportedName, visited map[string]bool) bool
-		exposedByUsedExport = func(exported *model.ExportedName, visited map[string]bool) bool {
-			for _, owner := range exported.ExposedBy {
-				if visited[owner] {
-					continue
-				}
-				visited[owner] = true
-				if index.isUsed(file, owner) {
-					return true
-				}
-				ownerExport, hasOwner := exportsByName[owner]
-				if hasOwner && exposedByUsedExport(ownerExport, visited) {
-					return true
-				}
-			}
-			return false
 		}
 		for exportPosition := range usage.Exports {
 			exported := &usage.Exports[exportPosition]
@@ -660,7 +742,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 			}
 			// A signature type stays reported only where the compiler can prove that making it private is
 			// safe.
-			if fix == nil && exposedByUsedExport(exported, map[string]bool{}) {
+			if fix == nil && signatureNames[exported.Name] {
 				continue
 			}
 			reported[exported.Name] = true

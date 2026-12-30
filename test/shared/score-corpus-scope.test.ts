@@ -4,16 +4,68 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PILLARS } from '../../scripts/scorecard.js';
-import { main, parseArgs } from '../../scripts/score-corpus.js';
+import { main, parseArgs, parseScan } from '../../scripts/score-corpus.js';
 import {
   compareLabelOutcomes,
   excludeUncoveredLabels,
   declaredWorkspacePatterns,
   readScopeExclusions,
+  scopeComparisonProblems,
   selectLabelledScope,
   workspaceArguments,
 } from '../../scripts/score-corpus-scope.js';
 import type { Label, LabelResult } from '../../scripts/score-corpus-metrics.js';
+
+test('invalid corpus report locations and skipped counts cannot be scored as complete', () => {
+  const finding = { ruleId: 'example-rule', file: 'app/a.ts', line: 1 };
+  const parse = (report: object) => parseScan(JSON.stringify({ performance: report }), 'perf');
+  for (const skippedFiles of [undefined, 0, []]) {
+    const checked = parse({ findings: [finding], skippedFiles });
+    assert.deepEqual(checked?.findings, [finding]);
+    assert.equal(checked?.incompleteReason, undefined);
+  }
+  for (const skippedFiles of [{}, -1, 1.5, '0']) {
+    assert.match(parse({ findings: [], skippedFiles })?.incompleteReason ?? '', /invalid skipped/);
+  }
+  for (const invalid of [{ ruleId: '' }, { file: ' ' }, { line: 0 }, { line: 1.5 }, { line: -1 }]) {
+    assert.match(parse({ findings: [{ ...finding, ...invalid }] })?.incompleteReason ?? '', /invalid checker findings/);
+  }
+  assert.match(
+    parseScan('{"performance":{"skippedFiles":-1,"findings":[]}}', 'perf', 3)?.incompleteReason ?? '',
+    /exit status 3/,
+  );
+});
+
+test('rendering and scope comparisons reject conflicting score requests', () => {
+  assert.deepEqual(parseArgs(['--scorecard']), { scorecard: true });
+  for (const extra of [
+    ['--repos', 'demo'],
+    ['--rules', 'rule'],
+    ['--from', 'dir'],
+    ['--save-reports', 'dir'],
+  ]) {
+    assert.throws(() => parseArgs(['--scorecard', ...extra]), /separate rendering step/);
+  }
+  const compare = ['--compare-scope', 'full', '--from', 'scoped', '--json'];
+  assert.equal(parseArgs(compare)['compare-scope'], 'full');
+  for (const extra of [['--sample', '10'], ['--min-precision', '0.95'], ['--allow-partial']]) {
+    assert.throws(() => parseArgs([...compare, ...extra]), /replay comparison/);
+  }
+});
+
+test('matching partial reports cannot pass as two complete scope measurements', () => {
+  const scopes = { demo: { mode: 'labelled' as const, workspaces: ['app'] } };
+  const complete = { repo: 'demo', pillar: 'rel' };
+  const full = { units: [complete], skipped: [] };
+  assert.deepEqual(scopeComparisonProblems({ ...full, scopes }, full), []);
+  for (const partial of [{ unparsedFiles: new Set(['app/a.ts']) }, { standaloneOnly: true }]) {
+    const batch = { units: [{ ...complete, ...partial }], skipped: [] };
+    assert.deepEqual(scopeComparisonProblems({ ...batch, scopes }, batch), [
+      'The scoped batch is incomplete: demo.rel has partial coverage.',
+      'The full batch is incomplete: demo.rel has partial coverage.',
+    ]);
+  }
+});
 
 function makeRepo(files: Record<string, string>): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-'));
@@ -226,6 +278,15 @@ test('compare lists labels whose outcome differs and labels one side did not sco
     ],
   );
   assert.deepEqual(compareLabelOutcomes(full, full), []);
+});
+
+test('a scoped ambiguity differs from a confirmed absence in the full scan', () => {
+  const absent = result(1, false);
+  const differences = compareLabelOutcomes([{ ...absent, ambiguous: true }], [absent]);
+  assert.deepEqual(
+    differences.map(({ scoped, full }) => [scoped, full]),
+    [['ambiguous', 'absent']],
+  );
 });
 
 const SCOPED = { mode: 'labelled', workspaces: ['app'] };

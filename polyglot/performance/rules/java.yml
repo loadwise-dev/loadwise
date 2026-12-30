@@ -143,6 +143,7 @@ rule:
     - any:
         - pattern: $STMT.executeQuery($$$ARGS)
         - pattern: $STMT.executeUpdate($$$ARGS)
+        - pattern: $STMT.executeLargeUpdate($$$ARGS)
         - pattern: $STMT.execute($$$ARGS)
     - inside:
         any:

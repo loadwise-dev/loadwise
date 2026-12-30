@@ -12,6 +12,8 @@ import { exampleFor as accessibilityExample } from './accessibility-examples.js'
 import { getFindingComparison } from './finding-comparison.js';
 import { applyChangesToText } from './apply-fix.js';
 import {
+  alignEditorLines,
+  documentHash,
   isLocatedSite,
   rangeContains,
   readDiskDocument,
@@ -42,6 +44,7 @@ interface DiagnosticAnchor {
   suggestion: unknown;
   comparison: unknown;
   fix: WorkspaceFix | undefined;
+  suggestedRecipe?: string;
   dismissal: DismissalEntry;
 }
 
@@ -202,8 +205,7 @@ function defaultUri(filename: string): string {
 // A rescan describes saved text. A dirty document may move its unchanged prefix or suffix to
 // different lines. Keep a single replaced line selectable; withhold ambiguous changed blocks.
 type SavedSource = { root: string; document: EditorDocument };
-type DirtyLineMap = { source: EditorDocument; prefix: number; savedEnd: number; liveEnd: number };
-const dirtyLineMaps = new WeakMap<EditorDocument, DirtyLineMap>();
+const dirtyLineMaps = new WeakMap<EditorDocument, ReturnType<typeof alignEditorLines>>();
 // A report may stay published over several saves. Keep the original snapshot per reported site,
 // retaining text only for findings of open buffers and only while their report is alive.
 const reportedSources = new WeakMap<object, SavedSource>();
@@ -220,25 +222,10 @@ function liveLine(
   const saved = original.document;
   let map = dirtyLineMaps.get(document);
   if (map?.source !== saved) {
-    let prefix = 0;
-    let savedEnd = saved.lineCount;
-    let liveEnd = document.lineCount;
-    while (prefix < savedEnd && prefix < liveEnd && saved.lineAt(prefix).text === document.lineAt(prefix).text)
-      prefix++;
-    while (savedEnd > 0 && liveEnd > 0 && saved.lineAt(savedEnd - 1).text === document.lineAt(liveEnd - 1).text) {
-      savedEnd--;
-      liveEnd--;
-    }
-    // Equal lines at an insertion or deletion can belong to either side.
-    // Only positions common to both alignments have an unambiguous counterpart.
-    const overlap = saved.lineCount === document.lineCount ? 0 : Math.max(0, prefix - Math.min(savedEnd, liveEnd));
-    map = { source: saved, prefix: prefix - overlap, savedEnd: savedEnd + overlap, liveEnd: liveEnd + overlap };
+    map = alignEditorLines(saved, document);
     dirtyLineMaps.set(document, map);
   }
-  if (line <= map.prefix) return line;
-  if (line > saved.lineCount) return;
-  if (line > map.savedEnd) return line + map.liveEnd - map.savedEnd;
-  if (map.savedEnd === map.prefix + 1 && map.liveEnd === map.prefix + 1) return line;
+  return line === map.replacedLine ? line : map.unchangedLine(line);
 }
 
 /** Hide a finding only when the live buffer matches its exact single-file edit to the reported snapshot. */
@@ -270,7 +257,7 @@ function mayHaveMovedToLine(
 }
 
 function location(
-  { rootPath, options, isInsideFolder }: ReportContext,
+  { rootPath, options, isInsideFolder, snapshots }: ReportContext,
   site: unknown,
   reported?: object,
 ): FileLocation | undefined {
@@ -281,6 +268,10 @@ function location(
   const document = options.documentFor(filename);
   // Only database findings have a synthetic site, even in a project without package.json.
   if (!document && (!reported || reported === site)) return;
+  if (document && !document.isDirty) {
+    const key = fileKey(filename);
+    if (!snapshots.has(key)) snapshots.set(key, document);
+  }
   const identity = reported ?? site;
   let original = reportedSources.get(identity);
   if (!original && document && document.version !== null && isInsideFolder(filename)) {
@@ -339,16 +330,29 @@ function resolveWorkspaceFix(
 // call per path. Reports are never mutated, and applying a fix checks its paths again.
 const resolvedFixes = new WeakMap<object, { root: string; fix: WorkspaceFix | undefined }>();
 
-function workspaceFix(
-  rootPath: string,
-  reported: Finding,
-  isInsideFolder: (filename: string) => boolean,
-): WorkspaceFix | undefined {
+function workspaceFix(report: ReportContext, reported: Finding): WorkspaceFix | undefined {
   const cached = resolvedFixes.get(reported);
-  if (cached?.root === rootPath) return cached.fix;
-  const fix = resolveWorkspaceFix(rootPath, reported.fix, isInsideFolder);
-  resolvedFixes.set(reported, { root: rootPath, fix });
+  if (cached?.root === report.rootPath) return cached.fix;
+  const fix = anchoredFix(report, reported);
+  resolvedFixes.set(reported, { root: report.rootPath, fix });
   return fix;
+}
+
+// A report can outlive a save. A different occurrence can then have the same text at the old row.
+function anchoredFix(report: ReportContext, reported: Finding): WorkspaceFix | undefined {
+  const fix = resolveWorkspaceFix(report.rootPath, reported.fix, report.isInsideFolder);
+  if (!fix) return;
+  const savedHashes: Record<string, string> = {};
+  for (const change of fix.changes) {
+    if (change.create) continue;
+    const key = fileKey(change.filename);
+    if (savedHashes[key] !== undefined) continue;
+    const document = savedSnapshot(change.filename, report.options, report.snapshots);
+    const hash = document && documentHash(document);
+    if (hash === undefined) return;
+    savedHashes[key] = hash;
+  }
+  return Object.keys(savedHashes).length ? { ...fix, savedHashes } : fix;
 }
 
 // Every finding is an optional suggestion: a warning by default, an error for a declared contract,
@@ -369,11 +373,13 @@ function savedSnapshot(
   options: PublishOptions,
   snapshots: SavedSnapshots,
 ): EditorDocument | undefined {
-  if (!snapshots.has(filename)) {
+  const key = fileKey(filename);
+  if (!snapshots.has(key)) {
     const document = options.documentFor(filename);
-    snapshots.set(filename, document && !document.isDirty ? document : readDiskDocument(filename));
+    const readSaved = options.savedDocumentFor ?? readDiskDocument;
+    snapshots.set(key, document && !document.isDirty ? document : readSaved(filename));
   }
-  return snapshots.get(filename);
+  return snapshots.get(key);
 }
 
 // The trimmed text of the reported line identifies a dismissed finding.
@@ -434,13 +440,13 @@ interface ReportContext {
 }
 
 function publishedFinding(reported: Finding, report: ReportContext): PublishedFinding | undefined {
-  const { rootPath, source, options, snapshots, isInsideFolder } = report;
+  const { source, options, snapshots } = report;
   const finding = databaseFinding(reported);
   if (!isLocatedSite(finding) || typeof finding.message !== 'string' || typeof finding.ruleId !== 'string') return;
   const site = location(report, finding, reported);
   if (!site) return;
   // Line text, neighbours and scopes of repeated findings all come from the same saved text.
-  if (site.original) snapshots.set(site.filename, site.original.document);
+  if (site.original) snapshots.set(fileKey(site.filename), site.original.document);
   const lineText =
     finding === reported
       ? flaggedLineText(site.filename, finding.line, options, snapshots)
@@ -461,7 +467,9 @@ function publishedFinding(reported: Finding, report: ReportContext): PublishedFi
     ),
     suggestion: finding.suggestion,
     comparison: finding.comparison,
-    fix: workspaceFix(rootPath, reported, isInsideFolder),
+    fix: workspaceFix(report, reported),
+    suggestedRecipe:
+      'suggestedRecipe' in finding && typeof finding.suggestedRecipe === 'string' ? finding.suggestedRecipe : undefined,
     dismissal,
   };
   const diagnostic = buildDiagnostic(site, finding, anchor, options);
@@ -508,9 +516,14 @@ function indexScopes(
   snapshots: SavedSnapshots,
 ): Map<string, ScopeAt> {
   const repeated = new Map<string, DiagnosticAnchor[]>();
-  for (const anchor of groups.filter((matches) => matches.length > 1).flat()) {
-    const { file } = anchor.dismissal;
-    repeated.set(file, [...(repeated.get(file) ?? []), anchor]);
+  for (const matches of groups) {
+    if (matches.length < 2) continue;
+    for (const anchor of matches) {
+      const { file } = anchor.dismissal;
+      const anchors = repeated.get(file);
+      if (anchors) anchors.push(anchor);
+      else repeated.set(file, [anchor]);
+    }
   }
   const textOf = (file: string) => savedSnapshot(file, options, snapshots)?.getText() ?? '';
   const scopesByFile = new Map<string, ScopeAt>();
@@ -626,7 +639,7 @@ function currentIssueRange(
 }
 
 function fixLabel(fixes: readonly PublishedFinding[], tabAutofix: boolean): string {
-  if (!fixes.length) return 'Manual';
+  if (!fixes.length) return 'Manual fix';
   if (fixes.length !== 1) return 'Quick Fix';
   const [entry] = fixes;
   // The extension verifies the actual Quick Fix before taking over Tab.

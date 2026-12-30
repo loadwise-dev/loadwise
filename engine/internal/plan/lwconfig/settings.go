@@ -34,8 +34,30 @@ type Layer struct {
 	// ShowUnprovenRules is the file's own setting; nil when it does not set one.
 	ShowUnprovenRules *bool
 
-	overrideMatchers []func(relativeFile string) bool
-	isIgnored        func(relativeFile string, subtree bool) bool
+	overridesByRule map[string][]ruleOverride
+	isIgnored       func(relativeFile string, subtree bool) bool
+}
+
+type ruleOverride struct {
+	matches func(relativeFile string) bool
+	level   string
+	options *rule.Object
+}
+
+// Keep the declared order for the engine request and the matching subsequence for each rule.
+func (layer *Layer) addOverride(override *rule.Object) {
+	layer.Overrides = append(layer.Overrides, override)
+	if layer.overridesByRule == nil {
+		layer.overridesByRule = make(map[string][]ruleOverride)
+	}
+	matches := system.CreateGlobMatcher(stringsOf(get(override, "files")))
+	rules, _ := asObject(get(override, "rules"))
+	for _, ruleID := range rules.Keys() {
+		setting := get(rules, ruleID)
+		layer.overridesByRule[ruleID] = append(layer.overridesByRule[ruleID], ruleOverride{
+			matches: matches, level: levelOf(setting), options: optionsOf(setting),
+		})
+	}
 }
 
 // Settings is LoadwiseSettings of lib/shared/config.ts: the loaded config chain and the questions checkers ask it.
@@ -176,8 +198,7 @@ func createSettings(loaded *Loaded, cliIgnore []string, getenv func(string) stri
 		overrides, _ := get(source.Config, "overrides").([]any)
 		for _, item := range overrides {
 			override, _ := asObject(item)
-			layer.Overrides = append(layer.Overrides, override)
-			layer.overrideMatchers = append(layer.overrideMatchers, system.CreateGlobMatcher(stringsOf(get(override, "files"))))
+			layer.addOverride(override)
 		}
 		if shown, isBool := get(source.Config, "showUnprovenRules").(bool); isBool {
 			layer.ShowUnprovenRules = &shown
@@ -229,11 +250,6 @@ func optionsOf(setting any) *rule.Object {
 	return nil
 }
 
-func (l *Layer) overrideRules(index int) *rule.Object {
-	rules, _ := asObject(get(l.Overrides[index], "rules"))
-	return rules
-}
-
 func (s *Settings) relativeTo(base, file string) string {
 	return sharedcore.RelativeToBase(observed.FS(), base, file)
 }
@@ -248,14 +264,14 @@ func (s *Settings) levelFor(ruleID string, file *string) string {
 		if layer.Rules != nil && hasOwn(layer.Rules, ruleID) {
 			level = levelOf(get(layer.Rules, ruleID))
 		}
-		if file == nil || len(layer.Overrides) == 0 {
+		overrides := layer.overridesByRule[ruleID]
+		if file == nil || len(overrides) == 0 {
 			continue
 		}
 		relative := s.relativeTo(layer.Directory, *file)
-		for index := range layer.Overrides {
-			rules := layer.overrideRules(index)
-			if rules != nil && hasOwn(rules, ruleID) && layer.overrideMatchers[index](relative) {
-				level = levelOf(get(rules, ruleID))
+		for _, override := range overrides {
+			if override.matches(relative) {
+				level = override.level
 			}
 		}
 	}
@@ -281,10 +297,10 @@ func (s *Settings) IsRuleOffEverywhere(ruleID string) bool {
 		if !disabled {
 			continue
 		}
-		for index := range layer.Overrides {
-			rules := layer.overrideRules(index)
-			if rules != nil && hasOwn(rules, ruleID) && levelOf(get(rules, ruleID)) != "off" {
+		for _, override := range layer.overridesByRule[ruleID] {
+			if override.level != "off" {
 				disabled = false
+				break
 			}
 		}
 	}
@@ -308,9 +324,8 @@ func (s *Settings) MayShowHiddenRule(ruleID string) bool {
 		if layer.Rules != nil && hasOwn(layer.Rules, ruleID) && shows(get(layer.Rules, ruleID)) {
 			return true
 		}
-		for index := range layer.Overrides {
-			rules := layer.overrideRules(index)
-			if rules != nil && hasOwn(rules, ruleID) && shows(get(rules, ruleID)) {
+		for _, override := range layer.overridesByRule[ruleID] {
+			if shows(override.level) {
 				return true
 			}
 		}
@@ -327,42 +342,35 @@ func (s *Settings) ShowsUnprovenRules() bool { return s.showUnprovenRules }
 func (s *Settings) RuleOptions(ruleID, relativeFile string) *rule.Object {
 	var merged *rule.Object
 	merge := func(options *rule.Object) {
-		next := rule.NewObject()
-		if merged != nil {
-			next.Assign(merged)
+		if merged == nil {
+			merged = rule.NewObject()
 		}
-		merged = next.Assign(options)
+		merged.Assign(options)
 	}
-	var file *string
-	if s.loaded != nil && relativeFile != "" {
-		resolved := resolvePath(s.loaded.Directory, relativeFile)
-		file = &resolved
-	}
+	var file string
 	for _, layer := range s.Layers {
 		if layer.Rules != nil && hasOwn(layer.Rules, ruleID) {
 			if options := optionsOf(get(layer.Rules, ruleID)); options != nil {
 				merge(options)
 			}
 		}
-		if file == nil {
+		if s.loaded == nil || relativeFile == "" {
 			continue
 		}
 		relative := ""
 		computed := false
-		for index := range layer.Overrides {
-			rules := layer.overrideRules(index)
-			if rules == nil || !hasOwn(rules, ruleID) {
+		for _, override := range layer.overridesByRule[ruleID] {
+			if override.options == nil {
 				continue
 			}
-			options := optionsOf(get(rules, ruleID))
-			if options == nil {
-				continue
+			if file == "" {
+				file = resolvePath(s.loaded.Directory, relativeFile)
 			}
 			if !computed {
-				relative, computed = s.relativeTo(layer.Directory, *file), true
+				relative, computed = s.relativeTo(layer.Directory, file), true
 			}
-			if layer.overrideMatchers[index](relative) {
-				merge(options)
+			if override.matches(relative) {
+				merge(override.options)
 			}
 		}
 	}

@@ -8,7 +8,6 @@ import (
 )
 
 // For waits for all items before propagating the first panic in input order.
-// Workers write to separate slots, so no failure races another.
 func For(count, workers int, work func(index int)) {
 	if count <= 1 {
 		for index := range count {
@@ -16,23 +15,38 @@ func For(count, workers int, work func(index int)) {
 		}
 		return
 	}
-	failures := make([]any, count)
+	var first earliestPanic
 	var next atomic.Int64
 	var wait sync.WaitGroup
 	for range max(1, min(count, workers, runtime.GOMAXPROCS(0))) {
 		wait.Go(func() {
 			for index := int(next.Add(1)) - 1; index < count; index = int(next.Add(1)) - 1 {
 				func() {
-					defer func() { failures[index] = recover() }()
+					defer first.capture(index)
 					work(index)
 				}()
 			}
 		})
 	}
 	wait.Wait()
-	for _, failure := range failures {
-		if failure != nil {
-			panic(failure)
+	if first.value != nil {
+		panic(first.value)
+	}
+}
+
+// Keep one panic regardless of input size. Successful tasks never take the lock.
+type earliestPanic struct {
+	mutex sync.Mutex
+	index int
+	value any
+}
+
+func (first *earliestPanic) capture(index int) {
+	if failure := recover(); failure != nil {
+		first.mutex.Lock()
+		if first.value == nil || index < first.index {
+			first.index, first.value = index, failure
 		}
+		first.mutex.Unlock()
 	}
 }

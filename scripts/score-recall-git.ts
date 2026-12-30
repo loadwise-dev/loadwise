@@ -15,7 +15,7 @@ function gitProgram(directory: string): string {
 
 // owner/repo of a GitHub-style URL, lower-cased; null when the URL has no such tail.
 export function repoSlug(url: string): string | null {
-  const text = url.trim();
+  const text = url.trim().replaceAll('\\', '/');
   const trimmed = text.endsWith('/') ? text.slice(0, -1) : text;
   const separator = trimmed.lastIndexOf('/');
   const repo = trimmed.slice(separator + 1);
@@ -40,9 +40,17 @@ export function chooseCloneDirectory(
   recallCase: Pick<RecallCase, 'repo' | 'url'>,
   legacyOriginUrl: string | undefined,
 ): string {
-  if (legacyOriginUrl !== undefined && repoSlug(legacyOriginUrl) === repoSlug(recallCase.url))
+  const expected = repoSlug(recallCase.url);
+  if (expected && legacyOriginUrl !== undefined && repoSlug(legacyOriginUrl) === expected)
     return path.join(miningDirectory, recallCase.repo);
   return path.join(miningDirectory, cloneDirectoryName(recallCase.url));
+}
+
+export function verifyCloneOrigin(url: string, origin: string | undefined): void {
+  const expected = repoSlug(url);
+  const actual = origin && repoSlug(origin);
+  if (!expected || !actual) throw new Error('Could not verify the cached recall repository origin.');
+  if (actual !== expected) throw new Error(`Cached recall checkout for ${expected} belongs to a different repository.`);
 }
 
 export function git(cwd: string, args: readonly string[], timeout = GIT_TIMEOUT_MS): string {
@@ -72,7 +80,7 @@ function remoteUrl(clone: string): string | undefined {
   return run.status === 0 ? run.stdout.trim() : undefined;
 }
 
-function publishClone(staging: string, clone: string): string {
+function publishClone(staging: string, clone: string, url: string): string {
   try {
     fs.renameSync(staging, clone);
   } catch (error) {
@@ -81,6 +89,7 @@ function publishClone(staging: string, clone: string): string {
       throw error;
     }
     fs.rmSync(staging, { recursive: true, force: true });
+    verifyCloneOrigin(url, remoteUrl(clone));
   }
   return clone;
 }
@@ -88,12 +97,12 @@ function publishClone(staging: string, clone: string): string {
 // Clones are blobless and checked out on demand; a failed clone throws a message naming the repository.
 export function ensureClone(miningDirectory: string, recallCase: RecallCase): string {
   const legacyClone = path.join(miningDirectory, recallCase.repo);
-  const clone = chooseCloneDirectory(
-    miningDirectory,
-    recallCase,
-    fs.existsSync(legacyClone) ? remoteUrl(legacyClone) : undefined,
-  );
-  if (fs.existsSync(clone)) return clone;
+  const legacyOrigin = fs.existsSync(legacyClone) ? remoteUrl(legacyClone) : undefined;
+  const clone = chooseCloneDirectory(miningDirectory, recallCase, legacyOrigin);
+  if (fs.existsSync(clone)) {
+    verifyCloneOrigin(recallCase.url, clone === legacyClone ? legacyOrigin : remoteUrl(clone));
+    return clone;
+  }
   fs.mkdirSync(miningDirectory, { recursive: true });
   // Cloned into a directory this call owns and published by rename, so a concurrent run that loses the race removes
   // only its own copy and never the winner's clone.
@@ -108,7 +117,7 @@ export function ensureClone(miningDirectory: string, recallCase: RecallCase): st
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
     },
   );
-  if (run.status === 0) return publishClone(staging, clone);
+  if (run.status === 0) return publishClone(staging, clone, recallCase.url);
   fs.rmSync(staging, { recursive: true, force: true });
   const reason = run.error ? run.error.message : run.stderr;
   throw new Error(`could not clone ${recallCase.url}: ${String(reason).slice(0, 300)}`);

@@ -34,14 +34,16 @@ func isIndexEntry(element *template.MarkupElement, document *template.MarkupDocu
 	if !namedAfterTarget(element) {
 		return false
 	}
-	entries := document.Memo(indexEntriesKey{}, func() any {
+	return document.Memo(indexEntriesKey{}, func() any {
 		count := 0
-		for _, candidate := range template.WalkElements(document.Roots) {
+		for candidate := range template.Elements(document.Roots) {
 			if namedAfterTarget(candidate) {
 				count++
+				if count == minimumIndexEntries {
+					return true
+				}
 			}
 		}
-		return count
-	}).(int)
-	return entries >= minimumIndexEntries
+		return false
+	}).(bool)
 }

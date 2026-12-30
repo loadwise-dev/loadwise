@@ -178,6 +178,24 @@ func orZero(value any) any {
 	return value
 }
 
+func solePrimaryChild(plans []any) any {
+	primary := -1
+	for index, child := range plans {
+		relationship, _ := memberOf(child, "Parent Relationship").(string)
+		if relationship == "InitPlan" || relationship == "SubPlan" {
+			continue
+		}
+		if primary >= 0 {
+			return nil
+		}
+		primary = index
+	}
+	if primary < 0 {
+		return nil
+	}
+	return plans[primary]
+}
+
 func inspectPostgres(root any) (*PlanInspection, error) {
 	type pendingNode struct {
 		node any
@@ -247,15 +265,8 @@ func inspectPostgres(root any) (*PlanInspection, error) {
 		if err != nil {
 			return nil, err
 		}
-		var primary []any
-		for _, child := range plans {
-			relationship, isText := memberOf(child, "Parent Relationship").(string)
-			if !isText || (relationship != "InitPlan" && relationship != "SubPlan") {
-				primary = append(primary, child)
-			}
-		}
-		if nodeType == "Limit" && len(primary) == 1 {
-			findings, err = reportDeepOffset(findings, limitPlan{child: primary[0], path: entry.path, loops: loops, averageRows: averageRows})
+		if nodeType == "Limit" {
+			findings, err = reportDeepOffset(findings, limitPlan{child: solePrimaryChild(plans), path: entry.path, loops: loops, averageRows: averageRows})
 			if err != nil {
 				return nil, err
 			}

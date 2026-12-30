@@ -1199,7 +1199,7 @@ func isDoubleAssertion(node *ast.Node) bool {
 	if !isTypeAssertion(inner) {
 		return false
 	}
-	innerType := inner.Type().Kind
+	innerType := ast.SkipTypeParentheses(inner.Type()).Kind
 	return innerType == ast.KindUnknownKeyword || innerType == ast.KindAnyKeyword
 }
 
@@ -1342,6 +1342,8 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 			finding.Set("contextualReason", reason)
 		} else if castIsExplained(sourceFile, node, dependencies) {
 			finding.Set("contextualReason", explainedCastReason)
+		} else if reason := interopCastReason(typeChecker, node); reason != "" {
+			finding.Set("contextualReason", reason)
 		}
 		findings = append(findings, finding)
 	})

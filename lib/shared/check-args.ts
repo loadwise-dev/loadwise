@@ -86,14 +86,17 @@ function validateUnusedDismissalScope(values: ParsedCheckValues): void {
 }
 
 function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
+  if (values.tui && (values.json || values.format !== undefined || values.open || values.review || values.confidence)) {
+    throw new Error('--tui cannot be combined with --json, --format, --open, --review, or --confidence.');
+  }
   const defaultJson = (values.review || values.confidence) && values.format === undefined;
   const defaultHtml = values.open && values.format === undefined && !values.json && !defaultJson;
   const format = resolveFormat(
     { format: values.format ?? (defaultHtml ? 'html' : undefined), json: values.json || defaultJson },
     true,
   );
-  if (values.open && format !== 'html') throw new Error('--open requires --format html.');
-  if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
+  if (values.open && format !== 'html') throw new CliUsageError('--open requires --format html.');
+  if (values.confidence && format !== 'json') throw new CliUsageError('--confidence requires JSON output.');
   if (values.review && format === 'text')
     throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
   return format;
@@ -101,6 +104,7 @@ function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
 
 function validateWatch(values: ParsedCheckValues, format: OutputFormat, baselineOptions: BaselineFlagOptions): void {
   if (!values.watch) return;
+  if (values.tui) throw new Error('--watch cannot be combined with --tui.');
   if (values.open) throw new Error('--watch cannot be combined with --open.');
   if (
     values.review ||
@@ -141,7 +145,7 @@ function validateBaselineOptions(baselineOptions: BaselineFlagOptions, values: P
     throw new Error('Choose either --baseline or --write-baseline.');
   }
   if (baselineOptions.writeBaseline && (values.staged || values['changed-since'] !== undefined)) {
-    throw new Error(
+    throw new CliUsageError(
       '--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.',
     );
   }
@@ -178,4 +182,7 @@ function parseCheckArgs(args: readonly string[]) {
   return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
 }
 
+type ParsedCheckOptions = ReturnType<typeof parseCheckArgs>;
+
 export { parseCheckArgs, requireFullScan };
+export type { ParsedCheckOptions };

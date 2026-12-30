@@ -33,10 +33,11 @@ func cleanupMethod(block *ast.Node) string {
 	method := ""
 	containsCall(block, func(call *ast.Node) bool {
 		callee := skipOuterExpressions(call.Expression())
-		if !ast.IsPropertyAccessExpression(callee) {
+		name, ok := coresyntaxast.StaticMemberName(callee)
+		if !ok {
 			return false
 		}
-		switch name := callee.Name().Text(); name {
+		switch name {
 		case "release", "unlock", "close", "dispose", "end", "rm":
 			method = name
 		}
@@ -60,6 +61,21 @@ func afterAwaitUsing(block, child *ast.Node) bool {
 	return false
 }
 
+// A catch that immediately throws the same error leaves rejection handling to the caller either way.
+func onlyRethrowsCaughtError(clause *ast.Node) bool {
+	handler := clause.AsCatchClause()
+	binding := handler.VariableDeclaration
+	if binding == nil || !ast.IsIdentifier(binding.Name()) {
+		return false
+	}
+	statements := tsx.Statements(handler.Block)
+	if len(statements) != 1 || !ast.IsThrowStatement(statements[0]) || statements[0].Expression() == nil {
+		return false
+	}
+	thrown := coresyntaxast.SkipParentheses(expressionOf(statements[0]))
+	return ast.IsIdentifier(thrown) && thrown.Text() == binding.Name().Text()
+}
+
 // A catch retains the existing rejection advice. Cleanup-only findings require
 // a fresh call, since a returned identifier may already have settled.
 func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup string) {
@@ -71,13 +87,13 @@ func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup str
 	for parent := tsx.Parent(child); parent != owner; child, parent = parent, tsx.Parent(parent) {
 		if ast.IsTryStatement(parent) {
 			guard := parent.AsTryStatement()
-			if child == guard.TryBlock && guard.CatchClause != nil {
+			if child == guard.TryBlock && guard.CatchClause != nil && !onlyRethrowsCaughtError(guard.CatchClause) {
 				caught = true
 			}
-			if freshCall && !caught && cleanup == "" && guard.FinallyBlock != nil && child != guard.FinallyBlock {
+			if freshCall && cleanup == "" && guard.FinallyBlock != nil && child != guard.FinallyBlock {
 				cleanup = cleanupMethod(guard.FinallyBlock)
 			}
-		} else if freshCall && !caught && cleanup == "" && ast.IsBlock(parent) && afterAwaitUsing(parent, child) {
+		} else if freshCall && cleanup == "" && ast.IsBlock(parent) && afterAwaitUsing(parent, child) {
 			cleanup = "await using"
 		}
 	}
@@ -299,32 +315,30 @@ func isResolveOnlyNewPromise(value *ast.Node, context *rule.Context) bool {
 }
 
 func executorCanReject(body *ast.Node, parameters []*ast.Node, constructor *ast.Node, context *rule.Context) bool {
-	var resolution *ast.Node
-	multiple := false
+	settled := false
 	var visit func(node *ast.Node) bool
 	visit = func(node *ast.Node) bool {
-		if ast.IsFunctionLike(node) {
+		if settled || ast.IsFunctionLike(node) {
 			return false
 		}
 		if node.Kind == ast.KindThrowStatement {
 			return true
 		}
 		if node.Kind == ast.KindCallExpression && len(parameters) == 1 && callsResolver(node, parameters[0], context) {
-			multiple = resolution != nil
-			resolution = node
+			argument := argumentAt(node, 0)
+			if argument != nil && !isFulfilledPromise(skipOuterExpressions(argument), context) &&
+				isStandardPromise(context.Checker.GetTypeAtLocation(argument), context) &&
+				isGlobalPromiseConstructor(constructor, context) {
+				return true
+			}
+			// Only a standalone, unconditional settlement makes later throws
+			// and resolutions ineffective. Other branches remain independent.
+			statement := tsx.Parent(sharedmisc.OutermostExpression(node))
+			settled = ast.IsExpressionStatement(statement) && tsx.Parent(statement) == body
 		}
 		return tsx.ForEachChildUntil(node, visit)
 	}
-	if visit(body) {
-		return true
-	}
-	// Only the first settlement takes effect. Avoid guessing which call wins across branches.
-	if resolution == nil || multiple {
-		return false
-	}
-	argument := argumentAt(resolution, 0)
-	return argument != nil && !isFulfilledPromise(skipOuterExpressions(argument), context) &&
-		isStandardPromise(context.Checker.GetTypeAtLocation(argument), context) && isGlobalPromiseConstructor(constructor, context)
+	return visit(body)
 }
 
 // `const Promise = globalThis.Promise` or an ambient `declare var Promise: PromiseConstructor` still names the
@@ -351,19 +365,18 @@ func isGlobalPromiseAlias(declaration *ast.Node) bool {
 // `Promise.resolve()` or `Promise.resolve('done')` is already fulfilled. Any other argument may be a
 // promise that it adopts, rejection included, and a local `Promise` binding may resolve to anything.
 func isFulfilledPromise(value *ast.Node, context *rule.Context) bool {
-	if value.Kind != ast.KindCallExpression || expressionOf(value).Kind != ast.KindPropertyAccessExpression {
+	if !ast.IsCallExpression(value) {
 		return false
 	}
-	access := expressionOf(value)
-	receiver := expressionOf(access)
-	name := access.Name()
-	if receiver.Kind != ast.KindIdentifier || receiver.Text() != "Promise" || name.Text() != "resolve" {
+	access, ok := coresyntaxast.MemberAccess(skipOuterExpressions(expressionOf(value)))
+	if !ok || access.Name != "resolve" {
 		return false
 	}
-	if !isGlobalPromiseConstructor(receiver, context) {
+	receiver := skipOuterExpressions(access.Receiver)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "Promise" || !isGlobalPromiseConstructor(receiver, context) {
 		return false
 	}
-	argument := argumentAt(value, 0)
+	argument := sharedmisc.UnwrapExpression(argumentAt(value, 0))
 	return argument == nil || ast.IsLiteralExpression(argument) ||
 		argument.Kind == ast.KindTrueKeyword || argument.Kind == ast.KindFalseKeyword || argument.Kind == ast.KindNullKeyword
 }
@@ -401,8 +414,13 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	if !isStandardPromise(context.Checker.GetTypeAtLocation(value), context) {
 		return
 	}
+	handled := false
+	if caught && ast.IsCallExpression(value) {
+		helper := inspectableHelper(value, context)
+		handled = helper != nil && containedByTryCatch(helper, context)
+	}
 	reason := ""
-	if !caught {
+	if !caught || (handled && cleanup != "") {
 		action := "The finally block can call `" + cleanup + "()`"
 		if cleanup == "await using" {
 			action = "Disposal of the `await using` resource can start"
@@ -421,6 +439,8 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 		}
 	} else if HasDownstreamRecovery(statement) {
 		reason = downstreamRecoveryReason
+	} else if handled {
+		reason = "The returned helper catches its own awaited failures. Check whether recovery itself can reject before changing the caller."
 	}
 	context.Report(
 		statement,

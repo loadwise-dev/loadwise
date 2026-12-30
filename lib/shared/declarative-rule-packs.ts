@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BigIntStats } from 'node:fs';
 import { rejectDuplicateKeys } from './query-policy.js';
+import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInside } from './system/path-inside.js';
+import { readPolicyText, readPolicyTextSync } from './system/read-policy-text.js';
 
 export interface DeclarativeImportRule {
   ruleId: string;
@@ -47,21 +49,20 @@ function checkOpenedPack(checked: BigIntStats, opened: BigIntStats, requested: s
   checkPackFile(opened, requested);
 }
 
-function resolvePack(directory: string, requested: string): string {
+function resolvePack(directory: string, requested: string, onDependency?: (filename: string) => void): string {
   const candidate = packCandidate(directory, requested);
   let real: string;
   try {
     real = fs.realpathSync(candidate);
   } catch (error) {
+    // A config can be saved before the new pack is written.
+    if (errorCode(error) === 'ENOENT') onDependency?.(candidate);
     throw new Error('Cannot find rule pack ' + candidate, { cause: error });
   }
   checkPackLocation(fs.realpathSync(directory), real, requested);
+  // Watch the configured path, including any links, even if the pack contents are being edited.
+  onDependency?.(candidate);
   return real;
-}
-
-function packSource(buffer: Buffer, used: number, requested: string): string {
-  if (used > maxPackBytes) throw invalidPackFile(requested);
-  return buffer.toString('utf8', 0, used);
 }
 
 function readPack(filename: string, requested: string): string {
@@ -69,15 +70,11 @@ function readPack(filename: string, requested: string): string {
   checkPackFile(checked, requested);
   const descriptor = fs.openSync(filename, packReadFlags);
   try {
-    checkOpenedPack(checked, fs.fstatSync(descriptor, { bigint: true }), requested);
-    const buffer = Buffer.alloc(maxPackBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const bytesRead = fs.readSync(descriptor, buffer, used, buffer.length - used, null);
-      if (!bytesRead) break;
-      used += bytesRead;
-    }
-    return packSource(buffer, used, requested);
+    const opened = fs.fstatSync(descriptor, { bigint: true });
+    checkOpenedPack(checked, opened, requested);
+    const source = readPolicyTextSync(descriptor, opened.size, maxPackBytes);
+    if (source === undefined) throw invalidPackFile(requested);
+    return source;
   } finally {
     fs.closeSync(descriptor);
   }
@@ -93,15 +90,9 @@ async function readEditorPack(filename: string, requested: string, signal: Abort
     const opened = await file.stat({ bigint: true });
     signal.throwIfAborted();
     checkOpenedPack(checked, opened, requested);
-    const buffer = Buffer.alloc(maxPackBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const { bytesRead } = await file.read(buffer, used, buffer.length - used);
-      signal.throwIfAborted();
-      if (!bytesRead) break;
-      used += bytesRead;
-    }
-    return packSource(buffer, used, requested);
+    const source = await readPolicyText(file, opened.size, maxPackBytes, signal);
+    if (source === undefined) throw invalidPackFile(requested);
+    return source;
   } finally {
     await file.close();
   }
@@ -169,10 +160,11 @@ export function loadRulePacks(
   directory: string,
   paths: readonly string[],
   builtInIds: ReadonlySet<string>,
+  onDependency?: (filename: string) => void,
 ): DeclarativeImportRule[] {
   const rules = new Map<string, DeclarativeImportRule>();
   for (const requested of paths) {
-    const filename = resolvePack(directory, requested);
+    const filename = resolvePack(directory, requested, onDependency);
     addPackRules(readPack(filename, requested), filename, rules, builtInIds);
   }
   return [...rules.values()];

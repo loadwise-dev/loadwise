@@ -11,9 +11,9 @@ export function visibleNames(orders: Order[], customers: Customer[], request: { 
     }
   }
   const labels: string[] = [];
-  for (const order of orders) {
+  orders.forEach(order => {
     if (allowedIds.has(order.customerId)) labels.push(namesById.get(order.customerId) ?? 'Unknown');
-  }
+  });
   return labels;
 }
 

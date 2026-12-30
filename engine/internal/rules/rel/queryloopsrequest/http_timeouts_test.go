@@ -115,6 +115,11 @@ func TestTimeoutClientImports(t *testing.T) {
 		{"import type { useMemo } from 'react'", false},
 		{"import { type useEffect, other } from 'react'", false},
 		{"import * as React from 'react'", false},
+		{"import { useMutation as mutate } from '@tanstack/react-query'", true},
+		{"import { useMutation } from 'react-query'", true},
+		{"import { QueryClient, type useMutation } from '@tanstack/react-query'", false},
+		{"import { QueryClient as useMutation } from '@tanstack/react-query'", false},
+		{"import { useMutation } from './server'", false},
 	} {
 		if importsClientModule(timeoutSource(test.source)) != test.client {
 			t.Errorf("wrong client import classification for %s", test.source)

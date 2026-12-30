@@ -41,17 +41,24 @@ var rowObjectOptions = map[string]bool{"text": true, "values": true, "name": tru
 var anyArrayQuery = jsre.MustCompile(`^\s*select\b[^;'"]*\bwhere\s+[\w.]+\s*=\s*any\s*\(\s*\$1\s*\)(?:\s*;)?$`, "i")
 var projectedFieldName = jsre.MustCompile(`^[a-z_][a-z0-9_$]*$`, "")
 
-// queryMember is a PropertyAccessExpression or ElementAccessExpression node; nil where TypeScript returns undefined.
-func queryMember(call *ast.Node) *ast.Node {
-	access := skipOuterExpressions(call.Expression())
-	if ast.IsPropertyAccessExpression(access) && access.Name().Text() == "query" {
-		return access
+// Use the same static keys for the method, its result and the diagnostic location.
+func postgresMemberName(access *ast.Node) *ast.Node {
+	if ast.IsPropertyAccessExpression(access) {
+		return access.Name()
 	}
 	if !ast.IsElementAccessExpression(access) {
 		return nil
 	}
 	key := skipOuterExpressions(access.AsElementAccessExpression().ArgumentExpression)
-	if ast.IsStringLiteralLike(key) && key.Text() == "query" {
+	if ast.IsStringLiteralLike(key) {
+		return key
+	}
+	return nil
+}
+
+func queryMember(call *ast.Node) *ast.Node {
+	access := skipOuterExpressions(call.Expression())
+	if name := postgresMemberName(access); name != nil && name.Text() == "query" {
 		return access
 	}
 	return nil
@@ -182,7 +189,7 @@ func scansOrderedStatements(owner model.RepeatOwner, context *rule.Context) bool
 func accessedProperty(receiver *ast.Node, name string) *ast.Node {
 	expression := sharedmisc.OutermostExpression(receiver)
 	access := tsx.Parent(expression)
-	if ast.IsPropertyAccessExpression(access) && expressionOf(access) == expression && access.Name().Text() == name {
+	if key := postgresMemberName(access); key != nil && key.Text() == name && expressionOf(access) == expression {
 		return access
 	}
 	return nil
@@ -290,18 +297,12 @@ func CheckPostgresCall(call *ast.Node, context *rule.Context) {
 		owner = collections.FindRepeatOwner(call, typeChecker)
 	}
 	if owner != nil && reportsLoopQuery(call, owner, context) {
-		var anchor *ast.Node
-		if ast.IsPropertyAccessExpression(method) {
-			anchor = method.Name()
-		} else {
-			anchor = method.AsElementAccessExpression().ArgumentExpression
-		}
 		reason := ""
 		if untypedOwner != nil {
 			reason = collections.UNTYPED_COLLECTION_REASON
 		}
 		context.Report(
-			anchor,
+			postgresMemberName(method),
 			"pg-query-in-loop",
 			"This pg query can run once per iteration, adding a round trip per item. Batch independent reads into one query such as `WHERE id = ANY($1)` and map rows by key; keep scope predicates and the transaction client.",
 			reason,
@@ -342,7 +343,7 @@ func reportRowMaterialization(call *ast.Node, reads RowReads, context *rule.Cont
 func ReportRowReads(queryText string, queryArgument *ast.Node, reads RowReads, context *rule.Context) {
 	if reads.Count != nil && countRead.Test(queryText) {
 		context.Report(
-			reads.Count.Name(),
+			postgresMemberName(reads.Count),
 			"pg-count-materialization",
 			"This SELECT transfers every matching row just to count them. Use `SELECT count(*) AS total ...` and convert the bigint string result with `Number()` or `BigInt()`.",
 			"",
@@ -389,7 +390,7 @@ func reportClientSideQuery(
 		context.Report(
 			clientSide.Method,
 			"pg-top-k-materialization",
-			"This SELECT transfers all rows that JavaScript then sorts and truncates. Use `ORDER BY column DESC, id ASC LIMIT $1` in SQL; keep numeric conversion, NULL ordering and tie-breaking.",
+			"This SELECT transfers all rows that JavaScript then sorts and truncates. Use `ORDER BY column "+clientSide.Direction+", id ASC LIMIT $1` in SQL; keep numeric conversion, NULL ordering and tie-breaking.",
 			"",
 			nil,
 		)

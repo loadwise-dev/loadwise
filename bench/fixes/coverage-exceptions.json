@@ -12,7 +12,6 @@
     "db-slow-query-plan",
     "db-unindexed-foreign-key",
     "db-unused-index",
-    "dom-listener-without-cleanup",
     "dom-unthrottled-scroll-resize",
     "drizzle-last-insert-id",
     "drizzle-query-in-loop",

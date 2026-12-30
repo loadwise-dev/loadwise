@@ -23,10 +23,61 @@ func TestBuilderSqlBounds(t *testing.T) {
 		want    bool
 	}{
 		{"SELECT now()", "", false},
+		{"SELECT id FROM people WHERE id = $1 UNION ALL SELECT id FROM staff", "", true},
+		{"SELECT id FROM people UNION DISTINCT SELECT id FROM staff WHERE id = $1", "", true},
+		{"SELECT count(*) FROM people UNION SELECT id FROM staff", "", true},
+		{"SELECT id FROM people WHERE id = ? UNION SELECT id FROM staff WHERE id = ?", "", false},
+		{"SELECT id FROM people WHERE id = ? UNION SELECT id FROM staff LIMIT 3", "", false},
+		{"SELECT 1 UNION ALL (SELECT id FROM staff)", "", true},
+		{"SELECT 1 UNION ALL ((SELECT id FROM staff))", "", true},
+		{"SELECT 1 UNION ALL ((SELECT id FROM staff LIMIT 1))", "", false},
+		{"((SELECT id FROM staff) UNION ALL (SELECT id FROM people LIMIT 1))", "", true},
+		{"((SELECT id FROM staff LIMIT 1) UNION ALL (SELECT id FROM people LIMIT 1))", "", false},
+		{"(SELECT id FROM people LIMIT 1) UNION ALL SELECT id FROM staff", "", true},
+		{"(SELECT id FROM people LIMIT 1) UNION ALL (SELECT id FROM staff LIMIT 1)", "", false},
+		{"SELECT id FROM (SELECT id FROM people WHERE id = ? UNION SELECT id FROM staff) users", "", true},
+		{"SELECT id FROM (SELECT id FROM people UNION SELECT id FROM staff) users LIMIT 4", "", false},
+		{"SELECT * FROM (SELECT id FROM people WHERE id = ? UNION SELECT id FROM staff WHERE id = ?) users", "", false},
+		{"SELECT * FROM (SELECT id FROM people LIMIT 4) users UNION SELECT id FROM staff", "", true},
+		{"WITH team AS (SELECT id FROM people WHERE id = ? UNION SELECT id FROM staff) SELECT * FROM team", "", true},
+		{"SELECT id FROM people UNION ALL SELECT id FROM staff WHERE id = ? LIMIT ALL", "", true},
+		{"SELECT id FROM people WHERE id IN (SELECT id FROM staff LIMIT 3) UNION SELECT 1", "", false},
+		{"WITH ids AS (SELECT id FROM staff LIMIT 3) SELECT id FROM ids UNION SELECT 1", "", false},
+		{"SELECT id FROM people WHERE EXISTS (SELECT 1 UNION SELECT id FROM staff WHERE id = ?)", "", true},
+		{`SELECT "union" FROM people WHERE id = ?`, "", false},
+		{"SELECT count(*) OVER() FROM people", "", true},
+		{"SELECT id, sum(coalesce(amount, 0)) OVER active FROM orders WINDOW active AS ()", "", true},
+		{"SELECT count(*) FILTER (WHERE active) OVER (PARTITION BY team) FROM people", "", true},
+		{"SELECT count(*) FILTER (WHERE id = ?) OVER () FROM people", "", true},
+		{"SELECT count(*) FILTER (WHERE active) OVER () FROM people WHERE id = ?", "", false},
+		{"SELECT count(*) OVER(), max(score) OVER () FROM people", "", true},
+		{"SELECT count(*) FILTER (WHERE active) FROM people", "", false},
+		{"SELECT count(*) OVER(), sum(amount) FROM orders", "", false},
+		{"SELECT count(*) OVER() FROM people GROUP BY team", "", false},
+		{"SELECT count(*) OVER() FROM people WHERE id = ?", "", false},
+		{"SELECT count(*) OVER() FROM people LIMIT 4", "", false},
 		{"SELECT 'LIMIT 1' FROM people /* count(*) */", "", true},
 		{"SELECT * FROM people WHERE tenant = $1 AND \"p\".\"id\" = $2 ORDER BY name", "", false},
 		{"SELECT * FROM people WHERE tenant = $1 AND id = $2 OR active", "", true},
-		{"SELECT * FROM people WHERE id = ? OR active", "", false},
+		{"SELECT * FROM people WHERE id = ? OR active", "", true},
+		{"SELECT * FROM people WHERE active OR id = ?", "", true},
+		{"SELECT * FROM people WHERE id = ? OR id = ?", "", false},
+		{"SELECT * FROM people WHERE (id = ? AND active) OR (id = ? AND NOT active)", "", false},
+		{"SELECT * FROM people WHERE id = ? AND (active OR archived)", "", false},
+		{"SELECT * FROM people WHERE id = ? OR active LIMIT 5", "", false},
+		{"SELECT * FROM people WHERE NOT (active AND id = ?)", "", true},
+		{"SELECT * FROM people LIMIT ALL", SqlDialectPostgres, true},
+		{"SELECT * FROM people LIMIT NULL OFFSET 3", SqlDialectPostgres, true},
+		{"SELECT * FROM people WHERE id = $1 LIMIT ALL", SqlDialectPostgres, false},
+		{"SELECT * FROM (SELECT * FROM people LIMIT ALL) p LIMIT 4", SqlDialectPostgres, false},
+		{"SELECT * FROM (SELECT * FROM people LIMIT 2) p LIMIT ALL", SqlDialectPostgres, false},
+		{"SELECT * FROM people LIMIT -1", SqlDialectSqlite, true},
+		{"SELECT * FROM people LIMIT -2 OFFSET 5", SqlDialectSqlite, true},
+		{"SELECT * FROM people LIMIT -1, 5", SqlDialectSqlite, false},
+		{"SELECT * FROM people LIMIT 5, -1", SqlDialectSqlite, true},
+		{"SELECT * FROM people LIMIT -0", SqlDialectSqlite, false},
+		{"SELECT * FROM people LIMIT ?", SqlDialectSqlite, false},
+		{"SELECT * FROM people LIMIT -1", SqlDialectMysql, false},
 		{"SELECT * FROM people WHERE id IN (SELECT id FROM ids LIMIT 5)", "", false},
 		{"SELECT * FROM people WHERE id IN (SELECT id FROM ids LIMIT 5) OR active", "", true},
 		{"SELECT * FROM people WHERE EXISTS (SELECT 1 FROM ids LIMIT 5)", "", true},
@@ -51,7 +102,9 @@ func TestBuilderMongoLimits(t *testing.T) {
 		declare const mayBeZero: 0 | 5;
 		declare const optional: undefined | 5;
 		const zero: number = 0;
-		query(0, -1, 1, mayBeZero, optional, zero, {limit: 0, limit: 2}, {limit: optional});
+		query(0, -1, 1, mayBeZero, optional, zero, {limit: 0, limit: 2}, {limit: optional},
+			{["limit"]: 4}, {[unknown]: 4}, {limit: 0, [unknown]: 4}, {[unknown]: 4, limit: 0},
+			{["sort"]: 4}, {limit: 3, ["limit"]: 0});
 	`
 	fileSystem := vfstest.FromMap(map[string]string{path: source}, true)
 	host := compiler.NewCompilerHost("/repo", fileSystem, "/lib", nil, nil)
@@ -65,8 +118,12 @@ func TestBuilderMongoLimits(t *testing.T) {
 			t.Errorf("argument %d unbounded = %v, want %v", index, got, want)
 		}
 	}
-	if lacksMongoLimit(astkit.Argument(call, 6), typeChecker) || !lacksMongoLimit(astkit.Argument(call, 7), typeChecker) {
-		t.Error("find options should use the last limit and treat undefined as omitted")
+	const firstOption = 6
+	for index, want := range []bool{false, true, false, false, false, true, true, true} {
+		options := astkit.Argument(call, firstOption+index)
+		if got := lacksMongoLimit(options, typeChecker); got != want {
+			t.Errorf("option %d lacks a limit = %v, want %v", index, got, want)
+		}
 	}
 }
 

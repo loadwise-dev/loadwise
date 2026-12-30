@@ -116,6 +116,29 @@ func TestClassOfMembersWithoutLogic(t *testing.T) {
 	}
 }
 
+func TestRepositoryQueriesAndSharedWrites(t *testing.T) {
+	var queries strings.Builder
+	for index := range DefaultLimits.LargeClassMembers {
+		fmt.Fprintf(&queries, "load%d(id: string) { return this.reader.find({id}); }\n", index)
+	}
+	const repository = "class UsersRepository { constructor(private reader: Client, private readonly writer: Client) {}\n"
+	for _, sample := range []struct {
+		member string
+		hidden bool
+	}{
+		{"save(id: string) { return this.writer.save(this.load0(id)); }", true},
+		{"save(id: string) { return this['writer'].save(this.load0(id)); }", true},
+		{"switchTenant(next: Client) { this.reader = next; }", false},
+		{"switchTenant(next: Client) { this['reader'] = next; }", false},
+		{"private revision = 0;", false},
+	} {
+		source := repository + queries.String() + sample.member + "\n}"
+		if reason := sizeReason(t, source, "src/users.repository.ts", "large-class"); (reason != "") != sample.hidden {
+			t.Errorf("%s: reason %q, want hidden %v", sample.member, reason, sample.hidden)
+		}
+	}
+}
+
 func TestCallbacksWithFixedParameters(t *testing.T) {
 	const callback = "(match, year, month, day, hour, minute) => year"
 	tests := []struct {

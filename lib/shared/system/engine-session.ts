@@ -78,6 +78,7 @@ class EngineSession {
     const workerData: SessionWorkerData = {
       command,
       args: [...args],
+      cwd: key.cwd,
       port: port2,
       signal: this.signal,
       // The worker joins the entire reply into one JS string before sending it to the caller.
@@ -174,11 +175,14 @@ let session: EngineSession | undefined;
 let sessionFailed = false;
 let serveCommand: ((binary: string) => { command: string; args: string[] }) | undefined;
 
-function engineSession(binary: string): EngineSession | undefined {
+function executionContext() {
+  return { cwd: process.cwd(), env: childEnvironment() };
+}
+
+function engineSession(key: SessionKey): EngineSession | undefined {
   // A bundle that left the worker module out scans one request per process.
   if (sessionFailed || process.env[sessionVariable] === '0' || !fs.existsSync(workerModule)) return;
-  const env = childEnvironment();
-  const key: SessionKey = { binary, cwd: process.cwd(), env };
+  const { binary, env } = key;
   if (session && sameSessionKey(session.key, key)) return session;
   // The engine reads its working directory and environment when it starts.
   void session?.close();
@@ -192,31 +196,38 @@ function engineSession(binary: string): EngineSession | undefined {
   return session;
 }
 
-function scanOnce(binary: string, input: string): EngineRun {
+function scanOnce(binary: string, input: string, { cwd, env } = executionContext()): EngineRun {
   const run = spawnSync(binary, ['scan'], {
     input,
     encoding: 'utf8',
     maxBuffer: maxReplyBytes,
     windowsHide: true,
-    env: childEnvironment(),
+    cwd,
+    env,
   });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, ...(run.error && { error: run.error }) };
 }
 
 /** Hands `input` to the engine at `binary`; the answer is collected with `wait`, so Node can work in between. */
 function startEngineRun(binary: string, input: string): PendingEngineRun {
-  const current = engineSession(binary);
+  const context = executionContext();
+  const current = engineSession({ binary, ...context });
   const id = current?.submit(input);
+  let result: EngineRun | undefined;
   return {
     wait() {
+      if (result) return result;
       const answer = current && id !== undefined ? current.wait(id) : undefined;
-      if (answer) return { status: answer.status, stdout: answer.stdout, stderr: answer.stderr };
-      if (current) {
+      // A change of directory or environment may have already replaced this session.
+      if (!answer && current && current === session) {
         sessionFailed = true;
-        void session?.close(false, true);
+        void current.close(false, true);
         session = undefined;
       }
-      return scanOnce(binary, input);
+      result = answer
+        ? { status: answer.status, stdout: answer.stdout, stderr: answer.stderr }
+        : scanOnce(binary, input, context);
+      return result;
     },
   };
 }

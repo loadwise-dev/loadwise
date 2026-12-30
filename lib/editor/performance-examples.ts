@@ -223,16 +223,36 @@ const examples: Record<string, ExampleEntry> = {
 };
 
 // Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
-const polyglot: Record<string, ExampleEntry> = {
+const polyglot: Record<string, readonly [language: string, code: string, note: string]> = {
+  'csharp-ef-count-materialized': [
+    'csharp',
+    'var count = await db.Orders.Where(order => order.IsOpen).CountAsync(cancellationToken);',
+    'Preserve filters and cancellation. Count only when the caller does not need the rows themselves.',
+  ],
+  'csharp-ef-query-in-loop': [
+    'csharp',
+    'var byId = await db.Orders.Where(order => ids.Contains(order.Id))\n    .ToDictionaryAsync(order => order.Id, cancellationToken);',
+    'For unique keys, read the results in input order. Preserve filters and missing-row behavior, and batch large ID lists.',
+  ],
   'csharp-fixed-regex-in-loop': [
     'csharp',
     'var digits = new Regex("^[0-9]+$");\nforeach (var value in values) {\n    if (digits.IsMatch(value)) Collect(value);\n}',
     'Preserve the original options and timeout.',
   ],
+  'csharp-string-concat-in-loop': [
+    'csharp',
+    'var builder = new System.Text.StringBuilder();\nforeach (var part in parts) builder.Append(part);\nvar text = builder.ToString();',
+    'Keep the original prefix, separators and order. Only defer conversion when intermediate strings are unused.',
+  ],
   'go-fixed-regexp-in-loop': [
     'go',
     'pattern := regexp.MustCompile(`^[0-9]+$`)\nfor _, value := range values {\n    if pattern.MatchString(value) { collect(value) }\n}',
     'For a known valid constant pattern. Keep error handling if the original used regexp.Compile.',
+  ],
+  'go-sql-query-in-loop': [
+    'go',
+    'rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", pq.Array(ids))\nif err != nil { return err }\ndefer rows.Close()\nreturn readUsers(rows)',
+    'For PostgreSQL with lib/pq. Check Scan and rows.Err in readUsers. Match results back to input IDs in order.',
   ],
   'go-string-concat-in-loop': [
     'go',
@@ -243,6 +263,16 @@ const polyglot: Record<string, ExampleEntry> = {
     'java',
     'Pattern digits = Pattern.compile("^[0-9]+$");\nfor (String value : values) {\n    if (digits.matcher(value).matches()) collect(value);\n}',
     'Reuse the Pattern and create a matcher per input. Preserve the original matching method and flags.',
+  ],
+  'java-jdbc-query-in-loop': [
+    'java',
+    'try (PreparedStatement query = connection.prepareStatement(batchSql)) {\n    for (int i = 0; i < ids.size(); i++) query.setLong(i + 1, ids.get(i));\n    try (ResultSet rows = query.executeQuery()) { readById(rows); }\n}',
+    'Prepare an IN clause with one placeholder per ID. Skip empty lists, chunk large inputs and preserve order by key.',
+  ],
+  'java-string-concat-in-loop': [
+    'java',
+    'StringBuilder builder = new StringBuilder();\nfor (String part : parts) builder.append(part);\nString text = builder.toString();',
+    'Preserve the original prefix, separators and order. Build the final string once.',
   ],
   'php-eloquent-query-in-loop': [
     'php',
@@ -264,20 +294,40 @@ const polyglot: Record<string, ExampleEntry> = {
     'pattern = re.compile(r"^[0-9]+$")\nfor value in values:\n    pattern.match(value)',
     'For a constant pattern; hoist the compile out of the loop.',
   ],
+  'python-n-plus-one-orm-loop': [
+    'python',
+    'orders_by_id = Order.objects.filter(account=account).in_bulk(ids)\nfor order_id in ids:\n    show(orders_by_id.get(order_id))',
+    'For Django primary keys. Keep the original query scope and decide how the caller should handle a missing order.',
+  ],
   'python-sync-requests-in-async': [
     'python',
     'async def fetch(client, url):\n    return await client.get(url)',
     'For an httpx.AsyncClient or aiohttp session.',
+  ],
+  'python-unbounded-comprehension': [
+    'python',
+    'total = sum(item.price for item in items)',
+    'Use a generator for a single pass. With any or all, verify that skipping later expressions preserves behavior.',
   ],
   'ruby-active-record-query-in-loop': [
     'ruby',
     'orders_by_id = Order.where(id: ids).index_by(&:id)',
     'Retain the query scope. Match the original lookup key and preserve ordering and missing-record behavior.',
   ],
+  'rust-clone-in-loop': [
+    'rust',
+    'for item in &items {\n    inspect(item);\n}',
+    'Borrow only when the consumer can work with a reference and does not need an owned copy.',
+  ],
   'rust-fixed-regex-in-loop': [
     'rust',
     'let digits = regex::Regex::new(r"^[0-9]+$")?;\nfor value in values {\n    if digits.is_match(value) { collect(value); }\n}',
     'This example propagates a regex construction error from the enclosing function.',
+  ],
+  'rust-format-in-loop': [
+    'rust',
+    'use std::fmt::Write;\nlet mut output = String::new();\nfor item in &items {\n    write!(&mut output, "{}", item)?;\n}',
+    'For one combined string. Keep separators and propagate formatting errors from the enclosing function.',
   ],
 };
 

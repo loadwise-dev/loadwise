@@ -48,12 +48,13 @@ function registryTable(source: ts.SourceFile, name: string) {
     throw new Error('Could not find registry list ' + name + ' in ' + source.fileName);
   }
   const rows: Row[] = [];
-  for (const item of ts.isArrayLiteralExpression(list) ? list.elements : list.properties) {
+  const items = ts.isArrayLiteralExpression(list) ? list.elements : list.properties;
+  for (const item of items) {
     const key = ts.isPropertyAssignment(item) ? item.name : item;
     if (!ts.isStringLiteral(key) && !ts.isIdentifier(key)) throw new Error('Unrecognized registry entry in ' + name);
     rows.push({ id: key.text, position: item.getStart(source) });
   }
-  return { rows, end: list.end - 1 };
+  return { rows, end: list.end - 1, missingComma: items.hasTrailingComma ? undefined : items.at(-1)?.end };
 }
 
 function registryWithRule(
@@ -69,8 +70,11 @@ function registryWithRule(
   const edits = [];
   for (const { list: name, entry } of tables) {
     const text = entry(rule, descriptionText).replaceAll('\n', newline);
-    const { rows, end } = registryTable(source, name);
-    edits.push({ offset: sortedOffset(source, rows, end, rule.id, name), text: text + newline });
+    const { rows, end, missingComma } = registryTable(source, name);
+    const offset = sortedOffset(source, rows, end, rule.id, name);
+    // Append the separator before any trailing comment on the previous last entry.
+    if (missingComma !== undefined && missingComma < offset) edits.push({ offset: missingComma, text: ',' });
+    edits.push({ offset, text: text + newline });
   }
   return edits
     .sort((left, right) => right.offset - left.offset)
@@ -239,6 +243,12 @@ function createScaffoldOutput(filename: string, contents: string, rollback: (() 
   }
 }
 
+function replaceMetadata(filename: string, before: string, after: string): void {
+  writeResolvedFileAtomic(filename, after, () => {
+    if (readMetadata(filename) !== before) throw new Error('File changed during scaffolding: ' + filename);
+  });
+}
+
 function writeScaffoldFiles(
   outputs: readonly [filename: string, contents: string][],
   updates: readonly [filename: string, before: string, after: string][],
@@ -249,10 +259,9 @@ function writeScaffoldFiles(
       createScaffoldOutput(filename, contents, completed);
     }
     for (const [filename, before, after] of updates) {
-      if (readMetadata(filename) !== before) throw new Error('File changed during scaffolding: ' + filename);
-      writeResolvedFileAtomic(filename, after);
+      replaceMetadata(filename, before, after);
       completed.push(() => {
-        if (readMetadata(filename) === after) writeResolvedFileAtomic(filename, before);
+        if (readMetadata(filename) === after) replaceMetadata(filename, after, before);
       });
     }
   } catch (error) {

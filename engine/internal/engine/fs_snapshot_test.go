@@ -116,6 +116,12 @@ func TestVirtualScriptsRespectHostCaseSensitivity(t *testing.T) {
 	if text, ok := folded.ReadFile(lower); !ok || text != "script" || !folded.FileExists(lower) {
 		t.Errorf("case-insensitive lookup of %s = %q, ok = %v", lower, text, ok)
 	}
+
+	// The planner uses JavaScript lowercasing, which expands İ to i plus a combining dot.
+	distinctNames := newJobFS(insensitive, [][2]string{{"/repo/i\u0307tem.vue.ts", "dotted"}, {"/repo/item.vue.ts", "plain"}})
+	if text, ok := distinctNames.ReadFile("/repo/İtem.vue.ts"); !ok || text != "dotted" {
+		t.Errorf("the dotted component read the wrong script: %q, ok = %v", text, ok)
+	}
 }
 
 func TestCachedRequestsRespectInputMode(t *testing.T) {

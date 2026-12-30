@@ -55,12 +55,25 @@ func TestBcryptFirstCallUsesFirstKnownCost(t *testing.T) {
 			t.Errorf("unexpected report %s at %s: %s", id, node.Text(), message)
 		}
 	}
+	var calls []*ast.Node
 	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
 		if ast.IsCallExpression(node) {
+			calls = append(calls, node)
 			Check(node, context)
 		}
 	})
 	if reports != 1 {
 		t.Errorf("got %d reports, want one", reports)
+	}
+
+	// A cached file summary must pick the same source location regardless of hook order.
+	reports = 0
+	reverse := rule.NewContext(scan, job, context.File, "performance")
+	reverse.Reporter = context.Reporter
+	for i := len(calls) - 1; i >= 0; i-- {
+		Check(calls[i], reverse)
+	}
+	if reports != 1 {
+		t.Errorf("reverse traversal got %d reports, want one", reports)
 	}
 }

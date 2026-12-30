@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { sha256Of } from './platform-binary.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..');
 const engineRoot = path.join(repositoryRoot, 'engine');
@@ -90,10 +91,6 @@ function run(command, args, options = {}) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
   return result;
-}
-
-function sha256Of(file) {
-  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
 /**

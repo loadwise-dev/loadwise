@@ -7,6 +7,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -22,6 +23,39 @@ func firstOfKind(t *testing.T, source *ast.SourceFile, kind ast.Kind) *ast.Node 
 	}
 	t.Fatalf("no %v in %q", kind, source.Text())
 	return nil
+}
+
+func TestStrayConsoleProtectsCalleeTriviaAndOptionalCalls(t *testing.T) {
+	for _, sample := range []struct {
+		callee string
+		want   string
+	}{
+		{"console.log", "logger.info"},
+		{"console['error']", "logger.error"},
+		{"console /* keep */ .log", ""},
+		{"(console.log /* keep */)", ""},
+		{"console?.info", ""},
+		{"console?.['info']", ""},
+		{"console.warn?.", ""},
+	} {
+		text := "import {logger} from './logger'; " + sample.callee + "(value);"
+		source := sitefix.Parse("C:/scratch/worker.ts", text, core.ScriptKindTS)
+		call := firstOfKind(t, source, ast.KindCallExpression)
+		result := (&run{}).strayConsole(sitefix.Input{
+			Node: call,
+			File: &sitefix.File{Text: text, Source: source},
+		})
+		if sample.want == "" {
+			if result != nil {
+				t.Errorf("unexpected rewrite for %s", sample.callee)
+			}
+			continue
+		}
+		if result == nil || !result.RequiresReview || len(result.Edits) != 1 ||
+			result.Edits[0].NewText != sample.want || text[result.Edits[0].Start:result.Edits[0].End] != sample.callee {
+			t.Errorf("%s: want a reviewed replacement with %s, got %+v", sample.callee, sample.want, result)
+		}
+	}
 }
 
 func TestHasCommentsSeesTheTokensOfEmptyNodes(t *testing.T) {
@@ -117,6 +151,43 @@ func TestURLParseFixReadsThroughJSDocCasts(t *testing.T) {
 	satisfies := "/** @satisfies {object} */\nconst url = require('url');\n"
 	if fix := deprecatedFix(t, satisfies+parse); !strings.Contains(fix, "new URL(") {
 		t.Errorf("a @satisfies require got no fix: %s", fix)
+	}
+}
+
+func TestBufferFixChecksBindingAndComments(test *testing.T) {
+	for _, sample := range []struct {
+		code, replacement string
+		detected          bool
+	}{
+		{"new Buffer(4)", "Buffer.alloc", true},
+		{"import { Buffer } from 'node:buffer'; Buffer('hello')", "Buffer.from", true},
+		{"import { Buffer } from 'buffer'; new Buffer([1, 2])", "Buffer.from", true},
+		{"new /* keep this note */ Buffer(4)", "", true},
+		{"import { atob as Buffer } from 'node:buffer'; Buffer('YQ==')", "", false},
+		{"import { atob as Buffer } from 'buffer'; Buffer('YQ==')", "", false},
+	} {
+		const name = "bytes.js"
+		file := helperFile(name, sample.code)
+		detected := architecturequalitydata.CheckDeprecatedApis(file.Source, name)
+		if (len(detected) == 1) != sample.detected {
+			test.Errorf("%s: detected %d, want a finding = %v", sample.code, len(detected), sample.detected)
+		}
+		// A stale finding must not allow a rewrite that the detector would now reject.
+		offset := strings.LastIndex(sample.code, "new ")
+		if offset == -1 {
+			offset = strings.LastIndex(sample.code, "Buffer(")
+		}
+		finding := jsv.NewObject(
+			jsv.Member{Key: "ruleId", Value: "deprecated-node-api"},
+			jsv.Member{Key: "file", Value: name},
+			jsv.Member{Key: "line", Value: float64(1)},
+			jsv.Member{Key: "column", Value: float64(offset + 1)},
+		)
+		Attach([]*jsv.Object{finding}, singleFileLoader{name: name, file: file}, Options{NoComments: true})
+		fix := stringify(finding.Get("fix"))
+		if sample.replacement == "" && fix != "undefined" || sample.replacement != "" && !strings.Contains(fix, sample.replacement) {
+			test.Errorf("%s: unexpected fix %s", sample.code, fix)
+		}
 	}
 }
 

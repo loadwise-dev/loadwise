@@ -46,27 +46,12 @@ severity: warning
 message: Blocking requests call inside an async function stalls the asyncio event loop. Use httpx.AsyncClient or aiohttp instead.
 rule:
   all:
-    - any:
-        - pattern: requests.get($$$ARGS)
-        - pattern: requests.post($$$ARGS)
-        - pattern: requests.put($$$ARGS)
-        - pattern: requests.patch($$$ARGS)
-        - pattern: requests.delete($$$ARGS)
-        - pattern: requests.request($$$ARGS)
-    - inside:
-        kind: module
-        stopBy: end
-        has:
-          kind: import_statement
-          stopBy: end
-          all:
-            - not:
-                has:
-                  kind: aliased_import
-                  has: { field: name, regex: '^requests$' }
-            - has:
-                kind: dotted_name
-                regex: '^requests$'
+    - kind: call
+    - has:
+        field: function
+        all:
+          - has: { field: attribute, regex: '^(get|post|put|patch|delete|request|head|options)$' }
+          - has: { field: object, kind: identifier, pattern: $MODULE }
     - inside:
         kind: function_definition
         regex: '^async\s'
@@ -74,6 +59,21 @@ rule:
           any:
             - kind: function_definition
             - kind: lambda
+    - inside:
+        any: [{ kind: module }, { kind: function_definition }]
+        stopBy: end
+        has:
+          kind: import_statement
+          stopBy: { any: [{ kind: function_definition }, { kind: class_definition }] }
+          has:
+            any:
+              - kind: dotted_name
+                regex: '^requests$'
+                has: { kind: identifier, pattern: $MODULE }
+              - kind: aliased_import
+                all:
+                  - has: { field: name, regex: '^requests$' }
+                  - has: { field: alias, pattern: $MODULE }
     - not:
         inside:
           stopBy: end
@@ -85,21 +85,30 @@ rule:
                 - kind: class_definition
             any:
               - kind: parameters
-                has: { kind: identifier, regex: '^requests$', stopBy: end }
+                has:
+                  any:
+                    - kind: identifier
+                      pattern: $MODULE
+                    - kind: typed_parameter
+                      has: { kind: identifier, pattern: $MODULE }
+                    - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+                      has: { field: name, pattern: $MODULE }
+              - kind: import_from_statement
+                has: { field: name, kind: dotted_name, has: { kind: identifier, pattern: $MODULE } }
               - kind: aliased_import
-                has: { field: alias, regex: '^requests$' }
+                has: { field: alias, pattern: $MODULE }
                 not: { has: { field: name, regex: '^requests$' } }
               - any: [{ kind: assignment }, { kind: for_statement }]
                 has:
                   field: left
                   any:
                     - kind: identifier
-                      regex: '^requests$'
+                      pattern: $MODULE
                     - any:
                         - kind: pattern_list
                         - kind: tuple_pattern
                         - kind: list_pattern
-                      has: { kind: identifier, regex: '^requests$' }
+                      has: { kind: identifier, pattern: $MODULE }
 
 ---
 id: python-blocking-sleep-in-async
@@ -264,7 +273,7 @@ constraints:
 id: python-n-plus-one-orm-loop
 language: Python
 severity: warning
-message: Database or ORM query executed inside a loop can cause N+1 query overhead. Batch or prefetch before the loop.
+message: This loop builds or executes a query per item. Check when lazy queries are evaluated. If each iteration reaches the database, consider batching or prefetching.
 rule:
   all:
     - any:
@@ -292,22 +301,57 @@ language: Python
 severity: warning
 message: Materializing a list comprehension inside an aggregation allocates the full list in memory. Use a generator expression (parenthesized if a second argument such as `start` follows) instead; only do so when evaluating `start` does not affect the iterated data or any other state the comprehension reads (for example `items.pop()`), because the generator defers iteration until after `start` is evaluated.
 rule:
-  any:
-    - pattern: sum($COMP)
-    - pattern: sum($COMP, $START)
-    - pattern: sum($COMP, start=$START)
-    - pattern: any($COMP)
-    - pattern: all($COMP)
-    - pattern: min($COMP)
-    - pattern: max($COMP)
-    - pattern: min($COMP, key=$KEY)
-    - pattern: max($COMP, key=$KEY)
-    - pattern: min($COMP, default=$DEFAULT)
-    - pattern: max($COMP, default=$DEFAULT)
-    - pattern: min($COMP, default=$DEFAULT, key=$KEY)
-    - pattern: max($COMP, default=$DEFAULT, key=$KEY)
-    - pattern: min($COMP, key=$KEY, default=$DEFAULT)
-    - pattern: max($COMP, key=$KEY, default=$DEFAULT)
+  all:
+    - has: { field: arguments, has: { kind: list_comprehension } }
+    - any:
+        - pattern: sum($COMP)
+        - pattern: sum($COMP, $START)
+        - pattern: sum($COMP, start=$START)
+        - pattern: any($COMP)
+        - pattern: all($COMP)
+        - pattern: min($COMP)
+        - pattern: max($COMP)
+        - pattern: min($COMP, key=$KEY)
+        - pattern: max($COMP, key=$KEY)
+        - pattern: min($COMP, default=$DEFAULT)
+        - pattern: max($COMP, default=$DEFAULT)
+        - pattern: min($COMP, default=$DEFAULT, key=$KEY)
+        - pattern: max($COMP, default=$DEFAULT, key=$KEY)
+        - pattern: min($COMP, key=$KEY, default=$DEFAULT)
+        - pattern: max($COMP, key=$KEY, default=$DEFAULT)
+    - has: { field: function, kind: identifier, pattern: $AGGREGATE }
+    - not:
+        inside:
+          stopBy: end
+          any: [{ kind: module }, { kind: function_definition }, { kind: lambda }]
+          has:
+            stopBy: { any: [{ kind: function_definition }, { kind: lambda }, { kind: class_definition }] }
+            any:
+              - any: [{ kind: function_definition }, { kind: class_definition }]
+                has: { field: name, pattern: $AGGREGATE }
+              - any: [{ kind: parameters }, { kind: lambda_parameters }]
+                has:
+                  any:
+                    - kind: identifier
+                      pattern: $AGGREGATE
+                    - kind: typed_parameter
+                      has: { kind: identifier, pattern: $AGGREGATE }
+                    - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+                      has: { field: name, pattern: $AGGREGATE }
+              - any: [{ kind: assignment }, { kind: for_statement }]
+                has: { field: left, pattern: $AGGREGATE }
+              - kind: import_from_statement
+                not: { has: { field: module_name, regex: '^builtins$' } }
+                has: { field: name, kind: dotted_name, has: { kind: identifier, pattern: $AGGREGATE } }
+              - kind: aliased_import
+                has: { field: alias, pattern: $AGGREGATE }
 constraints:
   COMP:
     kind: list_comprehension
+    not:
+      has:
+        stopBy: end
+        any:
+          - kind: for_in_clause
+            regex: '^async\s'
+          - kind: await

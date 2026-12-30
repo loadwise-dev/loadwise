@@ -103,13 +103,13 @@ function changedOnlyComparison(
     : pullRequestEvent
       ? 'pull request base commit'
       : undefined;
-  const unavailable = {
+  const unavailable = () => ({
     warning: isShallow(directory) ? shallowCheckoutWarning : unavailableBaseWarning,
     requiredBase,
-  };
+  });
   const pullRequestBase = eventBase(env, pullRequestEvent);
   const base = LOADWISE_BASE_SHA || pullRequestBase;
-  if (!isCommitSha(base)) return unavailable;
+  if (!isCommitSha(base)) return unavailable();
   try {
     const commonAncestor = resolveBase(base, directory);
     // Changed-since compares against the common ancestor, which can omit reintroduced files on a force push.
@@ -123,7 +123,7 @@ function changedOnlyComparison(
   } catch {
     // Checkouts with incomplete history still run the check in full.
   }
-  return unavailable;
+  return unavailable();
 }
 
 function includesReliability(directory: string, env: NodeJS.ProcessEnv): boolean {

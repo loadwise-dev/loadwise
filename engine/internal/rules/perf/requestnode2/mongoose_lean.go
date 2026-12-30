@@ -78,62 +78,89 @@ func isModelRead(call, callee *ast.Node, sourceFile *ast.SourceFile, context *ru
 	return firstArg == nil || (!ast.IsArrowFunction(firstArg) && !ast.IsFunctionExpression(firstArg))
 }
 
-func leanEnabled(expression *ast.Node, typeChecker *checker.Checker, depth int) bool {
+type leanSetting uint8
+
+const (
+	leanUnspecified leanSetting = iota
+	leanEnabled
+	leanDisabled
+	leanUnknown
+)
+
+func leanArgument(expression *ast.Node, typeChecker *checker.Checker, depth int) leanSetting {
 	value := sharedmisc.UnwrapExpression(expression)
-	if depth < maxOptionsDepth && ast.IsIdentifier(value) {
-		initializer := sharedmisc.ConstInitializer(value, typeChecker)
-		return initializer != nil && leanEnabled(initializer, typeChecker, depth+1)
+	if typeChecker != nil && depth < maxOptionsDepth && ast.IsIdentifier(value) {
+		if initializer := sharedmisc.ConstInitializer(value, typeChecker); initializer != nil {
+			return leanArgument(initializer, typeChecker, depth+1)
+		}
 	}
-	return value.Kind == ast.KindTrueKeyword || ast.IsObjectLiteralExpression(value)
+	if value.Kind == ast.KindTrueKeyword || ast.IsObjectLiteralExpression(value) {
+		return leanEnabled
+	}
+	if value.Kind == ast.KindFalseKeyword {
+		return leanDisabled
+	}
+	return leanUnknown
 }
 
-// Undefined means no override. Unknown writes, spreads or values cannot establish lean mode.
-func readLeanOption(expression *ast.Node, typeChecker *checker.Checker, depth int) (enabled, overrides bool) {
+// An absent option preserves an earlier mode. An unknown override prevents proving hydration.
+func readLeanOption(expression *ast.Node, typeChecker *checker.Checker, depth int) leanSetting {
 	if expression == nil {
-		return false, false
+		return leanUnspecified
 	}
 	if depth >= maxOptionsDepth {
-		return false, true
+		return leanUnknown
 	}
 	options := sharedmisc.UnwrapExpression(expression)
-	if ast.IsIdentifier(options) {
+	if typeChecker != nil && ast.IsIdentifier(options) {
 		literal := sharedmisc.ConstInitializer(options, typeChecker)
 		if literal == nil || !ast.IsObjectLiteralExpression(literal) ||
 			requestnode.MayWriteLimit(literal, options, []string{leanOption}, []string{leanOption}, typeChecker) {
-			return false, true
+			return leanUnknown
 		}
 		options = literal
 	}
 	if !ast.IsObjectLiteralExpression(options) {
-		return false, true
+		return leanUnknown
 	}
 	properties := options.Properties()
 	for index := len(properties) - 1; index >= 0; index-- {
 		property := properties[index]
 		if ast.IsSpreadAssignment(property) {
-			if spreadLean, ok := readLeanOption(tsx.Unreparse(property.Expression()), typeChecker, depth+1); ok {
-				return spreadLean, true
+			if spreadLean := readLeanOption(tsx.Unreparse(property.Expression()), typeChecker, depth+1); spreadLean != leanUnspecified {
+				return spreadLean
 			}
 			continue
 		}
-		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), typeChecker)
 		if !known && property.Name() != nil && ast.IsComputedPropertyName(property.Name()) {
-			return false, true
+			return leanUnknown
 		}
 		if name == leanOption {
-			return ast.IsPropertyAssignment(property) && leanEnabled(tsx.Unreparse(property.Initializer()), typeChecker, 0), true
+			if ast.IsPropertyAssignment(property) {
+				return leanArgument(tsx.Unreparse(property.Initializer()), typeChecker, 0)
+			}
+			if ast.IsShorthandPropertyAssignment(property) {
+				return leanArgument(property.Name(), typeChecker, 0)
+			}
+			return leanUnknown
 		}
 	}
-	return false, false
+	return leanUnspecified
 }
 
-func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bool) (outer *ast.Node, hasLean bool) {
+func mongooseQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bool) (*ast.Node, leanSetting) {
 	current := call
+	mode := leanUnspecified
 	// The second model argument is projection, even for an object with a field named "lean".
 	if modelRead {
-		hasLean, _ = readLeanOption(astkit.Argument(call, 2), typeChecker, 0)
+		mode = readLeanOption(astkit.Argument(call, 2), typeChecker, 0)
 	}
 	for parent := tsx.Parent(current); parent != nil; parent = tsx.Parent(current) {
+		if ast.IsParenthesizedExpression(parent) {
+			current = parent
+			continue
+		}
 		if !ast.IsPropertyAccessExpression(parent) || tsx.Unreparse(parent.Expression()) != current {
 			break
 		}
@@ -143,12 +170,14 @@ func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bo
 		}
 		method := parent.Name().Text()
 		if method == leanOption {
-			argument := astkit.Argument(nextCall, 0)
-			hasLean = argument == nil || leanEnabled(argument, typeChecker, 0)
+			mode = leanEnabled
+			if argument := astkit.Argument(nextCall, 0); argument != nil {
+				mode = leanArgument(argument, typeChecker, 0)
+			}
 		}
 		if method == "setOptions" {
-			if override, ok := readLeanOption(astkit.Argument(nextCall, 0), typeChecker, 0); ok {
-				hasLean = override
+			if override := readLeanOption(astkit.Argument(nextCall, 0), typeChecker, 0); override != leanUnspecified {
+				mode = override
 			}
 		}
 		if !mongooseQueryModifier(method) {
@@ -156,11 +185,24 @@ func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bo
 		}
 		current = nextCall
 	}
-	outer = current
+	return current, mode
+}
+
+// HydratedMongooseRead returns the last query call only when no modifier can turn hydration off.
+func HydratedMongooseRead(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	query, mode := mongooseQueryChain(call, typeChecker, true)
+	if mode == leanEnabled || mode == leanUnknown {
+		return nil
+	}
+	return query
+}
+
+func unwrapQueryChain(call *ast.Node, typeChecker *checker.Checker, modelRead bool) (*ast.Node, bool) {
+	outer, mode := mongooseQueryChain(call, typeChecker, modelRead)
 	for parent := tsx.Parent(outer); parent != nil && (ast.IsAwaitExpression(parent) || ast.IsParenthesizedExpression(parent)); parent = tsx.Parent(outer) {
 		outer = parent
 	}
-	return outer, hasLean
+	return outer, mode == leanEnabled
 }
 
 // A repository method is distinct from a model. Report a wrapper only when its implementation

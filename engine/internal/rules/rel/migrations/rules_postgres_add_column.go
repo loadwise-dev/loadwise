@@ -50,16 +50,20 @@ func volatileFunction(expression *defaultExpression) (call functionCall, dynamic
 }
 
 func notNullWithoutDefault(operation *migrationOperation, unit *unit) *rule.Finding {
-	if operation.Kind != "add-column" || !operation.NotNull || operation.HasDefault {
+	if operation.Kind != "add-column" || !operation.NotNull || hasNonNullDefaultOrComputed(operation) {
 		return nil
 	}
-	if operation.Identity || operation.Serial || operation.GeneratedStored || operation.generatedVirtual || !holdsRows(operation) {
+	if operation.Serial || !holdsRows(operation) {
 		return nil
+	}
+	reason := "has no default"
+	if operation.HasDefault {
+		reason = "uses `DEFAULT NULL`"
 	}
 	column := display(operation.ColumnName, "postgres")
 	fix := builderFix(nullableFix, unit.framework, operation)
 	return createFinding(operation, "migration-not-null-without-default", findingText{
-		message: "`ADD COLUMN " + column + " ... NOT NULL` has no default, so it fails on `" + displayTable(operation, "postgres") +
+		message: "`ADD COLUMN " + column + " ... NOT NULL` " + reason + ", so it fails on `" + displayTable(operation, "postgres") +
 			"` once the table has rows, and app versions still running that insert without `" + operation.ColumnName.String() +
 			"` fail too. " + fix + ", backfill in batches, then enforce (see `migration-set-not-null-scan`). An empty table accepts it, but production tables rarely stay empty.",
 		suggestion: fix + ", backfill in batches, then enforce.",

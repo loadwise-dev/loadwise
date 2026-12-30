@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -94,9 +95,25 @@ func isKeysCommandName(node *ast.Node) bool {
 	return node != nil && ast.IsStringLiteralLike(node) && jskit.ToLowerCase(node.Text()) == "keys"
 }
 
+func redisMethodName(callee *ast.Node) *ast.Node {
+	if ast.IsPropertyAccessExpression(callee) {
+		return callee.Name()
+	}
+	if ast.IsElementAccessExpression(callee) {
+		name := sharedmisc.UnwrapExpression(callee.AsElementAccessExpression().ArgumentExpression)
+		if name != nil && ast.IsStringLiteralLike(name) {
+			return name
+		}
+	}
+	return nil
+}
+
 // `redis.keys(p)`, `redis.call('KEYS', p)`, `client.sendCommand(['KEYS', p])`.
-func isKeysCall(call, callee *ast.Node) bool {
-	switch jskit.ToLowerCase(callee.Name().Text()) {
+func isKeysCall(call, method *ast.Node) bool {
+	if method == nil {
+		return false
+	}
+	switch jskit.ToLowerCase(method.Text()) {
 	case "keys":
 		return true
 	case "call", "send_command", "sendcommand":
@@ -108,7 +125,7 @@ func isKeysCall(call, callee *ast.Node) bool {
 	if len(arguments) == 0 {
 		return false
 	}
-	first := tsx.Unreparse(arguments[0])
+	first := sharedmisc.UnwrapExpression(arguments[0])
 	if isKeysCommandName(first) {
 		return true
 	}
@@ -116,7 +133,7 @@ func isKeysCall(call, callee *ast.Node) bool {
 		return false
 	}
 	elements := first.AsArrayLiteralExpression().Elements.Nodes
-	return len(elements) > 0 && isKeysCommandName(tsx.Unreparse(elements[0]))
+	return len(elements) > 0 && isKeysCommandName(sharedmisc.UnwrapExpression(elements[0]))
 }
 
 const (
@@ -143,7 +160,8 @@ func Check(context *rule.Context, node *ast.Node) {
 		return
 	}
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || !isKeysCall(node, callee) {
+	method := redisMethodName(callee)
+	if !isKeysCall(node, method) {
 		return
 	}
 	receiver := tsx.Unreparse(callee.Expression())
@@ -151,5 +169,5 @@ func Check(context *rule.Context, node *ast.Node) {
 	if client == nil {
 		return
 	}
-	context.Report(callee.Name(), "redis-keys-command", message(requestnode.ReceiverLabel(receiver), client), "", nil)
+	context.Report(method, "redis-keys-command", message(requestnode.ReceiverLabel(receiver), client), "", nil)
 }

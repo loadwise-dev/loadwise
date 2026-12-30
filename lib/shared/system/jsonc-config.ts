@@ -4,9 +4,9 @@ import path from 'node:path';
 // An unfinished string still consumes its contents so escaped quotes are never rescanned.
 const stringToken = /"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)/.source;
 const commentsAndStrings = new RegExp(String.raw`${stringToken}|//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)`, 'g');
-// Strings, comments, punctuation, numbers in any JavaScript spelling, and whatever else runs up to a delimiter.
+// JSONC comments are already masked. A slash here is invalid, as is any whitespace outside JSON's four characters.
 const jsonTokens = new RegExp(
-  String.raw`${stringToken}|//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)|[{}[\]:,]|-?(?:0[xX][\da-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|'(?:\\[\s\S]|[^'\\])*'?|[^\s{}\[\]:,"'/]+|\S`,
+  String.raw`${stringToken}|[{}[\]:,]|-?(?:0[xX][\da-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|'(?:\\[\s\S]|[^'\\])*'?|[^\s{}\[\]:,"'/]+|[^ \t\r\n]`,
   'g',
 );
 const jsonValue = /^(?:"|-?\.?\d|(?:true|false|null)$|[{}[\]:,]$)/;
@@ -18,7 +18,6 @@ function firstFault(source: string): { offset: number; detail?: string } | undef
   let trailingComma: number | undefined;
   for (const match of source.matchAll(jsonTokens)) {
     const token = match[0];
-    if (token.startsWith('//') || token.startsWith('/*')) continue;
     const closes = token === '}' || token === ']';
     const misplaced =
       (previous === ':' && (closes || token === ',' || token === ':')) ||

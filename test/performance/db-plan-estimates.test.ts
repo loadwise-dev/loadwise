@@ -82,6 +82,22 @@ test('a filtered seq scan on a large table yields an equality-then-range candida
   assert.equal(totalCost(genericPlan('')), 48_210.5);
 });
 
+test('an unqualified scan cannot pick the index target when multiple schemas own the name', () => {
+  const model = tableModel();
+  const orders = model.get('public.orders');
+  assert.ok(orders);
+  model.set('tenant.orders', { ...orders, schema: 'tenant' });
+  const filter = '(customer_id = $1)';
+  assert.deepEqual(seqScanCandidates(genericPlan(filter), model), []);
+  for (const schema of ['public', 'tenant']) {
+    const candidates = seqScanCandidates(genericPlan(filter, { Schema: schema }), model);
+    assert.deepEqual(
+      candidates.map(({ table }) => table.schema),
+      [schema],
+    );
+  }
+});
+
 test('no candidate for small tables, unfiltered scans or columns that already lead an index', () => {
   assert.deepEqual(seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel({ rowEstimate: 9_999 })), []);
   assert.deepEqual(seqScanCandidates(genericPlan(undefined), tableModel()), []);

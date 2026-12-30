@@ -130,6 +130,7 @@ async function commandMain(command: string | undefined): Promise<CommandMain | u
 async function watchCheckCommand(args: string[]): Promise<number> {
   const { parseCheckArgs } = await import('./check-args.js');
   const options = parseCheckArgs(args);
+  if (options.values.tui) return (await import('./tui/check-tui.js')).runCheckTui(args, options);
   return (await import('./check-watch-command.js')).runWatchedCheck(args, options);
 }
 

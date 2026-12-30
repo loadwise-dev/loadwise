@@ -213,6 +213,13 @@ func rootNameOf(node *ast.Node) (string, bool) {
 	return "", false
 }
 
+// Moving a var into the mapper changes its scope. A using declaration would
+// release its resource before the job has been submitted.
+func canMoveDeclaration(list *ast.Node) bool {
+	scope := list.LoadFlags() & ast.NodeFlagsBlockScoped
+	return scope == ast.NodeFlagsConst || scope == ast.NodeFlagsLet
+}
+
 func escapesItem(node *ast.Node, locals map[string]bool) bool {
 	escapes := false
 	var visit func(*ast.Node)
@@ -220,7 +227,8 @@ func escapesItem(node *ast.Node, locals map[string]bool) bool {
 		if escapes || ast.IsFunctionLike(child) {
 			return
 		}
-		if ast.IsAwaitExpression(child) || ast.IsYieldExpression(child) ||
+		if ast.IsVariableDeclarationList(child) && !canMoveDeclaration(child) ||
+			ast.IsAwaitExpression(child) || ast.IsYieldExpression(child) ||
 			ast.IsReturnStatement(child) || ast.IsBreakStatement(child) || ast.IsContinueStatement(child) {
 			escapes = true
 			return
@@ -341,11 +349,11 @@ func queueLoopFix(call *ast.Node, input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	collectionKind := input.Finding.Str("collectionKind")
-	if collectionKind == "" {
+	if collectionKind == "" || collectionKind != "array" && fixkit.BindingConflict(loop, "Array", nil) {
 		return nil
 	}
 	init := loop.AsForInOrOfStatement().Initializer
-	if !ast.IsVariableDeclarationList(init) {
+	if !ast.IsVariableDeclarationList(init) || !canMoveDeclaration(init) {
 		return nil
 	}
 	decls := init.AsVariableDeclarationList().Declarations.Nodes
@@ -401,14 +409,20 @@ func queueMapFix(source *ast.SourceFile, call *ast.Node) *sitefix.Result {
 		return nil
 	}
 	mapCall := tsx.Parent(arrow)
-	if mapCall == nil || !ast.IsCallExpression(mapCall) || len(mapCall.Arguments()) != 1 || mapCall.Arguments()[0] != arrow {
+	if mapCall == nil || !ast.IsCallExpression(mapCall) || ast.IsOptionalChain(mapCall) ||
+		len(mapCall.Arguments()) != 1 || mapCall.Arguments()[0] != arrow {
 		return nil
 	}
 	if !ast.IsPropertyAccessExpression(mapCall.Expression()) || mapCall.Expression().Name().Text() != "map" {
 		return nil
 	}
 	all := tsx.Parent(mapCall)
-	if all == nil || !ast.IsCallExpression(all) || len(all.Arguments()) != 1 || fixkit.TextOf(source, all.Expression()) != "Promise.all" {
+	if all == nil || !ast.IsCallExpression(all) || ast.IsOptionalChain(all) ||
+		len(all.Arguments()) != 1 || fixkit.TextOf(source, all.Expression()) != "Promise.all" {
+		return nil
+	}
+	if fixkit.HasCommentBetween(source.Text(), fixkit.Start(source, all), all.End()) ||
+		fixkit.BindingConflict(all, "Promise", nil) {
 		return nil
 	}
 	receiver := call.Expression().Expression()
@@ -435,7 +449,7 @@ func queueAddFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	call := fixkit.CalleeCall(node)
-	if call == nil || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name() != node {
+	if call == nil || ast.IsOptionalChain(call) || !ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name() != node {
 		return nil
 	}
 	if res := queueLoopFix(call, input); res != nil {

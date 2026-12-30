@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -98,9 +99,10 @@ func isCacheWrapper(call *ast.Node) bool {
 	if ast.IsIdentifier(callee) {
 		return cacheWrapperName.Test(callee.Text())
 	}
-	return ast.IsPropertyAccessExpression(callee) && (cacheWrapperName.Test(callee.Name().Text()) ||
+	name, known := coresyntaxast.StaticMemberName(callee)
+	return known && (cacheWrapperName.Test(name) ||
 		// cache-manager style cache.wrap(key, load).
-		(callee.Name().Text() == "wrap" && cacheReceiverName.Test(receiverLabel(callee.Expression()))))
+		(name == "wrap" && cacheReceiverName.Test(receiverLabel(callee.Expression()))))
 }
 
 func transactionFamily(target *ast.Node) string {
@@ -613,7 +615,7 @@ type loopCall struct {
 
 func loopCallOf(node *ast.Node, typeChecker *checker.Checker) *loopCall {
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) && !ast.IsIdentifier(callee) {
+	if !isStaticLoopCallee(callee) {
 		return nil
 	}
 	owner := collections.FindRepeatOwner(node, typeChecker)
@@ -766,6 +768,8 @@ func ServiceLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 	}
 	if ast.IsPropertyAccessExpression(callee) {
 		callee = callee.Name()
+	} else if ast.IsElementAccessExpression(callee) {
+		callee = sharedmisc.UnwrapExpression(callee.AsElementAccessExpression().ArgumentExpression)
 	}
 	message := "`" + label + "()` can run " + kind + " while processing an item (" + describe(operations) + reachedVia + ")." + coverage + payloadAdvice + " " + cost + " Consider a batch variant (" + batchAdvice(operations) + ") and call it once outside the loop only if it preserves branch conditions, per-item validation, input order, failure handling and transaction scope. Batch only the ids that would take each operation's branch. Check whether later items must remain unattempted after a failure."
 	if transactionReason := perItemTransactionReason(node, call.owner, reached.primaryOperations, typeChecker); transactionReason != "" {

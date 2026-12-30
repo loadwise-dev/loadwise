@@ -5,9 +5,9 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -28,12 +28,8 @@ func init() {
 }
 
 func optionProperty(options *ast.Node, key string) *ast.Node {
-	for _, property := range options.Properties() {
-		if name, ok := astkit.PropertyKey(property); ok && name == key {
-			return property
-		}
-	}
-	return nil
+	property, _ := coresyntaxast.EffectiveProperty(options, key, nil, 0)
+	return property
 }
 
 func propertyValue(property *ast.Node) *ast.Node {
@@ -132,12 +128,40 @@ func countedRelations(countProperty *ast.Node) []string {
 	if selected == nil || !ast.IsObjectLiteralExpression(selected) {
 		return relations
 	}
-	for _, property := range selected.Properties() {
-		if name, ok := astkit.PropertyKey(property); ok && name != "" {
+	relations, _ = collectCountedRelations(selected, make(map[string]bool), relations)
+	slices.Reverse(relations)
+	return relations
+}
+
+// Walk right to left once, including literal spreads. An unknown key can replace
+// any earlier selection, even in the containing object.
+func collectCountedRelations(selected *ast.Node, seen map[string]bool, relations []string) ([]string, bool) {
+	for _, property := range slices.Backward(selected.Properties()) {
+		if ast.IsSpreadAssignment(property) {
+			spread := ast.SkipOuterExpressions(tsx.Unreparse(property.Expression()), ast.OEKAll)
+			if !ast.IsObjectLiteralExpression(spread) {
+				return relations, false
+			}
+			var complete bool
+			relations, complete = collectCountedRelations(spread, seen, relations)
+			if !complete {
+				return relations, false
+			}
+			continue
+		}
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		if !known {
+			return relations, false
+		}
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if enabled := propertyValue(property); enabled != nil && (enabled.Kind == ast.KindTrueKeyword || ast.IsObjectLiteralExpression(enabled)) {
 			relations = append(relations, name)
 		}
 	}
-	return relations
+	return relations, true
 }
 
 func relationCountProperty(options *ast.Node) *ast.Node {
@@ -153,9 +177,6 @@ func relationCountProperty(options *ast.Node) *ast.Node {
 }
 
 func checkRelationCount(access, options *ast.Node, context *rule.Context) {
-	if optionProperty(options, "take") == nil {
-		return
-	}
 	countProperty := relationCountProperty(options)
 	if countProperty == nil {
 		return
@@ -194,6 +215,16 @@ func PrismaAggregatesCheck(context *rule.Context, node *ast.Node) {
 	if !ast.IsObjectLiteralExpression(options) {
 		return
 	}
+	take := optionProperty(options, "take")
+	if value := propertyValue(take); value != nil && coresyntaxast.StaticFalsy(value, context.Checker) {
+		// An omitted limit leaves distinct unbounded. A zero limit returns no rows.
+		if !coresyntaxast.StaticNullish(value, context.Checker) {
+			return
+		}
+		take = nil
+	}
 	checkDistinct(node, access, options, context)
-	checkRelationCount(access, options, context)
+	if take != nil {
+		checkRelationCount(access, options, context)
+	}
 }

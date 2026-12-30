@@ -118,8 +118,7 @@ func isUnreachableListener(call *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	// Other options can release the listener, for example through `once` or an abort signal.
 	options := frontendlifecycle.ListenerOptions(arguments[2], typeChecker)
-	return options.Kind == ast.KindTrueKeyword || options.Kind == ast.KindFalseKeyword ||
-		ast.IsObjectLiteralExpression(options) && !releasesItself(options)
+	return !frontendlifecycle.ListenerMayRelease(options, typeChecker)
 }
 
 // isPageTarget: `window` and `document` outlive every component. LeakOfNode has already proven that they are the globals.

@@ -236,7 +236,7 @@ func repeatsKeyedChild(element *template.MarkupElement, context *RuleContext) bo
 		return false
 	}
 	return rendersInside(element, context.Ancestors, document, func(part *template.MarkupElement, path []*template.MarkupElement) bool {
-		if !template.IsStaticValue(part, "role", "button") || !template.IsStaticValue(part, "tabindex", "0") || !canDelegateActivation(part, path) {
+		if template.ExplicitRole(part) != "button" || !template.IsStaticValue(part, "tabindex", "0") || !canDelegateActivation(part, path) {
 			return false
 		}
 		key := keyedCall.FindStringSubmatch(onOneLine(handlerSource(document, template.AttributeNamed(part, "onkeydown"))))

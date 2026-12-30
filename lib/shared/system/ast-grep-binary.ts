@@ -27,14 +27,13 @@ function findAstGrepBinary(packageRoot: string): string | undefined {
   const load = createRequire(path.join(packageRoot, 'package.json'));
   const binaryName = process.platform === 'win32' ? 'ast-grep.exe' : 'ast-grep';
   for (const name of platformPackages(process.platform, process.arch)) {
-    let manifest: string;
     try {
-      manifest = load.resolve(`${name}/package.json`);
+      const manifest = load.resolve(`${name}/package.json`);
+      const binary = path.join(path.dirname(manifest), binaryName);
+      if (fs.statSync(binary, { throwIfNoEntry: false })?.isFile()) return binary;
     } catch {
       continue;
     }
-    const binary = path.join(path.dirname(manifest), binaryName);
-    if (fs.existsSync(binary)) return binary;
   }
   return undefined;
 }

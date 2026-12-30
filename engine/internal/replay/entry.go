@@ -15,6 +15,7 @@ import (
 const entryMagic = "LWREPLAY2\n"
 
 const digestSize = sha256.Size
+const entryHeaderSize = len(entryMagic) + digestSize
 
 // momentSize is the width of a stored time: nanoseconds since 1970.
 const momentSize = 8
@@ -39,17 +40,32 @@ type entry struct {
 }
 
 type encoder struct {
-	bytes.Buffer
+	file []byte
+	size int64
+}
+
+// During the sizing pass, space counts the bytes without retaining them.
+func (out *encoder) space(length int) []byte {
+	start := out.size
+	out.size += int64(length)
+	if out.file == nil {
+		return nil
+	}
+	return out.file[start:out.size]
+}
+
+func (out *encoder) write(value []byte) {
+	copy(out.space(len(value)), value)
 }
 
 func (out *encoder) number(value int) {
 	var encoded [binary.MaxVarintLen64]byte
-	out.Write(encoded[:binary.PutUvarint(encoded[:], uint64(value))])
+	out.write(encoded[:binary.PutUvarint(encoded[:], uint64(value))])
 }
 
 func (out *encoder) text(value string) {
 	out.number(len(value))
-	out.WriteString(value)
+	copy(out.space(len(value)), value)
 }
 
 func (out *encoder) texts(values []string) {
@@ -60,11 +76,27 @@ func (out *encoder) texts(values []string) {
 }
 
 // encode is the entry file: the magic, the checksum of everything after it, then the key, the time of the check,
-// the outcome and the manifest. The checksum catches a truncated or damaged file.
+// the outcome and the manifest. Size the entry first so an oversized manifest returns nil before allocating
+// the file and a large result needs only one buffer.
 func (stored *entry) encode() []byte {
-	body := &encoder{}
-	body.Write(stored.key[:])
-	body.Write(binary.BigEndian.AppendUint64(nil, uint64(stored.created.UnixNano())))
+	sizing := encoder{size: int64(entryHeaderSize)}
+	stored.encodeBody(&sizing)
+	if sizing.size > maxEntryBytes {
+		return nil
+	}
+	file := make([]byte, sizing.size)
+	copy(file, entryMagic)
+	stored.encodeBody(&encoder{file: file, size: int64(entryHeaderSize)})
+	sum := sha256.Sum256(file[entryHeaderSize:])
+	copy(file[len(entryMagic):], sum[:])
+	return file
+}
+
+func (stored *entry) encodeBody(body *encoder) {
+	body.write(stored.key[:])
+	var moment [momentSize]byte
+	binary.BigEndian.PutUint64(moment[:], uint64(stored.created.UnixNano()))
+	body.write(moment[:])
 	body.number(stored.outcome.Code)
 	body.text(stored.outcome.Stdout)
 	body.text(stored.outcome.Stderr)
@@ -79,7 +111,7 @@ func (stored *entry) encode() []byte {
 		body.text(query.Directory)
 		body.texts(query.Args)
 		body.text(query.Options)
-		body.Write(query.Answer[:])
+		body.write(query.Answer[:])
 	}
 	body.number(len(stored.manifest.parsed))
 	for _, file := range stored.manifest.parsed {
@@ -87,8 +119,8 @@ func (stored *entry) encode() []byte {
 		body.text(file.name)
 		body.text(file.digester)
 		body.text(file.option)
-		body.Write(file.stamp[:])
-		body.Write(file.content[:])
+		body.write(file.stamp[:])
+		body.write(file.content[:])
 	}
 	body.number(len(stored.manifest.directories))
 	for _, record := range stored.manifest.directories {
@@ -96,13 +128,8 @@ func (stored *entry) encode() []byte {
 		body.number(int(record.depth))
 		body.texts(record.names)
 		body.texts(record.absent)
-		body.Write(record.digest[:])
+		body.write(record.digest[:])
 	}
-	sum := sha256.Sum256(body.Bytes())
-	file := make([]byte, 0, len(entryMagic)+len(sum)+body.Len())
-	file = append(file, entryMagic...)
-	file = append(file, sum[:]...)
-	return append(file, body.Bytes()...)
 }
 
 // decoder reads an entry's body. Every length is checked against the bytes that remain, so a damaged or hostile
@@ -159,14 +186,13 @@ func (in *decoder) moment() time.Time {
 
 // decodeEntry reads an entry file. Every count is at most the bytes that remain, as each item takes at least one.
 func decodeEntry(file []byte) (*entry, error) {
-	header := len(entryMagic) + digestSize
-	if len(file) < header || string(file[:len(entryMagic)]) != entryMagic {
+	if len(file) < entryHeaderSize || string(file[:len(entryMagic)]) != entryMagic {
 		return nil, errCorrupt
 	}
-	if sum := sha256.Sum256(file[header:]); !bytes.Equal(sum[:], file[len(entryMagic):header]) {
+	if sum := sha256.Sum256(file[entryHeaderSize:]); !bytes.Equal(sum[:], file[len(entryMagic):entryHeaderSize]) {
 		return nil, errCorrupt
 	}
-	in := &decoder{rest: file[header:]}
+	in := &decoder{rest: file[entryHeaderSize:]}
 	stored := &entry{key: in.digest(), created: in.moment()}
 	stored.outcome.Code = in.number()
 	stored.outcome.Stdout = in.text()

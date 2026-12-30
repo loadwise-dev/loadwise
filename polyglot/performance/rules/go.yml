@@ -1,6 +1,16 @@
 id: go-fixed-regexp-in-loop
 language: Go
 severity: warning
+utils:
+  shadows-regexp:
+    any:
+      - kind: short_var_declaration
+        has: { field: left, has: { kind: identifier, regex: '^regexp$' } }
+      - kind: var_declaration
+        has:
+          kind: var_spec
+          stopBy: { kind: func_literal }
+          has: { field: name, regex: '^regexp$' }
 labels:
   PAT:
     style: primary
@@ -24,22 +34,28 @@ rule:
         stopBy: end
         has:
           kind: import_spec
-          regex: '^"regexp"$'
+          regex: '^("regexp"|`regexp`)$'
           stopBy: end
     - not:
         inside:
-          any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
           stopBy: end
-          has:
-            stopBy: end
-            any:
-              - any: [{ kind: parameter_declaration }, { kind: var_spec }]
-                has: { field: name, regex: '^regexp$' }
-              - any: [{ kind: short_var_declaration }, { kind: range_clause }]
+          any:
+            - follows: { stopBy: end, matches: shadows-regexp }
+            - any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+              has:
+                kind: parameter_list
                 has:
-                  field: left
-                  kind: expression_list
-                  has: { kind: identifier, regex: '^regexp$' }
+                  kind: parameter_declaration
+                  has: { field: name, regex: '^regexp$' }
+            - kind: for_statement
+              has:
+                any:
+                  - kind: range_clause
+                    has: { field: left, has: { kind: identifier, regex: '^regexp$' } }
+                  - kind: for_clause
+                    has: { field: initializer, matches: shadows-regexp }
+            - any: [{ kind: if_statement }, { kind: expression_switch_statement }, { kind: type_switch_statement }]
+              has: { field: initializer, matches: shadows-regexp }
 constraints:
   PAT:
     any:
@@ -51,6 +67,11 @@ id: go-sql-query-in-loop
 language: Go
 severity: warning
 message: SQL query or statement executed inside a loop can cause N+1 database round-trips. Batch the query outside the loop.
+utils:
+  context-binding:
+    any:
+      - pattern: $ONLY := context.Background()
+      - pattern: $ONLY := context.TODO()
 rule:
   all:
     - any:
@@ -81,6 +102,44 @@ rule:
         field: body
         stopBy:
           kind: func_literal
+    # A pipeline Exec(ctx) has no statement. Require evidence that ctx is a context.
+    - not:
+        all:
+          - any:
+              - pattern:
+                  context: 'func check() { _ = $DB.Exec($ONLY) }'
+                  selector: call_expression
+              - pattern:
+                  context: 'func check() { _ = $DB.Query($ONLY) }'
+                  selector: call_expression
+          - any:
+              - has:
+                  field: arguments
+                  has: { regex: '^context\.(Background|TODO)\(\)$' }
+              - all:
+                  - has: { field: arguments, has: { kind: identifier } }
+                  - any:
+                      - inside:
+                          any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
+                          stopBy: { kind: func_literal }
+                          has:
+                            field: parameters
+                            has:
+                              kind: parameter_declaration
+                              all:
+                                - has: { field: name, pattern: $ONLY }
+                                - has: { field: type, regex: '^context\.Context$' }
+                      - inside:
+                          stopBy: { kind: func_literal }
+                          follows: { stopBy: end, matches: context-binding }
+                  - not:
+                      inside:
+                        stopBy: { kind: func_literal }
+                        follows:
+                          stopBy: end
+                          kind: short_var_declaration
+                          has: { field: left, has: { kind: identifier, pattern: $ONLY } }
+                          not: { matches: context-binding }
 
 ---
 id: go-string-concat-in-loop

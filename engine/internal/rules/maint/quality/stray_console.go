@@ -248,18 +248,18 @@ func hasLocalBinding(hoisted hoistedBindingCache, node *ast.Node, target string,
 
 // consoleMethodOf returns the console method a call invokes; ok is false (undefined in TypeScript) otherwise.
 func consoleMethodOf(hoisted hoistedBindingCache, node *ast.Node) (method string, ok bool) {
-	if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
+	if !ast.IsCallExpression(node) {
 		return "", false
 	}
-	access := tsx.Unreparse(node.Expression())
-	expression, name := tsx.Unreparse(access.Expression()), access.Name()
-	if !ast.IsIdentifier(expression) || expression.Text() != "console" {
+	access, known := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(node.Expression()))
+	if !known || !consoleMethods[access.Name] {
 		return "", false
 	}
-	if !consoleMethods[name.Text()] || hasLocalBinding(hoisted, node, "console", nil) {
+	receiver := sharedmisc.UnwrapExpression(access.Receiver)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "console" || hasLocalBinding(hoisted, node, "console", nil) {
 		return "", false
 	}
-	return name.Text(), true
+	return access.Name, true
 }
 
 // loggerCandidateName is "" where the TS returns undefined (an identifier name is never empty).
@@ -771,6 +771,44 @@ func nextConsoleStatement(node *ast.Node) *ast.Node {
 		return nil
 	}
 	return siblings[next]
+}
+
+// A repeated poll announces a transition only after checking and updating its previous state.
+func announcesStateChange(node *ast.Node) bool {
+	args := tsx.Arguments(node)
+	if len(args) != 1 || !ast.IsConditionalExpression(args[0]) || !ast.IsExpressionStatement(node.Parent) || !ast.IsBlock(node.Parent.Parent) {
+		return false
+	}
+	message := args[0].AsConditionalExpression()
+	if !ast.IsIdentifier(message.Condition) || !ast.IsStringLiteralLike(message.WhenTrue) || !ast.IsStringLiteralLike(message.WhenFalse) {
+		return false
+	}
+	first, second := message.WhenTrue.Text(), message.WhenFalse.Text()
+	tag, _, tagged := strings.Cut(first, "] ")
+	if !tagged || len(tag) < 2 || tag[0] != '[' || first == second || !strings.HasPrefix(second, tag+"] ") ||
+		!addsWords(message.WhenTrue) || !addsWords(message.WhenFalse) {
+		return false
+	}
+	statements := tsx.Statements(node.Parent.Parent)
+	index := slices.Index(statements, node.Parent)
+	if index < 2 || !ast.IsIfStatement(statements[index-2]) || !ast.IsExpressionStatement(statements[index-1]) {
+		return false
+	}
+	guard := statements[index-2].AsIfStatement()
+	update := statements[index-1].Expression()
+	if guard.ElseStatement != nil || !ast.IsReturnStatement(guard.ThenStatement) || guard.ThenStatement.Expression() != nil ||
+		!ast.IsBinaryExpression(guard.Expression) || !ast.IsBinaryExpression(update) {
+		return false
+	}
+	compare, assign := guard.Expression.AsBinaryExpression(), update.AsBinaryExpression()
+	if compare.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || assign.OperatorToken.Kind != ast.KindEqualsToken ||
+		!ast.IsIdentifier(compare.Left) || !ast.IsIdentifier(compare.Right) || !ast.IsIdentifier(assign.Left) || !ast.IsIdentifier(assign.Right) {
+		return false
+	}
+	previous, current := assign.Left.Text(), assign.Right.Text()
+	return previous != current && current == message.Condition.Text() &&
+		((compare.Left.Text() == previous && compare.Right.Text() == current) ||
+			(compare.Left.Text() == current && compare.Right.Text() == previous))
 }
 
 func isMigrationProgress(node, next *ast.Node) bool {
@@ -1331,7 +1369,7 @@ type ConsolePolicy struct {
 // CheckStrayConsole reports console calls in production code. It reads the file system (test-path probes, package files), so it takes the
 // leading fileSystem parameter.
 func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, policy ConsolePolicy) []*rule.Finding {
-	if !strings.Contains(sourceFile.Text(), "console.") {
+	if !strings.Contains(sourceFile.Text(), "console") {
 		return []*rule.Finding{}
 	}
 	normalized := system.NormalizeSlashes(file)
@@ -1416,6 +1454,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", "This table formatter prints a separator aligned to the column widths.")
 		} else if method == "log" && electronSwitchLog(hoisted, sourceFile, node, next) {
 			finding.Set("contextualReason", "This startup message reports a command-line switch value immediately before Electron applies it.")
+		} else if (method == "log" || method == "info") && announcesStateChange(node) {
+			finding.Set("contextualReason", "This tagged status message reports a state change only when the value changes.")
 		} else if (method == "log" || method == "info") && isMigrationProgress(node, next) {
 			finding.Set("contextualReason", "This static message announces a database migration immediately before the awaited migration call.")
 		} else if utilityReason != "" && (method == "log" || method == "info") {

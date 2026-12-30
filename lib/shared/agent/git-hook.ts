@@ -45,7 +45,8 @@ function shellDoubleQuote(text: string) {
 }
 
 function shellDirectoryTarget(projectPath: string): string {
-  return projectPath.startsWith('-') ? './' + projectPath : projectPath;
+  // Keep cd inside this checkout even when CDPATH includes other worktrees.
+  return projectPath === '.' ? projectPath : './' + projectPath;
 }
 
 // The hook runs under sh, which needs forward slashes even on Windows.
@@ -68,7 +69,7 @@ function hookBlock(mode: HookMode, projectPath: string): string {
     `( cd ${shellDoubleQuote(shellDirectoryTarget(projectPath))} && if [ -x ${binary} ]; then`,
     `    ${checkCommand} ${onFindings}`,
     ...(rootBinary ? [`  elif [ -x ${rootBinary} ]; then`, `    ${rootBinary} check --staged ${onFindings}`] : []),
-    `  else echo "${toolName}: not installed here, skipped"; fi )` + (mode === 'block' ? ' || exit 1' : ''),
+    `  else echo "${toolName}: not installed here, skipped"; fi ) ${onFindings}`,
     blockEnd,
   ].join('\n');
 }

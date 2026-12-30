@@ -295,20 +295,21 @@ func isUnwarnedResult(valueType *checker.Type) bool {
 }
 
 // DOM lookups are left out: a missing element is a page-structure matter, not outside input.
-func nullableLookupMethod(name string) bool {
-	return name == "find" || name == "findLast" || name == "get"
+func lookupMember(call *ast.Node) (coresyntaxast.MemberAccessResult, bool) {
+	member, known := coresyntaxast.MemberAccess(coresyntaxast.WithoutParentheses(tsx.Unreparse(call.Expression())))
+	return member, known && (member.Name == "find" || member.Name == "findLast" || member.Name == "get")
 }
 
 func isNullableLookup(call *ast.Node, typeChecker *checker.Checker) bool {
-	callee := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || !nullableLookupMethod(callee.Name().Text()) {
+	member, lookup := lookupMember(call)
+	if !lookup {
 		return false
 	}
 	if !isUnwarnedResult(typeChecker.GetTypeAtLocation(call)) {
 		return false
 	}
-	receiverType := typeChecker.GetTypeAtLocation(tsx.Unreparse(callee.Expression()))
-	if callee.Name().Text() == "get" {
+	receiverType := typeChecker.GetTypeAtLocation(member.Receiver)
+	if member.Name == "get" {
 		symbol := receiverType.Symbol()
 		return symbol != nil && (symbol.Name == "Map" || symbol.Name == "ReadonlyMap" || symbol.Name == "WeakMap") &&
 			len(tsx.Arguments(call)) == 1
@@ -397,8 +398,8 @@ func isLookupCallSyntax(expression *ast.Node) bool {
 	if !ast.IsCallExpression(call) {
 		return false
 	}
-	callee := tsx.Unreparse(call.Expression())
-	return ast.IsPropertyAccessExpression(callee) && nullableLookupMethod(callee.Name().Text())
+	_, lookup := lookupMember(call)
+	return lookup
 }
 
 var aliasNamesByFile = rule.NewKey[map[string]bool]("R-rel-core-boundary.aliasNamesByFile")
@@ -584,6 +585,12 @@ func CheckBoundaryAccess(context *rule.Context, file string) []*rule.Finding {
 		}
 		if risky.root != nil && validation.IsValidatedInScope(risky.root, node, scope) {
 			return false
+		}
+		if risky.root != nil && ast.IsFunctionLike(scope) && requiredRouteArray(scope, risky.subject, context.Checker) {
+			parameters := tsx.Parameters(scope)
+			if len(parameters) > 0 && validation.UnchangedSince(parameters[0].Name(), node, scope) {
+				return false
+			}
 		}
 		reported[key] = true
 		line, character := tsx.ECMALineAndCharacter(context.File, reportPosition(node))

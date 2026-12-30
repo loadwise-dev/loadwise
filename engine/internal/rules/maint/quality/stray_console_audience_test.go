@@ -11,6 +11,8 @@ import (
 func TestStrayConsoleForAParticularReader(t *testing.T) {
 	const service = `{"dependencies":{"express":"4","pino":"9"}}`
 	const serve = "import 'node:http'; "
+	const transition = serve + "let paused = false; export function update(next: boolean) { if (paused === next) return; paused = next; "
+	const progress = "console.log(next ? '[jobs] Pausing workers' : '[jobs] Resuming workers'); }"
 	noLogger := map[string]string{"/repo/package.json": `{"dependencies":{"express":"4","chalk":"4"}}`}
 	named := func(folder, name string) map[string]string {
 		return map[string]string{"/repo/" + folder + "/package.json": `{"name":"` + name + `","dependencies":{"express":"4","pino":"9"}}`}
@@ -19,6 +21,10 @@ func TestStrayConsoleForAParticularReader(t *testing.T) {
 		name, file, code, reason string
 		extra                    map[string]string
 	}{
+		{"status transition", "src/jobs.ts", transition + progress, "This tagged status message reports a state change only when the value changes.", nil},
+		{"no change guard", "src/jobs.ts", serve + "export function update(next: boolean) { " + progress, "", nil},
+		{"other condition", "src/jobs.ts", transition + "console.log(debug ? '[jobs] On' : '[jobs] Off'); }", "", nil},
+		{"dynamic payload", "src/jobs.ts", transition + "console.log(next ? '[jobs] On' : payload); }", "", nil},
 		{"coloured", "src/proxy.ts", serve + "import chalk from 'chalk'; export function go(url) { console.log(chalk.yellow(url)); }", colouredOutputReason, noLogger},
 		{"coloured chain", "src/proxy.ts", serve + "const pc = require('picocolors'); export function go(url) { console.log(pc.bold.green(url)); }", colouredOutputReason, noLogger},
 		{"coloured beside a logger", "src/proxy.ts", serve + "import chalk from 'chalk'; export function go(url) { console.log(chalk.yellow(url)); }", "", nil},

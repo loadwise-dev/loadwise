@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -30,7 +31,7 @@ var (
 	metadataAPI = jsre.MustCompile(`\bReflect\.(?:get|getOwn|define|has)Metadata\b|\bSetMetadata\b`, "")
 	// `target: Function`, `entityClass: Function` and `type EntityClassOrSchema = Function | ...` hold class constructors.
 	classHolderName = jsre.MustCompile(`^target$|class|constructor|ctor`, "i")
-	escapeHint      = jsre.MustCompile(`\bany\b|\bFunction\b|\bObject\b|\{\s*\}`, "")
+	escapeHint      = jsre.MustCompile(`\bany\b|\bFunction\b|\bObject\b|\{\s*(?:\}|/[/*])`, "")
 )
 
 // `any` as a type argument of these containers widens the values the code reads; for other generics it usually
@@ -639,10 +640,18 @@ func hasEscapeHint(text string) bool {
 	if hasWordHint(text, escapeHint, "any", "Function", "Object") {
 		return true
 	}
-	// The only other possibility is an empty pair of braces. JavaScript
-	// whitespace includes line separators and the byte order mark.
+	// Comment-only type literals are still empty. A brace inside apparent
+	// trivia could be real syntax after a string, so leave it to the AST.
 	for _, rest, found := strings.Cut(text, "{"); found; _, rest, found = strings.Cut(rest, "{") {
-		if strings.HasPrefix(jskit.TrimStart(rest), "}") {
+		rest = jskit.TrimStart(rest)
+		if strings.HasPrefix(rest, "/") {
+			end := scanner.SkipTrivia(rest, 0)
+			if strings.Contains(rest[:end], "{") {
+				return true
+			}
+			rest = rest[end:]
+		}
+		if strings.HasPrefix(rest, "}") {
 			return true
 		}
 	}

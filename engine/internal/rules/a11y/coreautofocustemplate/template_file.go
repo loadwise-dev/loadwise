@@ -133,14 +133,13 @@ func readSiblingTemplates(fileSystem vfs.FS, directory string) siblingTemplates 
 		return siblingTemplates{stylesByTemplate: stylesByTemplate, incomplete: true}
 	}
 	entries := fileSystem.GetAccessibleEntries(directory)
-	names := append(append([]string{}, entries.Files...), entries.Directories...)
-	jskit.SortStrings(names)
 	var scripts []string
-	for _, name := range names {
+	for _, name := range entries.Files {
 		if strings.HasSuffix(name, ".ts") && !strings.HasSuffix(name, ".d.ts") {
 			scripts = append(scripts, name)
 		}
 	}
+	jskit.SortStrings(scripts)
 	incomplete := len(scripts) > maxSiblingScriptCount
 	for index, name := range scripts {
 		if index >= maxSiblingScriptCount {

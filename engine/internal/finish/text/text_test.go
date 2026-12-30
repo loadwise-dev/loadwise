@@ -25,6 +25,33 @@ func loadReference(t *testing.T) *jsv.Object {
 	return objectOf(value)
 }
 
+func TestFindingsPrintOnlyAvailablePositionsAndActions(t *testing.T) {
+	report, err := jsv.Parse(`{"findings":[
+		{"ruleId":"other","message":"Review."},
+		{"ruleId":"example","message":"Review.","file":"one.ts","column":2,"fix":{"changes":[],"requiresReview":true}},
+		{"ruleId":"example","message":"Review.","file":"two.ts","line":5,"id":"abc","fix":{"changes":[],"requiresReview":true}},
+		{"ruleId":"example","message":"Review.","file":"three.ts","line":8,"column":4},
+		{"ruleId":"example","message":"Review.","id":"def"}
+	]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	printFindings(findingsOf(objectOf(report)), "npx loadwise perf", func(line string) { lines = append(lines, line) })
+	want := []string{
+		"Project [other]: Review.",
+		"[example]: Review. (4 findings)",
+		"  one.ts",
+		"  two.ts:5 #abc",
+		"    After individual review: npx loadwise perf --fix --only abc",
+		"  three.ts:8:4",
+		"  Project #def",
+	}
+	if !reflect.DeepEqual(lines, want) {
+		t.Errorf("printed %q, want %q", lines, want)
+	}
+}
+
 func TestReferenceSourceReports(t *testing.T) {
 	reference := loadReference(t)
 	for _, name := range []string{"packages-contextual-baseline", "plain-notes", "empty-packages"} {

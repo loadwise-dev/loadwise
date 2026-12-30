@@ -341,7 +341,21 @@
     },
     "id": "18795af90d26",
     "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
-    "impactLevel": "medium"
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/effect.tsx",
+       "line": 22,
+       "before": "  }, []);",
+       "after": "    return () => window.removeEventListener('resize', onResize);\n  }, []);"
+      }
+     ],
+     "note": "Adds a cleanup function that calls `removeEventListener` on unmount.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Removing a listener when an effect is replaced or unmounted changes its lifetime. Confirm that the effect owns it."
+    }
    },
    {
     "file": "src/effect.tsx",
@@ -355,7 +369,21 @@
     },
     "id": "8fe84a8de2b1",
     "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
-    "impactLevel": "medium"
+    "impactLevel": "medium",
+    "fix": {
+     "changes": [
+      {
+       "file": "src/effect.tsx",
+       "line": 27,
+       "before": "  }, []);",
+       "after": "    return () => document.removeEventListener('scroll', onScroll, true);\n  }, []);"
+      }
+     ],
+     "note": "Adds a cleanup function that calls `removeEventListener` on unmount.",
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Removing a listener when an effect is replaced or unmounted changes its lifetime. Confirm that the effect owns it."
+    }
    },
    {
     "file": "src/effect.tsx",

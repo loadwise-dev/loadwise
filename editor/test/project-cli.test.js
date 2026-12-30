@@ -7,7 +7,10 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { projectCli, readVersion } from '../project-cli.js';
 
-const { version: releaseVersion } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+const { version: releaseVersion, scripts } = JSON.parse(
+  await readFile(new URL('../../package.json', import.meta.url), 'utf8'),
+);
+const engineExecutable = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
 
 test('the CLI override is a machine setting', async () => {
   const extension = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -31,14 +34,36 @@ async function installFixture(root, overrides = {}) {
   return realpath(checker);
 }
 
-test('an install with engine pins needs its platform binary before it replaces the bundled checkers', async (context) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'loadwise-project-'));
+async function engineFixture(context) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'loadwise-checkout-'));
   context.after(() => rm(root, { recursive: true, force: true }));
-  const environment = process.env;
-  process.env = {};
+  const override = process.env.LOADWISE_ENGINE_BINARY;
+  delete process.env.LOADWISE_ENGINE_BINARY;
   context.after(() => {
-    process.env = environment;
+    if (override === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = override;
   });
+  return root;
+}
+
+test('an unpinned checkout requires a built engine or an explicit override', async (context) => {
+  const root = await engineFixture(context);
+  const checker = await installFixture(root, { version: releaseVersion, scripts });
+  assert.equal(await projectCli(root), undefined);
+
+  const engineDirectory = path.join(path.dirname(checker), 'engine', 'bin');
+  await mkdir(engineDirectory, { recursive: true });
+  const override = path.join(root, engineExecutable);
+  await writeFile(override, '', { mode: 0o755 });
+  process.env.LOADWISE_ENGINE_BINARY = override;
+  assert.equal(await projectCli(root), checker);
+  delete process.env.LOADWISE_ENGINE_BINARY;
+  await writeFile(path.join(engineDirectory, engineExecutable), '', { mode: 0o755 });
+  assert.equal(await projectCli(root), checker);
+});
+
+test('an install with engine pins needs its platform binary before it replaces the bundled checkers', async (context) => {
+  const root = await engineFixture(context);
   const target = `${process.platform}-${process.arch}`;
   const checker = await installFixture(root, {
     version: releaseVersion,
@@ -50,11 +75,17 @@ test('an install with engine pins needs its platform binary before it replaces t
   assert.match(messages.pop(), /platform engine/);
   const engine = path.join(root, 'node_modules', '@loadwise', 'engine-' + target);
   await mkdir(path.join(engine, 'bin'), { recursive: true });
-  await writeFile(path.join(engine, 'package.json'), '{}');
+  const name = '@loadwise/engine-' + target;
+  const packageFile = path.join(engine, 'package.json');
+  await writeFile(packageFile, JSON.stringify({ name, version: releaseVersion }));
   assert.equal(await select(), undefined);
-  const executable = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
-  await writeFile(path.join(engine, 'bin', executable), '', { mode: 0o755 });
+  await writeFile(path.join(engine, 'bin', engineExecutable), '', { mode: 0o755 });
+  await writeFile(packageFile, JSON.stringify({ name, version: '0.6.1' }));
+  assert.equal(await select(), undefined);
+  await writeFile(packageFile, JSON.stringify({ name, version: releaseVersion }));
   assert.equal(await select(), checker);
+  await installFixture(root, { version: releaseVersion, scripts });
+  assert.equal(await select(), undefined, 'a local checkout cannot use an unpinned platform package');
 });
 
 test('selects the nearest compatible project installation, including hoisted dependencies', async (context) => {

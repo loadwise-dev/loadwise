@@ -5,6 +5,12 @@ severity: warning
 message: This assignment drops the error result with _, so a failure goes unnoticed. Check the error and return or log it.
 ignores: ['**/*_test.go']
 utils:
+  discards-last-result:
+    any: [{ kind: short_var_declaration }, { kind: assignment_statement }]
+    has:
+      field: left
+      kind: expression_list
+      has: { nthChild: { position: 1, reverse: true }, kind: identifier, regex: '^_$' }
   singleflight-import:
     any:
       - all:
@@ -116,21 +122,17 @@ rule:
   any:
     # value, _ := call(...): reported only for an allow-list of calls known to return (T, error): selected stdlib packages,
     # specific http/filepath/url/time/template functions, and commonly (T, error) method names. Comma-ok style calls such as
-    # cache.Get, q.Pop, Load or Lookup* are never in the list, so a bool second result is not reported. The exclusion below
-    # still removes bool-returning functions from the package-wide matches (os.LookupEnv, net.LookupAddr, ...), and
-    # pem.Decode, whose second result is the unparsed rest. Only a known singleflight.Group.Do has a shared flag
+    # cache.Get and q.Pop stay outside the list. Exclude non-error results such as os.LookupEnv's bool, the second
+    # handles from net.Pipe and io.Pipe, and pem.Decode's unparsed rest. Only a known singleflight.Group.Do has a shared flag
     # as its third result. An earlier variable named err does not establish the return type of a custom call.
     - all:
-        - any: [{ kind: short_var_declaration }, { kind: assignment_statement }]
-        - has:
-            field: left
-            kind: expression_list
-            all:
-              - has: { nthChild: { position: 1, reverse: true }, kind: identifier, regex: '^_$' }
-              - has: { nthChild: 2 }
+        - matches: discards-last-result
+        - has: { field: left, has: { nthChild: 2 } }
         - has:
             field: right
             kind: expression_list
+            # With several expressions the blank identifier receives a separate single result.
+            not: { has: { nthChild: 2 } }
             has:
               kind: call_expression
               has:
@@ -143,7 +145,7 @@ rule:
                 kind: call_expression
                 has:
                   field: function
-                  regex: '(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|LookupPort|LookupAddr|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$'
+                  regex: '^(io|net)\.Pipe$|(^|\.)(LookupEnv|Load|LoadAndDelete|Cut|CutPrefix|CutSuffix|Split|DecodeRune|DecodeRuneInString|DecodeLastRune|DecodeLastRuneInString|SetString|Caller|BinarySearch|BinarySearchFunc|Find|Password|BasicAuth|Modf|Frexp|Deadline|ReadLine)$'
         - not:
             all:
               - has:
@@ -237,22 +239,27 @@ rule:
                       all:
                         - has: { kind: identifier, pattern: $OWNER }
                         - matches: zap-type
-    # A single discarded result from these standard APIs is an error. Require the matching
-    # import and, for Scan, a visible database/sql receiver type.
+    # A single-result call can also be the last of several independent expressions.
+    # Require the matching import and, for Scan, a visible database/sql receiver type.
     - all:
-        - pattern: _ = $OWNER.$METHOD($$$ARGS)
-        - any:
-            - all:
-                - pattern: _ = json.Unmarshal($$$ARGS)
-                - inside:
-                    {
-                      kind: source_file,
-                      stopBy: end,
-                      has: { kind: import_spec, regex: '^"encoding/json"$', stopBy: end },
-                    }
-            - all:
-                - pattern: _ = os.WriteFile($$$ARGS)
-                - inside: { kind: source_file, stopBy: end, has: { kind: import_spec, regex: '^"os"$', stopBy: end } }
+        - matches: discards-last-result
+        - has:
+            field: right
+            has:
+              nthChild: { position: 1, reverse: true }
+              # A standalone Go call pattern parses as an expression_statement.
+              pattern: { context: '_ = $OWNER.$METHOD($$$ARGS)', selector: call_expression }
+              any:
+                - pattern: { context: '_ = json.Unmarshal($$$ARGS)', selector: call_expression }
+                  inside:
+                    kind: source_file
+                    stopBy: end
+                    has: { kind: import_spec, regex: '^["`]encoding/json["`]$', stopBy: end }
+                - pattern: { context: '_ = os.WriteFile($$$ARGS)', selector: call_expression }
+                  inside:
+                    kind: source_file
+                    stopBy: end
+                    has: { kind: import_spec, regex: '^["`]os["`]$', stopBy: end }
         - not:
             inside:
               any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
@@ -263,10 +270,16 @@ rule:
         - not: { matches: selector-local-shadow }
         - not: { matches: selector-extra-signature-shadow }
     - all:
-        - pattern: _ = $OWNER.Scan($$$ARGS)
+        - matches: discards-last-result
+        - has:
+            field: right
+            has:
+              nthChild: { position: 1, reverse: true }
+              pattern: { context: '_ = $OWNER.Scan($$$ARGS)', selector: call_expression }
         - not: { matches: selector-local-shadow }
         - not: { matches: selector-extra-signature-shadow }
-        - inside: { kind: source_file, stopBy: end, has: { kind: import_spec, regex: '^"database/sql"$', stopBy: end } }
+        - inside:
+            { kind: source_file, stopBy: end, has: { kind: import_spec, regex: '^["`]database/sql["`]$', stopBy: end } }
         - inside:
             any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
             stopBy: end
@@ -333,8 +346,8 @@ rule:
         kind: source_file
         stopBy: end
         all:
-          - has: { kind: import_spec, regex: '^"net/http"$', stopBy: end }
-          - has: { kind: import_spec, regex: '^"io"$', stopBy: end }
+          - has: { kind: import_spec, regex: '^["`]net/http["`]$', stopBy: end }
+          - has: { kind: import_spec, regex: '^["`]io["`]$', stopBy: end }
     - precedes:
         kind: if_statement
         all:
@@ -443,7 +456,7 @@ rule:
     - inside:
         kind: source_file
         stopBy: end
-        has: { kind: import_spec, regex: '^"database/sql"$', stopBy: end }
+        has: { kind: import_spec, regex: '^["`]database/sql["`]$', stopBy: end }
 constraints:
   QUERY: { regex: '^Query(Context)?$' }
   SUCCESS: { regex: '^(true|false)$' }
@@ -477,11 +490,24 @@ rule:
                   - pattern: $ROWS.Err()
                   - pattern: return $ROWS, nil
                   - kind: for_statement
-                    has:
-                      field: body
-                      has:
-                        stopBy: end
-                        any: [{ kind: return_statement }, { kind: break_statement }, { kind: goto_statement }]
+                    all:
+                      - has: { pattern: $ROWS.Next() }
+                      - has:
+                          field: body
+                          any:
+                            - has:
+                                stopBy: { kind: func_literal }
+                                any: [{ kind: return_statement }, { kind: goto_statement }]
+                            # An unlabelled break in a nested loop, switch or select leaves that construct only.
+                            - has:
+                                kind: break_statement
+                                stopBy:
+                                  any:
+                                    - kind: for_statement
+                                    - kind: expression_switch_statement
+                                    - kind: type_switch_statement
+                                    - kind: select_statement
+                                    - kind: func_literal
                   - kind: call_expression
                     has:
                       field: arguments
@@ -530,10 +556,20 @@ rule:
     - inside:
         kind: source_file
         stopBy: end
-        has: { kind: import_spec, regex: '^"database/sql"$', stopBy: end }
+        has: { kind: import_spec, regex: '^["`]database/sql["`]$', stopBy: end }
 constraints:
   QUERY: { regex: '^Query(Context)?$' }
-  RESULT: { kind: identifier }
+  RESULT:
+    any:
+      - kind: identifier
+      - kind: int_literal
+      - kind: float_literal
+      - kind: rune_literal
+      - kind: interpreted_string_literal
+      - kind: raw_string_literal
+      - kind: 'true'
+      - kind: 'false'
+      - kind: nil
 
 ---
 id: go-http-call-without-deadline
@@ -588,7 +624,7 @@ rule:
             - inside:
                 kind: source_file
                 stopBy: end
-                has: { kind: import_spec, regex: '^"net/http"$', stopBy: end }
+                has: { kind: import_spec, regex: '^["`]net/http["`]$', stopBy: end }
         - inside:
             kind: source_file
             stopBy: end
@@ -597,7 +633,7 @@ rule:
               stopBy: end
               all:
                 - has: { field: name, pattern: $PKG }
-                - has: { field: path, regex: '^"net/http"$' }
+                - has: { field: path, regex: '^["`]net/http["`]$' }
     - not:
         inside:
           kind: block

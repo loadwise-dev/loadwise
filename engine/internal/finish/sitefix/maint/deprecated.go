@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -53,40 +54,6 @@ func flaggedCall(input sitefix.Input, isCandidate func(candidate *ast.Node) bool
 	})
 }
 
-func declaredIdentifier(node *ast.Node) *ast.Node {
-	switch node.Kind {
-	case ast.KindImportSpecifier, ast.KindImportClause, ast.KindNamespaceImport, ast.KindImportEqualsDeclaration,
-		ast.KindVariableDeclaration, ast.KindParameter, ast.KindBindingElement, ast.KindFunctionDeclaration,
-		ast.KindFunctionExpression, ast.KindClassDeclaration, ast.KindClassExpression:
-		if name := node.Name(); name != nil && ast.IsIdentifier(name) {
-			return name
-		}
-	}
-	return nil
-}
-
-// declaresName: whether the file declares `name` itself, so a use of it is not the global. Importing `Buffer` from
-// the Node module that defines it still names the same class.
-func declaresName(source *ast.SourceFile, name string, definingModules []string) bool {
-	declared := false
-	maintanalysis.WalkNodes(source.AsNode(), func(node *ast.Node) {
-		if declared {
-			return
-		}
-		identifier := declaredIdentifier(node)
-		if identifier == nil || identifier.Text() != name {
-			return
-		}
-		declaration := tsx.FindAncestor(node, ast.IsImportDeclaration)
-		fromDefiningModule := declaration != nil && ast.IsStringLiteral(declaration.AsImportDeclaration().ModuleSpecifier) &&
-			slices.Contains(definingModules, declaration.AsImportDeclaration().ModuleSpecifier.Text())
-		if !fromDefiningModule {
-			declared = true
-		}
-	})
-	return declared
-}
-
 func isBufferConstruction(node *ast.Node) bool {
 	return (ast.IsNewExpression(node) || ast.IsCallExpression(node)) && ast.IsIdentifier(node.Expression()) &&
 		node.Expression().Text() == "Buffer"
@@ -112,11 +79,11 @@ func bufferReplacement(arguments []*ast.Node) string {
 }
 
 func replaceBufferConstruction(input sitefix.Input) *sitefix.Result {
-	if declaresName(input.File.Source, "Buffer", []string{"buffer", "node:buffer"}) {
+	if architecturequalitydata.BufferShadowed(input.File.Source) {
 		return nil
 	}
 	call := flaggedCall(input, isBufferConstruction)
-	if call == nil {
+	if call == nil || hasCommentBetween(input.File.Source.Text(), start(call), call.Expression().End()) {
 		return nil
 	}
 	replacement := bufferReplacement(tsx.Arguments(call))

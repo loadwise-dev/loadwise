@@ -1,6 +1,9 @@
 id: rust-fixed-regex-in-loop
 language: Rust
 severity: warning
+utils:
+  scope:
+    any: [{ kind: source_file }, { kind: declaration_list }, { kind: block }]
 labels:
   PAT:
     style: primary
@@ -12,14 +15,14 @@ rule:
         - all:
             - pattern: Regex::new($PAT)
             - inside:
-                kind: source_file
-                stopBy: end
-                has:
-                  pattern: use regex::Regex;
-                  stopBy: end
-                not:
+                matches: scope
+                stopBy: { kind: mod_item }
+                has: { pattern: use regex::Regex; }
+            - not:
+                inside:
+                  matches: scope
+                  stopBy: { kind: mod_item }
                   has:
-                    stopBy: end
                     any: [{ kind: struct_item }, { kind: enum_item }, { kind: type_item }]
                     has: { field: name, regex: '^Regex$' }
     - inside:
@@ -34,15 +37,17 @@ rule:
             - kind: function_item
     - not:
         inside:
-          kind: source_file
-          stopBy: end
+          matches: scope
+          stopBy: { kind: mod_item }
           has:
-            stopBy: end
             any:
               - kind: mod_item
                 has: { field: name, regex: '^regex$' }
-              - kind: use_as_clause
-                has: { field: alias, regex: '^regex$' }
+              - kind: use_declaration
+                has:
+                  kind: use_as_clause
+                  stopBy: end
+                  has: { field: alias, regex: '^regex$' }
 constraints:
   PAT:
     any:

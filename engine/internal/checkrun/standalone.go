@@ -498,17 +498,11 @@ func (s *standaloneRun) fixCommand(command, project string) string {
 		}
 		return s.changedFixCommand(command, project)
 	}
-	var inputs []string
+	inputs := sourceFixInputs(project, args.Multiples["workspace"])
 	add := func(flag, name string) {
 		if value := args.value(name); value != nil && *value != "" {
-			inputs = append(inputs, flag, *value)
+			inputs = append(inputs, text.OptionArguments(flag, *value)...)
 		}
-	}
-	if project != "" {
-		inputs = append(inputs, "-p", project)
-	}
-	for _, name := range args.Multiples["workspace"] {
-		inputs = append(inputs, "--workspace", name)
 	}
 	add("--policy", "policy")
 	add("--loadwise-config", "loadwise-config")

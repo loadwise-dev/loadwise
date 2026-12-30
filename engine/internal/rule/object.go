@@ -117,7 +117,7 @@ func (o *Object) marshal(keepUndefined bool) ([]byte, error) {
 			buffer.WriteByte(',')
 		}
 		first = false
-		if err := writeJSON(&buffer, key); err != nil {
+		if err := writeKey(&buffer, key); err != nil {
 			return nil, err
 		}
 		buffer.WriteByte(':')
@@ -131,6 +131,21 @@ func (o *Object) marshal(keepUndefined bool) ([]byte, error) {
 	}
 	buffer.WriteByte('}')
 	return buffer.Bytes(), nil
+}
+
+// Finding keys are usually plain ASCII. Let encoding/json handle every key
+// that might need escaping or UTF-8 repair.
+func writeKey(buffer *bytes.Buffer, key string) error {
+	for index := 0; index < len(key); index++ {
+		character := key[index]
+		if character < ' ' || character > '~' || character == '"' || character == '\\' {
+			return writeJSON(buffer, key)
+		}
+	}
+	buffer.WriteByte('"')
+	buffer.WriteString(key)
+	buffer.WriteByte('"')
+	return nil
 }
 
 // writeJSON encodes without HTML escaping; Node parses the text either way, and plain text is easier to read in dumps.

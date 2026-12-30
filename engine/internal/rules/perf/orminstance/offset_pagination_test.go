@@ -38,10 +38,10 @@ func TestPGOffsetBindings(test *testing.T) {
 	elements := file.Statements.Nodes[0].Expression().Elements()
 	// Source order, repeated placeholders, holes, casts, arithmetic, comments and spreads.
 	sql := "SELECT 'OFFSET $1' OFFSET ($3::int8)::bigint ROWS; OFFSET $2; OFFSET $3; OFFSET $1; OFFSET $4; OFFSET $5; OFFSET $999"
-	if got := pgOffsetBindings(sql, elements); !slices.Equal(got, []*ast.Node{elements[2], elements[0]}) {
+	if got := PostgresOffsetBindings(sql, elements); !slices.Equal(got, []*ast.Node{elements[2], elements[0]}) {
 		test.Fatalf("unexpected ordered bindings: %v", got)
 	}
-	if got := pgOffsetBindings("OFFSET $1 + 2; OFFSET $3::text; /* OFFSET $1 */ OFFSET $0", elements); got != nil {
+	if got := PostgresOffsetBindings("OFFSET $1 + 2; OFFSET $3::text; /* OFFSET $1 */ OFFSET $0", elements); got != nil {
 		test.Fatalf("unexpected raw offsets: %v", got)
 	}
 }

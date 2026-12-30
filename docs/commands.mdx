@@ -5,7 +5,7 @@ description: "Commands, shared flags, exit codes, fixes, dismissals and changed-
 
 ## Everyday commands
 
-Run `npx loadwise --help` for an overview. Use `npx loadwise check --help` for scan filters and `npx loadwise fix --help` for previews and edits. A check leaves source files untouched.
+Run `npx loadwise --help` for an overview. Use `npx loadwise check --help` for scan filters and `npx loadwise fix --help` for previews and edits. A check leaves source files untouched unless you apply a fix in the interactive terminal.
 
 ```sh
 npx loadwise check                             # scan the project
@@ -82,6 +82,28 @@ If watch cannot confirm that a checker tree stopped, it reports an error and exi
 
 **No result cache by default.** Every `loadwise check` scans the project again, unless you set `LOADWISE_REPLAY=1`. An eligible local check can then reuse a matching result for up to 24 hours. CI, `LOADWISE_NO_CACHE=1`, changed-line checks and `--workspace` always trigger a fresh scan. See [scan time and memory](/guides/upgrade-0.13#scan-time-and-memory). `LOADWISE_SCAN_CACHE_ROOT` accepts an absolute directory for the files Loadwise does keep in its cache, such as the record that the installed engine was verified.
 
+### Interactive terminal
+
+Run `npx loadwise check --tui` to browse findings in the terminal. Add your usual scope, for example `--only perf,rel --uncommitted`. The first finding opens automatically.
+
+| Task                  | Keys                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Navigate              | Move with ↑/↓ or `k`/`j`. Use Page Up/Down for a page, Home/End or `g`/`G` for the first/last row.                                           |
+| Jump between findings | Press `n` for the next visible finding or `N` for the previous one.                                                                          |
+| Inspect               | Enter or Space toggles a group or detail pane. Use ←/→ to fold or open. Scroll details with `[`/`]` or Ctrl+U/D.                             |
+| Change the view       | Tab and Shift+Tab cycle views. Press `1` for rules, `2` for files or `3` for a flat list. Press `a` to fold or expand all.                   |
+| Search                | Press `/` and type a file, rule, message or `#id`. Ctrl+W removes a word, Ctrl+U clears the input, Enter keeps the search and Esc clears it. |
+| Filter                | Press `s` for severity, `c` for checker or `x` for fixable findings. Press `0` to clear all filters.                                         |
+| Use a finding         | Press `o` to open its file in an editor or `y` to copy it as Markdown.                                                                       |
+| Help                  | Toggle help with `?` or `h`. Scroll with ↑/↓ or Page Up/Down, jump with Home/End and close with Esc.                                         |
+| Refresh or quit       | Press `r` to rescan or `q` to quit with the last scan's exit code. Ctrl+C aborts.                                                            |
+
+**Review the diff before pressing a fix key.** Lowercase `f` applies the selected safe fix immediately. For a fix marked for review, press `y` at the prompt to apply it or Esc to cancel. Uppercase `F` immediately applies safe fixes that match the current filters. On a group heading it only edits that group. On a finding it covers the whole filtered view, including collapsed groups.
+
+Press `r` after editing to check the new source. If a rescan fails or exits with code 2 or higher, fixes pause until a successful rescan. If the new report cannot be read, the previous results stay visible.
+
+Redirecting input or output gives a grouped text report. Use `--tui` separately from `--watch`, `--json`, `--format`, `--open`, `--review` and `--confidence`.
+
 ### CI and shareable check reports
 
 - `loadwise check --format gitlab` produces Code Quality JSON for GitLab's `artifacts:reports:codequality`. It includes findings with repository-relative locations and one `info` entry with `check_name` `loadwise.coverage` for each coverage gap, such as an incomplete checker or a skipped file. A gap without a file in the repository is attached to line 1 of the project's manifest file. Checkers that do not apply to the project are left out. [GitLab Code Quality](https://docs.gitlab.com/ci/testing/code_quality/)
@@ -127,24 +149,25 @@ mark it `not-applicable`, such as accessibility without frontend sources or main
 
 The package declares an `exports` map: `loadwise`, `loadwise/schema/*`, `loadwise/examples/*` and `loadwise/package.json`. Deep imports of any other path no longer resolve.
 
-The `loadwise` package exports a typed `scan()` function for read-only checks from Node.js code:
+The `loadwise` package exports a typed `scan()` function for read-only checks. The example prints available findings and uses exit code 2 for invalid input or incomplete coverage, even when the underlying CLI exits 0.
 
 ```js
 import { scan } from 'loadwise';
 
 const result = await scan({ directory: './app', checkers: ['performance'] });
+process.exitCode = result.status === 'complete' ? result.exitCode : 2;
 if (result.status === 'invalid-input') {
-  throw new Error(result.notes);
-}
-if (result.status === 'incomplete') {
-  console.error('Incomplete scan', result.notes);
-  process.exitCode = 2;
+  console.error(result.notes);
 } else {
-  console.log('Scan complete', result.exitCode);
-  process.exitCode = result.exitCode;
-}
-for (const finding of result.report?.performance?.findings ?? []) {
-  console.log(finding.ruleId, finding.file, finding.line);
+  if (result.status === 'incomplete') {
+    console.error('Incomplete scan', result.notes);
+    for (const missing of result.incompleteCheckers ?? []) {
+      console.error(missing.checker, missing.reason);
+    }
+  }
+  for (const finding of result.report?.performance?.findings ?? []) {
+    console.log(finding.ruleId, finding.file, finding.line);
+  }
 }
 ```
 
@@ -164,11 +187,13 @@ for (const finding of result.report?.performance?.findings ?? []) {
 - `includeContextual`: set to `true` to include lower-priority findings. They never affect the exit code.
 - One Git scope: `staged`, `uncommitted` (booleans), or `changedSince` (a ref). Combining them returns `invalid-input`, as the CLI rejects the combination.
 
-The function has no options for fixes, writing baselines or reviews. `report` holds the checker results and `_coverage` in the same format as `loadwise check --json`, and `notes` holds the CLI's stderr. `incompleteCheckers` lists each checker that did not complete as `{ checker, reason }`, where `reason` is the `_coverage` reason, `exit-code-<n>` or `no-report`. Check `status` before relying on the findings:
+The function has no options for fixes, writing baselines or reviews. Read `status` before using the findings.
 
-- `complete`: every selected checker returned a report, or `_coverage` marks it `not-applicable`. `exitCode` is `0`, or `1` when a checker met its exit threshold.
-- `incomplete`: the CLI exited with code 2, or a selected checker has no report and is not marked `not-applicable`. For example, a source checker with no project configuration can leave its report `null` while `exitCode` is `0`. The result keeps the exit code, any report the CLI printed and the notes. When the CLI printed no JSON or unreadable JSON, `report` is `null` and `exitCode` is `2`.
-- `invalid-input`: the options have the wrong types, `directory` is not an existing directory, or the CLI printed no report and rejects the arguments or configuration. `exitCode` is `2` and `notes` explains the problem.
+- **`complete`** means each selected checker finished or was `not-applicable`. The exit code is `0`, or `1` when a checker met its exit threshold.
+- **`incomplete`** means a checker reported partial coverage, a required checker result is missing, or the scan failed or was cancelled. A project without source configuration can still produce findings and exit `0` while `_coverage` reports `no-source-config`. If no usable JSON arrived, `report` is `null` and `exitCode` is `2`.
+- **`invalid-input`** means the options, project directory or configuration were rejected. The result has `exitCode` `2` and explanatory `notes`. It has no `report` property.
+
+A non-null `report` has the same format as `loadwise check --json`. The accompanying `incompleteCheckers` array lists affected checkers as `{ checker, reason }`. The reason comes from `_coverage`, `exit-code-<n>` or `no-report`. The array may be absent when there is no report.
 
 ## Shell completion
 

@@ -11,11 +11,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const notificationLoopsRuleID = "notification-send-in-loop"
+const expoSDK = "expo-server-sdk"
 
 var twilioMessageFile = jsre.MustCompile(`^twilio\/.*\/message\.d\.ts$`, "")
 var snsClientFile = jsre.MustCompile(`^aws-sdk\/clients\/sns\.d\.ts$`, "")
@@ -79,8 +81,8 @@ func providers() []Provider {
 			Level:    "default",
 		},
 		{
-			Label:    "expo-server-sdk",
-			Packages: []string{"expo-server-sdk/"},
+			Label:    expoSDK,
+			Packages: []string{expoSDK + "/"},
 			Methods:  jskit.NewSet("sendPushNotificationsAsync"),
 			Batch:    "`expo.chunkPushNotifications(messages)` and one `sendPushNotificationsAsync(chunk)` per chunk of 100",
 			Level:    "default",
@@ -136,13 +138,12 @@ func providers() []Provider {
 }
 
 func calledName(callee *ast.Node) string {
-	if ast.IsPropertyAccessExpression(callee) {
-		return callee.Name().Text()
-	}
+	callee = ast.SkipOuterExpressions(tsx.Unreparse(callee), ast.OEKAll)
 	if ast.IsIdentifier(callee) {
 		return callee.Text()
 	}
-	return ""
+	name, _ := coresyntaxast.StaticMemberName(callee)
+	return name
 }
 
 func ownerName(declaration *ast.Node) string {
@@ -187,7 +188,7 @@ func matchesProvider(provider *Provider, call *ast.Node, name, modulePath string
 }
 
 func providerOf(call *ast.Node, context *model.PerformanceRuleContext) *Provider {
-	name := calledName(ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll))
+	name := calledName(call.Expression())
 	if name == "" {
 		return nil
 	}
@@ -216,7 +217,7 @@ func providerOf(call *ast.Node, context *model.PerformanceRuleContext) *Provider
 var wrappedSends = rule.NewKey[map[*ast.Node]*wrappedSend]("R-perf-query-loops-guard.wrappedSends")
 
 func wrappedProviderCall(call *ast.Node, context *model.PerformanceRuleContext) *wrappedSend {
-	name := calledName(ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll))
+	name := calledName(call.Expression())
 	if name == "" || !wrapperName.Test(name) {
 		return nil
 	}
@@ -273,10 +274,63 @@ func contextualReason(provider *Provider) string {
 	return provider.Label + " has no batch call that always fits: whether one request can replace the loop depends on whether the messages are identical, and a provider rate limit or per-recipient failure handling may make a loop intentional."
 }
 
+func isExpoChunkSource(input *ast.Node, context *model.PerformanceRuleContext) bool {
+	if input == nil {
+		return false
+	}
+	value := ast.SkipOuterExpressions(input, ast.OEKAll)
+	if ast.IsIdentifier(value) {
+		constant := collections.UnchangedConstant(value, context.Checker)
+		if constant == nil || constant.Imported || collections.WrittenBindings(constant.Scope, context.Checker).Aliases.Has(value.Text()) {
+			return false
+		}
+		value = ast.SkipOuterExpressions(constant.Binding.Initializer(), ast.OEKAll)
+	}
+	if !ast.IsCallExpression(value) || calledName(value.Expression()) != "chunkPushNotifications" {
+		return false
+	}
+	signature := context.Checker.GetResolvedSignature(value)
+	if signature == nil || signature.Declaration() == nil {
+		return false
+	}
+	modulePath, _ := coresyntaxast.ModulePathOf(signature.Declaration())
+	return strings.HasPrefix(modulePath, expoSDK+"/")
+}
+
+// Only a whole, unchanged SDK chunk satisfies Expo's batching recommendation.
+func sendsExpoChunk(call *ast.Node, owner model.RepeatOwner, context *model.PerformanceRuleContext) bool {
+	arguments := tsx.Arguments(call)
+	binding := collections.ElementBinding(owner)
+	if len(arguments) != 1 || binding == nil || !ast.IsIdentifier(binding) {
+		return false
+	}
+	argument := ast.SkipOuterExpressions(arguments[0], ast.OEKAll)
+	if !ast.IsIdentifier(argument) {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(binding)
+	if symbol == nil || symbol != context.Checker.GetSymbolAtLocation(argument) {
+		return false
+	}
+	if collections.MayChangeBefore(symbol, owner, call.Pos(), context.Checker) ||
+		collections.WrittenBindings(owner, context.Checker).Aliases.Has(binding.Text()) {
+		return false
+	}
+	if ast.IsFunctionLike(owner) {
+		iteration := tsx.Parent(sharedmisc.OutermostExpression(owner))
+		switch calledName(iteration.Expression()) {
+		case "map", "forEach", "flatMap", "from":
+		default:
+			return false
+		}
+	}
+	return isExpoChunkSource(collections.IterationInput(owner), context)
+}
+
 // NotificationLoopsCheck is check.
 func NotificationLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
-	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) && !ast.IsIdentifier(callee) {
+	callee := ast.SkipOuterExpressions(tsx.Unreparse(node.Expression()), ast.OEKAll)
+	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) && !ast.IsIdentifier(callee) {
 		return
 	}
 	if !context.IsRepeated(node) {
@@ -295,6 +349,9 @@ func NotificationLoopsCheck(node *ast.Node, context *model.PerformanceRuleContex
 	if owner == nil || ormorm.IsSequentialByDesign(node, owner) || ormorm.IteratesArrayLiteral(owner) {
 		return
 	}
+	if direct != nil && direct.Label == expoSDK && sendsExpoChunk(node, owner, context) {
+		return
+	}
 	var message string
 	if direct != nil {
 		message = directMessage(provider, callee)
@@ -304,6 +361,8 @@ func NotificationLoopsCheck(node *ast.Node, context *model.PerformanceRuleContex
 	reportNode := callee
 	if ast.IsPropertyAccessExpression(callee) {
 		reportNode = callee.Name()
+	} else if ast.IsElementAccessExpression(callee) {
+		reportNode = callee.AsElementAccessExpression().ArgumentExpression
 	}
 	var reason string
 	if provider.Level == "contextual" {

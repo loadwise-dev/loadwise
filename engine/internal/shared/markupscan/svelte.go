@@ -260,7 +260,8 @@ func SvelteEachFindings(document *template.MarkupDocument, tags []template.Svelt
 		}
 	}
 	slices.Sort(stateful)
-	lineIndex := 0
+	// Blocks also arrive in source order. Convert each UTF-8 prefix only once.
+	lineIndex, blockOffset, blockColumn := 0, 0, 1
 	for _, block := range blocks {
 		// Opening order lets us discard earlier controls even for nested loops.
 		for len(stateful) > 0 && stateful[0] < block.bodyStart {
@@ -271,9 +272,11 @@ func SvelteEachFindings(document *template.MarkupDocument, tags []template.Svelt
 		}
 		for lineIndex+1 < len(starts) && starts[lineIndex+1] <= block.start {
 			lineIndex++
+			blockOffset, blockColumn = starts[lineIndex], 1
 		}
-		column := tsx.UTF16Len(text[starts[lineIndex]:block.start]) + 1
-		if finding := eachFinding(block.content, document.File, lineIndex+1, column); finding != nil {
+		blockColumn += tsx.UTF16Len(text[blockOffset:block.start])
+		blockOffset = block.start
+		if finding := eachFinding(block.content, document.File, lineIndex+1, blockColumn); finding != nil {
 			findings = append(findings, finding)
 		}
 	}

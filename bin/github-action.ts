@@ -4,7 +4,9 @@ import { startEngine } from '../lib/shared/fix/fix-scan.js';
 import { comparisonArgs, omittedFindingCount } from '../lib/shared/reporting/action-comparison.js';
 import { renderReports } from '../lib/shared/formats/index.js';
 import { actionLogText, actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';
-import { pillars } from '../lib/shared/reporting/pillars.js';
+import { pillars, selectPillars } from '../lib/shared/reporting/pillars.js';
+import { readCheckReport } from '../lib/shared/reporting/scan-response.js';
+import { skippedFileCount } from '../lib/shared/reporting/exit-code-with-skips.js';
 import { isPathInside } from '../lib/shared/system/path-inside.js';
 import { optionArguments } from '../lib/shared/system/shell-argument.js';
 import type { ReportEntry } from '../lib/shared/types/report-formats.js';
@@ -140,18 +142,26 @@ interface CheckReports {
   entries: ReportEntries;
 }
 
-function hasReport({ report, coverage }: ReportEntry): boolean {
-  return Boolean(report) || coverage?.status === 'not-applicable';
+function hasCoverage({ report, coverage }: ReportEntry): boolean {
+  if (coverage) return coverage.status === 'not-applicable';
+  return Boolean(report) && skippedFileCount(report?.skippedFiles) === 0;
 }
 
 /** Every checker's report from one `loadwise check --json`. */
 async function checkReports(args: readonly string[], directory: string): Promise<CheckReports> {
   const { code, stdout } = await runCheck([...args, '--json'], directory);
-  const reports = JSON.parse(stdout);
+  const reports = readCheckReport(stdout);
+  const requested =
+    LOADWISE_CHECKERS || LOADWISE_SKIP
+      ? selectPillars({ only: LOADWISE_CHECKERS || undefined, skip: LOADWISE_SKIP || undefined })
+      : [];
   // Archives have no .git marker. Keep annotations and SARIF relative to the checkout.
   const workspace = GITHUB_WORKSPACE && isPathInside(GITHUB_WORKSPACE, directory) ? GITHUB_WORKSPACE : undefined;
   const entries = pillars
-    .filter(({ jsonKey }) => Object.hasOwn(reports, jsonKey))
+    .filter(
+      (pillar) =>
+        requested.includes(pillar) || Object.hasOwn(reports, pillar.jsonKey) || reports._coverage?.[pillar.jsonKey],
+    )
     .map((pillar): ReportEntry => ({
       pillar: pillar.jsonKey,
       root: pillar.findingRoot(directory),
@@ -162,19 +172,20 @@ async function checkReports(args: readonly string[], directory: string): Promise
     }));
   return {
     code,
-    coverage: code !== incompleteScanCode && entries.every(hasReport) ? 'complete' : 'incomplete',
+    coverage: code !== incompleteScanCode && entries.every(hasCoverage) ? 'complete' : 'incomplete',
     entries,
   };
 }
 
-// The text report has no coverage field. It ends with this advice when a checker had no source config to scan with.
-const skippedCheckersAdvice = 'To include the skipped checkers, run loadwise from the folder that holds';
+// CheckText prints these lines even when no configuration advice follows. Inapplicable checks have different reasons.
+const missingSources =
+  /^(?:\w+ skipped|Some JavaScript or TypeScript files were not checked) \(no (?:JavaScript or TypeScript files|tsconfig\.json or jsconfig\.json)\)\.$/m;
 
 /** The readable report, for a run that needs no other output. */
 async function printCheck(args: readonly string[], directory: string): Promise<Omit<CheckReports, 'entries'>> {
   const { code, stdout } = await runCheck(args, directory);
   process.stdout.write(actionLogText(stdout));
-  const complete = code !== incompleteScanCode && !stdout.includes(skippedCheckersAdvice);
+  const complete = code !== incompleteScanCode && !missingSources.test(stdout);
   return { code, coverage: complete ? 'complete' : 'incomplete' };
 }
 
@@ -236,6 +247,15 @@ function withIncompleteReliability(entries: ReportEntries): ReportEntries {
   );
 }
 
+function explainStrictFailure(entries: ReportEntries | undefined): void {
+  const missing = entries?.some(({ report, coverage }) => !report && coverage?.status !== 'not-applicable');
+  console.error(
+    missing
+      ? 'Loadwise: strict-coverage requires a report from every applicable checker.'
+      : 'Loadwise: strict-coverage requires every applicable checker to cover all selected files.',
+  );
+}
+
 async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   validateBooleanInputs();
   const directory = path.resolve(LOADWISE_PATH || '.');
@@ -251,9 +271,10 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   if (entries) printReports(entries);
   const coverage = comparison.incomplete ? 'incomplete' : check.coverage;
   // A failed checker can still return a partial report. Its own diagnostic explains the failure.
-  const strictFailure = strictCoverage && !comparison.incomplete && !entries?.every(hasReport);
+  const strictFailure =
+    strictCoverage && !comparison.incomplete && check.code !== incompleteScanCode && coverage === 'incomplete';
   const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : check.code;
-  if (strictFailure) console.error('Loadwise: strict-coverage requires a report from every applicable checker.');
+  if (strictFailure) explainStrictFailure(entries);
   if (comparison.flags.length) await announceGating();
   if (comparison.flags.length && entries && exitCode !== incompleteScanCode) {
     if (countExisting) await noteExistingFindings(directory, entries).catch(reportError);

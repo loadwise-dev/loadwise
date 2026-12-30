@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { packageManifest } from '../package-root.js';
 import type { ReportEntry } from '../types/report-formats.js';
-import { findingFileFor, positivePosition, repositoryPathFor } from './finding-location.js';
+import {
+  findingFileFor,
+  findingLevel,
+  positivePosition,
+  repositoryPathFor,
+  type FindingFileLookup,
+} from './finding-location.js';
 import { coverageNotes, escapeMarkup, reportRows } from './report-rows.js';
 
 function attribute(text: string): string {
@@ -10,8 +16,9 @@ function attribute(text: string): string {
 
 function entryFindingFile(entry: ReportEntry) {
   return findingFileFor(
-    repositoryPathFor(entry.root, entry.repositoryDirectory),
+    repositoryPathFor(entry.root, entry.repositoryDirectory, entry.workspace),
     entry.repositoryDirectory ?? entry.root,
+    entry.workspace,
   );
 }
 
@@ -19,15 +26,17 @@ function entryFindingFile(entry: ReportEntry) {
 // the project's fallback file, as SARIF and the GitHub annotations do, so these reports do not drop it.
 function locatedRows(entry: ReportEntry) {
   const findingFile = entryFindingFile(entry);
-  return reportRows(entry).flatMap((row) => {
-    const located = findingFile(row.finding.file);
+  return (entry.report?.findings ?? []).flatMap((finding) => {
+    const located = findingFile(finding.file);
     if (!located) return [];
     return [
       {
-        ...row,
+        finding,
+        pillar: entry.pillar,
+        level: findingLevel(entry.pillar, finding),
         file: located.path,
-        line: located.fallback ? 1 : positivePosition(row.finding.line),
-        column: located.fallback ? 1 : positivePosition(row.finding.column),
+        line: located.fallback ? 1 : positivePosition(finding.line),
+        column: located.fallback ? 1 : positivePosition(finding.column),
       },
     ];
   });
@@ -39,10 +48,12 @@ const coverageSource = 'loadwise.coverage';
 // clean pass. A note without a file in the repository goes on the fallback file, like a file-less finding.
 // A pillar that does not apply to the project is no gap and is left out.
 function locatedCoverage(entry: ReportEntry) {
-  const findingFile = entryFindingFile(entry);
+  let findingFile: FindingFileLookup | undefined;
   return coverageNotes(entry).flatMap((note) => {
     if (note.notApplicable) return [];
-    const file = note.file ?? findingFile(undefined)?.path;
+    if (note.file !== undefined) return [{ ...note, file: note.file }];
+    findingFile ??= entryFindingFile(entry);
+    const file = findingFile(undefined)?.path;
     return file === undefined ? [] : [{ ...note, file }];
   });
 }

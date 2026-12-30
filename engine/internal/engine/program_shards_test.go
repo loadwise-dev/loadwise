@@ -254,8 +254,32 @@ func TestMergeResultsKeepsTheEarliestClaim(t *testing.T) {
 	if got := outcome.Groups[1].Findings; len(got) != 1 || got[0].Claim != other {
 		t.Fatalf("c.ts findings = %+v", got)
 	}
+	if original := results[2].groups[0].Findings; len(original) != 2 || original[0].Claim != query || original[1].Claim != other {
+		t.Fatal("filtering an earlier claim changed the shard's findings")
+	}
 	if want := []protocol.Plan{{Finding: 1, Plans: fixturePlans}}; !reflect.DeepEqual(plans, want) {
 		t.Fatalf("plans = %+v, want %+v", plans, want)
+	}
+}
+
+func BenchmarkMergeResultsAfterClaim(benchmark *testing.B) {
+	const files = 4096
+	results := make([]fileResult, files)
+	query := new(int)
+	for index := range results {
+		finding := &rule.Finding{}
+		if index == 0 || index == files/2 {
+			finding.Claim = query
+			results[index].claims = []any{query}
+		}
+		results[index].groups = []protocol.FindingGroup{{Findings: []*rule.Finding{finding}}}
+	}
+	for benchmark.Loop() {
+		outcome := newMergeOutcome()
+		mergeResults(&rule.Program{}, results, outcome, 2)
+		if len(outcome.Groups) != files-1 {
+			benchmark.Fatal("expected only the repeated claim to be discarded")
+		}
 	}
 }
 

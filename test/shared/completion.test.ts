@@ -132,6 +132,9 @@ test('completion reads every help text in process, including wrapped usage lines
   }
   const agentTriage = scope('agent triage');
   assert.match(agentTriage ?? '', /checker_options='--only';/);
+  assert.match(scope('agent verify') ?? '', /operands='file'; checker_options='--checker';/);
+  assert.match(scope('agent prompt') ?? '', /checker_options='--checkers';/);
+  assert.match(scope('explain') ?? '', /checker_options='--checker';/);
   const agentVerdicts = scope('agent verdicts');
   assert.match(agentVerdicts ?? '', /children='list revoke stats';/);
   const agentVerdictsOptions = agentVerdicts?.split("options='")[1].split("'")[0].split(' ') ?? [];
@@ -139,6 +142,10 @@ test('completion reads every help text in process, including wrapped usage lines
     assert.ok(agentVerdictsOptions.includes(flag), `missing ${flag} in ${agentVerdicts}`);
   }
   const perfOptions = scope('perf')?.split("options='")[1].split("'")[0].split(' ') ?? [];
+  for (const checker of ['perf', 'rel', 'a11y']) {
+    assert.match(scope(checker) ?? '', /--watch\b/, `missing --watch in ${checker} completion`);
+  }
+  assert.doesNotMatch(scope('maint') ?? '', /--watch\b/);
   assert.ok(!perfOptions.includes('--schema-snapshot'), 'prose flag --schema-snapshot leaked into perf completion');
   assert.ok(
     !perfOptions.includes('--include-contextual'),
@@ -185,6 +192,10 @@ test('Bash completion offers commands, scope options, checker names, and project
     'check_completion check --only=re',
     'check_completion check --only=',
     'check_completion check --skip=perf,re',
+    'check_completion agent prompt --checkers=perf,re',
+    'check_completion agent verify --checker=acc',
+    'check_completion agent verify --checker=perf,re',
+    'check_completion explain --list --checker=maint',
     'check_completion check --config=custom',
     'check_completion check --only = per',
     'check_completion agent pe',
@@ -204,6 +215,10 @@ test('Bash completion offers commands, scope options, checker names, and project
   assert.match(result.stdout, /^--only=reliability\r?$/m);
   assert.match(result.stdout, /^--only=maintainability\r?$/m);
   assert.match(result.stdout, /^--skip=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^--checkers=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^--checker=accessibility\r?$/m);
+  assert.match(result.stdout, /^--checker=maintainability\r?$/m);
+  assert.doesNotMatch(result.stdout, /^--checker=perf,/m);
   assert.match(result.stdout, /^--config=custom-config\.json\r?$/m);
   assert.match(result.stdout, /^performance\r?$/m);
   assert.match(result.stdout, /^pending\r?$/m);
@@ -230,7 +245,13 @@ test('PowerShell native completion uses the same command and project scope', asy
     [
       "$ErrorActionPreference = 'Stop'",
       '. (Join-Path $PSScriptRoot completion.ps1)',
-      "foreach ($line in @('loadwise fi', 'loadwise check --cha', 'loadwise fix --only re', 'loadwise agent pe', 'loadwise check --config custom', 'loadwise check --config=custom', 'loadwise check --config=', 'loadwise check ./pro', 'loadwise check --only=re', 'loadwise check --skip=perf,re', 'loadwise perf -- first.ts --base')) {",
+      'foreach ($line in @(',
+      "  'loadwise fi', 'loadwise check --cha', 'loadwise fix --only re', 'loadwise agent pe',",
+      "  'loadwise check --config custom', 'loadwise check --config=custom', 'loadwise check --config=',",
+      "  'loadwise check ./pro', 'loadwise check --only=re', 'loadwise check --skip=perf,re',",
+      "  'loadwise agent verify --checker=acc', 'loadwise agent verify --checker=perf,re',",
+      "  'loadwise agent prompt --checkers=perf,re', 'loadwise perf -- first.ts --base'",
+      ')) {',
       '  $completion = TabExpansion2 $line $line.Length',
       '  foreach ($match in $completion.CompletionMatches) {',
       `    if ($line.Contains('=')) { $line.Remove($completion.ReplacementIndex, $completion.ReplacementLength).Insert($completion.ReplacementIndex, $match.CompletionText) }`,
@@ -253,6 +274,9 @@ test('PowerShell native completion uses the same command and project scope', asy
   assert.match(result.stdout, /project setup/);
   assert.match(result.stdout, /^loadwise check --only=reliability\r?$/m);
   assert.match(result.stdout, /^loadwise check --skip=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^loadwise agent prompt --checkers=perf,reliability\r?$/m);
+  assert.match(result.stdout, /^loadwise agent verify --checker=accessibility\r?$/m);
+  assert.doesNotMatch(result.stdout, /^loadwise agent verify --checker=perf,reliability\r?$/m);
   assert.match(result.stdout, /^loadwise check --config=(?:\.[\\/])?custom-config\.json\r?$/m);
   assert.match(result.stdout, /^loadwise check --config=(?:\.[\\/])?first\.ts\r?$/m);
   assert.match(result.stdout, /--baseline-example\.ts/);

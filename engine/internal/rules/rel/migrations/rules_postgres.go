@@ -63,12 +63,17 @@ func whereToRun(operation *migrationOperation, unit *unit) string {
 	return "in this migration, which already runs outside a transaction"
 }
 
-// concurrentIndexSQL is null for a builder call or an operation without SQL.
+// A compact SQL example strips line comments. Give instructions when that would
+// lose part of the statement or the index header did not match.
 func concurrentIndexSQL(operation *migrationOperation) text {
-	if operation.Builder || operation.SQL.kind == nullText {
+	if operation.Builder || operation.SQL.kind == nullText || strings.Contains(operation.SQL.value, "--") {
 		return nullValue
 	}
-	return someText(concurrentReplace(createIndexHead, operation.SQL.value))
+	fixed := concurrentReplace(createIndexHead, operation.SQL.value)
+	if fixed == operation.SQL.value {
+		return nullValue
+	}
+	return someText(fixed)
 }
 
 // isDropOfUnknownIndex: DROP INDEX names no table; it is only known when an earlier scanned migration created the
@@ -95,9 +100,11 @@ func indexNotConcurrent(operation *migrationOperation, unit *unit, _ *postgresRe
 	}
 	label = "`" + label + "`"
 	fixedSQL := concurrentIndexSQL(operation)
-	fix := "Use `" + displaySQL(fixedSQL) + "`"
+	fix := "Add `CONCURRENTLY` immediately after `INDEX`"
 	if operation.Builder {
 		fix = builderConcurrentFix(unit.framework, operation)
+	} else if fixedSQL.truthy() {
+		fix = "Use `" + displaySQL(fixedSQL) + "`"
 	}
 	where := whereToRun(operation, unit)
 	after := fix
@@ -283,26 +290,21 @@ func lockTimeoutFix(framework string) string {
 // missingLockTimeout reports once per file the first statement that queues for a lock on an existing table with no
 // lock_timeout set before it.
 func missingLockTimeout(operations []*migrationOperation, unit *unit) *rule.Finding {
-	for _, operation := range operationsWithoutLockTimeout(operations) {
-		if !lockTakingKinds[operation.Kind] || operation.Concurrent || operation.PostgresLockNowait {
-			continue
-		}
-		if !holdsRows(operation) && !isDropOfUnknownIndex(operation) {
-			continue
-		}
-		fix := lockTimeoutFix(unit.framework)
-		lockTarget := "its table"
-		if operation.Table.truthy() {
-			lockTarget = "`" + displayTable(operation, "postgres") + "`"
-		}
-		return createFinding(operation, "migration-missing-lock-timeout", findingText{
-			message:    "`" + displaySQL(operation.SQL) + "` waits for a lock on " + lockTarget + " without a known positive `lock_timeout`, and every later query on that table queues behind the wait. " + fix + " so a blocked DDL fails fast instead of queueing every query behind it, then retry. Verify the effective timeout on the connection that runs the DDL.",
-			suggestion: fix + ".",
-			before:     displaySQL(operation.SQL),
-			after:      lockTimeoutStatement + " " + displaySQL(operation.SQL),
-		})
+	operation := firstLockWithoutTimeout(operations)
+	if operation == nil {
+		return nil
 	}
-	return nil
+	fix := lockTimeoutFix(unit.framework)
+	lockTarget := "its table"
+	if operation.Table.truthy() {
+		lockTarget = "`" + displayTable(operation, "postgres") + "`"
+	}
+	return createFinding(operation, "migration-missing-lock-timeout", findingText{
+		message:    "`" + displaySQL(operation.SQL) + "` waits for a lock on " + lockTarget + " without a known positive `lock_timeout`, and every later query on that table queues behind the wait. " + fix + " so a blocked DDL fails fast instead of queueing every query behind it, then retry. Verify the effective timeout on the connection that runs the DDL.",
+		suggestion: fix + ".",
+		before:     displaySQL(operation.SQL),
+		after:      lockTimeoutStatement + " " + displaySQL(operation.SQL),
+	})
 }
 
 var typeNames = map[string]string{

@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -45,10 +46,10 @@ func newBehaviourProgram(t *testing.T, sources map[string]string, roots ...strin
 func (subject *behaviourProgram) calls(file string, calleeName string) []*ast.Node {
 	var matches []*ast.Node
 	for _, node := range tsx.Preorder(subject.program.GetSourceFile(file)) {
-		if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(node.Expression()) {
+		if !ast.IsCallExpression(node) {
 			continue
 		}
-		if node.Expression().Name().Text() == calleeName {
+		if method, known := coresyntaxast.StaticMemberName(node.Expression()); known && method == calleeName {
 			matches = append(matches, node)
 		}
 	}
@@ -63,9 +64,13 @@ func TestCallsInjectedInstance(t *testing.T) {
 			async each() { for (const client of this.clients) { await client.fetchAll(); } }
 			async fallback() { for (const client of this.clients ?? []) { await client.fetchAll(); } }
 			async local(items: Client[]) { for (const client of items) { await client.fetchAll(); } }
+			async field() { for (const client of this["clients"]) { await client.fetchAll(); } }
+			async method() { for (const client of this.clients) { await client["fetchAll"](); } }
+			async dynamic(key: string) { for (const client of this[key]) { await client.fetchAll(); } }
+			async localMethod(items: Client[]) { for (const client of items) { await client["fetchAll"](); } }
 		}
 	`}, "/loops.ts")
-	want := []bool{true, true, false}
+	want := []bool{true, true, false, true, true, false, false}
 	calls := subject.calls("/loops.ts", "fetchAll")
 	if len(calls) != len(want) {
 		t.Fatalf("found %d calls, want %d", len(calls), len(want))

@@ -1,6 +1,8 @@
 package indexrules
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -16,6 +18,31 @@ type ForeignKeyFindingResult struct {
 	Message          string
 	Suggestion       string
 	ContextualReason *string
+}
+
+// PostgreSQL checks all referencing columns for equality. A full B-tree
+// prefix can serve that lookup in any order, even if it starts with a later field.
+func coversCompositeForeignKey(info *perfmisc.TableInfo, columns []string) bool {
+	if len(columns) < 2 {
+		return false
+	}
+	for _, candidate := range orderableIndexes(info) {
+		if candidate.index.Predicate != "" || len(candidate.keys) < len(columns) {
+			continue
+		}
+		prefix := candidate.keys[:len(columns)]
+		covered := true
+		for _, column := range columns {
+			if !info.Table.Columns.Has(column) || !slices.ContainsFunc(prefix, perfmisc.LowerNames(info.Table, column).Has) {
+				covered = false
+				break
+			}
+		}
+		if covered {
+			return true
+		}
+	}
+	return false
 }
 
 // PostgreSQL does not index the referencing side of a foreign key, unlike MySQL's InnoDB.
@@ -38,7 +65,8 @@ func ForeignKeyFinding(context *rule.Context, table *model.SchemaTable, columnNa
 		return nil
 	}
 	info := perfmisc.Describe(context, table)
-	if info.Dialect != "postgres" || perfmisc.IsCovering(info, perfmisc.IndexProbe{Column: columnName, Kind: model.ConditionKindEq}) {
+	if info.Dialect != "postgres" || perfmisc.IsCovering(info, perfmisc.IndexProbe{Column: columnName, Kind: model.ConditionKindEq}) ||
+		coversCompositeForeignKey(info, column.ForeignKey.CompositeColumns) {
 		return nil
 	}
 	label := "`" + table.Name + "." + columnName + "`"

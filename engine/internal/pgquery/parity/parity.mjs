@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { compareCodeUnits } from '../../../../scripts/go-engine/common.mjs';
+import { invalidInputs, statementTexts } from './inputs.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const require = createRequire(path.join(repositoryRoot, 'package.json'));
@@ -28,6 +29,7 @@ const outDirectory = path.resolve(option('--out', '.scratch/pgquery-parity'));
 const corpus = path.resolve(option('--corpus', path.join(repositoryRoot, '..', 'loadwise-corpus')));
 const invalidCount = Number(option('--invalid', '200'));
 if (!goBinary) throw new Error('--go <parity binary> is required');
+if (!Number.isSafeInteger(invalidCount) || invalidCount < 0) throw new Error('--invalid must be a nonnegative integer');
 fs.mkdirSync(outDirectory, { recursive: true });
 
 function migrationFiles(directory, found = []) {
@@ -38,10 +40,6 @@ function migrationFiles(directory, found = []) {
     else if (entry.isFile() && entry.name.endsWith('.sql') && /migrat/i.test(full)) found.push(full);
   }
   return found;
-}
-
-function stripBom(text) {
-  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 function nodeOutcome(query) {
@@ -77,27 +75,6 @@ function compare(label, queries, expected, actual) {
   return { label, total: queries.length, equal, differ: differences.length, differences: differences.slice(0, 20) };
 }
 
-// Mutations that usually make a valid statement invalid; the first one Node rejects is kept.
-const mutations = [
-  (text) => text.slice(0, Math.max(1, Math.floor(text.length * 0.6))),
-  (text) => text.slice(0, Math.floor(text.length / 2)) + ' ) ' + text.slice(Math.floor(text.length / 2)),
-  (text) => 'SELEC ' + text,
-  (text) => text + ' ,',
-  (text) => text.slice(0, Math.floor(text.length / 3)) + " 'é€ " + text.slice(Math.floor(text.length / 3)),
-  (text) => text.replace(/\s+/, ' ( '),
-];
-
-function invalidInputs(statements) {
-  const invalid = [];
-  for (let step = 0; invalid.length < invalidCount && step < statements.length * mutations.length; step++) {
-    const statement = statements[(step * 7919) % statements.length];
-    const mutated = mutations[step % mutations.length](statement);
-    if (mutated.trim() === '' || mutated.includes('\0')) continue;
-    if (nodeOutcome(mutated).error !== undefined) invalid.push(mutated);
-  }
-  return invalid;
-}
-
 function sortKeys(value) {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value && typeof value === 'object')
@@ -123,10 +100,8 @@ function fileStatements(file) {
 await loadModule();
 await pgParser.ensureLoaded();
 const files = migrationFiles(corpus);
-const statements = [];
-for (const file of files)
-  for (const range of pgParser.splitStatements(stripBom(fs.readFileSync(file, 'utf8'))))
-    statements.push(stripBom(fs.readFileSync(file, 'utf8')).slice(range.start, range.end));
+if (!files.length) throw new Error(`No SQL migration files found in ${corpus}`);
+const statements = statementTexts(files, pgParser.splitStatements);
 
 const results = [];
 let started = performance.now();
@@ -139,7 +114,11 @@ results.push({
   go: goStatements.timing,
 });
 
-const invalid = invalidInputs(statements.filter((statement, index) => nodeStatements[index].tree !== undefined));
+const invalid = invalidInputs(
+  statements.filter((statement, index) => nodeStatements[index].tree !== undefined),
+  invalidCount,
+  nodeOutcome,
+);
 const goInvalid = runGo('statements', invalid, 'invalid');
 results.push({ ...compare('invalid', invalid, invalid.map(nodeOutcome), goInvalid.outcomes), go: goInvalid.timing });
 

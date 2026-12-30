@@ -9,10 +9,15 @@ import (
 )
 
 func IsImportMetaUrl(expression *ast.Node) bool {
-	if !ast.IsPropertyAccessExpression(expression) || expression.Name().Text() != "url" {
+	expression = ast.SkipOuterExpressions(expression, ast.OEKAll)
+	if !ast.IsAccessExpression(expression) {
 		return false
 	}
-	target := expression.Expression()
+	name := ast.GetElementOrPropertyAccessName(expression)
+	if name == nil || name.Text() != "url" {
+		return false
+	}
+	target := ast.SkipOuterExpressions(expression.Expression(), ast.OEKAll)
 	return ast.IsMetaProperty(target) &&
 		target.AsMetaProperty().KeywordToken == ast.KindImportKeyword &&
 		target.Name().Text() == "meta"
@@ -103,13 +108,15 @@ func RequireFactoryNames(source *ast.SourceFile, shadowed func(name *ast.Node) b
 }
 
 func IsRequireFactory(call *ast.Node, names *jskit.Set[string]) bool {
-	callee := call.Expression()
+	callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
 	if ast.IsIdentifier(callee) {
 		return names.Has(callee.Text())
 	}
-	return ast.IsPropertyAccessExpression(callee) &&
-		ast.IsIdentifier(callee.Expression()) &&
-		names.Has(callee.Expression().Text()+"."+callee.Name().Text())
+	if !ast.IsAccessExpression(callee) || !ast.IsIdentifier(callee.Expression()) {
+		return false
+	}
+	name := ast.GetElementOrPropertyAccessName(callee)
+	return name != nil && names.Has(callee.Expression().Text()+"."+name.Text())
 }
 
 // IsFileRequireBinding: a top-level ESM require created for this exact file has Node's ordinary relative resolution.
@@ -122,9 +129,11 @@ func IsFileRequireBinding(name *ast.Node) bool {
 	if !ast.IsVariableDeclarationList(list) || list.LoadFlags()&ast.NodeFlagsConst == 0 || !ast.IsSourceFile(list.Parent.Parent) {
 		return false
 	}
-	call := declaration.Initializer()
-	return call != nil &&
-		ast.IsCallExpression(call) &&
+	if declaration.Initializer() == nil {
+		return false
+	}
+	call := ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)
+	return ast.IsCallExpression(call) &&
 		len(call.Arguments()) == 1 &&
 		IsImportMetaUrl(call.Arguments()[0]) &&
 		IsRequireFactory(call, RequireFactoryNames(list.Parent.Parent.AsSourceFile(), nil))

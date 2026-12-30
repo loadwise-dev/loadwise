@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -499,6 +500,26 @@ func operationIdentity(attributes model.OtlpAttributes, system string, spanName 
 	return nil
 }
 
+// Compare decimal strings from any exporter with the same safe integers as the TypeScript reader.
+func normalizeRedisDatabaseIndex(attributes model.OtlpAttributes) {
+	const key = "db.redis.database_index"
+	const safeIntegerBits = 53
+	index, ok := attributes.Get(key)
+	if !ok {
+		return
+	}
+	text, _ := index.IntValue.(string)
+	if index.StringValue != nil {
+		text = *index.StringValue
+	}
+	if text == "" {
+		return
+	}
+	if parsed, err := strconv.ParseUint(text, 10, safeIntegerBits); err == nil {
+		attributes.Set(key, model.OtlpValue{IntValue: float64(parsed)})
+	}
+}
+
 func redisCommand(attributes model.OtlpAttributes, spanName any) string {
 	operation := datastoresevidence.Text(attributes, "db.operation.name", "db.operation")
 	text := datastoresevidence.Text(attributes, "db.query.text", "db.statement")
@@ -770,6 +791,7 @@ func addTraceSpan(rawSpan model.OtlpRecord, resource string, state *model.TraceS
 	isRedis := system == "redis" || system == "valkey"
 	command := ""
 	if isRedis {
+		normalizeRedisDatabaseIndex(attributes)
 		command = redisCommand(attributes, spanName)
 	}
 	isRedisBatch := isRedis &&

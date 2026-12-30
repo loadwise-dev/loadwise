@@ -1,6 +1,7 @@
 // The checkers `loadwise check` can run, in report order. pillar-runners.ts runs them.
 import { checkerDetails, pillarNames } from './checker-names.js';
 import { rulesByPillar } from '../rule-registry.js';
+import { CliUsageError } from '../system/sentry.js';
 import type { PillarDefinition } from '../types/checker-run.js';
 
 // findingRoot is the folder the checker's finding paths are relative to.
@@ -53,12 +54,12 @@ function selectPillars({ only, skip }: { only?: string; skip?: string }): Pillar
   if (only !== undefined && skip !== undefined) throw new Error('Choose either --only or --skip.');
   if (only !== undefined) {
     const chosen = namesIn(only, '--only');
-    if (!chosen.size) throw new Error('--only needs at least one name.');
+    if (!chosen.size) throw new CliUsageError('--only needs at least one name.');
     return pillars.filter(({ name }) => chosen.has(name));
   }
   const skipped = skip === undefined ? new Set<string>() : namesIn(skip, '--skip');
   const selected = pillars.filter(({ name }) => !skipped.has(name));
-  if (!selected.length) throw new Error('--skip leaves nothing to check.');
+  if (!selected.length) throw new CliUsageError('--skip leaves nothing to check.');
   return selected;
 }
 

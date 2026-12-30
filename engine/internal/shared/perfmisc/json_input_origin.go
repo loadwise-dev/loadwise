@@ -142,6 +142,19 @@ func isConstDeclarationList(declaration *ast.Node) bool {
 	return tsx.Parent(declaration).Flags&ast.NodeFlagsConst != 0
 }
 
+func isBrowserStorage(receiver *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsIdentifier(receiver) {
+		return browserStorage[receiver.Text()] && coresyntaxast.IsUnshadowedGlobal(receiver, receiver.Text(), typeChecker)
+	}
+	member, ok := coresyntaxast.MemberAccess(receiver)
+	if !ok || !browserStorage[member.Name] {
+		return false
+	}
+	root := skipOuterExpressions(member.Receiver)
+	return coresyntaxast.IsUnshadowedGlobal(root, "window", typeChecker) ||
+		coresyntaxast.IsUnshadowedGlobal(root, "globalThis", typeChecker)
+}
+
 func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 	localInitializer := lookups.LocalInitializer
 	enclosingFunction := lookups.EnclosingFunction
@@ -197,23 +210,6 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 		}
 		root := requestsql.ChainRoot(value)
 		return ast.IsIdentifier(root) && messageRoot.Test(root.Text())
-	}
-
-	isOutsideCall := func(call *ast.Node) bool {
-		callee := skipOuterExpressions(tsx.Unreparse(call.Expression()))
-		name, _ := coresyntaxast.CalleeName(call, nil)
-		if READ_FILE.Test(name) {
-			return true
-		}
-		if !ast.IsPropertyAccessExpression(callee) {
-			return false
-		}
-		receiver := skipOuterExpressions(tsx.Unreparse(callee.Expression()))
-		if name == "getItem" {
-			return ast.IsIdentifier(receiver) && browserStorage[receiver.Text()]
-		}
-		// `await response.text()` on a fetch Response.
-		return name == "text" && len(tsx.Arguments(call)) == 0 && ast.IsAwaitExpression(tsx.Parent(call))
 	}
 
 	var isProjectLocalPath func(node *ast.Node, depth int) bool
@@ -472,10 +468,16 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 	}
 
 	outsideCallInput := func(value *ast.Node, typeChecker *checker.Checker, depth int, requireImmutableAlias bool) OutsideInputKind {
-		name, _ := coresyntaxast.CalleeName(value, nil)
+		callee := skipOuterExpressions(tsx.Unreparse(value.Expression()))
+		member, known := coresyntaxast.MemberAccess(callee)
+		name := member.Name
+		if ast.IsIdentifier(callee) {
+			name = callee.Text()
+		} else if !known {
+			return ""
+		}
 		callArguments := tsx.Arguments(value)
 		if name == "String" {
-			callee := sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
 			if len(callArguments) > 0 && coresyntaxast.IsUnshadowedGlobal(callee, name, typeChecker) {
 				return outsideInput(callArguments[0], typeChecker, depth, requireImmutableAlias)
 			}
@@ -483,8 +485,8 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 		}
 		if STRING_CONVERSIONS[name] {
 			var inner *ast.Node
-			if callee := tsx.Unreparse(value.Expression()); ast.IsPropertyAccessExpression(callee) {
-				inner = tsx.Unreparse(callee.Expression())
+			if known {
+				inner = member.Receiver
 			} else if len(callArguments) > 0 {
 				inner = callArguments[0]
 			}
@@ -493,16 +495,19 @@ func CreateJsonInputOrigin(lookups JsonInputScopeLookups) OutsideInput {
 			}
 			return outsideInput(inner, typeChecker, depth, requireImmutableAlias)
 		}
-		if READ_FILE.Test(name) && len(callArguments) > 0 && isBundledPath(callArguments[0], 0) {
-			return ""
-		}
-		if READ_FILE.Test(name) && len(callArguments) > 0 && isProjectLocalPath(callArguments[0], 0) {
-			return OutsideInputLocalFile
-		}
-		if isOutsideCall(value) {
-			if READ_FILE.Test(name) {
-				return OutsideInputFile
+		if READ_FILE.Test(name) {
+			if len(callArguments) > 0 && isBundledPath(callArguments[0], 0) {
+				return ""
 			}
+			if len(callArguments) > 0 && isProjectLocalPath(callArguments[0], 0) {
+				return OutsideInputLocalFile
+			}
+			return OutsideInputFile
+		}
+		if member.Name == "getItem" && isBrowserStorage(skipOuterExpressions(member.Receiver), typeChecker) {
+			return OutsideInputCall
+		}
+		if member.Name == "text" && len(callArguments) == 0 && ast.IsAwaitExpression(tsx.Parent(sharedmisc.OutermostExpression(value))) {
 			return OutsideInputCall
 		}
 		return ""

@@ -7,9 +7,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -35,6 +37,7 @@ const axiosRetryPackage = "axios-retry"
 
 var axiosRetryExports = jskit.SetOf("default", "axiosRetry")
 var delayName = jsre.MustCompile(`sleep|delay|backoff|^wait|settimeout|^pause|throttle`, "i")
+var immediateRetryBlocks = rule.NewKey[map[*ast.Node]bool]("asyncasync.immediateRetryBlocks")
 
 func isRetryLoopKind(node *ast.Node) bool {
 	return node.Kind == ast.KindForStatement || node.Kind == ast.KindWhileStatement || node.Kind == ast.KindDoStatement
@@ -113,6 +116,9 @@ func mentionsRetryName(expression *ast.Node) bool {
 	found := false
 	var visit func(child *ast.Node)
 	visit = func(child *ast.Node) {
+		if found {
+			return
+		}
 		if child.Kind == ast.KindIdentifier && isRetryName(child.Text()) {
 			found = true
 		} else {
@@ -136,14 +142,14 @@ func isRetryLoop(loop *ast.Node) bool {
 
 // A retry loop leaves through the successful attempt; a loop that never returns or breaks is a
 // batch, not a retry.
-func containsExit(block *ast.Node) bool {
+func containsExit(block *ast.Node, loop *ast.Node) bool {
 	found := false
 	var visit func(child *ast.Node)
 	visit = func(child *ast.Node) {
-		if ast.IsFunctionLike(child) {
+		if found || ast.IsFunctionLike(child) {
 			return
 		}
-		if child.Kind == ast.KindReturnStatement || child.Kind == ast.KindBreakStatement {
+		if child.Kind == ast.KindReturnStatement || child.Kind == ast.KindBreakStatement && collections.BreaksOutOf(child, loop) {
 			found = true
 		} else {
 			tsx.ForEachChild(child, visit)
@@ -164,14 +170,51 @@ func callName(call *ast.Node) string {
 	return ""
 }
 
-func waitsInside(loop *ast.Node) bool {
+// A timer in an unused local helper cannot delay retries. Keep inline callbacks
+// and referenced helpers, including the executor in await new Promise(...).
+func inUnusedHelper(call, loop *ast.Node, typeChecker *checker.Checker) bool {
+	for parent := tsx.Parent(call); parent != nil && parent != loop; parent = tsx.Parent(parent) {
+		var name *ast.Node
+		if ast.IsFunctionDeclaration(parent) {
+			name = parent.Name()
+		} else if isArrowOrFunctionExpression(parent) && ast.IsVariableDeclaration(tsx.Parent(parent)) {
+			name = tsx.Parent(parent).Name()
+		}
+		if name != nil && ast.IsIdentifier(name) && typeChecker.GetSymbolAtLocation(name) != nil &&
+			len(coresyntaxast.ReferencesOf(name, loop, typeChecker)) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Scheduling a timer in the loop does not pause it. Inside a callback the
+// timer might resolve an awaited promise, even when its handle is discarded.
+func discardsDelay(call, loop *ast.Node, typeChecker *checker.Checker) bool {
+	parent := tsx.Parent(sharedmisc.OutermostExpression(call))
+	if parent == nil || (!ast.IsVoidExpression(parent) && !ast.IsExpressionStatement(parent)) {
+		return false
+	}
+	if !coresyntaxast.IsUnshadowedGlobal(skipOuterExpressions(call.Expression()), "setTimeout", typeChecker) {
+		return isThenable(typeChecker, typeChecker.GetTypeAtLocation(call))
+	}
+	for ancestor := parent; ancestor != nil && ancestor != loop; ancestor = tsx.Parent(ancestor) {
+		if ast.IsFunctionLike(ancestor) {
+			return false
+		}
+	}
+	return true
+}
+
+func waitsInside(loop *ast.Node, typeChecker *checker.Checker) bool {
 	found := false
 	var visit func(child *ast.Node)
 	visit = func(child *ast.Node) {
 		if found {
 			return
 		}
-		if child.Kind == ast.KindCallExpression && delayName.Test(callName(child)) {
+		if child.Kind == ast.KindCallExpression && delayName.Test(callName(child)) &&
+			!inUnusedHelper(child, loop, typeChecker) && !discardsDelay(child, loop, typeChecker) {
 			found = true
 		} else {
 			tsx.ForEachChild(child, visit)
@@ -229,8 +272,7 @@ func catchStartsNextAttempt(tryStatement *ast.Node, loop *ast.Node) bool {
 	return continuesLoop(catchBlock, loop)
 }
 
-// The loop that retries `node` after the catch of the try that holds it, within the same function.
-func retryLoopOf(node *ast.Node) *ast.Node {
+func retriesImmediately(node *ast.Node, context *rule.Context) bool {
 	child := node
 	var tryStatement *ast.Node
 	for parent := tsx.Parent(node); parent != nil && !ast.IsFunctionLike(parent); child, parent = parent, tsx.Parent(parent) {
@@ -239,18 +281,22 @@ func retryLoopOf(node *ast.Node) *ast.Node {
 			tryStatement = parent
 		}
 		if tryStatement != nil && isRetryLoopKind(parent) {
-			if containsExit(tryStatement.AsTryStatement().TryBlock) && catchStartsNextAttempt(tryStatement, parent) && isRetryLoop(parent) {
-				return parent
+			// Calls in the same try share their enclosing loop and retry behavior.
+			blocks := immediateRetryBlocks.InFile(context, func() map[*ast.Node]bool { return map[*ast.Node]bool{} })
+			if immediate, known := blocks[tryStatement]; known {
+				return immediate
 			}
-			return nil
+			immediate := isRetryLoop(parent) && containsExit(tryStatement.AsTryStatement().TryBlock, parent) &&
+				catchStartsNextAttempt(tryStatement, parent) && !waitsInside(parent, context.Checker)
+			blocks[tryStatement] = immediate
+			return immediate
 		}
 	}
-	return nil
+	return false
 }
 
 func checkRetryLoop(node *ast.Node, context *rule.Context) {
-	loop := retryLoopOf(node)
-	if loop == nil || waitsInside(loop) {
+	if !retriesImmediately(node, context) {
 		return
 	}
 	if !isNetworkCall(node, context) {
@@ -269,18 +315,15 @@ func lacksRetryDelay(options *ast.Node) bool {
 	if options == nil {
 		return true
 	}
-	literal := skipOuterExpressions(options)
-	if literal.Kind != ast.KindObjectLiteralExpression {
+	literal := optionsLiteral(options)
+	if literal == nil || optionValue(literal, "retryDelay") != nil {
 		return false
 	}
-	for _, property := range literal.Properties() {
-		if property.Kind == ast.KindSpreadAssignment {
-			return false
-		}
-	}
-	for _, property := range literal.Properties() {
-		if name, known := coresyntaxast.StaticPropertyName(property.Name(), nil); known && name == "retryDelay" {
-			return false
+	if retries := optionValue(literal, "retries"); retries != nil {
+		value := skipOuterExpressions(retries)
+		if ast.IsNumericLiteral(value) {
+			count, valid := jskit.ToNumber(value.Text())
+			return !valid || count != 0
 		}
 	}
 	return true

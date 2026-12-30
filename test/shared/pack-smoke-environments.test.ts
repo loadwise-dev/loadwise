@@ -18,8 +18,18 @@ test('smoke arguments accept a tarball and a version list', () => {
     previousVersions: ['0.12.2', '0.12.1'],
   });
   assert.deepEqual(parseSmokeArguments([]), { previousVersions: [] });
+  assert.deepEqual(parseSmokeArguments(['--previous-versions=0.12.2, 0.12.1-rc.1']), {
+    previousVersions: ['0.12.2', '0.12.1-rc.1'],
+  });
   assert.throws(() => parseSmokeArguments(['--previous-versions=latest']), /Not a version number/);
   assert.throws(() => parseSmokeArguments(['--bogus']), /Unknown package smoke argument/);
+});
+
+test('smoke arguments reject empty versions, including missing list entries', () => {
+  for (const value of ['', ' ', ',', '0.12.2,', '0.12.2, ,0.12.1']) {
+    assert.throws(() => parseSmokeArguments(['--previous-versions=' + value]), /comma-separated list/);
+    assert.throws(() => parseSmokeArguments(['--previous-versions', value]), /comma-separated list/);
+  }
 });
 
 test('tokenizeCommand honours quotes', () => {

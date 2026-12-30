@@ -419,16 +419,22 @@ func observesRejection(context *rule.Context, call *ast.Node, receiver *ast.Node
 		coresyntaxast.IsUnshadowedGlobal(expressionOf(timer), "setTimeout", context.Checker)
 }
 
-// rejectionLogger is what logsRejection and logsRejectionInContext share: the callback's error parameter and the
-// logger call its concise body is, or nil where either is missing.
+// A single logging statement observes the same rejection as a concise arrow. A generator body never runs.
 func rejectionLogger(callback *ast.Node) (errorName *ast.Node, logger *ast.Node) {
 	parameters := tsx.Parameters(callback)
-	if len(parameters) == 0 {
+	if len(parameters) == 0 || (ast.IsFunctionExpression(callback) && callback.AsFunctionExpression().AsteriskToken != nil) {
 		return nil, nil
 	}
 	errorName = parameters[0].Name()
-	if errorName.Kind != ast.KindIdentifier || callback.Body().Kind == ast.KindBlock {
+	if errorName.Kind != ast.KindIdentifier {
 		return nil, nil
+	}
+	if ast.IsBlock(callback.Body()) {
+		statements := tsx.Statements(callback.Body())
+		if len(statements) != 1 {
+			return nil, nil
+		}
+		return errorName, coreresource2.CallOf(statements[0])
 	}
 	logger = coreresource2.WithoutWrappers(callback.Body())
 	if logger.Kind != ast.KindCallExpression {
@@ -454,13 +460,16 @@ func logsRejection(callback *ast.Node) bool {
 	return false
 }
 
-// `logger.error('failed', { err })` hands the rejection to the logger inside a context object.
+// A message or context object is weaker evidence than passing the rejection itself.
 func logsRejectionInContext(callback *ast.Node) bool {
 	errorName, logger := rejectionLogger(callback)
 	if logger == nil {
 		return false
 	}
 	for _, argument := range tsx.Arguments(logger) {
+		if ast.IsPropertyAccessExpression(argument) && argument.Name().Text() == "message" && isIdentifierNamed(expressionOf(argument), errorName.Text()) {
+			return true
+		}
 		if argument.Kind != ast.KindObjectLiteralExpression {
 			continue
 		}
@@ -552,11 +561,11 @@ func handlesRejection(context *rule.Context, call *ast.Node, receiver *ast.Node)
 
 // swallowedRejection returns nil where TypeScript returns undefined.
 func swallowedRejection(context *rule.Context, node *ast.Node, file string) *rule.Finding {
-	access := expressionOf(node)
-	if access.Kind != ast.KindPropertyAccessExpression {
+	access := sharedmisc.UnwrapExpression(expressionOf(node))
+	method, known := coresyntaxast.StaticMemberName(access)
+	if !known {
 		return nil
 	}
-	method := access.Name().Text()
 	callback := rejectionCallback(node, method)
 	if callback == nil {
 		return nil

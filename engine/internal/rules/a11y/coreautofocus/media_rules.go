@@ -22,7 +22,7 @@ func HasInlineEventHandlers(document *template.MarkupDocument) bool {
 	if !inlineEventHandlerText.Test(document.Text) {
 		return false
 	}
-	for _, element := range template.WalkElements(document.Roots) {
+	for element := range template.Elements(document.Roots) {
 		for _, attribute := range element.Attributes {
 			if inlineEventHandlerName.Test(attribute.Name) && (attribute.Value.Kind == template.MarkupValueDynamic || jskit.Trim(attribute.Value.Text) != "") {
 				return true
@@ -57,7 +57,7 @@ func HasDocumentStylesheet(document *template.MarkupDocument) bool {
 	if !strings.Contains(document.Text, "<style>") && !styleOrLinkTag.Test(document.Text) {
 		return false
 	}
-	for _, element := range template.WalkElements(document.Roots) {
+	for element := range template.Elements(document.Roots) {
 		if isStylesheetSource(element) {
 			return true
 		}
@@ -69,7 +69,7 @@ func HasPageScriptingOrStyles(document *template.MarkupDocument) bool {
 	if !strings.Contains(document.Text, "<script>") && !scriptStyleLinkOrHandlerText.Test(document.Text) {
 		return false
 	}
-	for _, element := range template.WalkElements(document.Roots) {
+	for element := range template.Elements(document.Roots) {
 		if element.TagName == "script" || isStylesheetSource(element) {
 			return true
 		}

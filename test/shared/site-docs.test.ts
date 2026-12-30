@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { packageRoot } from '../../lib/shared/package-root.js';
+import { tempProject } from './temp-project.js';
 import {
   SITE_CONFIG,
   SITE_DIR,
@@ -13,7 +14,9 @@ import {
   readPages,
   renderSiteConfig,
   renderSitePages,
+  ruleDocMode,
   siteGuideFiles,
+  writeRuleDoc,
 } from '../../scripts/rule-docs.js';
 
 const root = packageRoot;
@@ -49,6 +52,22 @@ const pageExists = (page: string): boolean =>
 
 test('rule pages reject unclosed related-rule lists', () => {
   assert.throws(() => parsePage('example.md', '---\nrelated: [one, two\n---\ntext'), /Unterminated frontmatter list/);
+});
+
+test('rule pages reject duplicate frontmatter keys', () => {
+  const entry = ruleFiles.find(({ page }) => page.id === 'large-module');
+  assert.ok(entry);
+  const duplicate = entry.source.replace('impact:', 'impact: high\r\nimpact:');
+  assert.throws(() => parsePage(entry.file, duplicate), /duplicate frontmatter key "impact"/);
+});
+
+test('only the default docs command writes files', () => {
+  assert.equal(ruleDocMode([]), 'write');
+  assert.equal(ruleDocMode(['--check']), 'check');
+  assert.equal(ruleDocMode(['--help']), 'help');
+  for (const args of [['--chek'], ['--dry-run'], ['check'], ['--check', '--bad']]) {
+    assert.throws(() => ruleDocMode(args), /Unknown option|Unexpected argument/);
+  }
 });
 
 test('every page in the docs site navigation exists', () => {
@@ -140,9 +159,33 @@ test('the Rules tab and the guide page rule lists are generated from the rule pa
   const generatedConfig = await renderSiteConfig(configPath, configText, readme, rulePages);
   assert.equal(generatedConfig, configText, `${SITE_CONFIG} is stale. Run: npm run docs:rules`);
   const stalePages = [...(await renderSitePages(root, rulePages))]
-    .filter(([name, text]) => readSitePage(name) !== text)
+    .filter(([name, { text }]) => readSitePage(name) !== text)
     .map(([name]) => name);
   assert.deepEqual(stalePages, [], 'guide page rule lists are stale. Run: npm run docs:rules');
+});
+
+test('rule generation skips unrelated guides and preserves edits saved during rendering', async (context) => {
+  const project = tempProject(context, {
+    'docs/guide.mdx': '##   Keep  author formatting\n',
+    'docs/rules.mdx': [
+      '{/* loadwise:rules:start checker=maintainability group=what-gets-checked */}',
+      'stale list',
+      '{/* loadwise:rules:end */}',
+      '',
+    ].join('\r\n'),
+  });
+  const page = rulePages.find((rule) => rule.id === 'large-module');
+  assert.ok(page);
+  const generated = await renderSitePages(project, [page]);
+  assert.deepEqual([...generated.keys()], ['rules.mdx']);
+  const rendered = generated.get('rules.mdx');
+  assert.ok(rendered);
+  assert.ok(rendered.text.includes('large-module'));
+  const filename = path.join(project, SITE_DIR, 'rules.mdx');
+  assert.equal(rendered.source, fs.readFileSync(filename, 'utf8'));
+  fs.writeFileSync(filename, 'Author edit');
+  assert.throws(() => writeRuleDoc(filename, rendered), /changed during generation/);
+  assert.equal(fs.readFileSync(filename, 'utf8'), 'Author edit');
 });
 
 const FRONTMATTER_PATTERN = /^---\n([\s\S]*?)\n---\n/;

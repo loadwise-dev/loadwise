@@ -1,0 +1,71 @@
+{
+  "rules": [
+    {
+      "ruleId": "pg-count-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "pg-filter-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "pg-top-k-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "pg-unreleased-checkout",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "pool-created-per-request-or-item",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-count-for-existence",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-count-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-distinct-in-memory",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-filter-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-first-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-relation-count-in-list",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "prisma-top-k-materialization",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    },
+    {
+      "ruleId": "promise-combinator-serial-await",
+      "pillar": "perf",
+      "projects": ["detection-perf-data-extra"]
+    }
+  ]
+}

@@ -15,15 +15,23 @@ var vueCondition = regexp.MustCompile(`\sv-(?:else-)?if\s*=\s*"([^"]*)"`)
 // shownWithTheClick: a choice that renders only in some mode stands in for the click only when the click asks about
 // that mode too.
 func shownWithTheClick(choice, element *template.MarkupElement, action string, document *template.MarkupDocument) bool {
+	path := pathTo(element, choice)
+	parent := element
+	for _, part := range path {
+		if template.BlocksFocusBranch(parent, part) || isHiddenPart(part, nil) {
+			return false
+		}
+		parent = part
+	}
 	var conditions []string
 	switch {
 	case strings.HasSuffix(document.File, ".vue"):
-		for _, part := range pathTo(element, choice) {
+		for _, part := range path {
 			if condition := vueCondition.FindStringSubmatch(ownTag(part, document)); condition != nil {
 				conditions = append(conditions, condition[1])
 			}
 		}
-	case isScriptFile(document.File) && slices.ContainsFunc(pathTo(element, choice), func(part *template.MarkupElement) bool { return part.IsConditional }):
+	case isScriptFile(document.File) && slices.ContainsFunc(path, func(part *template.MarkupElement) bool { return part.IsConditional }):
 		// A condition too involved to read is left to the reader of the hidden finding.
 		conditions, _ = renderConditions(document, element, choice)
 	}
@@ -81,13 +89,34 @@ func choosesAnotherItem(choice *template.MarkupElement, action string, document 
 		if !strings.HasPrefix(attribute.Name, "on") {
 			continue
 		}
-		for _, call := range firstArgument.FindAllStringSubmatch(handlerSource(document, attribute), -1) {
+		handler := handlerSource(document, attribute)
+		if (changeEvent.MatchString(attribute.Name) || strings.HasPrefix(attribute.Name, "onupdate:")) &&
+			changesSeparateSelection(handler, action, clicked) {
+			return true
+		}
+		for _, call := range firstArgument.FindAllStringSubmatch(handler, -1) {
 			if root, same := clicked[call[1]]; same && !eventArguments[call[2]] && argumentRoot(call[2]) != root {
 				return true
 			}
 		}
 	}
 	return bindsForeignState(choice, clicked, document)
+}
+
+// A checkbox may toggle membership while the row toggles a preview of
+// that very same item. Matching argument names alone do not link them.
+func changesSeparateSelection(handler, action string, clicked map[string]string) bool {
+	update := oneItemCall.FindStringSubmatch(strings.TrimSpace(handler))
+	if update == nil || !changesSelection(update[1]) || mentionsName(action, update[1]) {
+		return false
+	}
+	item := argumentRoot(strings.TrimSpace(update[2]))
+	for name, root := range clicked {
+		if root == item && togglingName.MatchString(name) {
+			return true
+		}
+	}
+	return false
 }
 
 // bindsForeignState: `checked={settings.enabled}` beside `toggle(item.id)` shows a state the item has no part in.

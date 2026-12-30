@@ -31,6 +31,22 @@ func wantText(t *testing.T, text string, fix *sitefix.Result, want string) {
 	}
 }
 
+func TestHelperImportPreservesUnicodeAndCRLFInRenderedHunk(t *testing.T) {
+	const lastImport = "\uFEFFimport café from './café'; // 记录 🧾"
+	const inserted = "import { " + helperName + " } from './helper';"
+	const tail = "\r\ncafé();"
+	text := lastImport + tail
+	file := sitefix.NewFile("a.ts", "/a.ts", text, nil)
+	edits := []sitefix.Edit{importEdit(file.Source, text, "./helper")}
+	hunks := sitefix.Hunks(file, sitefix.HunkEdits(edits), 0)
+	if len(hunks) != 1 || hunks[0].Before != lastImport || hunks[0].After != lastImport+"\r\n"+inserted {
+		t.Fatalf("unexpected helper import hunk: %+v", hunks)
+	}
+	if got := sitefix.ApplyEdits(text, edits); got != hunks[0].After+tail {
+		t.Errorf("applied text differs from the preview: %q", got)
+	}
+}
+
 func TestHelperImportGoesBelowThePreamble(t *testing.T) {
 	line := "import { " + helperName + " } from './helper';\n"
 	for preamble, want := range map[string]string{

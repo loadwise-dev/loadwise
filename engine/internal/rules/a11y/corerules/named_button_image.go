@@ -3,7 +3,6 @@ package corerules
 import (
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -44,9 +43,9 @@ func isButton(element *template.MarkupElement) bool {
 	if !element.IsIntrinsic && element.TagName != "svelte:element" {
 		return false
 	}
-	if template.HasAttribute(element, "role") {
-		role, _ := template.StaticAttributeText(element, "role")
-		return strings.EqualFold(strings.TrimSpace(role), "button")
+	if attribute := template.AttributeNamed(element, "role"); attribute != nil {
+		role, _ := template.ResolveRole(attribute)
+		return role == "button"
 	}
 	return element.TagName == "button"
 }

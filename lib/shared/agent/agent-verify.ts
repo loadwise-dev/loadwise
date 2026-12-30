@@ -4,9 +4,11 @@ import { parseArgs } from 'node:util';
 import { pillars } from '../reporting/pillars.js';
 import { noSourceConfigReason } from '../reporting/checker-names.js';
 import { isRecord } from '../system/is-record.js';
+import { relativePosix } from '../system/posix-path.js';
 import type { ReviewOutcome } from '../types/review-history.js';
 import { saveReviewOutcomes } from '../fix/fix-history.js';
 import { primeVerdictContexts } from './remembered-verdicts.js';
+import { isReviewEvent } from './pending-review.js';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -40,6 +42,7 @@ interface HistoryEntry {
 interface VerifyState {
   saving?: boolean;
   expected: Map<string, ExpectedFinding>;
+  historical: Map<string, ExpectedFinding>;
   notApplicable: { source: string; checker: string; reason: string }[];
   unavailable: { source: string; checker: string }[];
   failedApplications: FailedApplication[];
@@ -131,13 +134,22 @@ function reviewLocation(finding: JsonRecord): Omit<ExpectedFinding, keyof Findin
   return location;
 }
 
-function recordFindings(rows: unknown, source: string, state: VerifyState, checker?: string): unknown[] {
+function recordFindings(
+  rows: unknown,
+  source: string,
+  state: VerifyState,
+  checker?: string,
+  fileBase?: string,
+): unknown[] {
   const checked = requireArray(rows, source);
   for (const row of checked) {
     const item = identity(row, checker);
     if (!item || !isRecord(row)) throw new Error(source + ' contains a finding without a valid checker and id.');
     const key = JSON.stringify(item);
-    state.expected.set(key, { ...state.expected.get(key), ...item, ...reviewLocation(row) });
+    const location = reviewLocation(row);
+    if (fileBase && location.file && !path.isAbsolute(location.file))
+      location.file = relativePosix(process.cwd(), path.resolve(fileBase, location.file));
+    state.expected.set(key, { ...state.expected.get(key), ...item, ...location });
   }
   return checked;
 }
@@ -230,10 +242,6 @@ function recordStandaloneScan(report: JsonRecord, source: string, state: VerifyS
 
 // `agent triage --json` names its checkers, so an empty finding list is still a complete review of them, and the
 // checkers it could not cover are unavailable.
-function isTriageReport(report: JsonRecord): boolean {
-  return Array.isArray(report.checkers) && Array.isArray(report.incompleteCheckers) && 'findings' in report;
-}
-
 function triageCheckers(value: unknown, source: string): string[] {
   return requireArray(value, source).map((name) => {
     const checker = checkerNamed(name);
@@ -243,18 +251,35 @@ function triageCheckers(value: unknown, source: string): string[] {
 }
 
 function recordTriage(report: JsonRecord, source: string, state: VerifyState, selectedChecker?: string): void {
+  if ('version' in report && report.version !== 1)
+    throw new Error(source + ' has an unsupported triage report version. Expected version 1.');
   const checkers = triageCheckers(report.checkers, source + '.checkers');
   const incomplete = triageCheckers(report.incompleteCheckers, source + '.incompleteCheckers');
   if (!checkers.length || incomplete.some((checker) => !checkers.includes(checker)))
     throw new Error(source + ' has an invalid checker selection.');
   if (selectedChecker && checkers.some((checker) => checker !== selectedChecker))
     throw new Error(source + ' covers checkers other than --checker ' + selectedChecker + '.');
-  // Skipped files are counted across all checkers, so none of them covered the whole project.
-  const unavailable = hasSkippedFiles(report, source) ? checkers : incomplete;
+  const unavailable = unattributedTriageSkips(report, source, incomplete) ? checkers : incomplete;
   for (const checker of unavailable) state.unavailable.push({ source, checker });
   const findings = recordFindings(report.findings, source + '.findings', state);
   if (findings.some((finding) => !checkers.includes(checkerNamed(declaredChecker(finding)) ?? '')))
     throw new Error(source + ' contains a finding outside its checkers.');
+}
+
+function unattributedTriageSkips(report: JsonRecord, source: string, incomplete: readonly string[]): boolean {
+  // Earlier reports only counted skipped files across all checkers. Never treat an unassigned skip as clean.
+  const skipped = hasSkippedFiles(report, source);
+  const attribution = report.skippedFilesByChecker;
+  if (attribution === undefined) return skipped;
+  if (!isRecord(attribution)) throw new Error(source + ' has invalid skipped file counts.');
+  let total = 0;
+  for (const [checker, count] of Object.entries(attribution)) {
+    if (!incomplete.includes(checker) || typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0)
+      throw new Error(source + ' has invalid skipped file counts.');
+    total += count;
+  }
+  if (total !== report.skippedFiles) throw new Error(source + ' has inconsistent skipped file counts.');
+  return false;
 }
 
 function hasSkippedFiles(report: JsonRecord, source: string): boolean {
@@ -272,10 +297,21 @@ function isValidIncompleteCoverage(detail: JsonRecord): boolean {
   return Number.isInteger(detail.exitCode) && Number(detail.exitCode) >= 2;
 }
 
-function recordCombinedScan(report: JsonRecord, source: string, state: VerifyState): void {
+function notApplicableReason(checker: string, detail: JsonRecord): string | undefined {
+  if (detail.status !== 'not-applicable' || 'exitCode' in detail) return;
+  if (checker === 'a11y' && detail.reason === 'no-frontend-sources') return detail.reason;
+  if (checker === 'maint' && detail.reason === 'no-supported-sources') return detail.reason;
+}
+
+function combinedCoverage(report: JsonRecord, source: string): JsonRecord {
   const coverage = report._coverage === undefined ? {} : report._coverage;
   if (!isRecord(coverage) || Object.keys(coverage).some((name) => !checkerNamed(name) || !Object.hasOwn(report, name)))
     throw new Error(source + ' declares coverage for an unknown or absent checker.');
+  return coverage;
+}
+
+function recordCombinedScan(report: JsonRecord, source: string, state: VerifyState, checkCwd?: string): void {
+  const coverage = combinedCoverage(report, source);
   for (const [name, result] of Object.entries(report)) {
     if (name === '_coverage') continue;
     // Unused-dismissal comments are reported alongside the checkers; they are cleanup, not findings to review.
@@ -288,49 +324,53 @@ function recordCombinedScan(report: JsonRecord, source: string, state: VerifySta
     const detail = coverage[name];
     if (detail !== undefined) {
       if (!isRecord(detail)) throw new Error(source + ' has invalid coverage for ' + name);
-      if (
-        detail.status === 'not-applicable' &&
-        ((checker === 'a11y' && detail.reason === 'no-frontend-sources') ||
-          (checker === 'maint' && detail.reason === 'no-supported-sources')) &&
-        !('exitCode' in detail) &&
-        result === null
-      ) {
-        state.notApplicable.push({ source, checker, reason: detail.reason });
+      const reason = result === null ? notApplicableReason(checker, detail) : undefined;
+      if (reason) {
+        state.notApplicable.push({ source, checker, reason });
         continue;
       }
       if (!isValidIncompleteCoverage(detail)) throw new Error(source + ' has invalid coverage for ' + name);
     }
     if (result === null || detail !== undefined || (isRecord(result) && hasSkippedFiles(result, source + '.' + name)))
       state.unavailable.push({ source, checker });
+    // Maintainability already reports paths relative to the checked directory. Other checkers use the caller's cwd.
     if (result !== null)
-      recordFindings(isRecord(result) ? result.findings : undefined, source + '.' + name + '.findings', state, checker);
+      recordFindings(
+        isRecord(result) ? result.findings : undefined,
+        source + '.' + name + '.findings',
+        state,
+        checker,
+        checker === 'maint' ? undefined : checkCwd,
+      );
   }
 }
 
-function recordReport(document: unknown, source: string, state: VerifyState, selectedChecker?: string): void {
+function readReport(document: unknown, source: string, saving = false) {
   if (!isRecord(document)) throw new Error(source + ' must be a report object.');
   let report = document;
   let command: 'check' | 'fix' | undefined;
+  let checkCwd: string | undefined;
   if (
     ('version' in document && 'command' in document) ||
     ('report' in document && ('version' in document || 'command' in document))
   ) {
     if (document.version !== 1)
       throw new Error(source + ' has an unsupported saved review event version. Expected version 1.');
-    if (
-      (document.command !== 'check' && document.command !== 'fix') ||
-      typeof document.directory !== 'string' ||
-      !path.isAbsolute(document.directory) ||
-      !isRecord(document.report)
-    )
+    if (!isReviewEvent(document))
       throw new Error(source + ' has an invalid saved review event. Expected a check or fix, directory and report.');
-    if (state.saving && path.relative(fs.realpathSync(process.cwd()), fs.realpathSync(document.directory)))
+    if (saving && path.relative(fs.realpathSync(process.cwd()), fs.realpathSync(document.directory)))
       throw new Error(
         source + ' belongs to a different directory. Run --save in the project that produced the report.',
       );
     command = document.command;
+    if (saving && command === 'check') checkCwd = document.cwd;
     report = document.report;
   }
+  return { command, checkCwd, report };
+}
+
+function recordReport(document: unknown, source: string, state: VerifyState, selectedChecker?: string): void {
+  const { command, checkCwd, report } = readReport(document, source, state.saving);
   const isHistory = 'runs' in report || 'enabled' in report;
   const isFix = 'applied' in report || 'manual' in report || 'pendingReview' in report || 'notApplied' in report;
   const isScan = Object.keys(report).some((name) => checkerNames.has(name));
@@ -340,7 +380,8 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
   if ([isHistory, isFix, isScan, isStandalone].filter(Boolean).length !== 1)
     throw new Error(source + ' must contain one scan, fix or history report.');
   if ('_coverage' in report && !isScan) throw new Error(source + ' declares coverage outside a combined scan.');
-  if (isStandalone && isTriageReport(report)) {
+  // A damaged triage report must not pass as a standalone scan with its incomplete checkers ignored.
+  if (isStandalone && ('checkers' in report || 'incompleteCheckers' in report || 'skippedFilesByChecker' in report)) {
     recordTriage(report, source, state, selectedChecker);
     return;
   }
@@ -349,7 +390,7 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
     return;
   }
   if (isHistory) {
-    recordHistory(report, source, state);
+    recordHistory(report, source, { ...state, expected: state.historical });
     return;
   }
   if (isFix) {
@@ -357,7 +398,7 @@ function recordReport(document: unknown, source: string, state: VerifyState, sel
     else recordFixRun(report, source, state);
     return;
   }
-  recordCombinedScan(report, source, state);
+  recordCombinedScan(report, source, state, checkCwd);
 }
 
 function hasEvidence(value: unknown): boolean {
@@ -443,12 +484,18 @@ function runAgentVerify(args: string[]): number {
   const state: VerifyState = {
     saving: values.save,
     expected: new Map(),
+    historical: new Map(),
     notApplicable: [],
     unavailable: [],
     failedApplications: [],
     history: [],
   };
   for (const report of positionals) recordReport(readJson(report), report, state, selectedChecker);
+  // A stable id survives edits above a finding. Historical coordinates and hashes belong to the earlier source.
+  for (const [key, previous] of state.historical) {
+    const current = state.expected.get(key);
+    if (!current?.file) state.expected.set(key, { ...previous, ...current });
+  }
   const result = reviewCoverage(state, outcomes);
   if (values.save && result.complete) {
     const decisions = outcomes.map((outcome: unknown) => decisionFor(state, outcome));

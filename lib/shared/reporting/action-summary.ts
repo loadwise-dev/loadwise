@@ -1,9 +1,11 @@
 import { printFindings } from './finding-text.js';
+import { skippedFileCount } from './exit-code-with-skips.js';
 import { terminalPrinter } from '../system/terminal-safe.js';
-import { impactRankOf } from '../formats/finding-impact.js';
+import { impactRankOf, limitPerImpact } from '../formats/finding-impact.js';
 import { markdownCell } from '../formats/readable.js';
-import { reportRows } from '../formats/report-rows.js';
-import type { ReportEntry } from '../types/report-formats.js';
+import { repositoryFilePath, repositoryPathFor } from '../formats/finding-location.js';
+import type { ReportEntry, RepositoryPath } from '../types/report-formats.js';
+import type { Finding } from '../types.js';
 
 // GitHub rejects a job summary over 1 MiB. Each cell is cut and each row escapes to at most six characters
 // per character, so this stays far below that limit.
@@ -21,16 +23,27 @@ function summaryCell(text: string): string {
 }
 
 function findingsTable(entries: readonly ReportEntry[]): string[] {
-  const findings = entries
-    .flatMap((entry) => reportRows(entry).map((row) => ({ ...row, rank: impactRankOf(row.finding) })))
-    .sort((left, right) => right.rank - left.rank);
+  const retain = limitPerImpact(maxFindingRows);
+  const findings: { finding: Finding; repositoryPath: RepositoryPath; rank: number }[] = [];
+  let total = 0;
+  for (const { root, repositoryDirectory, workspace, report } of entries) {
+    if (!report?.findings.length) continue;
+    total += report.findings.length;
+    const repositoryPath = repositoryPathFor(root, repositoryDirectory, workspace);
+    for (const finding of report.findings) {
+      const rank = impactRankOf(finding);
+      if (retain(rank)) findings.push({ finding, repositoryPath, rank });
+    }
+  }
   if (findings.length === 0) return [];
-  const rows = findings.slice(0, maxFindingRows).map(({ finding, file }) => {
+  findings.sort((left, right) => right.rank - left.rank);
+  const rows = findings.slice(0, maxFindingRows).map(({ finding, repositoryPath }) => {
+    const file = repositoryFilePath(repositoryPath, finding.file);
     const location = file ? [file, finding.line].filter((part) => part !== undefined).join(':') : 'Project';
     const impact = finding.impactLevel ?? unknownImpact;
     return `| ${summaryCell(finding.ruleId)} | ${summaryCell(location)} | ${impact} |`;
   });
-  const hidden = findings.length - rows.length;
+  const hidden = total - rows.length;
   return [
     '### Findings',
     '',
@@ -44,11 +57,10 @@ function findingsTable(entries: readonly ReportEntry[]): string[] {
 
 function actionSummary(entries: readonly ReportEntry[]): string {
   const rows = entries.map(({ pillar, report, coverage }) => {
-    const state = coverage?.status ?? (report ? 'complete' : 'unavailable');
+    const skipped = skippedFileCount(report?.skippedFiles);
+    const state = coverage?.status ?? (!report ? 'unavailable' : skipped > 0 ? 'incomplete' : 'complete');
     const findings = report?.findings.length ?? '—';
-    const skippedFiles = report?.skippedFiles;
-    const skipped = typeof skippedFiles === 'number' ? skippedFiles : (skippedFiles?.length ?? (report ? 0 : '—'));
-    return `| ${pillar} | ${findings} | ${skipped} | ${state} |`;
+    return `| ${pillar} | ${findings} | ${report ? skipped : '—'} | ${state} |`;
   });
   return [
     '## Loadwise check',

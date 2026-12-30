@@ -6,12 +6,32 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { parseJsonFile } from '../../lib/shared/system/read-json.js';
 import { auditLabels, auditReports } from '../../scripts/audit-corpus-labels.js';
 import { parseArgs, readLabels, readManifest } from '../../scripts/score-corpus.js';
+import { hashLabelLine } from '../../scripts/score-corpus-label-code.js';
 import type { Label, ScanUnit } from '../../scripts/score-corpus-metrics.js';
 import { tempDirectory } from './temp-project.js';
 
 const item = (line: number) => ({ ruleId: 'prisma-query-in-loop', file: 'main.ts', line });
 const label = (line: number, verdict = 'tp'): Label => ({ ...item(line), verdict, pillar: 'perf', note: 'reviewed' });
 const result: ScanUnit = { repo: 'example', pillar: 'perf', findings: [] };
+
+test('the audit reports unresolved labels separately from scored misses', () => {
+  const report = auditLabels([{ ...result, findings: [item(10)] }], { example: [label(10), label(10, 'fp')] });
+  assert.equal(report.scoredLabels, 0);
+  assert.equal(report.ambiguousLabels.length, 2);
+  assert.deepEqual(report.discrepancies, []);
+});
+
+test('a shifted positive is preserved at its current line and excluded from nearby candidates', (context) => {
+  const sourceDir = tempDirectory(context);
+  fs.writeFileSync(path.join(sourceDir, 'main.ts'), 'changed();\ncurrent();\n');
+  const report = auditLabels([{ ...result, sourceDir, findings: [item(2), item(10)] }], {
+    example: [{ ...label(1), code: hashLabelLine('current();') }, label(3), label(10, 'fp')],
+  });
+  assert.deepEqual(report.discrepancies, [
+    { repo: 'example', ...label(10, 'fp'), outcome: 'fp', preserveLines: [2] },
+    { repo: 'example', ...label(3), outcome: 'missed', contextualReasons: [], nearbyLines: [] },
+  ]);
+});
 
 test('nearby lines are hints only and never count as exact matches', () => {
   const findings = [

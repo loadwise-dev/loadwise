@@ -112,7 +112,10 @@ test('selected collection fixes preserve example results and converge after one 
     { id: Number.NaN, name: 'skip' },
     { id: 0, name: 'zero' },
   ];
+  const sparseOrders = [{ id: 0, customerId: 2 }];
+  sparseOrders[2] = { id: 2, customerId: 7 };
   for (const visible of implementations) {
+    assert.deepEqual(visible(sparseOrders, customers, { body: { allowed: [2, 7] } }), ['first', 'Unknown']);
     assert.deepEqual(visible([], [], { body: { allowed: [] } }), []);
     assert.deepEqual(
       visible(

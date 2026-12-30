@@ -6,7 +6,7 @@ import path from 'node:path';
 import { compareText } from '../lib/shared/system/compare-text.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
-import type { LabelResult } from './score-corpus-metrics.js';
+import type { LabelResult, ScanUnit } from './score-corpus-metrics.js';
 
 export type RepoScope =
   { mode: 'labelled'; workspaces: string[]; uncoveredFiles?: string[] } | { mode: 'full'; reason: string };
@@ -193,10 +193,11 @@ export interface ScopeDifference {
 
 function outcomeText(result: LabelResult | undefined): string {
   if (!result) return 'not scored';
+  if (result.ambiguous) return 'ambiguous';
   return result.present ? 'present' : 'absent';
 }
 
-/** Every label whose present/absent outcome differs between a scoped and a full run. */
+/** Every label whose outcome differs between a scoped and a full run. */
 export function compareLabelOutcomes(scoped: readonly LabelResult[], full: readonly LabelResult[]): ScopeDifference[] {
   const scopedByKey = new Map(scoped.map((result) => [result.key, result]));
   const fullByKey = new Map(full.map((result) => [result.key, result]));
@@ -243,7 +244,7 @@ export function excludeUncoveredLabels<Entry extends { file: string }>(
 }
 
 interface ComparedBatch {
-  units: readonly { repo: string; pillar: string }[];
+  units: readonly Pick<ScanUnit, 'repo' | 'pillar' | 'unparsedFiles' | 'standaloneOnly'>[];
   skipped: readonly string[];
   scopes?: Readonly<Record<string, RepoScope>>;
 }
@@ -263,6 +264,10 @@ export function scopeComparisonProblems(scoped: ComparedBatch, full: ComparedBat
   ] as const) {
     if (!batch.units.length) problems.push(`The ${role} batch has no usable reports.`);
     for (const note of batch.skipped) problems.push(`The ${role} batch is incomplete: ${note}`);
+    for (const unit of batch.units) {
+      if (unit.unparsedFiles || unit.standaloneOnly)
+        problems.push(`The ${role} batch is incomplete: ${unit.repo}.${unit.pillar} has partial coverage.`);
+    }
   }
   if (JSON.stringify(unitNames(scoped)) !== JSON.stringify(unitNames(full)))
     problems.push('The two batches cover different repositories or checkers.');

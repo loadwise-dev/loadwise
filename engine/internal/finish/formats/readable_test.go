@@ -118,3 +118,18 @@ func TestFormatHTMLInteractiveAndEscaped(t *testing.T) {
 		t.Fatalf("HTML report must not use innerHTML")
 	}
 }
+
+func TestHTMLLinksMatchJavaScriptPathEncoding(t *testing.T) {
+	for _, test := range []struct {
+		windows    bool
+		path, want string
+	}{
+		{false, `/repo/back\slash/é +@#5.ts`, "vscode://file/repo/back%5Cslash/%C3%A9%20%2B%40%235.ts:3:8"},
+		{true, `C:\repo\é +@#5.ts`, "vscode://file/C:/repo/%C3%A9%20%2B%40%235.ts:3:8"},
+	} {
+		renderer := newRenderer(Host{Windows: test.windows})
+		if got := renderer.vscodeFileURI(test.path, "3", "8"); got != test.want {
+			t.Errorf("link for %q = %q, want %q", test.path, got, test.want)
+		}
+	}
+}

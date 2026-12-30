@@ -185,9 +185,12 @@ function gitExecutable(directory: string): string | undefined {
 }
 
 function spawnOptions(directory: string, { timeoutMs, maxBuffer, useCwd = false }: GitRunOptions) {
+  const env = childEnvironment();
+  // GIT_DIFF_OPTS overrides -U0, which would count unchanged context as editable lines.
+  for (const name of Object.keys(env)) if (name.toUpperCase() === 'GIT_DIFF_OPTS') delete env[name];
   return {
     cwd: useCwd ? directory : undefined,
-    env: childEnvironment(),
+    env,
     maxBuffer,
     timeout: timeoutMs,
     windowsHide: true,

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import semver from 'semver';
+import { readFixText } from '../shared/fix/read-fix-text.js';
 import { ReversalLockBusy, withReversalLock } from '../shared/fix/reversal-lock.js';
 import { editorProblemPattern, editorScanBeginPattern, editorScanEnd } from '../shared/formats/editor.js';
 import { cliEntryPath, packageRoot } from '../shared/package-root.js';
@@ -82,6 +83,16 @@ function generatedWorkspaceCli(directory: string, entry: unknown): string | unde
   if (isDeepStrictEqual(entry, workspaceTask(directory, owner, cli))) return cli;
 }
 
+// A moved or removed install can still be migrated. Leave user-supplied wrapper scripts alone.
+function canMigrateCli(cli: string): boolean {
+  if (cli === cliEntryPath) return true;
+  const installed = '/node_modules/loadwise/dist/bin/loadwise.js';
+  const normalized = cli.replaceAll('\\', '/');
+  if (!normalized.endsWith(installed)) return false;
+  const prefix = normalized.slice(0, -installed.length);
+  return path.win32.isAbsolute(cli) || prefix === '.' || prefix.split('/').every((part) => part === '..');
+}
+
 const propertiesNamed = (object: JsoncNode | undefined, name: string) =>
   object?.kind === 'object' ? object.members.filter((member) => member.name === name) : [];
 
@@ -132,7 +143,7 @@ function patchTaskFile(directory: string, file: string, source: string, cli: str
       const oldCli = generatedWorkspaceCli(directory, entry);
       if (oldCli === task.args[0]) return withVersion(source);
       const original = cliArgument(array.members[index]?.value);
-      if (oldCli !== undefined && original?.value === oldCli) {
+      if (oldCli !== undefined && original?.value === oldCli && canMigrateCli(oldCli)) {
         return withVersion(source.slice(0, original.start) + JSON.stringify(task.args[0]) + source.slice(original.end));
       }
     }
@@ -172,7 +183,7 @@ function readTaskFile(file: string): string | undefined {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return;
   if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular workspace task file at ${file}.`);
-  return fs.readFileSync(file, 'utf8');
+  return readFixText(file);
 }
 
 class TaskFileChanged extends Error {
@@ -234,11 +245,12 @@ export function setupWorkspaceTask(directory: string, fallback: string | null = 
     recoverTaskLink(file);
     const before = readTaskFile(file);
     const local = projectCli(directory);
-    const selected = local ?? fallback;
-    if (!selected) return workspaceRunner(directory, (cli) => keepServer(cli, editorServerCli())) ? file : undefined;
+    const selected = local ?? fallback ?? editorServerCli();
     const matches = (cli: string) => cli === selected || (!local && keepServer(cli, selected));
-    if (workspaceRunner(directory, matches)) return file;
+    if (before && workspaceRunner(directory, matches, before)) return file;
+    // Report conflicts on the first pass, before downloading a server for an unusable task.
     const after = patchTaskFile(directory, file, before ?? '', selected);
+    if (!local && fallback === null) return;
     if (after === before) return file;
     try {
       if (before === undefined) linkNewTaskFile(file, after);
@@ -277,18 +289,19 @@ export function workspaceTaskServer(directory: string): string | null {
   return workspaceRunner(directory, (cli) => editorServerVersion(cli) !== null) ?? null;
 }
 
-function workspaceRunner(directory: string, matches: (cli: string) => boolean): string | undefined {
-  const file = path.join(directory, '.vscode', 'tasks.json');
+function workspaceRunner(directory: string, matches: (cli: string) => boolean, source?: string): string | undefined {
   try {
-    if (fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })?.isSymbolicLink()) return;
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
-    const config = parseJsonc(fs.readFileSync(file, 'utf8'))?.value;
+    const content = source ?? readTaskFile(path.join(directory, '.vscode', 'tasks.json'));
+    if (!content) return;
+    const root = parseJsonc(content);
+    if (propertiesNamed(root, 'tasks').length !== 1) return;
+    const config = root?.value;
     if (!isRecord(config) || config.version !== version || !Array.isArray(config.tasks)) return;
-    for (const entry of config.tasks) {
-      const cli = generatedWorkspaceCli(directory, entry);
-      if (cli && matches(cli) && fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile())
-        return cli;
-    }
+    const tasks = config.tasks.filter((entry: unknown) => isRecord(entry) && entry.label === label);
+    if (tasks.length !== 1) return;
+    const cli = generatedWorkspaceCli(directory, tasks[0]);
+    if (cli && matches(cli) && fs.statSync(path.resolve(directory, cli), { throwIfNoEntry: false })?.isFile())
+      return cli;
   } catch {
     return;
   }

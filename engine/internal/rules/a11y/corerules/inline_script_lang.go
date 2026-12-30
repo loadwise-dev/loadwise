@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -64,7 +65,7 @@ func inlineScriptSetsDocumentLanguage(document *template.MarkupDocument, html *t
 	if template.ServerTemplateMarker.Test(document.Text) {
 		return false
 	}
-	if !strings.Contains(document.Text, ".lang") && !strings.Contains(document.Text, "setAttribute") {
+	if !maySetDocumentLanguage(document.Text) {
 		return false
 	}
 	for _, scriptSource := range earlyClassicInlineScripts(document, html) {
@@ -157,7 +158,7 @@ func classicScriptType(element *template.MarkupElement) bool {
 }
 
 func scriptSetsDocumentLanguage(scriptSource string) bool {
-	if (!strings.Contains(scriptSource, ".lang") && !strings.Contains(scriptSource, "setAttribute")) || len(scriptSource) > maxInlineScriptLength {
+	if len(scriptSource) > maxInlineScriptLength || !maySetDocumentLanguage(scriptSource) {
 		return false
 	}
 	parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/inline-language.js", Path: tspath.Path("/inline-language.js")}, scriptSource, core.ScriptKindJS)
@@ -239,25 +240,32 @@ func provenLanguage(node *ast.Node, known map[string]bool) bool {
 	return ast.IsIdentifier(value) && known[value.Text()]
 }
 
+func maySetDocumentLanguage(text string) bool {
+	return strings.Contains(text, "document") && (strings.Contains(text, "lang") || strings.Contains(text, "setAttribute"))
+}
+
+func scriptMemberReceiver(node *ast.Node, name string) *ast.Node {
+	access := tsx.SkipParentheses(node)
+	if access == nil {
+		return nil
+	}
+	member, ok := coresyntaxast.MemberAccess(access)
+	if !ok || member.Name != name || access.QuestionDotToken() != nil {
+		return nil
+	}
+	return tsx.SkipParentheses(member.Receiver)
+}
+
 func isDocumentElement(node *ast.Node) bool {
 	if isRootElementLookup(node) {
 		return true
 	}
-	elementAccess := tsx.SkipParentheses(node)
-	if elementAccess == nil || !ast.IsPropertyAccessExpression(elementAccess) || elementAccess.AsPropertyAccessExpression().QuestionDotToken != nil || elementAccess.Name().Text() != "documentElement" {
-		return false
-	}
-	owner := tsx.SkipParentheses(elementAccess.Expression())
+	owner := scriptMemberReceiver(node, "documentElement")
 	return owner != nil && ast.IsIdentifier(owner) && owner.Text() == "document"
 }
 
 func isDocumentLanguageTarget(node *ast.Node) bool {
-	langAccess := tsx.SkipParentheses(node)
-	return langAccess != nil &&
-		ast.IsPropertyAccessExpression(langAccess) &&
-		langAccess.AsPropertyAccessExpression().QuestionDotToken == nil &&
-		langAccess.Name().Text() == "lang" &&
-		isDocumentElement(langAccess.Expression())
+	return isDocumentElement(scriptMemberReceiver(node, "lang"))
 }
 
 func isDocumentSetAttributeLang(node *ast.Node, known map[string]bool) bool {
@@ -269,8 +277,7 @@ func isDocumentSetAttributeLang(node *ast.Node, known map[string]bool) bool {
 	if len(args) < 2 {
 		return false
 	}
-	callee := tsx.SkipParentheses(call.AsCallExpression().Expression)
-	if callee == nil || !ast.IsPropertyAccessExpression(callee) || callee.AsPropertyAccessExpression().QuestionDotToken != nil || callee.Name().Text() != "setAttribute" || !isDocumentElement(callee.Expression()) {
+	if !isDocumentElement(scriptMemberReceiver(call.Expression(), "setAttribute")) {
 		return false
 	}
 	attrName := tsx.SkipParentheses(args[0])

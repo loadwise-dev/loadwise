@@ -16,7 +16,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## Example
 
-An ORM query executes inside a Python `for` loop instead of eager loading or batching.
+A call such as `session.query(User)` can build a lazy query. Check when the code evaluates it. If each iteration reaches the database, consider eager loading or batching.
 
 ## Configuration
 

@@ -34,6 +34,14 @@ const plain = axios.create();
 plain.get('/unbounded');
 const bounded = axios.create({ timeout: 500 });
 bounded.get('/three');
+const disabled = axios.create({ timeout: 0 });
+disabled.get('/without-limit');
+const perRequest = axios.create({ timeout: 0, baseURL: '/catalog' });
+perRequest.get('/items', { timeout: 500 });
+const withSignal = axios.create({ timeout: 0, signal });
+withSignal.get('/orders');
+const omitted = axios.create(undefined);
+omitted.get('/no-options', undefined);
 const aborted = axios.create({ signal });
 aborted.get('/four');
 const dynamic = axios.create({ ...options });
@@ -61,6 +69,14 @@ read('https://example.test');
 read('https://example.test', {timeout: 500});
 read('https://example.test', {signal});
 read('https://example.test', options);
+read('https://example.test/optional', undefined);
+fetch('https://example.test/rates', void 0);
+axios.get('https://example.test/stock', undefined);
+function shadowed(undefined: object) {
+  read('https://example.test/optional', undefined);
+  fetch('https://example.test/rates', undefined);
+  axios.get('https://example.test/stock', undefined);
+}
 function ofetch(url: string) {}
 ofetch('https://example.test');
 axios.defaults.timeout = 500;
@@ -93,15 +109,134 @@ inheritedGlobal.get('/eleven');`
 			Check(node, context)
 		}
 	}
-	want := []string{"axios.create({ baseURL: 'https://example.test' })", "axios.create()", "read('https://example.test')"}
+	want := []string{
+		"axios.create({ baseURL: 'https://example.test' })", "axios.create()",
+		"axios.create({ timeout: 0 })", "axios.create(undefined)",
+		"read('https://example.test')", "read('https://example.test/optional', undefined)",
+		"fetch('https://example.test/rates', void 0)", "axios.get('https://example.test/stock', undefined)",
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestTimeoutTestSupportPaths(t *testing.T) {
+	const source = `export async function read() { await fetch("https://example.test/remote") }`
+	files := map[string]string{
+		"package.json":                       `{"private":true,"workspaces":["packages/*"]}`,
+		"packages/test-helpers/package.json": `{"name":"@suite/test-helpers","private":true}`,
+	}
+	cases := map[string]bool{
+		"packages/test-helpers/src/mail.ts": false,
+		"tools/network.bench.ts":            false,
+		"tools/network.bench.js":            false,
+		"src/test-helpers-app/service.ts":   true,
+		"tools/network.bench.service.ts":    true,
+		"src/benchmark.ts":                  true,
+		"src/latest-helpers/mail.ts":        true,
+		"packages/service/src/mail.ts":      true,
+	}
+	for file := range cases {
+		files[file] = source
+	}
+	project := testprogram.New(t, files)
+	project.Engine.FS = clientTestFS{project.FS, project.Engine}
+	project.Engine.Scan.FS = project.Engine.FS
+	for name, want := range cases {
+		file := project.File(t, name)
+		context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+		reported := false
+		context.Reporter = func(*rule.Context, rule.Report) { reported = true }
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsCallExpression(node) {
+				HttpTimeoutsCheck(node, context)
+			}
+		}
+		if reported != want {
+			t.Errorf("%s: reported %t, want %t", name, reported, want)
+		}
+	}
+}
+
+func TestGlobalFetchTimeouts(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"orders.ts": `export {};
+globalThis.fetch("https://example.test/one");
+globalThis["fetch"]("https://example.test/two");
+globalThis["fetch"]("https://example.test/limited", { signal: AbortSignal.timeout(1000) });
+globalThis.fetch("/relative");
+function shadowed(globalThis: any) { globalThis["fetch"]("https://example.test/local") }
+function method(client: any) { client.fetch("https://example.test/client") }
+function dynamic(key: any) { globalThis[key]("https://example.test/dynamic") }
+function unrelated(fetch: any) { fetch("https://example.test/shadowed") }
+function localFetch(fetch: any) { globalThis.fetch("https://example.test/three") }
+function browserCallbacks() {
+  Array.prototype.forEach.call(document.querySelectorAll("button"), function (element) {
+    function submit() { return fetch("https://example.test/session").then(() => fetch("https://example.test/update")) }
+    element.addEventListener("click", submit)
+  })
+  document.querySelectorAll("form").forEach(() => fetch("https://example.test/form"))
+  window["addEventListener"]("load", () => fetch("https://example.test/load"))
+  fetch("https://example.test/sibling")
+}
+function localBindings(document: any, window: any) {
+  document.querySelectorAll("row").forEach(() => fetch("https://example.test/local-query"))
+  window.addEventListener("change", () => fetch("https://example.test/local-event"))
+}
+function list(rows: any[]) { Array.prototype.forEach.call(rows, () => fetch("https://example.test/rows")) }
+`})
+	file := project.File(t, "orders.ts")
+	project.Engine.FS = clientTestFS{project.FS, project.Engine}
+	project.Engine.Scan.FS = project.Engine.FS
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	var reported []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		reported = append(reported, testprogram.Text(file, report.Node))
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			HttpTimeoutsCheck(node, context)
+		}
+	}
+	want := []string{
+		`globalThis.fetch("https://example.test/one")`,
+		`globalThis["fetch"]("https://example.test/two")`,
+		`globalThis.fetch("https://example.test/three")`,
+		`fetch("https://example.test/sibling")`,
+		`fetch("https://example.test/local-query")`,
+		`fetch("https://example.test/local-event")`,
+		`fetch("https://example.test/rows")`,
+	}
+	if !slices.Equal(reported, want) {
+		t.Errorf("reported calls = %q, want %q", reported, want)
 	}
 }
 
 func parseClientSource(source string) *ast.SourceFile {
 	const name = "/client.ts"
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: name, Path: name}, source, core.ScriptKindTS)
+}
+
+func TestClientNodeHttpOptionalConfig(t *testing.T) {
+	const source = `
+		http.request("https://example.test", undefined);
+		http.request("https://example.test", void 0, callback);
+		http.request("https://example.test", {signal});
+		http.request({url: "https://example.test", signal}, undefined);
+		function run(undefined: object) {
+			http.request("https://example.test", undefined);
+		}
+	`
+	project := testprogram.New(t, map[string]string{"request.ts": source})
+	target := &model.HttpCallDescription{LimitKeys: []string{"signal"}}
+	var unbounded []bool
+	for _, node := range tsx.Preorder(project.File(t, "request.ts")) {
+		if ast.IsCallExpression(node) {
+			unbounded = append(unbounded, nodeHttpLacksLimit(node, target, project.Checker))
+		}
+	}
+	if !slices.Equal(unbounded, []bool{true, true, false, false, false}) {
+		t.Fatalf("unexpected Node HTTP timeout classifications %v", unbounded)
+	}
 }
 
 func TestClientDispatcherSyntax(t *testing.T) {

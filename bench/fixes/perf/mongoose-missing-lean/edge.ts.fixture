@@ -1,0 +1,9 @@
+import type { Model } from 'mongoose';
+
+declare const orders: Model<{ status: string }>;
+
+export async function pendingOrders() {
+  return await orders
+    .find({ status: 'pending' })
+    .limit(10); // one dashboard page
+}

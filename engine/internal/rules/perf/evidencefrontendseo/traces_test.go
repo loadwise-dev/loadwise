@@ -1,10 +1,71 @@
 package evidencefrontendseo
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
+
+func TestInspectTracesRedisDatabaseIndexTypes(t *testing.T) {
+	const traceID = "eb1cb651c7564c96a743b9304d229afe"
+	span := func(id int, indexType, database string) string {
+		return fmt.Sprintf(`{
+			"spanID":"%016x","references":[{"refType":"CHILD_OF","traceID":"%s","spanID":"0200000000000000"}],
+			"tags":[{"key":"db.system","type":"string","value":"redis"},
+				{"key":"db.statement","type":"string","value":"GET key"},
+				{"key":"net.peer.name","type":"string","value":"host"},
+				{"key":"db.redis.database_index","type":"%s","value":"%s"}]
+		}`, id, traceID, indexType, database)
+	}
+	inspect := func(second string) *TraceInspection {
+		t.Helper()
+		text := fmt.Sprintf(`{"traceID":"%s","spans":[%s,%s]}`, traceID, span(1, "string", "0"), second)
+		doc, err := jskit.JSONParse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := InspectTraces(doc, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if result := inspect(span(2, "string", "1")); len(result.Findings) != 0 {
+		t.Errorf("different Redis databases shared a group: %+v", result)
+	}
+	if result := inspect(span(2, "int64", "0")); len(result.Findings) != 1 || result.Findings[0].RuleID() != "duplicate-key-read" {
+		t.Errorf("same Redis database did not share a group: %+v", result)
+	}
+}
+
+func TestInspectTracesJaegerServiceTags(t *testing.T) {
+	processes, err := jskit.JSONParse(`{
+		"tagged":{"tags":[{"key":"service.name","type":"string","value":"worker"}]},
+		"named":{"serviceName":"api","tags":[{"key":"service.name","type":"string","value":"worker"}]}
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for processID, expected := range map[string]string{"tagged": "worker", "named": "api"} {
+		tags, err := jaegerResourceTags(processes, processID)
+		if err != nil || len(tags) != 1 {
+			t.Fatalf("expected one service tag for %s, got %v, %v", processID, tags, err)
+		}
+		if service, ok := tagStringValue(tags[0]); !ok || service != expected {
+			t.Errorf("process %s has service %q, want %q", processID, service, expected)
+		}
+	}
+}
+
+func TestInspectTracesJaegerErrorFlags(t *testing.T) {
+	for _, failed := range []bool{true, false} {
+		if jaegerError(makeTag("error", "boolValue", failed)) != failed ||
+			jaegerError(makeTag("error", "stringValue", fmt.Sprint(failed))) != failed {
+			t.Errorf("Jaeger error=%t should agree for boolean and string tags", failed)
+		}
+	}
+}
 
 func TestInspectTracesOTLPAndLegacy(t *testing.T) {
 	otlp := `{

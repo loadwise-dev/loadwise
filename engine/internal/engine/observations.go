@@ -21,10 +21,7 @@ func observePath(paths *sync.Map, path string) {
 	if path == "" || bundled.IsBundled(path) {
 		return
 	}
-	path = tspath.NormalizeSlashes(path)
-	if tspath.HasTrailingDirectorySeparator(path) && len(path) > tspath.GetRootLength(path) {
-		path = tspath.RemoveTrailingDirectorySeparator(path)
-	}
+	path = trimNonRootSeparator(tspath.NormalizeSlashes(path))
 	if _, known := paths.Load(path); !known {
 		paths.Store(path, struct{}{})
 	}

@@ -87,13 +87,17 @@ func guardSubjectOf(subject *ast.Node, sourceFile *ast.SourceFile) guardSubject 
 	if coreresource.IsAccess(call) {
 		return guardSubject{text: text, member: guardsMemberOf(call, sourceFile)}
 	}
-	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(expressionOf(call)) {
+	if !ast.IsCallExpression(call) {
+		return guardSubject{text: text}
+	}
+	member, known := coresyntaxast.MemberAccess(coresyntaxast.WithoutParentheses(expressionOf(call)))
+	if !known {
 		return guardSubject{text: text}
 	}
 	return guardSubject{
 		text: text,
 		lookup: &guardLookup{
-			receiver: Normalized(tsx.Text(sourceFile, expressionOf(expressionOf(call)))),
+			receiver: Normalized(tsx.Text(sourceFile, member.Receiver)),
 			keys:     normalizedArguments(call, sourceFile),
 		},
 	}
@@ -111,17 +115,17 @@ func normalizedArguments(call *ast.Node, sourceFile *ast.SourceFile) string {
 }
 
 func isLookupGuardCall(call *ast.Node, lookup *guardLookup, sourceFile *ast.SourceFile) bool {
-	callee := expressionOf(call)
-	if !ast.IsPropertyAccessExpression(callee) {
+	member, known := coresyntaxast.MemberAccess(coresyntaxast.WithoutParentheses(expressionOf(call)))
+	if !known {
 		return false
 	}
-	if Normalized(tsx.Text(sourceFile, expressionOf(callee))) != lookup.receiver {
+	if Normalized(tsx.Text(sourceFile, member.Receiver)) != lookup.receiver {
 		return false
 	}
-	if presenceMethods[callee.Name().Text()] {
+	if presenceMethods[member.Name] {
 		return true
 	}
-	return callee.Name().Text() == "has" && normalizedArguments(call, sourceFile) == lookup.keys
+	return member.Name == "has" && normalizedArguments(call, sourceFile) == lookup.keys
 }
 
 // `_.has(req.body, 'user')` or `Object.hasOwn(req.body, 'user')` tests the key as `'user' in req.body` does.
@@ -266,9 +270,34 @@ func isArrayExclusions(call *ast.Node, truthy bool, subject guardSubject, source
 	return 0
 }
 
+// A missing receiver makes row?.status undefined, so equality with a literal
+// proves the receiver exists. A variable of type string can still be undefined.
+func optionalMemberEquals(member, expected *ast.Node, subject guardSubject, sourceFile *ast.SourceFile) bool {
+	if !coreresource.IsAccess(member) || accessQuestionDot(member) == nil ||
+		Normalized(tsx.Text(sourceFile, coresyntaxast.WithoutParentheses(expressionOf(member)))) != subject.text {
+		return false
+	}
+	if ast.IsPropertyAccessExpression(expected) && expected.QuestionDotToken() == nil && ast.IsIdentifier(expressionOf(expected)) &&
+		subject.checker != nil &&
+		subject.checker.GetTypeAtLocation(expected).Flags()&checker.TypeFlagsLiteral != 0 {
+		declaration := firstDeclaration(subject.checker.GetSymbolAtLocation(expected.Name()))
+		if declaration != nil && ast.IsPropertyAssignment(declaration) {
+			expected = skipOuterExpressions(declaration.Initializer())
+		}
+	}
+	return ast.IsStringLiteralLike(expected) || expected.Kind == ast.KindNumericLiteral ||
+		expected.Kind == ast.KindTrueKeyword || expected.Kind == ast.KindFalseKeyword || expected.Kind == ast.KindBigIntLiteral
+}
+
 func comparisonExclusions(value *ast.Node, truthy bool, subject guardSubject, sourceFile *ast.SourceFile) checker.TypeFlags {
 	binary := value.AsBinaryExpression()
 	kind := binary.OperatorToken.Kind
+	left := coresyntaxast.WithoutParentheses(binary.Left)
+	right := coresyntaxast.WithoutParentheses(binary.Right)
+	if (truthy && kind == ast.KindEqualsEqualsEqualsToken || !truthy && kind == ast.KindExclamationEqualsEqualsToken) &&
+		(optionalMemberEquals(left, right, subject, sourceFile) || optionalMemberEquals(right, left, subject, sourceFile)) {
+		return nullish
+	}
 	looseKind, strictKind := ast.KindEqualsEqualsToken, ast.KindEqualsEqualsEqualsToken
 	if truthy {
 		looseKind, strictKind = ast.KindExclamationEqualsToken, ast.KindExclamationEqualsEqualsToken
@@ -277,8 +306,6 @@ func comparisonExclusions(value *ast.Node, truthy bool, subject guardSubject, so
 	if !loose && kind != strictKind {
 		return 0
 	}
-	left := coresyntaxast.WithoutParentheses(binary.Left)
-	right := coresyntaxast.WithoutParentheses(binary.Right)
 	var compared *ast.Node
 	if matchesSubject(left, subject, sourceFile) {
 		compared = right

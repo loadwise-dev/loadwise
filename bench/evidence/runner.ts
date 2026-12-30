@@ -116,7 +116,13 @@ function contractCases(): EvidenceCase[] {
     git(repository, 'commit', '-q', '-m', 'base');
     return revisions.map(([id, revision, expected]) => {
       fs.writeFileSync(document, revision);
-      return { profile: 'contracts', id, expected, findings: cliReport(['rel', 'contracts'], repository).findings };
+      const { scannedFiles, findings } = cliReport(['rel', 'contracts'], repository);
+      if (
+        scannedFiles !== 1 ||
+        findings.some(({ file }) => path.relative(document, path.resolve(repository, file)) !== '')
+      )
+        throw new Error(`Contract report did not cover the requested revision: ${id}`);
+      return { profile: 'contracts', id, expected, findings };
     });
   } finally {
     fs.rmSync(repository, { recursive: true, force: true });

@@ -2,13 +2,17 @@ package datastoresevidence
 
 import (
 	"math"
+	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func TestKeysPackageDeclarationOrder(t *testing.T) {
@@ -40,13 +44,18 @@ func TestKeysCallForms(t *testing.T) {
 		want   bool
 	}{
 		{"client.KEYS()", true},
+		{"client['keys' as const]('*')", true},
 		{"client.call('KeYs', pattern)", true},
 		{"client.send_command('\\u004bEYS', pattern)", true},
 		{"client.sendCommand([`KEYS`, pattern])", true},
 		{"client.sendCommand(['Keys'])", true},
 		{"client.sendCommand([])", false},
 		{"client.call()", false},
-		{"client.call(('KEYS'))", false},
+		{"client.call(('KEYS'))", true},
+		{"client.call('KEYS' as const, pattern)", true},
+		{"client['sendCommand']((['KEYS' as const, pattern] as string[]))", true},
+		{"client.sendCommand(['SCAN', 'KEYS'] as string[])", false},
+		{"client.call(command as 'KEYS')", false},
 		{"client.call(['SCAN', 'KEYS'])", false},
 		{"client.sendCommand([, 'KEYS'])", false},
 		{"client.command('keys')", false},
@@ -56,9 +65,77 @@ func TestKeysCallForms(t *testing.T) {
 			FileName: "/commands.ts", Path: "/commands.ts",
 		}, test.source, core.ScriptKindTS)
 		call := file.Statements.Nodes[0].Expression()
-		if got := isKeysCall(call, call.Expression()); got != test.want {
+		if got := isKeysCall(call, redisMethodName(call.Expression())); got != test.want {
 			t.Errorf("%s: isKeysCall = %t, want %t", test.source, got, test.want)
 		}
+	}
+}
+
+func TestLiteralAccessOnRedisClients(t *testing.T) {
+	project := testprogram.New(t, map[string]string{
+		"node_modules/redis/package.json": `{"name":"redis","types":"index.d.ts","version":"5.0.0"}`,
+		"node_modules/redis/index.d.ts": `
+			export interface RedisClient {
+				keys(pattern: string): Promise<string[]>
+				sendCommand(args: string[]): Promise<unknown>
+				incr(key: string): Promise<number>
+				expire(key: string, seconds: number): Promise<boolean>
+				get(key: string): Promise<string | null>
+				del(keys: string[]): Promise<number>
+				scan(cursor: number): Promise<{ cursor: number, keys: string[] }>
+			}`,
+		"commands.ts": `
+			import type { RedisClient } from 'redis';
+			declare const client: RedisClient;
+			declare const scanner: { scan(id: string): void };
+			declare const dynamic: keyof RedisClient;
+			client.keys('*');
+			client['keys']('*');
+			client['sendCommand'](['KEYS', '*']);
+			client.sendCommand((['KEYS', '*'] as string[]));
+			client['sendCommand'](['SCAN', '0']);
+			client[dynamic]('*');
+			new Map()['keys']();
+			async function load(ids: string[]) {
+				await client['incr']('counter');
+				await client['expire']('counter', 30);
+				for (const id of ids) {
+					await client['get'](id);
+					await client['del']([id]);
+					await client.del([id, id + ':cached']);
+					new Map()['get'](id);
+				}
+				for (const id of ids) {
+					scanner.scan(id);
+					await client.get(id);
+				}
+				for (const id of ids) {
+					{ const client = scanner; client.scan(id); }
+					await client['get'](id);
+				}
+				let cursor = 0;
+				do {
+					const page = await client.scan(cursor);
+					cursor = page.cursor;
+					await client.get(page.keys[0]);
+				} while (cursor !== 0);
+			}
+		`,
+	})
+	file := project.File(t, "commands.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	var reports []string
+	context.Reporter = func(context *rule.Context, report rule.Report) {
+		reports = append(reports, context.NodeText(report.Node))
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			Check(context, node)
+			CheckRedisCall(context, node)
+		}
+	}
+	if want := []string{"keys", "'keys'", "'sendCommand'", "sendCommand", "'incr'", "'get'", "'del'", "get", "'get'"}; !slices.Equal(reports, want) {
+		t.Fatalf("reported methods %v, want %v", reports, want)
 	}
 }
 

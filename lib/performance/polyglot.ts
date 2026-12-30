@@ -77,31 +77,101 @@ async function collectNonIgnoredDirectory(
   directory: string,
   isIgnored: IgnoreCheck,
   sourceExtensions: ReadonlySet<string>,
-): Promise<{ items: string[]; allKept: boolean }> {
+): Promise<{ items: string[]; excluded: string[] }> {
   const entries = await fs.promises.readdir(directory, { withFileTypes: true });
   const items: string[] = [];
-  let allKept = true;
+  const excluded: string[] = [];
   for (const entry of entries) {
     const fullPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
       if (excludedDirectoryNames.has(entry.name)) continue;
       if (isIgnored(process.cwd(), fullPath, true)) {
-        allKept = false;
+        excluded.push(fullPath);
         continue;
       }
       const nested = await collectNonIgnoredDirectory(fullPath, isIgnored, sourceExtensions);
-      if (!nested.allKept) allKept = false;
-      items.push(...nested.items);
+      for (const item of nested.items) items.push(item);
+      for (const item of nested.excluded) excluded.push(item);
       continue;
     }
     if (!entry.isFile() || !sourceExtensions.has(path.extname(entry.name).toLowerCase())) continue;
     if (isIgnored(process.cwd(), fullPath)) {
-      allKept = false;
+      excluded.push(fullPath);
       continue;
     }
     items.push(fullPath);
   }
-  return allKept ? { items: [directory], allKept: true } : { items, allKept: false };
+  if (!excluded.length && items.length) return { items: [directory], excluded };
+  if (!items.length && excluded.length) return { items, excluded: [directory] };
+  return { items, excluded };
+}
+
+function excludeLiteral(relative: string): string {
+  return '--globs=!/' + relative.replaceAll(/[\\*?[\]{}]/g, '\\$&');
+}
+
+// Split at the first differing character. A shorter name that ends here needs an exact
+// exclusion, since a wildcard would also hide its longer siblings.
+function prefixGroups(names: string[]) {
+  let shared = 0;
+  for (const character of names[0]) {
+    if (!names.every((name) => name.startsWith(character, shared))) break;
+    shared += character.length;
+  }
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const point = name.codePointAt(shared);
+    const next = point === undefined ? '' : String.fromCodePoint(point);
+    const glob = excludeLiteral(name.slice(0, shared + next.length)) + (next ? '*' : '');
+    if (!groups.has(glob)) groups.set(glob, []);
+    groups.get(glob)?.push(name);
+  }
+  return [...groups];
+}
+
+// Passing retained files explicitly bypasses .gitignore and .ignore. Keep the directory as
+// the native input and, for a long exclusion list, exclude sibling prefixes in each half.
+function exclusionBatches(directory: string, items: string[], excluded: string[], budget: number): string[][] {
+  const relative = (file: string) => toPosixPath(path.relative(directory, file));
+  const ignored = new Set(excluded.map(relative));
+  const batches: string[][] = [];
+  function partition(outside: string[], names?: string[]): boolean {
+    const omitted = names ? names.filter((name) => ignored.has(name)) : [...ignored];
+    if (names && omitted.length === names.length) return true;
+    const args = [...outside];
+    let used = outside.reduce((sum, glob) => sum + argCost(glob), argCost(directory));
+    if (used > budget) return false;
+    for (const name of omitted) {
+      const glob = excludeLiteral(name);
+      used += argCost(glob);
+      if (used > budget) break;
+      args.push(glob);
+    }
+    if (used <= budget) {
+      batches.push(args);
+      return true;
+    }
+    const groups = prefixGroups(names ?? [...ignored, ...items.map(relative)]);
+    if (groups.length < 2) return false;
+    const middle = Math.floor(groups.length / 2);
+    const left = groups.slice(0, middle);
+    const right = groups.slice(middle);
+    for (const [included, siblings] of [
+      [left, right],
+      [right, left],
+    ]) {
+      const guards = [...outside, ...siblings.map(([glob]) => glob)];
+      if (
+        !partition(
+          guards,
+          included.flatMap(([, members]) => members),
+        )
+      )
+        return false;
+    }
+    return true;
+  }
+  return partition([]) ? batches : [];
 }
 
 // The scanner reports paths as given, but process.cwd() is the real path, so a symlinked
@@ -126,8 +196,10 @@ async function applyIgnoreFilter(
   explicitFiles: Set<string>,
   isIgnored: IgnoreCheck | undefined,
   sourceExtensions: ReadonlySet<string>,
-): Promise<{ inputs: Set<string>; explicitFiles: Set<string> }> {
-  if (!isIgnored) return { inputs, explicitFiles };
+  budget: number,
+) {
+  const directoryGlobs = new Map<string, string[][]>();
+  if (!isIgnored) return { inputs, explicitFiles, directoryGlobs };
   const filteredInputs = new Set<string>();
   const filteredExplicit = new Set<string>();
   for (const input of inputs) {
@@ -138,10 +210,16 @@ async function applyIgnoreFilter(
       }
       continue;
     }
-    const collected = await collectNonIgnoredDirectory(input, isIgnored, sourceExtensions);
-    for (const item of collected.items) filteredInputs.add(item);
+    const { items, excluded } = await collectNonIgnoredDirectory(input, isIgnored, sourceExtensions);
+    if (!excluded.length) {
+      filteredInputs.add(input);
+      continue;
+    }
+    if (!items.length) continue;
+    filteredInputs.add(input);
+    directoryGlobs.set(input, exclusionBatches(input, items, excluded, budget));
   }
-  return { inputs: filteredInputs, explicitFiles: filteredExplicit };
+  return { inputs: filteredInputs, explicitFiles: filteredExplicit, directoryGlobs };
 }
 
 async function retryRules(configPath: string, language: string, disabledRules: readonly string[], file: string) {
@@ -348,10 +426,8 @@ function argCost(arg: string): number {
   return (process.platform === 'win32' ? arg.length : Buffer.byteLength(arg, 'utf8')) + 1;
 }
 
-function batchCommandInputs(baseArgs: readonly string[], inputs: readonly string[]): string[][] {
+function batchCommandInputs(budget: number, inputs: readonly string[]): string[][] {
   if (!inputs.length) return [];
-  const baseCost = baseArgs.reduce((sum, arg) => sum + argCost(arg), 0);
-  const budget = Math.max(1024, polyglotArgBudget() - baseCost);
   const batches: string[][] = [];
   let current: string[] = [];
   let used = 0;
@@ -392,17 +468,19 @@ async function runPolyglotBatchWithSplit(options: PolyglotBatchOptions): Promise
 
 interface PolyglotBatchOptions {
   binary: string;
+  cwd?: string;
   baseArgs: readonly string[];
   batchInputs: readonly string[];
   findings: PolyglotFinding[];
   evidence: Map<string, AstGrepMatch[]>;
   scanned: Set<string>;
-  skippedFiles: SkippedFile[];
+  skippedFiles: Map<string, SkippedFile>;
   skippedPaths: Set<string>;
 }
 
 async function runPolyglotBatch({
   binary,
+  cwd,
   baseArgs,
   batchInputs,
   findings,
@@ -411,7 +489,8 @@ async function runPolyglotBatch({
   skippedFiles,
   skippedPaths,
 }: PolyglotBatchOptions): Promise<void> {
-  const child = spawn(binary, [...baseArgs, ...batchInputs], {
+  const child = spawn(binary, [...baseArgs, '--', ...batchInputs], {
+    cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   });
@@ -437,7 +516,7 @@ async function runPolyglotBatch({
     }
     const relative = relativeToCwd(filePath);
     skippedPaths.add(path.resolve(filePath));
-    if (!skippedFiles.some((entry) => entry.file === relative)) skippedFiles.push({ file: relative, reason: status });
+    if (!skippedFiles.has(relative)) skippedFiles.set(relative, { file: relative, reason: status });
   }
   async function readScanStatus() {
     for await (const line of createInterface({ input: child.stderr, crlfDelay: Infinity })) {
@@ -470,21 +549,6 @@ async function scanPolyglot(
 ): Promise<PolyglotScan> {
   if (!paths.length) throw new CliUsageError('Pass at least one source file or directory to polyglot.');
   const resolved = await resolveInputs(paths, sourceExtensions);
-  const { inputs, explicitFiles } = await applyIgnoreFilter(
-    resolved.inputs,
-    resolved.explicitFiles,
-    isIgnored,
-    sourceExtensions,
-  );
-  if (!inputs.size) return { scannedFiles: 0, skippedFiles: 0, findings: [] };
-  const binary = await resolveAstGrepBinary();
-  if (!binary) {
-    const reason =
-      'The optional ast-grep binary is unavailable. Run npm install --include=optional in the project that provides Loadwise.';
-    console.error(reason);
-    const skippedFiles = [...inputs].map((input) => ({ file: path.relative(process.cwd(), input) || '.', reason }));
-    return { scannedFiles: 0, skippedFiles, findings: [] };
-  }
   const baseArgs = [
     'scan',
     '--config',
@@ -496,38 +560,62 @@ async function scanPolyglot(
     '--globs',
     excludedDirectories,
     ...disabledRules.map((ruleId) => `--off=${ruleId}`),
-    '--',
   ];
+  const baseCost = baseArgs.reduce((sum, arg) => sum + argCost(arg), argCost('--'));
+  const budget = Math.max(1024, polyglotArgBudget() - baseCost);
+  const { inputs, explicitFiles, directoryGlobs } = await applyIgnoreFilter(
+    resolved.inputs,
+    resolved.explicitFiles,
+    isIgnored,
+    sourceExtensions,
+    budget,
+  );
+  if (!inputs.size) return { scannedFiles: 0, skippedFiles: 0, findings: [] };
+  const binary = await resolveAstGrepBinary();
+  if (!binary) {
+    const reason =
+      'The optional ast-grep binary is unavailable. Run npm install --include=optional in the project that provides Loadwise.';
+    console.error(reason);
+    const skippedFiles = [...inputs].map((input) => ({ file: path.relative(process.cwd(), input) || '.', reason }));
+    return { scannedFiles: 0, skippedFiles, findings: [] };
+  }
   const findings: PolyglotFinding[] = [];
   const evidence = new Map<string, AstGrepMatch[]>();
   const scanned = new Set<string>();
-  const skippedFiles: SkippedFile[] = [];
+  const skippedFiles = new Map<string, SkippedFile>();
   const skippedPaths = new Set<string>();
-  for (const batch of batchCommandInputs(baseArgs, [...inputs])) {
-    await runPolyglotBatchWithSplit({
-      binary,
-      baseArgs,
-      batchInputs: batch,
-      findings,
-      evidence,
-      scanned,
-      skippedFiles,
-      skippedPaths,
-    });
+  const shared = { binary, findings, evidence, scanned, skippedFiles, skippedPaths };
+  for (const [directory, batches] of directoryGlobs) {
+    inputs.delete(directory);
+    if (!batches.length) {
+      const file = relativeToCwd(directory) || '.';
+      skippedFiles.set(file, { file, reason: 'Configured exclusions exceed the ast-grep command-line limit.' });
+    }
+    for (const globs of batches) {
+      await runPolyglotBatch({
+        ...shared,
+        cwd: directory,
+        baseArgs: [...baseArgs, ...globs],
+        batchInputs: [directory],
+      });
+    }
+  }
+  for (const batchInputs of batchCommandInputs(budget, [...inputs])) {
+    await runPolyglotBatchWithSplit({ ...shared, baseArgs, batchInputs });
   }
   for (const input of explicitFiles) {
     if (!scanned.has(input) && !skippedPaths.has(input))
       throw new CliUsageError('No polyglot scan result for explicit source file: ' + input);
   }
-  if (!scanned.size && !skippedFiles.length) throw new CliUsageError('No supported source files were scanned.');
+  if (!scanned.size && !skippedFiles.size) throw new CliUsageError('No supported source files were scanned.');
   const finalized = await finalizePolyglotFindings(binary, configPath, findings, evidence, disabledRules);
   for (const skipped of finalized.skippedFiles) {
     scanned.delete(path.resolve(skipped.file));
-    skippedFiles.push(skipped);
+    skippedFiles.set(skipped.file, skipped);
   }
   return {
     scannedFiles: scanned.size,
-    skippedFiles: skippedFiles.length ? skippedFiles : 0,
+    skippedFiles: skippedFiles.size ? [...skippedFiles.values()] : 0,
     findings: finalized.findings,
   };
 }

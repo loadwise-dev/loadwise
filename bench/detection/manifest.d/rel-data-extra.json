@@ -1,0 +1,61 @@
+{
+  "rules": [
+    {
+      "ruleId": "mongoose-aggregate-uncast-id",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    { "ruleId": "nan-comparison", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-data-extra"] },
+    {
+      "ruleId": "next-server-env-in-client",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    { "ruleId": "numeric-array-default-sort", "pillar": "rel", "projects": ["detection-rel-data-extra"] },
+    {
+      "ruleId": "pg-advisory-lock-session",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    { "ruleId": "pg-listen-session", "pillar": "rel", "highImpact": true, "projects": ["detection-rel-data-extra"] },
+    {
+      "ruleId": "pg-transaction-on-pool",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    {
+      "ruleId": "prisma-dependent-writes",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    {
+      "ruleId": "prisma-read-modify-write",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    {
+      "ruleId": "prisma-transaction-client-escape",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    {
+      "ruleId": "promise-return-escapes-catch",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    },
+    {
+      "ruleId": "query-runner-not-released",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-data-extra"]
+    }
+  ]
+}

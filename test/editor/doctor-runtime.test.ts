@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { doctorRuntime } from '../../lib/editor/doctor-runtime.js';
 import { editorServerCli } from '../../lib/editor/setup-server.js';
 import { packageManifest } from '../../lib/shared/package-root.js';
 import { tempDirectory } from '../shared/temp-project.js';
+import { writeFixtureEngine } from './setup-server-fixture.js';
 
 function isolatedHome(context: TestContext) {
   const home = tempDirectory(context, 'loadwise-doctor-runtime-');
@@ -97,6 +99,7 @@ test('per-user server health distinguishes incomplete files and mismatched versi
   assert.equal(doctorRuntime().server.status, 'incomplete');
   fs.mkdirSync(path.dirname(module), { recursive: true });
   fs.writeFileSync(module, 'export {};');
+  writeFixtureEngine(root);
   assert.deepEqual(doctorRuntime().server, { status: 'available', version: packageManifest.version });
   fs.writeFileSync(manifest, JSON.stringify({ name: packageManifest.name, version: '0.0.1' }));
   assert.equal(doctorRuntime().server.status, 'mismatch');
@@ -105,4 +108,34 @@ test('per-user server health distinguishes incomplete files and mismatched versi
   assert.equal(broken.status, 'incomplete');
   assert.match(broken.reason ?? '', /editor setup/);
   assert.doesNotMatch(JSON.stringify(broken), /loadwise-doctor-runtime-|private metadata/);
+});
+
+test('doctor verifies the installed engine for a pinned server without writing a stamp', (context) => {
+  const home = isolatedHome(context);
+  const cache = path.join(home, 'cache');
+  process.env.LOADWISE_SCAN_CACHE_ROOT = cache;
+  const cli = editorServerCli();
+  const root = path.resolve(cli, '../../..');
+  const languageServer = path.join(root, 'dist/lib/editor/language-server.js');
+  const platform = process.platform + '-' + process.arch;
+  const engineName = '@loadwise/engine-' + platform;
+  const engine = path.join(root, 'node_modules', engineName);
+  const executable = path.join(engine, 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
+  const contents = 'stand-in engine';
+  const sha256 = { [platform]: createHash('sha256').update(contents).digest('hex') };
+  const metadata = { name: packageManifest.name, version: packageManifest.version, loadwiseEngine: { sha256 } };
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, 'ready');
+  fs.mkdirSync(path.dirname(languageServer), { recursive: true });
+  fs.writeFileSync(languageServer, 'ready');
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(metadata));
+  assert.equal(doctorRuntime().server.status, 'incomplete');
+
+  fs.mkdirSync(path.dirname(executable), { recursive: true });
+  fs.writeFileSync(path.join(engine, 'package.json'), JSON.stringify({ name: engineName, version: metadata.version }));
+  fs.writeFileSync(executable, contents, { mode: 0o755 });
+  assert.equal(doctorRuntime().server.status, 'available');
+  assert.equal(fs.existsSync(cache), false);
+  fs.writeFileSync(executable, 'damaged');
+  assert.equal(doctorRuntime().server.status, 'incomplete');
 });

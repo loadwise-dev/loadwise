@@ -37,11 +37,38 @@ func listenerMethods(method string) bool {
 	return false
 }
 
-// Array methods that run their callback before returning.
-func synchronousIterators(method string) bool {
+// Array methods that run their callback before returning. A literal can prove the
+// callback never runs, for example a single item reduced without an initial value.
+func synchronousIterator(method string, receiver *ast.Node, hasInitial bool, typeChecker *checker.Checker) bool {
 	switch method {
 	case "every", "filter", "find", "findIndex", "flatMap", "forEach", "map", "reduce", "some":
-		return true
+		if !ast.IsArrayLiteralExpression(receiver) {
+			return true
+		}
+	case "findLast", "findLastIndex", "reduceRight":
+		if !ast.IsArrayLiteralExpression(receiver) {
+			receiverType := typeChecker.GetTypeAtLocation(receiver)
+			return typeChecker.IsArrayType(receiverType) || checker.IsTupleType(receiverType)
+		}
+	default:
+		return false
+	}
+	required := 1
+	if !hasInitial && (method == "reduce" || method == "reduceRight") {
+		required++
+	}
+	for _, item := range receiver.Elements() {
+		// A spread can supply arbitrarily many entries, just like a nonliteral array.
+		if item.Kind == ast.KindSpreadElement {
+			return true
+		}
+		if item.Kind == ast.KindOmittedExpression && !strings.HasPrefix(method, "find") {
+			continue
+		}
+		required--
+		if required == 0 {
+			return true
+		}
 	}
 	return false
 }
@@ -375,7 +402,8 @@ func runsDuringCall(argument *ast.Node, typeChecker *checker.Checker) bool {
 	if method == "from" && coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(callee.Expression()), "Array", typeChecker) {
 		return len(arguments) > 1 && tsx.Unreparse(arguments[1]) == argument
 	}
-	return len(arguments) > 0 && tsx.Unreparse(arguments[0]) == argument && synchronousIterators(method)
+	return len(arguments) > 0 && tsx.Unreparse(arguments[0]) == argument &&
+		synchronousIterator(method, sharedmisc.UnwrapExpression(callee.Expression()), len(arguments) > 1, typeChecker)
 }
 
 // A method, a property holding an arrow function or a class field holding a function.

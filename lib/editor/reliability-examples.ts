@@ -1,5 +1,4 @@
-// Generic fix examples for the reliability rules the shared source pass reports outside the performance examples.
-// The moved performance rules keep their examples in performance-examples.cts, which exampleFor consults first.
+// Reliability examples fall back to performance-examples.ts for rules that moved between checkers.
 import { exampleFor as performanceExample } from './performance-examples.js';
 import type { FixExample } from './types/fix-example.js';
 
@@ -245,15 +244,117 @@ const examples: Record<string, { before: string; code: string; note: string }> =
   },
 };
 
+// Keep sorted by rule id; test/shared/registry-order.test.ts checks it.
+const polyglot: Record<string, FixExample> = {
+  'csharp-async-void': {
+    language: 'csharp',
+    code: 'async Task SaveAsync() { await store.SaveAsync(); }\nawait SaveAsync();',
+    note: 'Await the returned task so callers can observe errors. Preserve signatures required by event handlers.',
+  },
+  'csharp-disposable-without-using': {
+    language: 'csharp',
+    code: 'using (var stream = File.OpenRead(path))\n{\n    ReadHeader(stream);\n}',
+    note: 'Dispose a resource in the scope that owns it, once the last operation has completed.',
+  },
+  'csharp-sync-task-wait-in-async': {
+    language: 'csharp',
+    code: 'var result = await pendingTask;',
+    note: 'Preserve cancellation and timeout behavior if the original wait had a deadline.',
+  },
+  'go-defer-before-error-check': {
+    language: 'go',
+    code: 'resp, err := client.Do(req)\nif err != nil { return err }\ndefer resp.Body.Close()\nreturn process(resp.Body)',
+    note: 'Check for a successful response before accessing its body.',
+  },
+  'go-error-discarded': {
+    language: 'go',
+    code: 'count, err := strconv.Atoi(value)\nif err != nil { return err }\nreturn updateCount(count)',
+    note: 'Handle the failure before using the result, or return it to the caller.',
+  },
+  'go-http-call-without-deadline': {
+    language: 'go',
+    code: 'ctx, cancel := context.WithTimeout(incoming.Context(), timeout)\ndefer cancel()\nreq, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)\nif err != nil { return err }\nresp, err := client.Do(req)\nif err != nil { return err }\ndefer resp.Body.Close()\nreturn process(resp.Body)',
+    note: 'Set a timeout within the caller’s budget and keep the context active while reading the response.',
+  },
+  'go-http-response-body-not-closed': {
+    language: 'go',
+    code: 'resp, err := client.Do(req)\nif err != nil { return nil, err }\ndefer resp.Body.Close()\nreturn io.ReadAll(resp.Body)',
+    note: 'Close the body on every return. Only buffer responses of a known, manageable size.',
+  },
+  'go-sql-rows-leaked': {
+    language: 'go',
+    code: 'rows, err := db.QueryContext(ctx, query)\nif err != nil { return false, err }\ndefer rows.Close()\nif rows.Next() { return true, nil }\nreturn false, rows.Err()',
+    note: 'Close the rows even when the first match ends iteration early.',
+  },
+  'go-sql-rows-unchecked-err': {
+    language: 'go',
+    code: 'defer rows.Close()\nfor rows.Next() {\n    if err := rows.Scan(&value); err != nil { return err }\n    consume(value)\n}\nreturn rows.Err()',
+    note: 'After a successful query, check both individual scans and any error that stopped iteration.',
+  },
+  'java-resource-without-try': {
+    language: 'java',
+    code: 'try (InputStream input = Files.newInputStream(path)) {\n    readHeader(input);\n}',
+    note: 'Use try-with-resources when the current method owns the stream.',
+  },
+  'java-shared-date-format': {
+    language: 'java',
+    code: 'DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE;\nString text = formatter.format(localDate);',
+    note: 'Use an immutable formatter. Verify the pattern, locale and time zone against the required output.',
+  },
+  'kotlin-run-blocking-in-suspend': {
+    language: 'kotlin',
+    code: 'suspend fun loadName(): String = client.fetchName()',
+    note: 'Call suspending APIs directly. Move genuinely blocking I/O to an appropriate dispatcher.',
+  },
+  'python-bare-except': {
+    language: 'python',
+    code: 'try:\n    number = int(value)\nexcept ValueError:\n    report_invalid_number(value)',
+    note: 'Catch the expected exception and handle it locally. Unexpected errors and shutdown signals can propagate.',
+  },
+  'python-file-not-closed': {
+    language: 'python',
+    code: 'with open(path, encoding="utf-8") as source:\n    return source.read()',
+    note: 'Keep the original mode and encoding. Finish reading before leaving the context.',
+  },
+  'python-mutated-mutable-default': {
+    language: 'python',
+    code: 'def collect(item, items=None):\n    if items is None:\n        items = []\n    items.append(item)\n    return items',
+    note: 'Create a fresh list only when the caller omits it. Use a separate sentinel if None has its own meaning.',
+  },
+  'python-requests-without-timeout': {
+    language: 'python',
+    code: 'response = requests.get(url, timeout=(connect_timeout, read_timeout))',
+    note: 'Choose connect and read timeouts that fit the retry policy. These do not bound the total request time.',
+  },
+  'python-swallowed-exception': {
+    language: 'python',
+    code: 'try:\n    save(record)\nexcept OSError as error:\n    raise RuntimeError("Save failed") from error',
+    note: 'Handle only expected failures here and retain the cause when propagating an error.',
+  },
+  'rust-blocking-std-in-async': {
+    language: 'rust',
+    code: 'let contents = tokio::fs::read(path).await?;',
+    note: 'For a Tokio runtime with file support enabled. Use the equivalent API for your executor.',
+  },
+  'rust-mutex-guard-across-await': {
+    language: 'rust',
+    code: 'let snapshot = {\n    let guard = state.lock()?;\n    guard.snapshot()\n};\nsend(snapshot).await?;',
+    note: 'Take an owned snapshot and release the lock before suspending. Check that intervening updates are acceptable.',
+  },
+  'rust-unwrap-in-production': {
+    language: 'rust',
+    code: 'let count = value.parse::<usize>()?;',
+    note: 'Propagate the error from a compatible Result. Handle a missing Option explicitly when the caller needs a reason.',
+  },
+};
+
 const scriptLanguages = ['javascript', 'javascriptreact', 'typescript', 'typescriptreact'];
 
 function exampleFor(ruleId: string, languageId: string, message = ''): FixExample | undefined {
-  if (ruleId === 'python-bare-except' && languageId === 'python')
-    return {
-      language: 'python',
-      code: 'try:\n    number = int(value)\nexcept ValueError:\n    report_invalid_number(value)',
-      note: 'Catch the expected exception and handle it locally. Unexpected errors and shutdown signals can propagate.',
-    };
+  if (Object.hasOwn(polyglot, ruleId)) {
+    const example = polyglot[ruleId];
+    return languageId === example.language ? { ...example } : undefined;
+  }
   if (!Object.hasOwn(examples, ruleId)) return performanceExample(ruleId, languageId, message);
   if (!scriptLanguages.includes(languageId)) return;
   const { before, code, note } = examples[ruleId];

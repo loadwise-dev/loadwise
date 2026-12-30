@@ -70,11 +70,6 @@ async function recommendationsFor(document, token) {
 export function activate(context) {
   deactivated = false;
   registerTabFix(vscode, context.subscriptions);
-  commentBoxes = registerCommentBox(vscode, context.subscriptions, {
-    enabled: recommendationBoxesEnabled,
-    recommendationsFor,
-    onFallbackChange: refreshInlayHints,
-  });
   const discovery = new vscode.CancellationTokenSource();
   const token = discovery.token;
   const creationWatcher = vscode.workspace.createFileSystemWatcher(inputGlob, false, true, true);
@@ -121,6 +116,12 @@ export function activate(context) {
             await stopCandidate(candidate);
           } else {
             client = candidate;
+            // The initial refresh needs a ready client even if no editor events follow startup.
+            commentBoxes = registerCommentBox(vscode, context.subscriptions, {
+              enabled: recommendationBoxesEnabled,
+              recommendationsFor,
+              onFallbackChange: refreshInlayHints,
+            });
             candidate.onNotification('loadwise/showOutput', () => candidate.outputChannel.show(true));
             stopDiscovery();
           }
@@ -263,6 +264,7 @@ export async function deactivate() {
   stopDiscovering = undefined;
   const active = client;
   client = undefined;
+  commentBoxes = undefined;
   const pending = startingCandidate;
   starting = undefined;
   startingCandidate = undefined;

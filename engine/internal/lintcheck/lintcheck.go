@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -219,7 +220,10 @@ func ScanSource(path string, source []byte, importPath string) ([]Violation, err
 	}
 	imports := map[string]string{}
 	for _, spec := range file.Imports {
-		importedPath := strings.Trim(spec.Path.Value, `"`)
+		importedPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return nil, err
+		}
 		name := filepath.Base(importedPath)
 		if spec.Name != nil {
 			name = spec.Name.Name

@@ -12,6 +12,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendfrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -55,10 +58,11 @@ func isLoopStatement(node *ast.Node) bool {
 // `this.other()` or `this.other`: a member the body uses, so a cheap wrapper around a loop counts too. ok is false
 // where the TS returns undefined.
 func thisMemberName(node *ast.Node) (string, bool) {
-	if !ast.IsPropertyAccessExpression(node) || tsx.Unreparse(node.Expression()).Kind != ast.KindThisKeyword {
+	access, ok := coresyntaxast.MemberAccess(node)
+	if !ok || skipOuterExpressions(access.Receiver).Kind != ast.KindThisKeyword {
 		return "", false
 	}
-	return node.Name().Text(), true
+	return access.Name, true
 }
 
 // A getter runs when read; a method runs only when called, so `return this.calculate;` hands back the function.
@@ -66,8 +70,9 @@ func runsMember(node *ast.Node, member *ast.Node) bool {
 	if ast.IsGetAccessorDeclaration(member) {
 		return true
 	}
-	parent := tsx.Parent(node)
-	return ast.IsCallExpression(parent) && tsx.Unreparse(parent.Expression()) == node
+	target := sharedmisc.OutermostExpression(node)
+	parent := tsx.Parent(target)
+	return ast.IsCallExpression(parent) && tsx.Unreparse(parent.Expression()) == target
 }
 
 // Nested functions are skipped: a callback the member only defines or returns does not run when the binding is read,
@@ -80,24 +85,19 @@ func iteratesDirectly(body *ast.Node, typeChecker *checker.Checker) bool {
 		}
 		if isLoopStatement(node) {
 			iterates = true
-		} else if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
-			callee := tsx.Unreparse(node.Expression())
-			iterates = iteratingArrayMethods.Has(callee.Name().Text()) && collections.IsArrayValue(callee.Expression(), typeChecker)
+		} else if ast.IsCallExpression(node) {
+			callee, known := coresyntaxast.MemberAccess(skipOuterExpressions(node.Expression()))
+			iterates = known && iteratingArrayMethods.Has(callee.Name) && collections.IsArrayValue(callee.Receiver, typeChecker)
 		}
 	})
 	return iterates
 }
 
-// loopingMember is the `{ member, body }` the members map holds.
-type loopingMember struct {
-	member *ast.Node
-	body   *ast.Node
-}
-
 // Instance methods and getters with a body that loop, directly or through another such member. The key order is the
 // order the members are first met, which the findings follow.
 func loopingMembers(classNode *ast.Node, typeChecker *checker.Checker) *jskit.Map[string, *ast.Node] {
-	members := jskit.NewMap[string, loopingMember]()
+	members := make([]*ast.Node, 0, len(classNode.Members()))
+	indices := make(map[string]int, len(classNode.Members()))
 	for _, member := range classNode.Members() {
 		isCandidate := ast.IsMethodDeclaration(member) || ast.IsGetAccessorDeclaration(member)
 		if !isCandidate || member.Body() == nil || !ast.IsIdentifier(member.Name()) {
@@ -107,39 +107,88 @@ func loopingMembers(classNode *ast.Node, typeChecker *checker.Checker) *jskit.Ma
 		if modifiers != nil && slices.ContainsFunc(modifiers.Nodes, func(modifier *ast.Node) bool { return modifier.Kind == ast.KindStaticKeyword }) {
 			continue
 		}
-		members.Set(member.Name().Text(), loopingMember{member: member, body: member.Body()})
+		name := member.Name().Text()
+		if index, found := indices[name]; found {
+			members[index] = member
+		} else {
+			indices[name] = len(members)
+			members = append(members, member)
+		}
 	}
 	looping := jskit.NewMap[string, *ast.Node]()
-	members.Each(func(name string, entry loopingMember) {
-		if iteratesDirectly(entry.body, typeChecker) {
-			looping.Set(name, entry.member)
+	var direct []int
+	for index, member := range members {
+		if iteratesDirectly(member.Body(), typeChecker) {
+			direct = append(direct, index)
 		}
-	})
-	grew := true
-	for grew {
-		grew = false
-		members.Each(func(name string, entry loopingMember) {
-			if looping.Has(name) {
+	}
+	if len(direct) == 0 {
+		return looping
+	}
+	propagateLoops(members, indices, direct, looping)
+	return looping
+}
+
+// Index calls once. Direct loops are reported first. A wrapper below a newly
+// discovered member runs in the same pass, an earlier wrapper in the next.
+func propagateLoops(members []*ast.Node, indices map[string]int, current []int, looping *jskit.Map[string, *ast.Node]) {
+	pass := make([]int, len(members))
+	for _, index := range current {
+		pass[index] = 1
+	}
+	callers := make([][]int, len(members))
+	// Most methods have no more than one direct caller.
+	first := make([]int, len(members))
+	for index, member := range members {
+		if pass[index] != 0 {
+			continue
+		}
+		collections.WalkSkippingFunctions(member.Body(), func(node *ast.Node) {
+			name, ok := thisMemberName(node)
+			if !ok {
 				return
 			}
-			usesLooping := false
-			collections.WalkSkippingFunctions(entry.body, func(node *ast.Node) {
-				used, ok := thisMemberName(node)
-				if !ok {
-					return
-				}
-				usedMember, found := looping.Get(used)
-				if found && usedMember != nil && runsMember(node, usedMember) {
-					usesLooping = true
-				}
-			})
-			if usesLooping {
-				looping.Set(name, entry.member)
-				grew = true
+			used, found := indices[name]
+			if !found || !runsMember(node, members[used]) {
+				return
 			}
+			if callers[used] == nil {
+				callers[used] = first[used : used : used+1]
+			}
+			callers[used] = append(callers[used], index)
 		})
 	}
-	return looping
+	var next []int
+	scheduleCallers := func(target, round int) {
+		for _, caller := range callers[target] {
+			if pass[caller] != 0 && pass[caller] <= round {
+				continue
+			}
+			if round > 1 && caller > target {
+				pass[caller] = round
+				current = append(current, caller)
+			} else if pass[caller] == 0 {
+				pass[caller] = round + 1
+				next = append(next, caller)
+			}
+		}
+	}
+	for round := 1; len(current) > 0; round++ {
+		for cursor := 0; cursor < len(current); cursor++ {
+			target := current[cursor]
+			if pass[target] == round {
+				scheduleCallers(target, round)
+			}
+		}
+		slices.Sort(current)
+		for _, index := range current {
+			if pass[index] == round {
+				member := members[index]
+				looping.Set(member.Name().Text(), member)
+			}
+		}
+		current, next = next, current[:0]
+	}
 }
 
 // The text after an opening parenthesis up to its matching close. Offsets are byte offsets: every character the loop
@@ -222,12 +271,20 @@ func readsMember(expression string, pattern *jsre.Regexp) bool {
 }
 
 // Only an explicit `ChangeDetectionStrategy.OnPush`; `.Default` keeps checking on every pass.
-func isOnPush(metadata *ast.Node) bool {
-	return slices.ContainsFunc(metadata.Properties(), func(property *ast.Node) bool {
-		return propertyNameIs(property, "changeDetection") &&
-			ast.IsPropertyAssignment(property) &&
-			strings.HasSuffix(jskit.TrimEnd(nodeText(property.Initializer())), ".OnPush")
-	})
+func isOnPush(metadata *ast.Node, typeChecker *checker.Checker) bool {
+	property, unknown := changeDetectionProperty(metadata, typeChecker)
+	if unknown || property == nil || !ast.IsPropertyAssignment(property) {
+		return false
+	}
+	value := skipOuterExpressions(property.Initializer())
+	if ast.IsIdentifier(value) {
+		value = perfanalysis.InitializerOf(value, typeChecker)
+	}
+	if value == nil {
+		return false
+	}
+	name, known := coresyntaxast.StaticMemberName(value)
+	return known && name == "OnPush"
 }
 
 func templateTexts(metadata *ast.Node, external *frontendfrontend.ExternalTemplate) []string {
@@ -265,7 +322,7 @@ func checkTemplateMethodCalls(classNode *ast.Node, metadata *ast.Node, template 
 	for _, text := range texts {
 		expressions = append(expressions, boundExpressions(text)...)
 	}
-	onPush := isOnPush(metadata)
+	onPush := isOnPush(metadata, context.Checker)
 	looping.Each(func(name string, member *ast.Node) {
 		if locals[name] {
 			return

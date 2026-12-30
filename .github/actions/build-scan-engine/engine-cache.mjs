@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { releaseTargets, repositoryRoot } from '../../../scripts/go-engine/common.mjs';
+import { sha256Of } from '../../../scripts/go-engine/platform-binary.mjs';
 import { engineSourceDigest } from '../../../scripts/go-engine/release-pins.mjs';
 
 // What decides the binary besides engine/. The action holds the Go version; the build script holds the flags. The
@@ -39,8 +40,6 @@ function engineFiles(target, root) {
   const binary = path.join(folder, target.startsWith('win32-') ? 'loadwise-engine.exe' : 'loadwise-engine');
   return { binary, record: `${folder}.json` };
 }
-
-const sha256Of = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 export function recordEngine(target, root = repositoryRoot) {
   const { binary, record } = engineFiles(target, root);

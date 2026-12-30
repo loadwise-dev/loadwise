@@ -379,7 +379,7 @@ func fsRewrite(call *ast.Node, sourceFile *ast.SourceFile) *syncRewrite {
 		return &syncRewrite{callEdits: awaitedCallEdits(sourceFile, call, callee.receiver+".promises."+promiseName)}
 	}
 	imports, ok := neededImports(sourceFile, promiseName, "fs/promises", promiseName)
-	if !ok {
+	if !ok || (len(imports) == 0 && fixkit.BindingConflict(call, promiseName, sourceFile.AsNode())) {
 		return nil
 	}
 	return &syncRewrite{

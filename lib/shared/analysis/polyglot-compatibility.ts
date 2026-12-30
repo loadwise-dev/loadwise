@@ -173,7 +173,18 @@ export function parseAstGrepMatch(line: string): AstGrepMatch | undefined {
   } catch {
     throw new Error('ast-grep returned malformed match JSON.');
   }
-  if (typeof match.file !== 'string' || typeof match.ruleId !== 'string' || !match.range?.start) {
+  const start = match.range?.start;
+  if (
+    typeof match.file !== 'string' ||
+    !match.file ||
+    typeof match.ruleId !== 'string' ||
+    !match.ruleId ||
+    !start ||
+    !Number.isSafeInteger(start.line) ||
+    start.line < 0 ||
+    !Number.isSafeInteger(start.column) ||
+    start.column < 0
+  ) {
     throw new Error('ast-grep returned an incomplete match.');
   }
   return match;

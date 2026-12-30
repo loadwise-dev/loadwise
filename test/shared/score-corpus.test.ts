@@ -1077,6 +1077,12 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   await main([...options, '--save-reports', candidate]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(candidate, 'corpus-run.json'), 'utf8')).pins, {});
   await assert.rejects(main([...options, '--save-reports', candidate]), { code: 'EEXIST' });
+
+  fs.writeFileSync(tracked, 'export const value = 1;');
+  fs.writeFileSync(cli, "require('node:fs').renameSync('cal.com', 'unavailable-checkout');");
+  const unverifiable = path.join(corpus, 'unverifiable');
+  await assert.rejects(main([...options, '--save-reports', unverifiable]), /could not verify.*HEAD.*cal\.com/i);
+  assert.equal(fs.existsSync(path.join(unverifiable, 'corpus-run.json')), false);
 });
 
 test('--rules selects only the repositories and checkers that hold labels for the rules', () => {

@@ -25,11 +25,15 @@ func (r *run) strayConsole(input sitefix.Input) *sitefix.Result {
 	if call == nil || !ast.IsCallExpression(call) {
 		return nil
 	}
+	callee := call.Expression()
+	if call.QuestionDotToken() != nil || skipOuter(callee).QuestionDotToken() != nil ||
+		hasCommentBetween(input.File.Source.Text(), start(callee), callee.End()) {
+		return nil
+	}
 	target := quality.LoggerReplacementOf(input.File.Source, call)
 	if target == nil {
 		return nil
 	}
-	callee := call.Expression()
 	return &sitefix.Result{
 		Edits:          []sitefix.Edit{{Start: start(callee), End: callee.End(), NewText: target.Replacement}},
 		RequiresReview: true,

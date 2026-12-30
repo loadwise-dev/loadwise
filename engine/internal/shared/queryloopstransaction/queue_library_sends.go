@@ -1,6 +1,7 @@
 package queryloopstransaction
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -172,7 +173,7 @@ func sqsSend(call *ast.Node, callee *ast.Node, context *rule.Context) *LibrarySe
 
 // kafkaSend is `producer.send({ topic, messages: [message] })`: a one-message array literal built per item. A
 // `messages` collection built elsewhere is a chunk, and a literal of several messages is already a
-// batch. A spread could replace `messages`, so a record with one is skipped.
+// batch. A later spread or dynamic key could replace `messages`.
 func kafkaSend(call *ast.Node, callee *ast.Node, context *rule.Context) *LibrarySendInfo {
 	if callee.Name().Text() != "send" {
 		return nil
@@ -192,22 +193,21 @@ func kafkaSend(call *ast.Node, callee *ast.Node, context *rule.Context) *Library
 	if !ast.IsObjectLiteralExpression(record) {
 		return nil
 	}
-	for _, property := range record.Properties() {
+	var messages *ast.Node
+	for _, property := range slices.Backward(record.Properties()) {
 		if ast.IsSpreadAssignment(property) {
 			return nil
 		}
-	}
-	var messages *ast.Node
-	for _, property := range record.Properties() {
-		if !ast.IsPropertyAssignment(property) {
-			continue
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), context.Checker)
+		if !known {
+			return nil
 		}
-		if name, ok := coresyntaxast.StaticPropertyName(property.Name(), nil); ok && name == "messages" {
+		if name == "messages" {
 			messages = property
 			break
 		}
 	}
-	if messages == nil {
+	if messages == nil || !ast.IsPropertyAssignment(messages) {
 		return nil
 	}
 	list := skipOuterExpressions(tsx.Unreparse(messages.Initializer()))
@@ -215,7 +215,7 @@ func kafkaSend(call *ast.Node, callee *ast.Node, context *rule.Context) *Library
 		return nil
 	}
 	message := list.Elements()[0]
-	if ast.IsSpreadElement(message) {
+	if ast.IsSpreadElement(message) || ast.IsOmittedExpression(message) {
 		return nil
 	}
 	send := kafkajs

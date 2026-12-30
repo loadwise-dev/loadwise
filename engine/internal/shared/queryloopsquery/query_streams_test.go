@@ -8,6 +8,41 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 )
 
+func TestLoopQueriesDistinguishGrowthFromInPlaceUpdates(t *testing.T) {
+	const source = `
+async function load(more: number[]) {
+  const queue = [1];
+  queue["push"](...more);
+  for (const id of queue) await pushed(id);
+  const seed = [1];
+  (seed as number[])?.unshift(...more);
+  for (const id of seed) await prepended(id);
+  const fixed = [1, 2];
+  fixed.fill(3);
+  for (const id of fixed) await filled(id);
+  const pair = [1, 2];
+  pair.copyWithin(0, 1);
+  for (const id of pair) await copied(id);
+  const small = [1];
+  function shadow(small: number[]) { small["push"](...more); }
+  for (const id of small) await unchanged(id);
+}
+`
+	project := testprogram.New(t, map[string]string{"growth.ts": source})
+	file := project.File(t, "growth.ts")
+	for _, sample := range []struct {
+		call   string
+		report bool
+	}{
+		{"pushed(", true}, {"prepended(", true}, {"filled(", false}, {"copied(", false}, {"unchanged(", false},
+	} {
+		call := findCall(t, file, sample.call)
+		if got := ShouldReportLoopQuery(call, project.Checker, model.LoopQueryOptions{}); got != sample.report {
+			t.Errorf("%s report = %v, want %v", sample.call, got, sample.report)
+		}
+	}
+}
+
 func TestLoopQueriesDistinguishEventStreamsFromBatches(t *testing.T) {
 	const source = `
 import {setInterval} from "node:timers/promises";

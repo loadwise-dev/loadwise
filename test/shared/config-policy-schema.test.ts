@@ -43,6 +43,21 @@ test('scope schemas distinguish Drizzle table imports, Knex qualified names and 
   assert.throws(() => validateQueryPolicy({ prismaScopes: { orders: { ...scope, field: 'AND' } } }));
 });
 
+test('fireAndForget accepts the same names in the schema and query policy', () => {
+  const names = schemaRecord(schema, 'properties', 'performance', 'properties', 'fireAndForget', 'items');
+  assert.equal(names.type, 'string');
+  assert.ok(typeof names.pattern === 'string');
+  const pattern = new RegExp(names.pattern);
+  for (const name of ['enqueue2', '_emit', 'Log']) {
+    assert.match(name, pattern);
+    assert.doesNotThrow(() => validateQueryPolicy({ fireAndForget: [name] }));
+  }
+  for (const name of ['', 'events.emit', '2post', 'queue-job', 'push ']) {
+    assert.doesNotMatch(name, pattern);
+    assert.throws(() => validateQueryPolicy({ fireAndForget: [name] }), /fireAndForget/);
+  }
+});
+
 // Writes a maintainability policy and asks a maintainability run whether it accepts it.
 function policyRunner(context: TestContext) {
   const directory = tempDirectory(context, 'loadwise-policy-schema-');
@@ -118,6 +133,22 @@ test('packed parallelReads schema exposes and enforces the runtime group fields'
   }
 });
 
+test('maintainability excludes accept project paths and reject the project root', () => {
+  const item = schemaRecord(schema, 'properties', 'maintainability', 'properties', 'exclude', 'items');
+  assert.equal(item.$ref, '#/definitions/projectRelativePath');
+  const entry = schemaRecord(schema, 'definitions', 'projectRelativePath');
+  assert.equal(entry.type, 'string');
+  const forbidden = schemaRecord(entry, 'not').pattern;
+  assert.ok(typeof entry.pattern === 'string' && typeof forbidden === 'string');
+  const accepted = new RegExp(entry.pattern);
+  const excluded = new RegExp(forbidden);
+  const accepts = (value: string) => accepted.test(value) && !excluded.test(value);
+  for (const value of ['generated/', './src/generated', 'src\\generated\\', 'src/example.ts'])
+    assert.equal(accepts(value), true, value);
+  for (const value of ['', '.', './.', '.\\.\\', '../src', '/absolute', 'C:\\src', 'src//generated', 'a\0b'])
+    assert.equal(accepts(value), false, value);
+});
+
 test('packed boundaries schema exposes and enforces the runtime folder fields', (context) => {
   const run = policyRunner(context);
   const boundaries = schemaRecord(schema, 'properties', 'maintainability', 'properties', 'boundaries');
@@ -139,7 +170,11 @@ test('packed boundaries schema exposes and enforces the runtime folder fields', 
   assert.equal(folder.type, 'string');
   assert.ok(Array.isArray(folder.anyOf));
   const pathPatterns = folder.anyOf.map((entry: unknown) => {
-    const { pattern, not } = schemaRecord(entry);
+    const branch = schemaRecord(entry);
+    const { pattern, not } =
+      branch.$ref === '#/definitions/projectRelativePath'
+        ? schemaRecord(schema, 'definitions', 'projectRelativePath')
+        : branch;
     assert.ok(typeof pattern === 'string');
     const accepted = new RegExp(pattern);
     if (not === undefined) return { accepted, excluded: undefined };

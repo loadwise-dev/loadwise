@@ -34,7 +34,7 @@ func mayPreventDefault(handler *ast.Node) bool {
 
 func passesEventOn(handler *ast.Node) bool {
 	body := handler.Body()
-	if ast.IsFunctionExpression(handler) && fixkit.MentionsIdentifier(body, "arguments") {
+	if ast.IsFunctionExpression(handler) && fixkit.MentionsIdentifier(handler, "arguments") {
 		return true
 	}
 	var eventParam *ast.Node
@@ -70,6 +70,13 @@ func passesEventOn(handler *ast.Node) bool {
 			}
 		}
 		tsx.ForEachChild(node, visit)
+	}
+	// Browsers pass only the event. Defaults for later parameters therefore
+	// run before the body and can forward the event to a cancelling helper.
+	for _, parameter := range tsx.Parameters(handler) {
+		if parameter != eventParam {
+			visit(parameter)
+		}
 	}
 	visit(body)
 	return passed

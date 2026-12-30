@@ -1051,11 +1051,11 @@ test('a fix that cannot be staged without the others does not stop a type-error 
     'names.ts': "export const one = 'one';\nexport const two = 'two';\n",
     'values.ts': threeFunctions,
   });
-  // Merged imports use only the added statements, but a lone import has to match the first line of the file.
+  // Merged insertions add the missing module and fail the type check. Alone they need a blank first line.
   const staleImport = (name: string): FixChange => ({
     file: 'values.ts',
     line: 1,
-    before: "import { gone } from './gone.js';",
+    before: '',
     after: `import { gone } from './gone.js';\nimport { ${name} } from './names.js';`,
   });
   const result = applyBulkFixes(

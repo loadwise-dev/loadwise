@@ -411,14 +411,18 @@ func startingValue(declaration *ast.Node, typeChecker *checker.Checker) (initial
 	return nil, stateCall
 }
 
-// Top-level `let` names of the page script that start without content: Svelte's component state. State initialized
-// from `data` or another value already renders its content on the server.
+// Empty top-level component state. A const $state array is still reactive
+// when mutated via push. A plain const array is not.
 func stateNames(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (names, arrays *jskit.Set[string], symbols map[string]*ast.Symbol) {
 	names = jskit.NewSet[string]()
 	arrays = jskit.NewSet[string]()
 	symbols = make(map[string]*ast.Symbol)
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
-		if !ast.IsVariableStatement(statement) || statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsLet == 0 {
+		if !ast.IsVariableStatement(statement) {
+			continue
+		}
+		flags := statement.AsVariableStatement().DeclarationList.Flags
+		if flags&(ast.NodeFlagsLet|ast.NodeFlagsConst) == 0 {
 			continue
 		}
 		for _, declaration := range variableDeclarations(statement) {
@@ -427,7 +431,8 @@ func stateNames(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (names
 				continue
 			}
 			initial, stateCall := startingValue(declaration, typeChecker)
-			if !startsEmpty(initial) {
+			runeArray := stateCall != nil && initial != nil && ast.IsArrayLiteralExpression(sharedmisc.UnwrapExpression(initial))
+			if flags&ast.NodeFlagsConst != 0 && !runeArray || !startsEmpty(initial) {
 				continue
 			}
 			symbol := typeChecker.GetSymbolAtLocation(name)
@@ -436,7 +441,7 @@ func stateNames(sourceFile *ast.SourceFile, typeChecker *checker.Checker) (names
 			}
 			names.Add(name.Text())
 			symbols[name.Text()] = symbol
-			if stateCall != nil && initial != nil && ast.IsArrayLiteralExpression(sharedmisc.UnwrapExpression(initial)) {
+			if runeArray {
 				arrays.Add(name.Text())
 			}
 		}

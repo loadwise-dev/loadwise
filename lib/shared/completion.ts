@@ -83,24 +83,23 @@ function optionLines(help: string, command: string) {
 function scopeFromHelp(command: string, help: string, subcommands: readonly string[] = []): CompletionScope {
   const options = new Set<string>(command === 'lsp' ? [] : helpFlags);
   const paths = new Set<string>();
-  for (const line of optionLines(help, command)) {
+  const lines = optionLines(help, command);
+  for (const line of lines) {
     for (const [, option, value] of line.matchAll(optionPattern)) {
       options.add(option);
       if (value && /file|path|directory|project|\.json/i.test(value)) paths.add(option);
     }
   }
-  const signature = optionLines(help, command).filter((line) => line.startsWith('[') || line.startsWith('<'));
-  const operands = optionLines(help, command).some((line) => directoryOperand.test(line))
+  const signature = lines.filter((line) => line.startsWith('[') || line.startsWith('<'));
+  const operands = lines.some((line) => directoryOperand.test(line))
     ? 'directory'
-    : signature.some((line) => /^(?:<files?\b|<paths?\b|<[\w.-]+\.json|\[-p <project>)/.test(line))
+    : command === 'agent verify' ||
+        signature.some((line) => /^(?:<files?\b|<paths?\b|<[\w.-]+\.json|\[-p <project>)/.test(line))
       ? 'file'
       : '';
-  const checkerOptions =
-    command === 'check' || command === 'baseline prune'
-      ? ['--only', '--skip']
-      : command === 'fix' || command === 'agent triage'
-        ? ['--only']
-        : [];
+  const checkerOptions = ['--checker', '--checkers'].filter((option) => options.has(option));
+  if (command === 'check' || command === 'baseline prune') checkerOptions.push('--only', '--skip');
+  else if (command === 'fix' || command === 'agent triage') checkerOptions.push('--only');
   return {
     options: [...options].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     paths: [...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),

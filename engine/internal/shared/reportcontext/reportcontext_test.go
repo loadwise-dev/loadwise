@@ -77,7 +77,7 @@ func TestIsLoopRule(t *testing.T) {
 		"prisma-query-in-loop":    true,
 		"orm-query-in-loop":       true,
 		"service-query-in-loop":   false,
-		"sequential-http-in-loop": true,
+		"sequential-http-in-loop": false,
 		"array-repeated-find":     false,
 		"query-in-loop":           false,
 	}

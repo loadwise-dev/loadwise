@@ -1,10 +1,10 @@
 import { CompletionItemKind } from 'vscode-languageserver';
+import { documentHash, type EditorDocument } from './editor-document.js';
 import { fileKey } from './workspace-paths.js';
 import type { CompletionItem, InlineCompletionItem, Position, Range } from 'vscode-languageserver';
 import type { PublishedFinding, WorkspaceFix } from './diagnostics.js';
 
 type InlineFix = InlineCompletionItem & { insertText: string; range: Range };
-import type { EditorDocument } from './editor-document.js';
 
 function exactInlineFix(
   fix: WorkspaceFix | undefined,
@@ -16,7 +16,9 @@ function exactInlineFix(
     return;
   const [change] = fix.changes;
   if (change.create || change.line !== position.line + 1 || change.before !== original) return;
-  if (fileKey(change.filename) !== fileKey(document.filename)) return;
+  const key = fileKey(change.filename);
+  if (key !== fileKey(document.filename)) return;
+  if (fix.savedHashes && fix.savedHashes[key] !== documentHash(document)) return;
   const insertText = change.after.replaceAll(/\r?\n/gu, document.eol);
   if (!insertText || insertText === original) return;
   return {

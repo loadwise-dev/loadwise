@@ -2,6 +2,7 @@ package ormcartesian2
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -30,27 +31,19 @@ type literalAwait struct {
 	awaited *ast.Node
 }
 
-// valuesOf is valuesOf: the expression slots of a literal, array elements or object property values.
-func valuesOf(literal *ast.Node) []*ast.Node {
+func literalSlots(literal *ast.Node) []*ast.Node {
 	if literal.Kind == ast.KindArrayLiteralExpression {
 		return literal.AsArrayLiteralExpression().Elements.Nodes
 	}
-	properties := literal.AsObjectLiteralExpression().Properties.Nodes
-	values := make([]*ast.Node, len(properties))
-	for index, property := range properties {
-		if property.Kind == ast.KindPropertyAssignment {
-			values[index] = property.Initializer()
-		} else {
-			values[index] = property
-		}
-	}
-	return values
+	return literal.AsObjectLiteralExpression().Properties.Nodes
 }
 
-// directAwaits is directAwaits.
 func directAwaits(literal *ast.Node) []*ast.Node {
 	var awaits []*ast.Node
-	for _, value := range valuesOf(literal) {
+	for _, value := range literalSlots(literal) {
+		if value.Kind == ast.KindPropertyAssignment {
+			value = value.Initializer()
+		}
 		if unwrapped := coresyntaxast.SkipParentheses(tsx.Unreparse(value)); unwrapped.Kind == ast.KindAwaitExpression {
 			awaits = append(awaits, unwrapped)
 		}
@@ -297,36 +290,36 @@ func importedModule(file *ast.SourceFile, name string) string {
 		if declaration.ModuleSpecifier.Kind != ast.KindStringLiteral {
 			continue
 		}
-		if importedNames(declaration)[name] {
+		if importsBinding(declaration, name) {
 			return declaration.ModuleSpecifier.Text()
 		}
 	}
 	return ""
 }
 
-// importedNames is the `names` array of importedModule: the default, namespace and named bindings of an import.
-func importedNames(declaration *ast.ImportDeclaration) map[string]bool {
-	names := map[string]bool{}
+func importsBinding(declaration *ast.ImportDeclaration, name string) bool {
 	if declaration.ImportClause == nil {
-		return names
+		return false
 	}
 	clause := declaration.ImportClause.AsImportClause()
-	if clause.Name() != nil {
-		names[clause.Name().Text()] = true
+	if clause.Name() != nil && clause.Name().Text() == name {
+		return true
 	}
 	bindings := clause.NamedBindings
 	if bindings == nil {
-		return names
+		return false
 	}
 	switch bindings.Kind {
 	case ast.KindNamespaceImport:
-		names[bindings.Name().Text()] = true
+		return bindings.Name().Text() == name
 	case ast.KindNamedImports:
 		for _, element := range bindings.AsNamedImports().Elements.Nodes {
-			names[element.Name().Text()] = true
+			if element.Name().Text() == name {
+				return true
+			}
 		}
 	}
-	return names
+	return false
 }
 
 // isInProcessWork is isInProcessWork: awaits that only wrap in-process CPU work gain nothing from Promise.all,
@@ -365,16 +358,99 @@ func reportAnchor(awaits []*ast.Node) *ast.Node {
 	return nil
 }
 
+type literalAwaitPlan struct {
+	anchor *ast.Node
+	awaits []*ast.Node
+}
+
+var literalAwaitPlans = rule.NewKey[map[*ast.Node]literalAwaitPlan]("ormcartesian2.literalAwaitPlans")
+
+// The call hook visits every awaited operand. Collect sibling awaits once, but
+// wait for the anchor's own visit to preserve report order in nested literals.
+func awaitsAtAnchor(context *rule.Context, found literalAwait) []*ast.Node {
+	slots := literalSlots(found.literal)
+	if len(slots) < 2 {
+		return nil
+	}
+	if len(slots) == 2 {
+		// Only the last slot can be the anchor, so pairs need no cache.
+		if found.awaited.Pos() < slots[1].Pos() {
+			return nil
+		}
+		return directAwaits(found.literal)
+	}
+	plans := literalAwaitPlans.InFile(context, func() map[*ast.Node]literalAwaitPlan {
+		return make(map[*ast.Node]literalAwaitPlan)
+	})
+	plan, known := plans[found.literal]
+	if !known {
+		awaits := directAwaits(found.literal)
+		if len(awaits) >= 2 {
+			plan = literalAwaitPlan{anchor: reportAnchor(awaits), awaits: awaits}
+		}
+		plans[found.literal] = plan
+	}
+	if plan.anchor != found.awaited {
+		return nil
+	}
+	plans[found.literal] = literalAwaitPlan{}
+	return plan.awaits
+}
+
+// Nest dynamic modules register dependencies at startup. Registration order can matter.
+func nestModuleImports(literal *ast.Node, awaits []*ast.Node, file *ast.SourceFile) bool {
+	property := tsx.Parent(literal)
+	if !ast.IsArrayLiteralExpression(literal) || !ast.IsPropertyAssignment(property) ||
+		!ast.IsIdentifier(property.Name()) || property.Name().Text() != "imports" {
+		return false
+	}
+	metadata := tsx.Parent(property)
+	module, _ := coresyntaxast.EffectiveProperty(metadata, "module", nil, 0)
+	if module == nil || !ast.IsPropertyAssignment(module) || tsx.Parent(module) != metadata {
+		return false
+	}
+	method := tsx.FindAncestor(property, ast.IsFunctionLike)
+	if method == nil || !ast.IsMethodDeclaration(method) || !ast.IsIdentifier(method.Name()) ||
+		method.Name().Text() != "register" || ast.GetCombinedModifierFlags(method)&ast.ModifierFlagsStatic == 0 {
+		return false
+	}
+	result := tsx.DeclaredType(method)
+	if !literalTypeNamed(result, "Promise") || len(result.TypeArguments()) != 1 ||
+		!literalTypeNamed(result.TypeArguments()[0], "DynamicModule") || importedModule(file, "DynamicModule") != "@nestjs/common" {
+		return false
+	}
+	for _, awaited := range awaits {
+		call := coresyntaxast.SkipParentheses(tsx.Unreparse(awaited.Expression()))
+		if !ast.IsCallExpression(call) {
+			return false
+		}
+		callee := tsx.Unreparse(call.Expression())
+		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "register" ||
+			!ast.IsIdentifier(callee.Expression()) || !strings.HasSuffix(callee.Expression().Text(), "Module") {
+			return false
+		}
+	}
+	return true
+}
+
+func literalTypeNamed(node *ast.Node, name string) bool {
+	if node == nil || !ast.IsTypeReferenceNode(node) {
+		return false
+	}
+	typeName := node.AsTypeReferenceNode().TypeName
+	return ast.IsIdentifier(typeName) && typeName.Text() == name
+}
+
 func LiteralAwaitsCheck(context *rule.Context, call *ast.Node) {
 	found, ok := literalAwaiting(call)
 	if !ok || isCombinatorArgument(found.literal) {
 		return
 	}
-	awaits := directAwaits(found.literal)
-	if len(awaits) < 2 || reportAnchor(awaits) != found.awaited || writesSomething(found.literal) {
+	awaits := awaitsAtAnchor(context, found)
+	if len(awaits) < 2 || writesSomething(found.literal) {
 		return
 	}
-	if sharesTransactionClient(found.literal, awaits) {
+	if sharesTransactionClient(found.literal, awaits) || nestModuleImports(found.literal, awaits, context.File) {
 		return
 	}
 	if countWithIO(awaits, context.File) < 2 {

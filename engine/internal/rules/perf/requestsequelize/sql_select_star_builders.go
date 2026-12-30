@@ -4,6 +4,8 @@
 package requestsequelize
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -265,24 +267,26 @@ func builderChainOf(
 ) *builderChain {
 	top := chainTop(call)
 	steps := []chainStep{}
+	var tableCall, fromBuilderType bool
 	visited := map[*ast.Node]bool{}
 	current := top
 	for {
 		if ast.IsCallExpression(current) {
 			callee := skipOuterExpressions(current.Expression())
 			if isClient(callee) {
-				return &builderChain{top: top, steps: steps, tableCall: true, fromBuilderType: false}
+				tableCall = true
+				break
 			}
 			access, ok := coresyntaxast.MemberAccess(callee)
 			if !ok {
 				return nil
 			}
-			steps = append([]chainStep{{call: current, name: access.Name}}, steps...)
+			steps = append(steps, chainStep{call: current, name: access.Name})
 			current = skipOuterExpressions(access.Receiver)
 			continue
 		}
 		if len(steps) > 0 && isClient(current) {
-			return &builderChain{top: top, steps: steps, tableCall: false, fromBuilderType: false}
+			break
 		}
 		if ast.IsIdentifier(current) && !visited[current] {
 			visited[current] = true
@@ -293,10 +297,13 @@ func builderChainOf(
 			}
 		}
 		if len(steps) > 0 && isBuilderType(current) {
-			return &builderChain{top: top, steps: steps, tableCall: false, fromBuilderType: true}
+			fromBuilderType = true
+			break
 		}
 		return nil
 	}
+	slices.Reverse(steps)
+	return &builderChain{top: top, steps: steps, tableCall: tableCall, fromBuilderType: fromBuilderType}
 }
 
 // isCallArgument: a chain passed to another call (directly or via a local variable) is a subquery or an
@@ -766,6 +773,19 @@ func isKyselyClearingOrTransformStep(name string, call *ast.Node, typeChecker *c
 	return (name == "$call" || name == "$if") && requestnode.CallbackClearsOrReplacesProjection(call, typeChecker, nil)
 }
 
+// A conditional can store a builder from either branch. Follow the resulting
+// binding so a derived table is still distinguished from an executed query.
+func conditionalBuilderResult(top *ast.Node) *ast.Node {
+	result := sharedmisc.OutermostExpression(top)
+	for {
+		parent := tsx.Parent(result)
+		if !ast.IsConditionalExpression(parent) || isSlot(parent.AsConditionalExpression().Condition, result) {
+			return result
+		}
+		result = sharedmisc.OutermostExpression(parent)
+	}
+}
+
 // executesStoredKyselyQuery: Kysely builders are immutable. Compiling or narrowing a second use cannot undo a direct
 // execution.
 func executesStoredKyselyQuery(top *ast.Node, typeChecker *checker.Checker) bool {
@@ -820,9 +840,6 @@ func checkKyselySelectAll(call *ast.Node, context *rule.Context) {
 			return
 		}
 	}
-	if isNestedQuery(chain.top, context.Checker) || isDeadBuilder(chain.top, context.Checker) {
-		return
-	}
 	callIndex := -1
 	for index, step := range chain.steps {
 		if step.call == call {
@@ -834,9 +851,14 @@ func checkKyselySelectAll(call *ast.Node, context *rule.Context) {
 	if callIndex != -1 {
 		laterSteps = chain.steps[callIndex+1:]
 	}
+	executed := false
 	for _, step := range chain.steps {
 		if kyselyNonRowSteps[step.name] && step.name != "clearSelect" {
 			return
+		}
+		switch step.name {
+		case "execute", "executeTakeFirst", "executeTakeFirstOrThrow":
+			executed = true
 		}
 	}
 	for _, step := range laterSteps {
@@ -844,14 +866,17 @@ func checkKyselySelectAll(call *ast.Node, context *rule.Context) {
 			return
 		}
 	}
-	if hasDownstreamStep(
-		chain.top,
-		context.Checker,
-		func(name string, nextCall *ast.Node) bool {
+	// An execute call starts the read even when its promise is passed on or dropped.
+	if !executed {
+		result := conditionalBuilderResult(chain.top)
+		if isNestedQuery(result, context.Checker) || isDeadBuilder(result, context.Checker) {
+			return
+		}
+		if hasDownstreamStep(result, context.Checker, func(name string, nextCall *ast.Node) bool {
 			return kyselyNonRowSteps[name] || isKyselyClearingOrTransformStep(name, nextCall, context.Checker)
-		},
-	) && !executesStoredKyselyQuery(chain.top, context.Checker) {
-		return
+		}) && !executesStoredKyselyQuery(result, context.Checker) {
+			return
+		}
 	}
 	context.Report(
 		calledName(call.Expression()),

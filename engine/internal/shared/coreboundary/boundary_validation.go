@@ -453,6 +453,11 @@ func CreateValidatedRootLookup(typeChecker *checker.Checker, exitsEarly func(sta
 		}
 	}
 
+	unchangedSince := func(input, read, scope *ast.Node) bool {
+		binding := ownerBinding(input)
+		receiver, known := coresyntaxast.MemberPath(expressionOf(read))
+		return known && binding != nil && binding == ownerBinding(read) && !replacedSince(scope, receiver, binding, input.Pos(), read)
+	}
 	isValidatedInScope := func(root *ast.Node, read *ast.Node, scope *ast.Node) bool {
 		key, ok := coresyntaxast.MemberPath(root)
 		if !ok {
@@ -477,11 +482,12 @@ func CreateValidatedRootLookup(typeChecker *checker.Checker, exitsEarly func(sta
 		return false
 	}
 
-	return ValidatedRootLookup{RecordWrite: recordWrite, IsValidatedInScope: isValidatedInScope}
+	return ValidatedRootLookup{RecordWrite: recordWrite, IsValidatedInScope: isValidatedInScope, UnchangedSince: unchangedSince}
 }
 
 // ValidatedRootLookup is the object createValidatedRootLookup returns.
 type ValidatedRootLookup struct {
+	UnchangedSince     func(input, read, scope *ast.Node) bool
 	RecordWrite        func(node *ast.Node)
 	IsValidatedInScope func(root *ast.Node, read *ast.Node, scope *ast.Node) bool
 }

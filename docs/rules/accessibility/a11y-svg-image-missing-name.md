@@ -16,6 +16,8 @@ A visible SVG explicitly declares `role="img"` and has no direct title or access
 
 Provide a meaningful direct title, explicit ARIA label, or reference to a uniquely identified label. A direct `<title>` child or `aria-label` is more reliable across screen readers than a `title` attribute.
 
+If an icon repeats the text of a link or button, remove `role="img"` and set `aria-hidden="true"` on the decorative SVG. Keep the text visible to assistive technology. Adjacent text alone does not name an SVG that still has the image role.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

@@ -286,18 +286,18 @@ function unusedIndexes(model: SchemaModel, statsAgeDays: number | undefined) {
   return findings;
 }
 
-function keySignature(key: IndexKey) {
-  return JSON.stringify([
-    key.column ?? null,
-    key.expression ?? null,
-    key.opclass ?? null,
-    key.direction ?? 'asc',
-    key.semantics ?? null,
-  ]);
+function sameIndexKey(left: IndexKey, right: IndexKey) {
+  return (
+    (left.column ?? null) === (right.column ?? null) &&
+    (left.expression ?? null) === (right.expression ?? null) &&
+    (left.opclass ?? null) === (right.opclass ?? null) &&
+    (left.direction ?? 'asc') === (right.direction ?? 'asc') &&
+    (left.semantics ?? null) === (right.semantics ?? null)
+  );
 }
 
 function isPrefix(shorter: IndexModel, longer: IndexModel) {
-  return shorter.keys.every((key, position) => keySignature(key) === keySignature(longer.keys[position]));
+  return shorter.keys.every((key, position) => sameIndexKey(key, longer.keys[position]));
 }
 
 function describeKeys(index: IndexModel) {

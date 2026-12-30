@@ -34,11 +34,13 @@ var (
 	// celebrate and express-validator middleware passed next to a route handler.
 	routeValidators        = map[string]bool{"celebrate": true, "checkSchema": true, "body": true}
 	builtinGlobalReceivers = map[string]bool{"JSON": true, "Number": true, "Date": true, "Object": true, "Array": true, "Reflect": true, "Math": true, "String": true}
-	jsonSourcePattern      = jsre.MustCompile(`\bJSON\.parse\b|\.json\(\)|\.body\b`, "")
+	jsonSourcePattern      = jsre.MustCompile(`\b(?:JSON|json|body)\b`, "")
 )
 
 func hasJSONSource(text string) bool {
-	return (strings.Contains(text, "JSON.parse") || strings.Contains(text, ".json()") || strings.Contains(text, ".body")) &&
+	// Match candidate tokens only. Brackets, comments and whitespace between
+	// them are resolved by the syntax checks below.
+	return (strings.Contains(text, "JSON") || strings.Contains(text, "json") || strings.Contains(text, "body")) &&
 		jsonSourcePattern.Test(text)
 }
 
@@ -62,13 +64,16 @@ func skipOuter(node *ast.Node) *ast.Node {
 	return ast.SkipOuterExpressions(tsx.Unreparse(node), ast.OEKAll)
 }
 
-func isJsonCall(call *ast.Node, method string) bool {
-	callee := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) {
+func isJsonCall(call *ast.Node, method string, typeChecker *checker.Checker) bool {
+	member, ok := coresyntaxast.MemberAccess(skipOuter(call.Expression()))
+	if !ok || member.Name != method {
 		return false
 	}
-	receiver := tsx.Unreparse(callee.Expression())
-	return ast.IsIdentifier(receiver) && receiver.Text() == "JSON" && callee.Name().Text() == method
+	receiver := skipOuter(member.Receiver)
+	if typeChecker == nil {
+		return ast.IsIdentifier(receiver) && receiver.Text() == "JSON"
+	}
+	return coresyntaxast.IsUnshadowedGlobal(receiver, "JSON", typeChecker)
 }
 
 // The receiver of a body read such as response.json().
@@ -76,9 +81,8 @@ func jsonBodyReceiver(node *ast.Node) *ast.Node {
 	if !ast.IsCallExpression(node) || len(tsx.Arguments(node)) > 0 {
 		return nil
 	}
-	callee := tsx.Unreparse(node.Expression())
-	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "json" {
-		return tsx.Unreparse(callee.Expression())
+	if member, ok := coresyntaxast.MemberAccess(skipOuter(node.Expression())); ok && member.Name == "json" {
+		return member.Receiver
 	}
 	return nil
 }
@@ -104,29 +108,30 @@ func isRequestReceiver(node *ast.Node) bool {
 		return requestName.Test(receiver.Text()) && isParameterName(receiver)
 	}
 	// Koa keeps the request one level down: ctx.request.body.
-	return ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "request"
+	member, ok := coresyntaxast.StaticMemberName(receiver)
+	return ok && member == "request"
 }
 
 // req.body, ctx.request.body, and a Lambda event.body string.
 func isRequestBody(node *ast.Node) bool {
 	body := skipOuter(node)
-	if !ast.IsPropertyAccessExpression(body) || body.Name().Text() != "body" {
+	if member, ok := coresyntaxast.StaticMemberName(body); !ok || member != "body" {
 		return false
 	}
 	receiver := skipOuter(body.Expression())
 	return isRequestReceiver(receiver) || (ast.IsIdentifier(receiver) && receiver.Text() == "event" && isParameterName(receiver))
 }
 
-func jsonSourceOf(expression, target *ast.Node) (source jsonSource, fromRequest bool) {
+func jsonSourceOf(expression, target *ast.Node, typeChecker *checker.Checker) (source jsonSource, fromRequest bool) {
 	value := skipOuter(expression)
-	if ast.IsCallExpression(value) && isJsonCall(value, "parse") {
+	if ast.IsCallExpression(value) && isJsonCall(value, "parse", typeChecker) {
 		arguments := tsx.Arguments(value)
 		if len(arguments) == 0 {
 			return parsedJSON, false
 		}
 		text := skipOuter(arguments[0])
 		// JSON.parse(JSON.stringify(value)) clones a value the program already typed.
-		if ast.IsCallExpression(text) && isJsonCall(text, "stringify") {
+		if ast.IsCallExpression(text) && isJsonCall(text, "stringify", typeChecker) {
 			return "", false
 		}
 		return parsedJSON, isRequestBody(text)
@@ -789,7 +794,7 @@ func CheckJsonCasts(context *rule.Context) {
 		if alias != nil {
 			expression = alias
 		}
-		source, fromRequest := jsonSourceOf(expression, target)
+		source, fromRequest := jsonSourceOf(expression, target, typeChecker)
 		if source == "" || isNarrowedBranch(node.Expression(), nil) {
 			return false
 		}

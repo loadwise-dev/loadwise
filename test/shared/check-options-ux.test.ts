@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { parseCheckArgs } from '../../lib/shared/check-args.js';
+import { CliUsageError } from '../../lib/shared/system/sentry.js';
 import { tempProject } from './temp-project.js';
 
 test('help and help check behave like the corresponding help flags', (context) => {
@@ -24,4 +25,17 @@ test('watch preserves repeated checker selectors and gives file arguments a scop
   assert.deepEqual(check('--skip', 'perf', '--skip=rel'), check('--skip=perf,rel'));
   assert.throws(() => check('--only', 'bad', '--only=rel'), /Unknown --only name/);
   assert.throws(() => parseCheckArgs([path.join(root, 'app.ts')]), /folder.*--changed-since/);
+});
+
+test('watch and TUI reject incompatible formats and empty checker selections as usage errors', (context) => {
+  const root = tempProject(context);
+  const invalidOptions = [
+    ['--watch', '--open', '--json'],
+    ['--watch', '--confidence', '--format', 'text'],
+    ['--watch', '--only='],
+    ['--tui', '--skip=perf,rel,maint,sec,a11y'],
+  ];
+  for (const options of invalidOptions) {
+    assert.throws(() => parseCheckArgs([...options, root]), CliUsageError, options.join(' '));
+  }
 });

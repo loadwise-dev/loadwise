@@ -71,6 +71,33 @@ func TestCommonJsExportNamesMatchesTheTypeScript(t *testing.T) {
 	}
 }
 
+func TestLiteralCommonJsExportKeys(t *testing.T) {
+	for _, sample := range []struct {
+		source string
+		names  []string
+	}{
+		{"exports['read-count'] = read;", []string{"read-count"}},
+		{"module.exports['write'] = write;", []string{"write"}},
+		{"module['exports'] = { create, remove };", []string{"create", "remove"}},
+		{"module['exports'].load = load;", []string{"load"}},
+		{"module.exports[key] = load;", nil},
+		{"module[key].load = load;", nil},
+		{"const exports = {}; exports['read'] = read;", nil},
+		{"const module = {}; module['exports'] = { create };", nil},
+	} {
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/lib.cjs", Path: "/lib.cjs"}, sample.source, core.ScriptKindJS)
+		var names []string
+		for _, statement := range file.Statements.Nodes {
+			for _, name := range CommonJsExportNames(statement) {
+				names = append(names, name.Text())
+			}
+		}
+		if !reflect.DeepEqual(names, sample.names) {
+			t.Errorf("%s: exports %v, want %v", sample.source, names, sample.names)
+		}
+	}
+}
+
 func TestWithoutListEntriesMatchesTheTypeScript(t *testing.T) {
 	spans := [][2]int{{9, 10}, {12, 13}, {15, 16}}
 	if got, ok := WithoutListEntries("export { a, b, c };", spans, jskit.NewSet(0, 2)); !ok || got != "export { b };" {

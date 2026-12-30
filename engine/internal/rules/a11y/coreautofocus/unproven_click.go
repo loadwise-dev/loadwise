@@ -50,7 +50,7 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
 	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
 		return "The handler only keeps the click from travelling further."
-	case selectsRow(selectorArguments.ReplaceAllString(handler, "$1()")) && holdsChoice(element, handler+namedBody(context, handler), document):
+	case selectsRow(selectorArguments.ReplaceAllString(handler, "$1()")) && holdsChoice(element, handler+namedBody(context, handler), context):
 		return "The element holds a checkbox or switch, and the click appears to change the same selection."
 	case wrapsPageLink(element, handler, document):
 		return "The element holds nothing but a link into the same page, whose keyboard activation reaches the element."
@@ -303,7 +303,12 @@ func selectsRow(handler string) bool {
 var selectorArguments = regexp.MustCompile(`\b(closest|matches)(?:\?\.)?(?:<[^<>()]*>)?\(\s*(?:'[^'()]*'|"[^"()]*")\s*\)`)
 
 // holdsChoice looks for a checkbox, radio button or switch, native or a component by its usual name.
-func holdsChoice(element *template.MarkupElement, action string, document *template.MarkupDocument) bool {
+func holdsChoice(element *template.MarkupElement, action string, context *RuleContext) bool {
+	ancestors := context.Ancestors
+	if disabledByFieldset(append(ancestors[:len(ancestors):len(ancestors)], element)) {
+		return false
+	}
+	document := context.Document
 	cutOff := keptFromElement(element, document)
 	return slices.ContainsFunc(template.WalkElements(element.Children), func(child *template.MarkupElement) bool {
 		return (choiceName.MatchString(child.TagName) || keyboardInput(child) || isChoiceField(child)) &&
@@ -366,7 +371,11 @@ func isChoiceField(field *template.MarkupElement) bool {
 
 // outOfKeyboardReach: rows often draw a checkbox only to show their state.
 func outOfKeyboardReach(choice *template.MarkupElement, document *template.MarkupDocument) bool {
-	return strings.Contains(template.WrittenValue(document, template.AttributeNamed(choice, "tabindex")), "-1") ||
+	order := template.AttributeNamed(choice, "tabindex")
+	if order != nil && order.Value.Kind == template.MarkupValueStatic && !hasNonnegativeTabindex(order.Value.Text) {
+		return true
+	}
+	return strings.Contains(template.WrittenValue(document, order), "-1") ||
 		displayNoneClass.MatchString(ownNames(choice, document)) || template.IsPossiblyHidden(choice)
 }
 

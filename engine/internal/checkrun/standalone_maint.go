@@ -147,7 +147,6 @@ func (s *standaloneRun) adjustMaint(output *text.MaintOptions) {
 	output.Render = s.render
 	output.Values.Config = s.args.value("config")
 	output.Values.LoadwiseConfig = s.args.value("loadwise-config")
-	output.Values.Workspace = s.args.Multiples["workspace"]
 	if s.args.text("engine") == "go" {
 		output.Values.Engine = "go"
 	}

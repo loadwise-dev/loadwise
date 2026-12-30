@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { register } from 'node:module';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -11,20 +11,19 @@ const mocks = new Map([
   ],
   ['vscode-languageclient/node', 'export default globalThis.loadwisePaletteMocks.languageClient;'],
 ]);
-register(
-  'data:text/javascript,' +
-    encodeURIComponent(`
-      const mocks = new Map(${JSON.stringify([...mocks])});
-      export function resolve(specifier, context, nextResolve) {
-        const mock = mocks.get(specifier);
-        if (mock) return { url: 'data:text/javascript,' + encodeURIComponent(mock), shortCircuit: true };
-        return nextResolve(specifier, context);
-      }
-    `),
-  import.meta.url,
-);
 
 test('palette commands start a trusted workspace client and invoke the existing LSP commands', async (context) => {
+  const hooks = registerHooks({
+    resolve(specifier, options, nextResolve) {
+      const mock = mocks.get(specifier);
+      if (mock) return { url: 'data:text/javascript,' + encodeURIComponent(mock), shortCircuit: true };
+      return nextResolve(specifier, options);
+    },
+  });
+  context.after(() => hooks.deregister());
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const refreshDelayMilliseconds = 400;
+  const uri = { scheme: 'file', toString: () => 'file:///repo/app.ts' };
   const callbacks = new Map();
   const requests = [];
   const messages = [];
@@ -32,6 +31,7 @@ test('palette commands start a trusted workspace client and invoke the existing 
   const workspace = {
     workspaceFolders: [{ uri: { scheme: 'file' } }],
     isTrusted: false,
+    getConfiguration: () => ({ get: (_name, fallback) => fallback }),
     createFileSystemWatcher: () => ({ ...disposable, onDidCreate: () => disposable }),
     onDidChangeWorkspaceFolders: () => disposable,
     onDidChangeConfiguration: () => disposable,
@@ -63,7 +63,7 @@ test('palette commands start a trusted workspace client and invoke the existing 
       onDidChangeActiveTextEditor: () => disposable,
       onDidChangeTextEditorSelection: () => disposable,
       onDidChangeVisibleTextEditors: () => disposable,
-      visibleTextEditors: [],
+      visibleTextEditors: [{ document: { uri, languageId: 'typescript' } }],
     },
     languageClient: {
       TransportKind: { stdio: 0 },
@@ -73,6 +73,7 @@ test('palette commands start a trusted workspace client and invoke the existing 
         onNotification() {}
         async sendRequest(method, params) {
           requests.push([method, params]);
+          if (method === 'loadwise/recommendations') return [];
         }
       },
     },
@@ -90,11 +91,19 @@ test('palette commands start a trusted workspace client and invoke the existing 
   assert.equal(requests.length, 0);
   assert.match(messages[0], /trusted local workspace/i);
 
+  // The document was already visible long before the client started. No new editor event is required.
+  context.mock.timers.tick(refreshDelayMilliseconds);
+  await new Promise((resolve) => setImmediate(resolve));
   workspace.isTrusted = true;
   await callbacks.get(commands[0])();
   await callbacks.get(commands[1])();
   assert.deepEqual(requests, [
     ['workspace/executeCommand', { command: 'loadwise.scan' }],
     ['workspace/executeCommand', { command: 'loadwise.showDismissed' }],
+  ]);
+  context.mock.timers.tick(refreshDelayMilliseconds);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requests.slice(commands.length), [
+    ['loadwise/recommendations', { textDocument: { uri: uri.toString() } }],
   ]);
 });

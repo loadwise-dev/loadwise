@@ -7,11 +7,10 @@ import { spawn } from 'node:child_process';
 
 const bytesPerMegabyte = 1024 * 1024;
 const heapFractionOfMemory = 0.6;
-const minHeapMegabytes = 4096;
 const maxHeapMegabytes = 16384;
 const heapFlagName = '--max-old-space-size';
 // Node accepts the underscore spelling of V8 flags too.
-const heapFlagPattern = /^--max[-_]old[-_]space[-_]size(?:=(\+?\d+))?$/;
+const heapFlagPattern = /^--max[-_]old[-_]space[-_]size(?:[-_]percentage)?(?:=(\+?\d+(?:\.\d+)?))?$/;
 const respawnMarker = 'LOADWISE_HEAP_RESPAWNED';
 const signalExitBase = 128;
 
@@ -19,9 +18,15 @@ function defaultHeapMegabytes() {
   return Math.floor(v8.getHeapStatistics().heap_size_limit / bytesPerMegabyte);
 }
 
-function recommendedHeapMegabytes(totalMemoryBytes = os.totalmem(), defaultMegabytes = defaultHeapMegabytes()) {
+function memoryBudgetBytes() {
+  const total = os.totalmem();
+  const constrained = process.constrainedMemory();
+  return constrained > 0 ? Math.min(total, constrained) : total;
+}
+
+function recommendedHeapMegabytes(totalMemoryBytes = memoryBudgetBytes(), defaultMegabytes = defaultHeapMegabytes()) {
   const fraction = Math.floor((totalMemoryBytes / bytesPerMegabyte) * heapFractionOfMemory);
-  return Math.max(defaultMegabytes, Math.min(maxHeapMegabytes, Math.max(minHeapMegabytes, fraction)));
+  return Math.max(defaultMegabytes, Math.min(maxHeapMegabytes, fraction));
 }
 
 function heapFlags(args: readonly string[]): string[] {
@@ -30,7 +35,7 @@ function heapFlags(args: readonly string[]): string[] {
     const flag = heapFlagPattern.exec(args[i]);
     if (!flag) continue;
     if (flag[1]) flags.push(args[i]);
-    else if (/^\+?\d+$/.test(args[i + 1])) {
+    else if (/^\+?\d+(?:\.\d+)?$/.test(args[i + 1])) {
       flags.push(`${heapFlagName}=${args[i + 1]}`);
       i++;
     }

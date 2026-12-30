@@ -175,7 +175,7 @@ func TestStrayConsolePrefilterPreservesServerFindings(test *testing.T) {
 		want int
 	}{
 		{"console.log('café');", 1},
-		{"console /* gap */ .log('skipped by original literal check');", 0},
+		{"console /* gap */ .log('status');", 1},
 		{"const note = 'console.log';", 0},
 		{"const π = 3;", 0},
 		{"function show(console) { console.log('local'); }", 0},

@@ -86,16 +86,20 @@ func MaintOutput(report *jsv.Object, options MaintOptions) (string, Signals) {
 func MaintFixCommand(directory string, values MaintValues, windows bool) string {
 	inputs := []string{}
 	if directory != "" && directory != "." {
+		// The Node launcher treats a bare "agent" as a maint subcommand.
+		if directory == "agent" || strings.HasPrefix(directory, "-") {
+			directory = "./" + directory
+		}
 		inputs = append(inputs, directory)
 	}
 	if values.Config != nil {
-		inputs = append(inputs, "--config", *values.Config)
+		inputs = append(inputs, OptionArguments("--config", *values.Config)...)
 	}
 	if values.LoadwiseConfig != nil {
-		inputs = append(inputs, "--loadwise-config", *values.LoadwiseConfig)
+		inputs = append(inputs, OptionArguments("--loadwise-config", *values.LoadwiseConfig)...)
 	}
 	for _, workspace := range values.Workspace {
-		inputs = append(inputs, "--workspace", workspace)
+		inputs = append(inputs, OptionArguments("--workspace", workspace)...)
 	}
 	for _, rule := range values.Ignore {
 		inputs = append(inputs, "--ignore", rule)

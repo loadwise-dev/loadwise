@@ -15,10 +15,11 @@ var (
 	yamlBasePrefixed   = jsre.MustCompile(`^(?:0o[0-7]+|0x[0-9a-fA-F]+)$`, "")
 	yamlScalarGlob     = jsre.MustCompile(`^(?:[!&*]|[-+]?(?:\.\d+|\d+(?:\.\d*)?)(?:e[-+]?\d+)?$|true$|false$|null$|~$)`, "i")
 	flowSeparator      = jsre.MustCompile(`^(?:\s|#[^\r\n]*(?:\r?\n|$))*`, "")
-	flowValue          = jsre.MustCompile(`^(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|([^\n\r,[\]{}"'#]+)(?=[,\]]|[\r\n]\s*[,\]]))`, "")
+	flowValue          = jsre.MustCompile(`^(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\r\n]|'')*'|((?:[^\s,[\]{}"'#]#*|[ \t])+))`, "")
 	flowEnd            = jsre.MustCompile(`^\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)`, "")
-	pnpmFlowStart      = jsre.MustCompile(`^packages[ \t]*:[ \t]*(?=\[)`, "m")
+	pnpmFlowStart      = jsre.MustCompile(`^packages[ \t]*:[ \t]*(?:(?:#[^\r\n]*)?\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]+)?(?=\[)`, "m")
 	blockItem          = jsre.MustCompile(`^\s*-\s+(\S.*)$`, "")
+	blockContinuation  = jsre.MustCompile(`^(?:\s|-(?:\s|$))`, "")
 	topLevelLine       = jsre.MustCompile(`^\S`, "")
 	packagesKey        = jsre.MustCompile(`^packages\s*:(?:\s+#.*)?$`, "")
 	packagesKeyPrefix  = jsre.MustCompile(`^packages\s*:`, "")
@@ -120,6 +121,7 @@ func pnpmPatterns(text string, filename string) []string {
 	if flow := pnpmFlowStart.Exec(text); flow != nil {
 		return pnpmFlowPatterns(text[flow.Index+len(flow.Groups[0]):], filename)
 	}
+	unsupported := "Unsupported packages list in " + filename + `. Put each workspace glob on its own "- pattern" line under "packages:".`
 	patterns := []string{}
 	inPackages := false
 	for line := range strings.SplitSeq(text, "\n") {
@@ -133,14 +135,28 @@ func pnpmPatterns(text string, filename string) []string {
 		}
 		if item != nil {
 			pattern, _ := item.Group(1)
-			patterns = append(patterns, pnpmBlockPattern(pattern, filename))
+			if !strings.HasPrefix(pattern, "#") {
+				patterns = append(patterns, pnpmBlockPattern(pattern, filename))
+				continue
+			}
+		}
+		if inPackages && blockContinuation.Test(content) {
+			throwError(unsupported)
 		} else if topLevelLine.Test(content) {
 			inPackages = packagesKey.Test(content)
 			if !inPackages && packagesKeyPrefix.Test(content) {
-				throwError("Unsupported packages list in " + filename + `. Put each workspace glob on its own "- pattern" line under "packages:".`)
+				throwError(unsupported)
 			}
 		}
 	}
+	return patterns
+}
+
+// PnpmPatternsIfValid reads optional authorship evidence without making malformed
+// workspace configuration fatal to a scan of an individual source file.
+func PnpmPatternsIfValid(text string) []string {
+	var patterns []string
+	caught(func() { patterns = pnpmPatterns(strings.TrimPrefix(text, "\uFEFF"), "pnpm-workspace.yaml") })
 	return patterns
 }
 

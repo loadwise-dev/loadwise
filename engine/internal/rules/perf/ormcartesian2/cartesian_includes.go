@@ -730,6 +730,20 @@ func filterOnlyIncludes(include, where *ast.Node) bool {
 	return true
 }
 
+// Resolve later literal overrides. An opaque spread can still leave the
+// visible aliases as filters, so check them before suggesting
+// a separate query that would remove a required join.
+func joinedOption(options *ast.Node, name string) (*ast.Node, bool) {
+	property, unknown := coresyntaxast.EffectiveProperty(options, name, &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
+	if unknown {
+		return perfanalysis.ObjectProperty(options, name), true
+	}
+	if property == nil || !ast.IsPropertyAssignment(property) {
+		return nil, false
+	}
+	return includesOuter(property.Initializer()), false
+}
+
 func checkSequelizeInclude(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	optionsIndex, ok := sequelizeFindMethod(access.Name().Text())
@@ -743,17 +757,22 @@ func checkSequelizeInclude(call *ast.Node, context *rule.Context) {
 	if !perfanalysis.DeclaredInPackage(context.FS(), access, context.Checker, ormresolverslibrary.SEQUELIZE_PACKAGES) {
 		return
 	}
-	include := perfanalysis.ObjectProperty(options, "include")
+	include, includeUnknown := joinedOption(options, "include")
 	if include == nil {
 		return
 	}
 	if countIncludedCollections(tsx.Unreparse(access.Expression()), include, context.Checker) < minCollections {
 		return
 	}
-	if hasUnambiguousOptions(options) && filterOnlyIncludes(include, perfanalysis.ObjectProperty(options, "where")) {
+	where, whereUnknown := joinedOption(options, "where")
+	if filterOnlyIncludes(include, where) {
+		reason := "The parent query filters by the joined aliases and selects no attributes from those associations."
+		if includeUnknown || whereUnknown {
+			reason = "The visible filters use the joined aliases. Check whether a spread or computed key overrides the filters or includes."
+		}
 		context.Report(access.Name(), cartesianIncludesRuleID,
 			"These collection joins filter parent rows. If matches multiply, consider equivalent EXISTS predicates and preserve the original filters.",
-			"The parent query filters by the joined aliases and selects no attributes from those associations.", nil)
+			reason, nil)
 		return
 	}
 	context.Report(access.Name(), cartesianIncludesRuleID, sequelizeMessage(), "", nil)

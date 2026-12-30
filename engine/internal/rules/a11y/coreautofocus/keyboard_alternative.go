@@ -475,7 +475,7 @@ func hasDelegatedKeys(element *template.MarkupElement, ancestors []*template.Mar
 	focus := template.AttributeNamed(element, "tabindex")
 	return focus != nil && focus.Value.Kind == template.MarkupValueStatic && hasNonnegativeTabindex(focus.Value.Text) &&
 		slices.ContainsFunc(ancestors, func(ancestor *template.MarkupElement) bool {
-			return template.HasAttribute(ancestor, "onkeydown")
+			return handlerMayActivate(template.AttributeNamed(ancestor, "onkeydown"))
 		})
 }
 

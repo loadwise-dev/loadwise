@@ -87,7 +87,7 @@ function fixture(rows, { visibleFiles = ['a.ts'] } = {}) {
 const proseRow = {
   line: 2,
   ruleIds: ['a-rule', 'b-rule'],
-  status: 'Manual',
+  status: 'Manual fix',
   reason: 'Why *this* matters, see `a_b*c`.',
   steps: ['First step.', 'Second step.'],
   replacement: '',
@@ -109,13 +109,13 @@ test('prose rows become bullets with escaped Markdown and a count of other findi
   await refresh();
   assert.equal(threads.length, 1);
   const [thread] = threads;
-  assert.equal(thread.label, 'a-rule, b-rule · Manual');
+  assert.equal(thread.label, 'a-rule, b-rule · Manual fix');
   assert.equal(thread.canReply, false);
   assert.equal(thread.range.startLine, 2);
   assert.equal(thread.comments[0].author.name, 'Loadwise');
   assert.equal(
     thread.comments[0].body.value,
-    'Why \\*this\\* matters, see `a_b*c`.\n\n- First step.\n- Second step.\n\n_2 more findings on this line. Hover the code for details._',
+    'Why \\*this\\* matters, see `a_b*c`.\n\n- First step.\n- Second step.\n\n_No automatic fix — apply this change manually using the steps above._\n\n_2 more findings on this line. Hover the code for details._',
   );
 });
 
@@ -123,6 +123,19 @@ test('a replacement row shows a code block in the document language', async () =
   const { threads, refresh } = fixture([replacementRow]);
   await refresh();
   assert.equal(threads[0].comments[0].body.value, 'Replace the line with:\n\n```typescript\nONE();\n```');
+});
+
+test('prose for an available fix does not tell the user to apply it manually', async () => {
+  for (const status of ['Quick Fix', 'Tab to fix', 'Review fix', 'Tab to review']) {
+    const { threads, refresh } = fixture([{ ...proseRow, status }]);
+    await refresh();
+    const [thread] = threads;
+    assert.ok(thread.label.endsWith(status));
+    const body = thread.comments[0].body.value;
+    assert.match(body, /First step\./);
+    assert.doesNotMatch(body, /No automatic fix/);
+    assert.match(body, /2 more findings/);
+  }
 });
 
 test('a review-required replacement asks for review with or without the Tab shortcut', async () => {
@@ -183,7 +196,10 @@ test('prose with an unbalanced backtick renders literally', async () => {
     { ...proseRow, reason: 'Avoid `open *bold* here.', steps: [], otherFindings: 0 },
   ]);
   await refresh();
-  assert.equal(threads[0].comments[0].body.value, 'Avoid \\`open \\*bold\\* here.\n');
+  assert.equal(
+    threads[0].comments[0].body.value,
+    'Avoid \\`open \\*bold\\* here.\n\n_No automatic fix — apply this change manually using the steps above._',
+  );
 });
 
 test('a failing document does not stop the others and falls back to hints until a refresh succeeds', async () => {

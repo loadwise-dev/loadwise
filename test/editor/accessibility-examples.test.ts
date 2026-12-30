@@ -1,30 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import ts from 'typescript';
 import { exampleFor } from '../../lib/editor/accessibility-examples.js';
-
-const accessibilityRules = [
-  'a11y-aria-hidden-focus',
-  'a11y-img-missing-alt',
-  'a11y-button-missing-type',
-  'a11y-clickable-non-interactive',
-  'a11y-invalid-aria',
-  'a11y-missing-form-label',
-  'a11y-html-missing-lang',
-  'a11y-iframe-missing-title',
-  'a11y-positive-tabindex',
-  'a11y-viewport-zoom-disabled',
-  'a11y-link-text-not-descriptive',
-  'a11y-media-autoplay',
-  'a11y-input-missing-autocomplete',
-  'a11y-heading-level-skipped',
-];
+import { knownRules } from '../../lib/shared/rules/accessibility/rule-ids.js';
 
 test('every accessibility rule has a before and after example in JSX and in HTML', () => {
-  for (const ruleId of accessibilityRules) {
-    for (const languageId of ['typescriptreact', 'javascriptreact', 'html', 'vue', 'svelte']) {
+  for (const ruleId of knownRules) {
+    for (const languageId of [
+      'typescriptreact',
+      'javascriptreact',
+      'html',
+      'vue',
+      'svelte',
+      'angular',
+      'angular-html',
+    ]) {
       const example = exampleFor(ruleId, languageId);
       assert.ok(example?.before && example.code && example.note, `${ruleId} has no ${languageId} example`);
       assert.notEqual(example.before, example.code, ruleId);
+    }
+  }
+});
+
+test('each JSX example parses on its own before and after the change', () => {
+  for (const ruleId of knownRules) {
+    const example = exampleFor(ruleId, 'typescriptreact');
+    assert.ok(example?.before, ruleId);
+    for (const markup of [example.before, example.code]) {
+      const source = ts.createSourceFile('snippet.tsx', markup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      assert.deepEqual(source.parseDiagnostics, [], ruleId);
     }
   }
 });

@@ -281,7 +281,7 @@ type Match struct {
 
 // Group returns a capture group by number, with false when it did not take part in the match (undefined).
 func (m *Match) Group(number int) (string, bool) {
-	if number >= len(m.Groups) {
+	if number < 0 || number >= len(m.Groups) {
 		return "", false
 	}
 	return m.Groups[number], m.Matched[number]
@@ -551,6 +551,9 @@ func (r *Regexp) Replace(text string, replacer func(match *Match) string) string
 	} else if first := r.Exec(text); first != nil {
 		matches = []*Match{first}
 	}
+	if len(matches) == 0 {
+		return text
+	}
 	var result strings.Builder
 	position := 0
 	for _, match := range matches {
@@ -579,6 +582,12 @@ func (r *Regexp) Split(text string) []string {
 	// The regexp2 engine reads a few megabytes a second, which is too slow for every line of every file.
 	if r.source == lineBreakSource {
 		return splitLines(text)
+	}
+	if text == "" {
+		if r.Test(text) {
+			return []string{}
+		}
+		return []string{""}
 	}
 	var parts []string
 	position := 0

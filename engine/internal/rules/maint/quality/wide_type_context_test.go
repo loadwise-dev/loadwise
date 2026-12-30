@@ -6,6 +6,26 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestEmptyObjectTypeWithComments(test *testing.T) {
+	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
+	for source, expected := range map[string]int{
+		"export interface Config { field: {} }":                                   1,
+		"export interface Config { field: { /* placeholder */ } }":                1,
+		"export const read = (value: { // input\n }) => value;":                   1,
+		"export interface Config { field: {\uFEFF/* first */ // second\u2028 } }": 1,
+		"export interface Config { field: { /* note */ name: string } }":          0,
+		"export type Config = { /* reserved shape */ };":                          0,
+		"export type Config = string & { /* brand */ };":                          0,
+		"export type Config<T extends { /* non-null */ }> = T;":                   0,
+	} {
+		file := parseTypeScript(source, "/project/src/types.ts")
+		findings := CheckTypeSafetyHygieneWithChecker(files, file, "src/types.ts", nil)
+		if len(findings) != expected || (expected > 0 && findings[0].RuleID() != "unsafe-wide-type") {
+			test.Errorf("%s: got %d findings, want %d unsafe-wide-type findings", source, len(findings), expected)
+		}
+	}
+}
+
 func TestEmptyObjectContexts(t *testing.T) {
 	const defaults = "import type { Defu as Merge } from 'defu';\n"
 	const option = "export interface Options {\n"

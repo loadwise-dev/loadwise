@@ -1,0 +1,85 @@
+{
+  "rules": [
+    {
+      "ruleId": "assignment-in-condition",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "async-array-predicate",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "async-callback-unhandled-rejection",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "async-promise-executor",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "browser-not-closed",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "crlf-unsafe-line-split",
+      "pillar": "rel",
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "discarded-error-result",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "discarded-file-write-count",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "drizzle-unfiltered-write",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "drizzle-write-preflight",
+      "pillar": "rel",
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "error-rethrown-without-cause",
+      "pillar": "rel",
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "invalid-typeof-comparison",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "loop-index-past-length",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    },
+    {
+      "ruleId": "lossy-same-file-text-rewrite",
+      "pillar": "rel",
+      "highImpact": true,
+      "projects": ["detection-rel-callbacks-extra"]
+    }
+  ]
+}

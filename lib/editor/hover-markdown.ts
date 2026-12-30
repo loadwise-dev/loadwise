@@ -45,6 +45,7 @@ function paragraphs(text: string): string {
 
 const previewWidth = 64;
 const previewNote = 'Code wraps for display. Apply the fix to keep the original formatting.';
+const manualFixNote = '_Manual fix — no one-click autofix is available for this finding._';
 
 // Insert display breaks without dropping whitespace or altering the workspace edit.
 function previewLines(code: string): { preview: string; wrapped: boolean } {
@@ -97,7 +98,7 @@ function comparisonMarkdown(comparison: Comparison, example: FixExample | undefi
 
 function hoverMarkdown(
   languageId: string,
-  anchor: { ruleId: string; message: string; suggestion: unknown },
+  anchor: { ruleId: string; message: string; suggestion: unknown; fix?: unknown; suggestedRecipe?: string },
   docsHref: string | undefined,
   { example, comparison }: { example: FixExample | undefined; comparison: Comparison | undefined },
 ): string | undefined {
@@ -118,6 +119,13 @@ function hoverMarkdown(
   }
   const note = comparison ? comparison.note : example?.note;
   if (note) parts.push('**Follow-up**', paragraphs(note));
+  if (!anchor.fix && comparison?.kind !== 'source') {
+    parts.push(
+      anchor.suggestedRecipe
+        ? `_Automatic recipe available: run \`npx loadwise fix --all --recipe ${anchor.suggestedRecipe}\`._`
+        : manualFixNote,
+    );
+  }
   return parts.join('\n\n');
 }
 

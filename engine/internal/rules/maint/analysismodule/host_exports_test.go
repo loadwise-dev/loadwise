@@ -22,6 +22,11 @@ func TestExportsThatAHostUses(t *testing.T) {
 		reason             string
 	}{
 		"interop":                  {"pool.js", "export { pool as 'module.exports' }", "module.exports", 1, nil, interopReason},
+		"shared local helper":      {"bill.cjs", "function fee() {}\nfunction total() { return fee() }\nmodule.exports = { fee, total }", "fee", 3, nil, localHelperReason},
+		"shadowed helper":          {"bill.cjs", "function fee() {}\nfunction total(fee) { return fee() }\nmodule.exports = { fee, total }", "fee", 3, nil, ""},
+		"recursive helper":         {"bill.cjs", "function fee() { return fee() }\nfunction total() {}\nmodule.exports = { fee, total }", "fee", 3, nil, ""},
+		"other export value":       {"bill.cjs", "function fee() {}\nfunction total() { return fee() }\nmodule.exports = { fee: extra, total }", "fee", 3, nil, ""},
+		"property with same name":  {"bill.cjs", "function fee() {}\nfunction total() { return tax.fee() }\nmodule.exports = { fee, total }", "fee", 3, nil, ""},
 		"test data":                {"hash/testdata/hash.js", "export const toHex = 1", "toHex", 1, nil, testDataReason},
 		"told to skip":             {"types.ts", "// ts-unused-exports:disable-next-line\nexport type Row = 1", "Row", 2, nil, keptExportReason},
 		"public tag":               {"types.ts", "/**\n * A row.\n * @public\n */\nexport type Row = 1", "Row", 5, nil, keptExportReason},

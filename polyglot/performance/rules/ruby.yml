@@ -23,7 +23,7 @@ rule:
           - any: [{ kind: do_block }, { kind: block }]
             inside:
               kind: call
-              has: { field: method, regex: '^(each|map|flat_map)$' }
+              has: { field: method, regex: '^(each|map|collect|flat_map|collect_concat)$' }
             has:
               field: parameters
               has: { kind: identifier, pattern: $ITEM }

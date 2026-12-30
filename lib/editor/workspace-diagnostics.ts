@@ -25,8 +25,8 @@ interface DiagnosticWorkspace {
   settingsFor(folder: FolderState): LoadwiseSettings;
   documentFor(filename: string): EditorDocument | undefined;
   uriFor(filename: string): string;
-  /** The file keys of the buffers open in the editor. */
-  openFileKeys(): Iterable<string>;
+  /** Open buffers indexed by file key. */
+  openFiles: ReadonlyMap<string, unknown>;
 }
 
 // A parent folder and a folder nested in it both report the nested files. One diagnostic is shown
@@ -48,21 +48,47 @@ function sourceKey(root: string, finding: Finding): string {
   return fileKey(path.resolve(root, typeof finding.file === 'string' ? finding.file : 'package.json'));
 }
 
-// The files whose diagnostics depend on the changed files: those files and the ones whose related
-// diagnostic ranges point into their open buffers.
-function filesAffectedBy(root: string, reports: readonly CheckerReport[], changedKeys: Set<string>): Set<string> {
+interface CachedReport {
+  entries: PublishedFinding[];
+  sources: Set<string>;
+  relatedSources: Map<string, Set<string>>;
+}
+
+// Index the original report, including sites that become visible only when their file is opened.
+function indexReport(root: string, report: CheckerReport): CachedReport {
+  const sources = new Set<string>();
+  const relatedSources = new Map<string, Set<string>>();
+  for (const finding of report.findings) {
+    const source = sourceKey(root, finding);
+    sources.add(source);
+    if (!Array.isArray(finding.related)) continue;
+    for (const item of finding.related) {
+      if (!isRecord(item) || typeof item.file !== 'string') continue;
+      const key = fileKey(path.resolve(root, item.file));
+      const referring = relatedSources.get(key) ?? new Set<string>();
+      referring.add(source);
+      relatedSources.set(key, referring);
+    }
+  }
+  return { entries: [], sources, relatedSources };
+}
+
+// A related location can trigger a new publication for its source. All checkers' diagnostics
+// for that source then need to agree on the current buffer positions.
+function filesAffectedBy(reports: Iterable<CachedReport>, changedKeys: Set<string>): Set<string> {
   const affected = new Set(changedKeys);
-  if (!affected.size) return affected;
-  const refersToChange = (finding: Finding) =>
-    Array.isArray(finding.related) &&
-    finding.related.some(
-      (item: unknown) =>
-        isRecord(item) && typeof item.file === 'string' && changedKeys.has(fileKey(path.resolve(root, item.file))),
-    );
-  for (const { findings } of reports) {
-    for (const finding of findings) if (refersToChange(finding)) affected.add(sourceKey(root, finding));
+  for (const { relatedSources } of reports) {
+    if (!relatedSources.size) continue;
+    for (const key of changedKeys) {
+      for (const source of relatedSources.get(key) ?? []) affected.add(source);
+    }
   }
   return affected;
+}
+
+function hasAffectedSource(report: CachedReport, changedSources: Set<string>): boolean {
+  for (const source of changedSources) if (report.sources.has(source)) return true;
+  return false;
 }
 
 /** Own publication state for one server, including open buffers shared by nested folders. */
@@ -74,9 +100,9 @@ export function createWorkspaceDiagnostics({
   settingsFor,
   documentFor,
   uriFor,
-  openFileKeys,
+  openFiles,
 }: DiagnosticWorkspace) {
-  const published = new Map<string, string>();
+  const published = new Map<string, { text?: string }>();
   // Only inspect ancestors of files with findings. A nested project may have saved a decision in
   // another editor, even when this client opens the whole repository as one workspace folder.
   const nestedStores = new Map<string, { folder: FolderState; store: Dismissals }>();
@@ -129,6 +155,8 @@ export function createWorkspaceDiagnostics({
     const filename = filenameOf(uri);
     if (filename === undefined) return [];
     const key = fileKey(filename);
+    // Separate buffers can name the same file. Only the one that owns the diagnostics can use its edits.
+    if (openFiles.has(key) && uriFor(filename) !== uri) return [];
     return visibleFindings(deepestFirst().flatMap((folder) => fileEntries(folder, key)));
   }
   // Folders finish their checkers at different times, so refreshes asked for while any folder is
@@ -153,6 +181,24 @@ export function createWorkspaceDiagnostics({
     presentationRefreshPending = true;
     flushPresentationRefresh();
   }
+  // Keep pending sends deduplicated. A rejected send, including a clear, needs another attempt
+  // on the next refresh without invalidating a newer publication for the same URI.
+  function publishFile(uri: string, diagnostics: Diagnostic[]): void {
+    const text = JSON.stringify(diagnostics);
+    if (published.get(uri)?.text === text) return;
+    const delivery: { text?: string } = { text };
+    published.set(uri, delivery);
+    connection.sendDiagnostics({ uri, diagnostics }).then(
+      () => {
+        if (!diagnostics.length && published.get(uri) === delivery) published.delete(uri);
+      },
+      (error: unknown) => {
+        delete delivery.text;
+        const action = diagnostics.length ? 'publish' : 'clear';
+        logError('Could not ' + action + ' diagnostics: ' + String(error));
+      },
+    );
+  }
   // Unchanged files are not resent, and files whose findings are gone get an empty list.
   function sendDiagnostics(): void {
     const next = new Map<string, Diagnostic[]>();
@@ -172,27 +218,14 @@ export function createWorkspaceDiagnostics({
         { range, source: 'loadwise', severity: DiagnosticSeverity.Error, message },
       ]);
     }
-    for (const uri of published.keys()) {
-      if (next.has(uri)) continue;
-      published.delete(uri);
-      connection.sendDiagnostics({ uri, diagnostics: [] }).catch((error: unknown) => {
-        logError('Could not clear diagnostics: ' + String(error));
-      });
-    }
-    for (const [uri, diagnostics] of next) {
-      const text = JSON.stringify(diagnostics);
-      if (published.get(uri) === text) continue;
-      published.set(uri, text);
-      connection.sendDiagnostics({ uri, diagnostics }).catch((error: unknown) => {
-        logError('Could not publish diagnostics: ' + String(error));
-      });
-    }
+    for (const uri of published.keys()) if (!next.has(uri)) publishFile(uri, []);
+    for (const [uri, diagnostics] of next) publishFile(uri, diagnostics);
     refreshEditorPresentation();
   }
   const maxDirtySnapshotBytes = 4 * 1024 * 1024;
   // Each report's diagnostics stay valid until the report, a document, a setting or a dismissal
   // changes, so a new report from one checker leaves the others' diagnostics as they are.
-  const builtReports = new WeakMap<FolderState, Map<CheckerReport, PublishedFinding[]>>();
+  const builtReports = new WeakMap<FolderState, Map<CheckerReport, CachedReport>>();
   const entriesByFile = new WeakMap<FolderState, Map<string, PublishedFinding[]>>();
   function reportBuilder(folder: FolderState) {
     const settings = settingsFor(folder);
@@ -245,39 +278,39 @@ export function createWorkspaceDiagnostics({
     scope: { changedFile?: string; newReportsOnly?: boolean } = {},
   ): boolean {
     const previous = builtReports.get(folder);
-    const reports = [...folder.session.reports()];
+    const next = new Map<CheckerReport, CachedReport>();
+    for (const report of folder.session.reports()) {
+      next.set(report, previous?.get(report) ?? indexReport(folder.root, report));
+    }
     let changedKeys: Set<string> | undefined;
     if (scope.changedFile !== undefined) changedKeys = new Set([fileKey(scope.changedFile)]);
-    else if (scope.newReportsOnly) changedKeys = new Set(openFileKeys());
-    const affected = changedKeys && filesAffectedBy(folder.root, reports, changedKeys);
+    else if (scope.newReportsOnly) changedKeys = new Set(openFiles.keys());
+    const affected = changedKeys && filesAffectedBy(next.values(), changedKeys);
     let build: ReturnType<typeof reportBuilder> | undefined;
-    let changed = !affected || (previous?.size ?? 0) !== reports.length;
-    const next = new Map<CheckerReport, PublishedFinding[]>();
-    for (const report of reports) {
-      const cached = previous?.get(report);
-      let entries = cached;
-      if (!cached || !affected) {
-        build ??= reportBuilder(folder);
-        entries = build(report.source, report.findings);
-        changed = true;
-      } else if (affected.size) {
-        const findings = report.findings.filter((finding) => affected.has(sourceKey(folder.root, finding)));
-        const retained = cached.filter((entry) => !affected.has(fileKey(entry.filename)));
-        if (findings.length || retained.length !== cached.length) {
-          build ??= reportBuilder(folder);
-          entries = retained.concat(build(report.source, findings));
-          changed = true;
-        }
+    let changed = !affected || (previous?.size ?? 0) !== next.size;
+    for (const [report, cached] of next) {
+      const changedSources = previous?.has(report) ? affected : undefined;
+      if (changedSources && !hasAffectedSource(cached, changedSources)) continue;
+      const findings = changedSources
+        ? report.findings.filter((finding) => changedSources.has(sourceKey(folder.root, finding)))
+        : report.findings;
+      build ??= reportBuilder(folder);
+      let entries = build(report.source, findings);
+      if (changedSources) {
+        const retained = cached.entries.filter((entry) => !changedSources.has(fileKey(entry.filename)));
+        entries = retained.concat(entries);
       }
-      next.set(report, entries ?? []);
+      next.set(report, { ...cached, entries });
+      changed = true;
     }
+    if (!changed) return false;
     builtReports.set(folder, next);
-    folder.entries = [...next.values()].flat();
+    folder.entries = [...next.values()].flatMap((report) => report.entries);
     entriesByFile.set(
       folder,
       Map.groupBy(folder.entries, (entry) => fileKey(entry.filename)),
     );
-    return changed;
+    return true;
   }
   /** After a checker reported: rebuild only its report. */
   function republish(folder: FolderState): void {
@@ -294,6 +327,8 @@ export function createWorkspaceDiagnostics({
     let changed = false;
     for (const folder of foldersFor(filename)) {
       if (rebuildEntries(folder, { changedFile: filename })) changed = true;
+      // A config error can be the only diagnostic when the editor opens a different spelling of its URI.
+      if (folder.configProblem && fileKey(folder.configProblem.file) === fileKey(filename)) changed = true;
     }
     if (changed) sendDiagnostics();
   }

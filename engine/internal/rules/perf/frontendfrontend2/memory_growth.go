@@ -4,6 +4,7 @@ package frontendfrontend2
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -37,12 +38,19 @@ const contextualKeyReason = "The key looks like it comes from configuration or c
 
 var startupFunction = jsre.MustCompile(`^(?:constructor|onModule[A-Za-z]+|onApplication[A-Za-z]+|register[A-Za-z]*|init[A-Za-z]*|bootstrap[A-Za-z]*|setup[A-Za-z]*)$`, "")
 var listCacheName = jsre.MustCompile(`cache|memo|history`, "i")
-var writeMethods = jskit.NewSet("set", "add", "push")
 var readMethods = jskit.NewSet("get", "has")
 
 // Any use of these shows the collection is trimmed or reset, so it may be bounded elsewhere.
-var evictionMembers = jskit.NewSet("delete", "clear", "shift", "pop", "splice", "unshift")
+var evictionMembers = jskit.NewSet("delete", "clear", "shift", "pop", "splice")
 var sizeMembers = jskit.NewSet("size", "length")
+
+func isListInsertion(member string) bool {
+	return member == "push" || member == "unshift"
+}
+
+func isGrowthMethod(member string) bool {
+	return member == "set" || member == "add" || isListInsertion(member)
+}
 
 // isComparisonToken is `COMPARISON_TOKENS.has(kind)`.
 func isComparisonToken(kind ast.Kind) bool {
@@ -109,9 +117,10 @@ const (
 )
 
 type cacheCandidate struct {
-	name       string
-	shape      collectionShape
-	references []*ast.Node
+	name        string
+	shape       collectionShape
+	initializer *ast.Node
+	references  []*ast.Node
 }
 
 // growthFinding is a collection that grows: the write that does it, and whether the key looks like configuration.
@@ -186,12 +195,26 @@ func isAssignmentTarget(access *ast.Node) bool {
 		binary.OperatorToken.Kind <= ast.KindLastAssignment
 }
 
+func cacheMember(access *ast.Node, shape collectionShape) (string, *ast.Node) {
+	if ast.IsPropertyAccessExpression(access) {
+		return access.Name().Text(), access.Name()
+	}
+	// A dictionary key such as "clear" is data, not a Map eviction method.
+	if shape != shapeObject && ast.IsElementAccessExpression(access) {
+		key := sharedmisc.UnwrapExpression(access.AsElementAccessExpression().ArgumentExpression)
+		if key != nil && ast.IsStringLiteralLike(key) {
+			return key.Text(), key
+		}
+	}
+	return "", nil
+}
+
 // Classifies one reference to the collection as a read, a growing write, a bounding use, or an
 // escape.
-func classifyUse(reference *ast.Node) collectionUse {
+func classifyUse(reference *ast.Node, shape collectionShape) collectionUse {
+	reference = sharedmisc.OutermostExpression(reference)
 	parent := tsx.Parent(reference)
-	if ast.IsPropertyAccessExpression(parent) && tsx.Unreparse(parent.Expression()) == reference {
-		member := parent.Name().Text()
+	if member, anchor := cacheMember(parent, shape); anchor != nil && tsx.Unreparse(parent.Expression()) == reference {
 		if evictionMembers.Has(member) {
 			return collectionUse{kind: useBounded}
 		}
@@ -204,18 +227,20 @@ func classifyUse(reference *ast.Node) collectionUse {
 			}
 			return collectionUse{kind: useRead}
 		}
-		call := tsx.Parent(parent)
-		isCall := ast.IsCallExpression(call) && tsx.Unreparse(call.Expression()) == parent
-		if isCall && writeMethods.Has(member) {
+		callee := sharedmisc.OutermostExpression(parent)
+		call := tsx.Parent(callee)
+		isCall := ast.IsCallExpression(call) && tsx.Unreparse(call.Expression()) == callee
+		if isCall && isGrowthMethod(member) {
 			key := astkit.RawArgument(call, 0)
-			if isLiteralKey(key) {
+			// Reusing a literal key does not grow a Map or Set, but a list keeps every copy.
+			if key == nil || !isListInsertion(member) && isLiteralKey(key) {
 				return collectionUse{kind: useRead}
 			}
 			return collectionUse{kind: useWrite, write: &writeUse{
 				node:     call,
 				member:   member,
 				receiver: tsx.Unreparse(parent.Expression()),
-				anchor:   parent.Name(),
+				anchor:   anchor,
 				key:      key,
 			}}
 		}
@@ -323,8 +348,9 @@ func functionName(functionNode *ast.Node) string {
 }
 
 // Registries are filled while the application starts, not per request.
-func isStartupWork(node *ast.Node) bool {
-	return startupFunction.Test(functionName(nearestFunction(node)))
+func isRuntimeWrite(node *ast.Node) bool {
+	owner := nearestFunction(node)
+	return owner != nil && !startupFunction.Test(functionName(owner))
 }
 
 func memoizes(write *writeUse, uses []referencedUse) bool {
@@ -354,6 +380,7 @@ func isBoundedType(typ *checker.Type) bool {
 		checker.TypeFlagsEnumLike |
 		checker.TypeFlagsStringLiteral |
 		checker.TypeFlagsNumberLiteral |
+		checker.TypeFlagsBigIntLiteral |
 		checker.TypeFlagsNull |
 		checker.TypeFlagsUndefined
 	return coresyntaxast.HasBitFlag(typ.Flags(), bounded)
@@ -440,25 +467,30 @@ func isAllowlistedPart(part *ast.Node, keyStatement *ast.Node, typeChecker *chec
 		isAllowlistSelection(binary.Right, typeChecker)
 }
 
-// A key built only from values that were checked against a list with a literal fallback.
-func isAllowlistedKey(key *ast.Node, typeChecker *checker.Checker) bool {
-	if !ast.IsIdentifier(key) {
-		return false
+// A template with one finite substitution cannot have more values than that substitution.
+// Multiple substitutions can multiply the key space even when each is individually small.
+func templateKeyBounds(key *ast.Node, typeChecker *checker.Checker) (finite, allowlisted bool) {
+	initializer := sharedmisc.UnwrapExpression(key)
+	if ast.IsIdentifier(initializer) {
+		initializer = sharedmisc.ConstInitializer(initializer, typeChecker)
 	}
-	initializer := sharedmisc.ConstInitializer(key, typeChecker)
-	var statement *ast.Node
-	if initializer != nil {
-		statement = tsx.FindAncestor(initializer, ast.IsVariableStatement)
+	if initializer == nil || !ast.IsTemplateExpression(initializer) {
+		return false, false
 	}
-	if statement == nil || !ast.IsTemplateExpression(initializer) {
-		return false
+	spans := initializer.AsTemplateExpression().TemplateSpans.Nodes
+	if len(spans) == 1 && isBoundedType(typeChecker.GetTypeAtLocation(spans[0].Expression())) {
+		return true, false
 	}
-	for _, span := range initializer.AsTemplateExpression().TemplateSpans.Nodes {
+	statement := tsx.FindAncestor(initializer, ast.IsVariableStatement)
+	if statement == nil || !ast.IsIdentifier(key) {
+		return false, false
+	}
+	for _, span := range spans {
 		if !isAllowlistedPart(span.Expression(), statement, typeChecker) {
-			return false
+			return false, false
 		}
 	}
-	return true
+	return false, true
 }
 
 var languageOrLocale = jsre.MustCompile(`^(?:language|locale)$`, "")
@@ -621,7 +653,7 @@ func typeArgumentsOf(typeChecker *checker.Checker, typ *checker.Type) []*checker
 // the key comes from.
 func keyVerdict(write *writeUse, typeChecker *checker.Checker) keyVerdictKind {
 	key := write.key
-	if write.member == "push" {
+	if isListInsertion(write.member) {
 		key = nil
 	}
 	if key == nil {
@@ -630,8 +662,11 @@ func keyVerdict(write *writeUse, typeChecker *checker.Checker) keyVerdictKind {
 	if isBoundedType(typeChecker.GetTypeAtLocation(key)) || collectionKeyIsBounded(write, typeChecker) {
 		return verdictBounded
 	}
-	bounded := collectionsjson.ConfiguredCacheKey(key, typeChecker) ||
-		isAllowlistedKey(key, typeChecker) ||
+	finite, allowlisted := templateKeyBounds(key, typeChecker)
+	if finite {
+		return verdictBounded
+	}
+	bounded := allowlisted || collectionsjson.ConfiguredCacheKey(key, typeChecker) ||
 		isSiteLanguageParameter(key, typeChecker)
 	if derivesFromRequest(key, typeChecker) && !bounded {
 		return verdictRequest
@@ -642,71 +677,60 @@ func keyVerdict(write *writeUse, typeChecker *checker.Checker) keyVerdictKind {
 // The first write that grows an unevicted collection, or nil when the collection looks
 // bounded or is no cache.
 func growingWrite(references []*ast.Node, shape collectionShape, name string, typeChecker *checker.Checker) *growthFinding {
-	uses := make([]referencedUse, 0, len(references))
-	for _, reference := range references {
-		uses = append(uses, referencedUse{collectionUse: classifyUse(reference), reference: reference})
-	}
-	if slices.ContainsFunc(uses, func(use referencedUse) bool { return use.kind == useBounded }) {
+	listOnly := shape == shapeArray
+	if listOnly && !listCacheName.Test(name) {
 		return nil
 	}
-	writes := []*writeUse{}
-	for _, use := range uses {
-		if use.kind == useWrite && nearestFunction(use.write.node) != nil && !isStartupWork(use.write.node) {
-			writes = append(writes, use.write)
+	var uses []referencedUse
+	if !listOnly {
+		uses = make([]referencedUse, 0, len(references))
+	}
+	var writes []*writeUse
+	for _, reference := range references {
+		use := classifyUse(reference, shape)
+		if use.kind == useBounded {
+			return nil
 		}
+		if !listOnly {
+			uses = append(uses, referencedUse{collectionUse: use, reference: reference})
+		}
+		if use.kind != useWrite || !isRuntimeWrite(use.write.node) {
+			continue
+		}
+		if isListInsertion(use.write.member) != listOnly {
+			return nil
+		}
+		writes = append(writes, use.write)
 	}
 	if len(writes) == 0 {
-		return nil
-	}
-	listOnly := shape == shapeArray
-	if slices.ContainsFunc(writes, func(write *writeUse) bool { return (write.member == "push") != listOnly }) {
-		return nil
-	}
-	if listOnly && !listCacheName.Test(name) {
 		return nil
 	}
 	isNamedCache := cacheName.Test(name) && slices.ContainsFunc(uses, func(use referencedUse) bool { return use.kind == useRead })
 	if !listOnly && !isNamedCache && !slices.ContainsFunc(writes, func(write *writeUse) bool { return memoizes(write, uses) }) {
 		return nil
 	}
-	type judgedWrite struct {
-		write   *writeUse
-		verdict keyVerdictKind
-	}
-	judged := []judgedWrite{}
+	// Prefer a request key to a contextual one, breaking ties by source position.
+	var request, other *writeUse
 	for _, write := range writes {
-		verdict := keyVerdict(write, typeChecker)
-		if verdict != verdictBounded {
-			judged = append(judged, judgedWrite{write: write, verdict: verdict})
+		if request != nil && request.node.Pos() <= write.node.Pos() {
+			continue
+		}
+		switch keyVerdict(write, typeChecker) {
+		case verdictRequest:
+			request = write
+		case verdictOther:
+			if other == nil || write.node.Pos() < other.node.Pos() {
+				other = write
+			}
 		}
 	}
-	jskit.SortStable(judged, func(left, right judgedWrite) int { return left.write.node.Pos() - right.write.node.Pos() })
-	if len(judged) == 0 {
-		return nil
+	if request != nil {
+		return &growthFinding{write: request}
 	}
-	chosen := judged[0]
-	for _, entry := range judged {
-		if entry.verdict == verdictRequest {
-			chosen = entry
-			break
-		}
+	if other != nil {
+		return &growthFinding{write: other, contextual: true}
 	}
-	return &growthFinding{write: chosen.write, contextual: chosen.verdict == verdictOther}
-}
-
-func thisReferences(classNode *ast.Node, name string) []*ast.Node {
-	references := []*ast.Node{}
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if ast.IsPropertyAccessExpression(node) &&
-			tsx.Unreparse(node.Expression()).Kind == ast.KindThisKeyword &&
-			node.Name().Text() == name {
-			references = append(references, node)
-		}
-		tsx.ForEachChild(node, visit)
-	}
-	visit(classNode)
-	return references
+	return nil
 }
 
 func decoratorCalls(classNode *ast.Node) []*ast.Node {
@@ -717,6 +741,8 @@ func decoratorCalls(classNode *ast.Node) []*ast.Node {
 	return calls
 }
 
+const injectableDecorator = "Injectable"
+
 // A singleton service lives for the process; request- and transient-scoped ones are rebuilt and
 // drop their fields.
 func isSingletonService(classNode *ast.Node) bool {
@@ -726,7 +752,7 @@ func isSingletonService(classNode *ast.Node) bool {
 		if ast.IsCallExpression(expression) {
 			target = expression.Expression()
 		}
-		if nodeText(target) == "Injectable" {
+		if nodeText(target) == injectableDecorator {
 			injectable = expression
 			break
 		}
@@ -761,29 +787,19 @@ func reportGrowth(context *rule.Context, write *writeUse, label string, contextu
 	)
 }
 
-// moduleCache is the declaration as a cache candidate, when it starts as an empty collection that something writes to.
-func moduleCache(declaration *ast.Node, identifiers *jskit.Map[string, []*ast.Node], typeChecker *checker.Checker) (cacheCandidate, bool) {
+func moduleCacheReferences(declaration *ast.Node, named []*ast.Node, shape collectionShape, typeChecker *checker.Checker) []*ast.Node {
 	name := declaration.Name()
-	if !ast.IsIdentifier(name) {
-		return cacheCandidate{}, false
-	}
-	shape := isEmptyCollection(declaration.Initializer())
-	if shape == "" {
-		return cacheCandidate{}, false
-	}
-	named, _ := identifiers.Get(name.Text())
-	sameName := []*ast.Node{}
-	for _, reference := range named {
-		if reference != name {
-			sameName = append(sameName, reference)
-		}
-	}
 	// Only a write can make the collection grow, so a table nothing writes to skips the symbol queries.
-	if !slices.ContainsFunc(sameName, func(reference *ast.Node) bool { return classifyUse(reference).kind == useWrite }) {
-		return cacheCandidate{}, false
+	if !slices.ContainsFunc(named, func(reference *ast.Node) bool {
+		return reference != name && classifyUse(reference, shape).kind == useWrite
+	}) {
+		return nil
 	}
-	references := []*ast.Node{}
-	for _, reference := range sameName {
+	var references []*ast.Node
+	for _, reference := range named {
+		if reference == name {
+			continue
+		}
 		symbol := requestsql.ValueSymbol(reference, typeChecker)
 		if symbol == nil {
 			continue
@@ -796,19 +812,34 @@ func moduleCache(declaration *ast.Node, identifiers *jskit.Map[string, []*ast.No
 			references = append(references, reference)
 		}
 	}
-	return cacheCandidate{name: name.Text(), shape: shape, references: references}, true
+	return references
 }
 
 func moduleLevelCaches(sourceFile *ast.SourceFile, typeChecker *checker.Checker) []cacheCandidate {
-	caches := []cacheCandidate{}
-	identifiers := sharedmisc.IdentifiersByName(sourceFile.AsNode())
+	var caches []cacheCandidate
+	var identifiers *jskit.Map[string, []*ast.Node]
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if !ast.IsVariableStatement(statement) || isExported(statement) {
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			if candidate, ok := moduleCache(declaration, identifiers, typeChecker); ok {
-				caches = append(caches, candidate)
+			name := declaration.Name()
+			if !ast.IsIdentifier(name) {
+				continue
+			}
+			shape := isEmptyCollection(declaration.Initializer())
+			if shape == "" {
+				continue
+			}
+			// Most writes are to local collections. Only index the file if it owns a candidate.
+			if identifiers == nil {
+				identifiers = sharedmisc.IdentifiersByName(sourceFile.AsNode())
+			}
+			named, _ := identifiers.Get(name.Text())
+			if references := moduleCacheReferences(declaration, named, shape, typeChecker); len(references) != 0 {
+				caches = append(caches, cacheCandidate{
+					name: name.Text(), shape: shape, initializer: declaration.Initializer(), references: references,
+				})
 			}
 		}
 	}
@@ -816,9 +847,17 @@ func moduleLevelCaches(sourceFile *ast.SourceFile, typeChecker *checker.Checker)
 }
 
 func serviceFieldCaches(sourceFile *ast.SourceFile) []cacheCandidate {
-	caches := []cacheCandidate{}
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
+	if !strings.Contains(sourceFile.Text(), injectableDecorator) {
+		return nil
+	}
+	type fieldKey struct {
+		owner  *ast.Node
+		name   string
+		static bool
+	}
+	var caches []cacheCandidate
+	fields := make(map[fieldKey]int)
+	tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
 		if ast.IsClassDeclaration(node) && isSingletonService(node) {
 			for _, member := range node.Members() {
 				if !ast.IsPropertyDeclaration(member) || !ast.IsIdentifier(member.Name()) {
@@ -826,17 +865,28 @@ func serviceFieldCaches(sourceFile *ast.SourceFile) []cacheCandidate {
 				}
 				shape := isEmptyCollection(member.Initializer())
 				if shape != "" {
-					caches = append(caches, cacheCandidate{
-						name:       member.Name().Text(),
-						shape:      shape,
-						references: thisReferences(node, member.Name().Text()),
-					})
+					key := fieldKey{owner: node, name: member.Name().Text(), static: ast.IsStatic(member)}
+					fields[key] = len(caches)
+					caches = append(caches, cacheCandidate{name: key.name, shape: shape, initializer: member.Initializer()})
 				}
 			}
+			return
 		}
-		tsx.ForEachChild(node, visit)
-	}
-	visit(sourceFile.AsNode())
+		if len(fields) == 0 || (!ast.IsPropertyAccessExpression(node) && !ast.IsElementAccessExpression(node)) ||
+			sharedmisc.UnwrapExpression(node.Expression()).Kind != ast.KindThisKeyword {
+			return
+		}
+		name, known := coresyntaxast.StaticMemberName(node)
+		if !known {
+			return
+		}
+		// Arrows inherit this. An inner class, object method or ordinary function owns its own this.
+		member := ast.GetThisContainer(node, false, false)
+		key := fieldKey{owner: tsx.Parent(member), name: name, static: ast.IsStatic(member)}
+		if index, found := fields[key]; found {
+			caches[index].references = append(caches[index].references, node)
+		}
+	})
 	return caches
 }
 
@@ -844,13 +894,24 @@ func serviceFieldCaches(sourceFile *ast.SourceFile) []cacheCandidate {
 // The per-file state of a program has the same lifetime.
 var candidatesByFile = rule.NewKey[[]growthFinding]("frontendfrontend2.memory-growth.candidates")
 
+// Resolve the constructor only for a reportable write. A local class named Map
+// or Set may have a different retention policy.
+func hasStandardCollection(candidate cacheCandidate, typeChecker *checker.Checker) bool {
+	if candidate.shape != shapeMap && candidate.shape != shapeSet {
+		return true
+	}
+	owner, _ := collections.StandardInterface(sharedmisc.UnwrapExpression(candidate.initializer), typeChecker)
+	return candidate.shape == shapeMap && owner == "MapConstructor" ||
+		candidate.shape == shapeSet && owner == "SetConstructor"
+}
+
 func candidatesOf(context *rule.Context) []growthFinding {
 	return candidatesByFile.InFile(context, func() []growthFinding {
 		found := []growthFinding{}
 		candidates := append(moduleLevelCaches(context.File, context.Checker), serviceFieldCaches(context.File)...)
 		for _, candidate := range candidates {
 			growth := growingWrite(candidate.references, candidate.shape, candidate.name, context.Checker)
-			if growth != nil {
+			if growth != nil && hasStandardCollection(candidate, context.Checker) {
 				found = append(found, growthFinding{write: growth.write, contextual: growth.contextual, shape: candidate.shape})
 			}
 		}
@@ -876,8 +937,8 @@ func checkCacheWrite(node *ast.Node, context *rule.Context) {
 
 // Check is check.
 func Check(node *ast.Node, context *rule.Context) {
-	access := tsx.Unreparse(node.Expression())
-	if ast.IsPropertyAccessExpression(access) && writeMethods.Has(access.Name().Text()) {
+	access := sharedmisc.UnwrapExpression(node.Expression())
+	if member, known := coresyntaxast.StaticMemberName(access); known && isGrowthMethod(member) {
 		checkCacheWrite(node, context)
 	}
 	collectionsdatastores.CheckWholePayload(node, context)

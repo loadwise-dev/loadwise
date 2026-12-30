@@ -23,7 +23,7 @@ rule:
 ---
 # Test sources are ignored. `using var x = ...` and `using (var x = ...)` do not match. HttpClient is deliberately not
 # listed because it is meant to be reused. A declaration is skipped when a later statement in the same block returns the
-# variable, passes it to a constructor (ownership transfer), assigns it elsewhere, or when a try/finally follows.
+# variable, passes it to a constructor (ownership transfer), assigns it elsewhere, or disposes it in using or finally.
 id: csharp-disposable-without-using
 language: CSharp
 severity: warning
@@ -58,9 +58,33 @@ rule:
             - kind: return_statement
               has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
             - kind: using_statement
-              has: { stopBy: end, pattern: $VAR }
+              has:
+                stopBy: { inside: { kind: using_statement, field: body } }
+                pattern: $VAR
             - kind: try_statement
-              has: { kind: finally_clause, has: { stopBy: end, pattern: $VAR } }
+              has:
+                kind: finally_clause
+                has:
+                  stopBy:
+                    any:
+                      [
+                        { kind: lambda_expression },
+                        { kind: anonymous_method_expression },
+                        { kind: local_function_statement },
+                      ]
+                  kind: invocation_expression
+                  any:
+                    - pattern: $VAR.Dispose()
+                    - pattern: $VAR.DisposeAsync()
+                    - pattern: $VAR.Close()
+                    - pattern: $VAR?.Dispose()
+                    - pattern: $VAR?.DisposeAsync()
+                    - pattern: $VAR?.Close()
+                    - all:
+                        - has: { field: function, regex: '(^|\.)(Close|Dispose)\w*$' }
+                        - has:
+                            field: arguments
+                            has: { kind: argument, has: { pattern: $VAR } }
             - has:
                 stopBy: end
                 kind: object_creation_expression
@@ -80,6 +104,13 @@ utils:
   task-import:
     kind: using_directive
     regex: '^(global\s+)?using\s+(global::)?System\.Threading\.Tasks\s*;$'
+  completion-guard:
+    kind: if_statement
+    has:
+      field: condition
+      any:
+        - pattern: $TASK.IsCompleted
+        - pattern: $TASK.IsCompletedSuccessfully
   task-reassignment:
     has:
       stopBy: end
@@ -161,17 +192,18 @@ rule:
                       - all:
                           - kind: using_directive
                           - regex: '^(global\s+)?using\s+Task\s*='
-    - not:
-        inside:
-          kind: if_statement
-          field: consequence
-          stopBy: { kind: method_declaration }
-          has:
-            field: condition
-            any:
-              - pattern: $TASK.IsCompleted
-              - pattern: $TASK.IsCompletedSuccessfully
     # Completion applies only if the same Task is still bound at the synchronous read.
+    - not:
+        all:
+          - inside:
+              matches: completion-guard
+              field: consequence
+              stopBy: { kind: method_declaration }
+          - not:
+              inside:
+                stopBy: { matches: completion-guard }
+                not: { matches: completion-guard }
+                follows: { stopBy: end, matches: task-reassignment }
     - not:
         inside:
           stopBy: { kind: block }

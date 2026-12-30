@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { runAgentVerify } from '../../../lib/shared/agent/agent-verify.js';
 import { tempDirectory } from '../temp-project.js';
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 
@@ -205,6 +206,7 @@ test('malformed and unsupported saved review envelopes fail validation', (contex
     { ...envelope, command: 'test' },
     { ...envelope, command: 'fix' },
     { ...envelope, directory: 'relative' },
+    { ...envelope, cwd: 'relative' },
     { ...envelope, report: undefined },
     { ...envelope, report: [] },
     { ...envelope, report: envelope },
@@ -281,6 +283,58 @@ test('unreadable inputs, wrong document shapes and ambiguous finding identifiers
   project.write('outcomes.json', { outcomes: {} });
   project.write('scan.json', { security: { findings: [] } });
   assert.equal(project.run('scan.json').status, 2);
+});
+
+test('current locations override historical coordinates and hashes in either report order', (context) => {
+  const project = fixture(context);
+  const current = { ...lookup, ruleId: 'example', file: 'view.vue', line: 3, column: 4 };
+  const previous = { ...current, line: 2, column: 5, lineHash: 'old', contextHash: 'old' };
+  project.write('outcomes.json', { outcomes: [] });
+  project.write('current.json', { performance: { findings: [current] } });
+  project.write('history.json', { enabled: true, runs: [], reviews: [previous] });
+  let output = '';
+  context.mock.method(console, 'log', (text: string) => {
+    output = text;
+  });
+  for (const order of [
+    ['history.json', 'current.json'],
+    ['current.json', 'history.json'],
+  ]) {
+    const inputs = ['outcomes.json', ...order].map((file) => path.join(project.directory, file));
+    assert.equal(runAgentVerify(['--outcomes', ...inputs]), 1);
+    assert.deepEqual(JSON.parse(output).missing, [current]);
+  }
+});
+
+test('saving a parent-launched handoff resolves each checker against its original path base', (context) => {
+  const project = fixture(context);
+  const file = 'view.vue';
+  const envelope = { version: 1, directory: project.directory, cwd: path.dirname(project.directory) };
+  const location = { file, line: 1, ruleId: 'example' };
+  const source = { ...lookup, ...location, file: path.relative(envelope.cwd, path.join(project.directory, file)) };
+  const manual = { ...lookup, ...location, id: 'manual-fix' };
+  fs.writeFileSync(path.join(project.directory, file), '<template>Example</template>');
+  project.write('saved-check.json', {
+    ...envelope,
+    command: 'check',
+    report: { performance: { findings: [source] }, maintainability: { findings: [{ ...signature, ...location }] } },
+  });
+  project.write('saved-fix.json', {
+    ...envelope,
+    command: 'fix',
+    report: { applied: [], manual: [manual], pendingReview: [] },
+  });
+  project.write('outcomes.json', { outcomes: [...decisions.slice(0, 2), { ...decisions[0], id: manual.id }] });
+  assert.equal(project.agent('init').status, 0);
+  const result = project.run('--save', 'saved-check.json', 'saved-fix.json');
+  assert.equal(result.status, 0, result.stderr);
+  const { reviews } = JSON.parse(project.agent('history').stdout);
+  assert.equal(reviews.length, 3);
+  for (const review of reviews) {
+    assert.equal(review.file, file);
+    assert.equal(review.rootFile, file);
+    assert.ok(review.lineHash);
+  }
 });
 
 test('explicit save remembers manually judged findings across sessions and requires a fresh scoped decision', (context) => {
@@ -471,6 +525,52 @@ test('triage reports verify by their checker selection, empty or incomplete', (c
 
   project.write('triage.json', triage([{ ...signature }]));
   assert.notEqual(project.run('triage.json').status, 0);
+});
+
+test('attributed skipped files affect only their checkers while old counts remain conservative', (context) => {
+  const project = fixture(context);
+  const triage = {
+    checkers: ['perf', 'rel', 'maint'],
+    findings: [],
+    incompleteCheckers: ['perf', 'rel'],
+    skippedFiles: 3,
+  };
+  project.write('outcomes.json', { outcomes: [] });
+  let output = '';
+  context.mock.method(console, 'log', (text: string) => {
+    output = text;
+  });
+  const unavailable = (skippedFilesByChecker?: object) => {
+    project.write('triage.json', { ...triage, skippedFilesByChecker });
+    const inputs = ['outcomes.json', 'triage.json'].map((file) => path.join(project.directory, file));
+    assert.equal(runAgentVerify(['--outcomes', ...inputs]), 1);
+    return JSON.parse(output).unavailable.map(({ checker }: { checker: string }) => checker);
+  };
+  assert.deepEqual(unavailable({ perf: 2, rel: 1 }), triage.incompleteCheckers);
+  assert.deepEqual(unavailable(), triage.checkers);
+  assert.throws(() => unavailable({ perf: 2 }), /inconsistent skipped file counts/);
+  assert.throws(() => unavailable({ maint: 3 }), /invalid skipped file counts/);
+});
+
+test('malformed triage metadata cannot be ignored by treating labelled findings as a standalone scan', (context) => {
+  const project = fixture(context);
+  project.write('outcomes.json', { outcomes: [decisions[0]] });
+  for (const selection of [
+    { checkers: ['perf'] },
+    { incompleteCheckers: ['perf'] },
+    { skippedFilesByChecker: { perf: 2 } },
+    { checkers: ['perf'], incompleteCheckers: 'perf' },
+    { version: 2, checkers: ['perf'], incompleteCheckers: [] },
+  ]) {
+    project.write('triage.json', { ...selection, findings: [lookup] });
+    const verify = () =>
+      runAgentVerify([
+        '--outcomes',
+        path.join(project.directory, 'outcomes.json'),
+        path.join(project.directory, 'triage.json'),
+      ]);
+    assert.throws(verify, /must be an array|unsupported triage report version/);
+  }
 });
 
 test('a check report with unused dismissals verifies like the same report without them', (context) => {

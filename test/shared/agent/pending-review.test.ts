@@ -44,6 +44,21 @@ test('project inbox supports concurrent receipts, exact package scope and cleanu
   assert.deepEqual(await pendingReviews(project), [second.file]);
 });
 
+test('a malformed report or directory does not make healthy pending handoffs unreadable', async (context) => {
+  const { project, save } = await fixture(context);
+  const [available, invalid] = await Promise.all([save(project), save(project)]);
+  const id = path.basename(path.dirname(invalid.file));
+  const event = { version: 1, command: 'check', directory: project, report: { findings: [] } };
+  for (const malformed of [
+    { ...event, report: [] },
+    { ...event, directory: project + '\0' },
+  ]) {
+    await fs.writeFile(invalid.file, JSON.stringify(malformed));
+    assert.deepEqual(await pendingReviews(project), [available.file]);
+    assert.equal(await readPendingReview(project, id), undefined);
+  }
+});
+
 test('a workspace handoff is visible at the Git root and in the package, but not in a nested repository', async (context) => {
   const { project, child, save } = await fixture(context);
   await fs.mkdir(path.join(project, '.git'));

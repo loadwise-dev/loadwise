@@ -250,10 +250,6 @@ func countForExistence(call *ast.Node) bool {
 	return awaited != nil && comparesCountWithNone(awaited) && hasOnlyOptions(call, "where")
 }
 
-func isKeyedAssignment(property *ast.Node) bool {
-	return ast.IsPropertyAssignment(property) && (ast.IsIdentifier(property.Name()) || ast.IsStringLiteral(property.Name()))
-}
-
 func projectsField(call *ast.Node, field string) bool {
 	if !hasOnlyOptions(call, "where", "orderBy", "select") {
 		return false
@@ -262,26 +258,19 @@ func projectsField(call *ast.Node, field string) bool {
 	if len(arguments) == 0 {
 		return true
 	}
-	for _, property := range tsx.Unreparse(arguments[0]).Properties() {
-		if !isKeyedAssignment(property) || property.Name().Text() != "select" {
-			continue
-		}
-		selection := tsx.Unreparse(property.Initializer())
-		if !ast.IsObjectLiteralExpression(selection) {
-			return false
-		}
-		found := false
-		for _, projected := range selection.Properties() {
-			if !isKeyedAssignment(projected) {
-				return false
-			}
-			if projected.Name().Text() == field && tsx.Unreparse(projected.Initializer()).Kind == ast.KindTrueKeyword {
-				found = true
-			}
-		}
-		return found
+	property, unknown := coresyntaxast.EffectiveProperty(tsx.Unreparse(arguments[0]), "select", nil, 0)
+	if property == nil {
+		return !unknown
 	}
-	return true
+	if !ast.IsPropertyAssignment(property) {
+		return false
+	}
+	selection := tsx.Unreparse(property.Initializer())
+	if !ast.IsObjectLiteralExpression(selection) {
+		return false
+	}
+	projected, _ := coresyntaxast.EffectiveProperty(selection, field, nil, 0)
+	return projected != nil && ast.IsPropertyAssignment(projected) && tsx.Unreparse(projected.Initializer()).Kind == ast.KindTrueKeyword
 }
 
 func repeatedOperationAdvice(operation string) string {

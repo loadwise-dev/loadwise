@@ -1,10 +1,12 @@
 package queryloopsguard
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -36,6 +38,41 @@ func queueProgram(t testing.TB, implementation, queueDeclaration string) (*model
 	return &model.PerformanceRuleContext{Context: context}, func() {
 		untrack()
 		release()
+	}
+}
+
+func TestQueueStaticAdd(t *testing.T) {
+	const source = `
+		declare const queue: Queue;
+		declare const local: { add(value: number): void };
+		declare const method: string;
+		function enqueue(value: number) { queue["add"](value); }
+		queue['add'](0);
+		for (let index = 0; index < count; index++) {
+			queue.add(index);
+			queue['add'](index);
+			queue['add' as const](index);
+			enqueue(index);
+			queue[method](index);
+			queue["addBulk"](index);
+			local["add"](index);
+		}
+	`
+	context, release := queueProgram(t, source, "/repo/node_modules/bullmq/index.d.ts")
+	t.Cleanup(release)
+	context.IsRepeated = func(call *ast.Node) bool { return collections.IsRepeated(call, context.Checker) }
+	var reports []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		reports = append(reports, context.NodeText(report.Node))
+	}
+	for _, node := range tsx.Preorder(context.File) {
+		if ast.IsCallExpression(node) {
+			QueueLoopsCheck(node, context)
+		}
+	}
+	want := []string{"add", "'add'", "'add' as const", "enqueue"}
+	if !slices.Equal(reports, want) {
+		t.Errorf("queue reports = %q, want %q", reports, want)
 	}
 }
 

@@ -205,7 +205,15 @@ func packageDirectories(fileSystem vfs.FS, root string, patterns []string, targe
 	if resolvePath == nil {
 		resolvePath = defaultWorkspacePath(fileSystem, root)
 	}
-	included := jskit.NewSet[string]()
+	// A literal path and a directory listing can use different case for the same folder.
+	caseSensitive := fileSystem.UseCaseSensitiveFileNames()
+	directoryKey := func(directory string) string {
+		if caseSensitive {
+			return directory
+		}
+		return jskit.ToLowerCase(directory)
+	}
+	included := jskit.NewMap[string, string]()
 	for _, pattern := range patterns {
 		exclude := strings.HasPrefix(pattern, "!")
 		glob := pattern
@@ -213,14 +221,15 @@ func packageDirectories(fileSystem vfs.FS, root string, patterns []string, targe
 			glob = pattern[1:]
 		}
 		for _, directory := range expandPattern(fileSystem, root, glob, target, resolvePath).Values() {
+			key := directoryKey(directory)
 			if exclude {
-				included.Delete(directory)
-			} else {
-				included.Add(directory)
+				included.Delete(key)
+			} else if !included.Has(key) {
+				included.Set(key, directory)
 			}
 		}
 	}
-	included.Delete(root)
+	included.Delete(directoryKey(root))
 	directories := []string{}
 	for _, directory := range included.Values() {
 		if stat := workspaceGlobStat(fileSystem, nodeJoin(directory, "package.json"), resolvePath); stat != nil && stat.isFile {

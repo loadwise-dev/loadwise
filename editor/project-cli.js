@@ -79,15 +79,20 @@ async function executable(file) {
   }
 }
 
-// Only published engine-backed CLIs carry pins. The CLI still verifies the package version and hash at launch.
+// A checkout has the engine build script but no release pins. Older JavaScript CLIs need neither.
 async function missingEngine(packageRoot, manifest) {
-  if (process.env.LOADWISE_ENGINE_BINARY !== undefined || !Object.keys(manifest.loadwiseEngine?.sha256 ?? {}).length)
-    return false;
+  if (process.env.LOADWISE_ENGINE_BINARY !== undefined) return false;
+  const pins = manifest.loadwiseEngine?.sha256 ?? {};
+  if (!manifest.scripts?.['build:engine'] && !Object.keys(pins).length) return false;
   const file = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
   if (await executable(path.join(packageRoot, 'engine', 'bin', file))) return false;
-  const name = `@loadwise/engine-${process.platform}-${process.arch}`;
+  const target = `${process.platform}-${process.arch}`;
+  if (!pins[target]) return true;
+  const name = '@loadwise/engine-' + target;
   try {
     const installed = createRequire(path.join(packageRoot, 'package.json')).resolve(name + '/package.json');
+    const engine = JSON.parse(await readFile(installed, 'utf8'));
+    if (engine.name !== name || engine.version !== manifest.version) return true;
     return !(await executable(path.join(path.dirname(installed), 'bin', file)));
   } catch {
     return true;
@@ -104,7 +109,7 @@ async function checkerIn(directory, manifest, bundled, log) {
     return void log(`Ignoring the project CLI in ${directory}: its executable is outside the package.`);
   if (!(await stat(script)).isFile()) return;
   if (await missingEngine(packageRoot, manifest))
-    return void log(`Ignoring the project CLI in ${directory}: its platform engine is missing or not executable.`);
+    return void log(`Ignoring the project CLI in ${directory}: its platform engine is missing or incompatible.`);
   return script;
 }
 

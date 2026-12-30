@@ -334,39 +334,59 @@ func withoutNullish(typ *checker.Type) *checker.Type {
 	return typ
 }
 
-func declaresUpdateHook(class *ast.Node) bool {
-	// Decorators that make save() do more than write the assigned columns.
-	updateHookDecorators := []string{"BeforeUpdate", "AfterUpdate", "VersionColumn"}
-	for _, member := range class.Members() {
-		for _, decorator := range decoratorNames(member) {
-			if slices.Contains(updateHookDecorators, decorator) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// False when an update listener, version column or unresolvable ancestry means save() may do more
-// than the assignments.
-func plainEntityClass(entityType *checker.Type, typeChecker *checker.Checker) bool {
+// Hooks and version columns change save semantics. Another primary column
+// allows a performance finding but rules out a direct update by id alone.
+func entityUpdateSupport(entityType *checker.Type, typeChecker *checker.Checker) (plain, canUseID bool) {
 	visited := make(map[*ast.Node]bool)
+	canUseID = true
 	for symbol := entityType.Symbol(); symbol != nil; {
 		current := symbol.ValueDeclaration
 		if current == nil || visited[current] || !ast.IsClassDeclaration(current) {
-			return false
+			return false, false
 		}
 		visited[current] = true
-		if declaresUpdateHook(current) {
-			return false
+		for _, member := range current.Members() {
+			for _, decorator := range decoratorNames(member) {
+				switch decorator {
+				case "BeforeUpdate", "AfterUpdate", "VersionColumn":
+					return false, false
+				case "PrimaryColumn", "PrimaryGeneratedColumn":
+					name := member.Name()
+					canUseID = canUseID && name != nil && ast.IsIdentifier(name) && name.Text() == "id"
+				}
+			}
 		}
 		inherited := ast.GetHeritageClause(current, ast.KindExtendsKeyword)
 		if inherited == nil {
-			return true
+			return true, canUseID
 		}
 		symbol = typeChecker.GetTypeAtLocation(inherited.AsHeritageClause().Types.Nodes[0]).Symbol()
 	}
-	return false
+	return false, false
+}
+
+func hasScalarIDFilter(where *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsObjectLiteralExpression(where) {
+		return false
+	}
+	property, _ := coresyntaxast.EffectiveProperty(where, "id", &coresyntaxast.EffectivePropertyOptions{Checker: typeChecker}, 0)
+	if property == nil || (!ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property)) {
+		return false
+	}
+	value := property.Name()
+	if ast.IsPropertyAssignment(property) {
+		value = tsx.Unreparse(property.Initializer())
+	}
+	if !ast.IsIdentifier(value) && !ast.IsLiteralExpression(value) {
+		return false
+	}
+	const keyFlags = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBigIntLike
+	for _, variant := range typeVariants(typeChecker.GetTypeAtLocation(value)) {
+		if variant.Flags()&keyFlags == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func isColumnProperty(access *ast.Node, typeChecker *checker.Checker) bool {
@@ -462,7 +482,8 @@ func TypeormUpdatesCheck(node *ast.Node, context *rule.Context) {
 		return
 	}
 	typeChecker := context.Checker
-	if !plainEntityClass(withoutNullish(typeChecker.GetTypeAtLocation(shape.Declaration.Name())), typeChecker) {
+	plain, canUseID := entityUpdateSupport(withoutNullish(typeChecker.GetTypeAtLocation(shape.Declaration.Name())), typeChecker)
+	if !plain {
 		return
 	}
 	fields := jskit.NewSet[string]()
@@ -476,13 +497,16 @@ func TypeormUpdatesCheck(node *ast.Node, context *rule.Context) {
 			raceNote = " The `+=` on a loaded value can also lose concurrent updates; `increment()` is atomic."
 		}
 	}
-	whereText := context.NodeText(shape.Where)
-	printable := jskit.Length(whereText) <= maxWhereLength && !strings.Contains(whereText, "\n")
-	if printable {
-		whereText = whereWhitespace.Replace(whereText, func(*jsre.Match) string { return " " })
-	} else {
-		whereText = "where"
+	advice := ". Use a confirmed unique key for the UPDATE. Reusing this lookup filter could change multiple rows"
+	if canUseID && hasScalarIDFilter(shape.Where, typeChecker) {
+		whereText := context.NodeText(shape.Where)
+		if jskit.Length(whereText) <= maxWhereLength && !strings.Contains(whereText, "\n") {
+			whereText = whereWhitespace.Replace(whereText, func(*jsre.Match) string { return " " })
+		} else {
+			whereText = "where"
+		}
+		advice = "; " + replacementOf(shape, whereText)
 	}
 	context.Report(callee.Name(), "typeorm-load-then-save",
-		"`save("+shape.Name+")` after loading it only to change "+listOf(fields.Values())+" costs a SELECT, an UPDATE and a transaction; "+replacementOf(shape, whereText)+". Entity listeners and subscribers for update will not run, and @UpdateDateColumn is still set by update()."+raceNote, "", nil)
+		"`save("+shape.Name+")` after loading it only to change "+listOf(fields.Values())+" costs a SELECT, an UPDATE and a transaction"+advice+". Entity listeners and subscribers for update will not run, and @UpdateDateColumn is still set by update()."+raceNote, "", nil)
 }

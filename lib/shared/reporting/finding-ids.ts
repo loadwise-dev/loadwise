@@ -21,17 +21,19 @@ const noDeclarationPaths: DeclarationPaths = () => () => [];
 function createLineReader(): LineReader {
   const files = new Map<string, string[]>();
   return function lineText(file, line) {
+    if (line === undefined || line < 1) return '';
     const absolute = path.resolve(file);
-    if (!files.has(absolute)) {
-      let lines: string[] = [];
+    let lines = files.get(absolute);
+    if (!lines) {
       try {
         lines = fs.readFileSync(absolute, 'utf8').split(/\r?\n/);
       } catch {
         // An unreadable file still gets an id from the rule and the path.
+        lines = [];
       }
       files.set(absolute, lines);
     }
-    return (files.get(absolute)?.[(line ?? 0) - 1] ?? '').trim();
+    return (lines[line - 1] ?? '').trim();
   };
 }
 
@@ -114,12 +116,12 @@ function findingBaseIds(
   findings: readonly FingerprintInput[],
   root: string,
   normalizedLine?: (file: string, line: number | undefined) => string | undefined,
+  rawLine: LineReader = createLineReader(),
 ): string[] {
-  const rawLine = createLineReader();
   const lineText: LineReader = normalizedLine
     ? (file, line) => normalizedLine(file, line) ?? rawLine(file, line)
     : rawLine;
   return findings.map((finding) => baseFindingId(finding, root, lineText));
 }
 
-export { assignLineFindingIds, disambiguateLineFindingIds, findingBaseIds };
+export { assignLineFindingIds, createLineReader, disambiguateLineFindingIds, findingBaseIds };

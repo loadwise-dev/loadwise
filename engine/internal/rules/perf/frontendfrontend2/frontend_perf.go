@@ -119,19 +119,68 @@ func cleanupInvalidatesFetch(cleanup *frontendlifecycle.EffectCleanup, call *ast
 	})
 }
 
-// An options variable is read through its const initializer; one whose object cannot be seen, such as a
-// parameter, may carry a signal.
-func passesSignal(fetchCall *ast.Node, typeChecker *checker.Checker) bool {
-	argument := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
-	if argument != nil && ast.IsIdentifier(argument) && !coresyntaxast.IsUnshadowedGlobal(argument, "undefined", typeChecker) {
-		options := perfanalysis.InitializerOf(argument, typeChecker)
-		return options == nil || !ast.IsObjectLiteralExpression(options) || hasSignalProperty(options)
+func fetchArgument(call *ast.Node, index int, typeChecker *checker.Checker) *ast.Node {
+	value := skipOuterExpressions(astkit.RawArgument(call, index))
+	if value != nil && ast.IsIdentifier(value) {
+		if initializer := perfanalysis.InitializerOf(value, typeChecker); initializer != nil {
+			return initializer
+		}
 	}
-	return argument != nil && ast.IsObjectLiteralExpression(argument) && hasSignalProperty(argument)
+	return value
 }
 
-func hasSignalProperty(options *ast.Node) bool {
-	return slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool { return propertyNameIs(property, "signal") })
+func requestInput(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	request := fetchArgument(call, 0, typeChecker)
+	if request == nil || !ast.IsNewExpression(request) || !ast.IsIdentifier(request.Expression()) ||
+		request.Expression().Text() != "Request" || !collections.IsBrowserGlobal(request.Expression(), typeChecker) {
+		return nil
+	}
+	return request
+}
+
+func fetchOption(options *ast.Node, key string, typeChecker *checker.Checker) (*ast.Node, bool) {
+	value, known := frontendlifecycle.ObjectOption(options, key, typeChecker)
+	// Follow earlier const aliases, including the values of shorthand properties.
+	for value != nil && ast.IsIdentifier(value) {
+		initializer := sharedmisc.ConstInitializer(value, typeChecker)
+		if initializer == nil || initializer.End() > value.Pos() {
+			break
+		}
+		value = initializer
+	}
+	return value, known
+}
+
+// Each Request inherits its input's options unless its own init overrides them.
+// For signal, null resets the inherited value and undefined leaves it intact.
+func fetchOptions(fetchCall *ast.Node, typeChecker *checker.Checker) (mayHaveSignal, mutating bool) {
+	seen := map[*ast.Node]bool{}
+	signalSet, methodSet := false, false
+	for call := fetchCall; call != nil && !seen[call]; call = requestInput(call, typeChecker) {
+		seen[call] = true
+		options := fetchArgument(call, 1, typeChecker)
+		if frontendlifecycle.OptionAbsent(options, typeChecker) {
+			continue
+		}
+		if !signalSet {
+			signal, known := fetchOption(options, "signal", typeChecker)
+			if !known || !frontendlifecycle.OptionAbsent(signal, typeChecker) {
+				return true, false
+			}
+			signalSet = signal != nil && signal.Kind == ast.KindNullKeyword
+		}
+		if !methodSet {
+			method, _ := fetchOption(options, "method", typeChecker)
+			if method != nil && ast.IsStringLiteralLike(method) {
+				mutating = mutatingMethod.Test(method.Text())
+				methodSet = true
+			}
+		}
+		if signalSet && methodSet {
+			break
+		}
+	}
+	return false, mutating
 }
 
 func hasNonEmptyDependencies(effectCall *ast.Node) bool {
@@ -148,33 +197,8 @@ var oneShotPageEvents = jskit.NewSet("load", "DOMContentLoaded")
 
 var mutatingMethod = jsre.MustCompile(`^(?:POST|PUT|PATCH|DELETE)$`, "i")
 
-func isMutatingRequest(fetchCall *ast.Node) bool {
-	options := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
-	return options != nil &&
-		ast.IsObjectLiteralExpression(options) &&
-		slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool {
-			return ast.IsPropertyAssignment(property) &&
-				propertyNameIs(property, "method") &&
-				ast.IsStringLiteralLike(property.Initializer()) &&
-				mutatingMethod.Test(property.Initializer().Text())
-		})
-}
-
-func isFireAndForgetMutation(fetchCall *ast.Node) bool {
-	options := skipOuterExpressions(astkit.RawArgument(fetchCall, 1))
-	if options == nil || !ast.IsObjectLiteralExpression(options) {
-		return false
-	}
-	isMutation := slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool {
-		return ast.IsPropertyAssignment(property) &&
-			propertyNameIs(property, "method") &&
-			ast.IsStringLiteralLike(property.Initializer()) &&
-			mutatingMethod.Test(property.Initializer().Text())
-	})
-	if !isMutation {
-		return false
-	}
-	parent := tsx.Parent(fetchCall)
+func ignoresResponse(fetchCall *ast.Node) bool {
+	parent := tsx.Parent(sharedmisc.OutermostExpression(fetchCall))
 	if ast.IsVoidExpression(parent) || ast.IsExpressionStatement(parent) {
 		return true
 	}
@@ -250,34 +274,33 @@ func checkReactEffect(call *ast.Node, context *rule.Context) {
 		if !ast.IsCallExpression(node) ||
 			!ast.IsIdentifier(tsx.Unreparse(node.Expression())) ||
 			tsx.Unreparse(node.Expression()).Text() != "fetch" ||
-			!collections.IsBrowserGlobal(tsx.Unreparse(node.Expression()), context.Checker) ||
-			passesSignal(node, context.Checker) ||
-			cleanupInvalidatesFetch(cleanup, node, context.Checker) {
+			!collections.IsBrowserGlobal(tsx.Unreparse(node.Expression()), context.Checker) {
 			return
 		}
-		reportFetch(node, call, effect.Hook, context)
+		mayHaveSignal, mutating := fetchOptions(node, context.Checker)
+		if !mayHaveSignal && !cleanupInvalidatesFetch(cleanup, node, context.Checker) {
+			reportFetch(node, call, effect.Hook, mutating, context)
+		}
 	})
 }
 
-func reportFetch(fetchCall *ast.Node, call *ast.Node, hook string, context *rule.Context) {
+func reportFetch(fetchCall *ast.Node, call *ast.Node, hook string, mutating bool, context *rule.Context) {
 	reason := ""
 	switch {
-	case isFireAndForgetMutation(fetchCall):
+	case mutating && ignoresResponse(fetchCall):
 		reason = "Fire-and-forget mutating request whose response is unused."
-	case isMutatingRequest(fetchCall):
+	case mutating:
 		reason = mutationReason
 	case hasNonEmptyDependencies(call):
 		reason = ""
 	default:
 		reason = fetchStaticDepsReason
 	}
-	context.Report(
-		fetchCall,
-		"react-fetch-in-effect-no-abort",
-		"`fetch()` inside `"+hook+"` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function.",
-		reason,
-		nil,
-	)
+	message := "`fetch()` inside `" + hook + "` has no `AbortController` cleanup, so fast navigation or dependency changes can trigger race conditions and stale state updates. Pass `signal: controller.signal` and call `controller.abort()` in the cleanup function."
+	if mutating {
+		message = "This `fetch()` inside `" + hook + "` can write data. Check whether the write should run again when dependencies change, and guard any state updates against stale responses."
+	}
+	context.Report(fetchCall, "react-fetch-in-effect-no-abort", message, reason, nil)
 }
 
 func mapCallback(call *ast.Node) *ast.Node {
@@ -288,23 +311,63 @@ func mapCallback(call *ast.Node) *ast.Node {
 	return nil
 }
 
-// A list written out in the source never changes order, so index keys or missing keys cost nothing
-// there.
-func isStaticList(call *ast.Node, typeChecker *checker.Checker) bool {
-	callee := skipOuterExpressions(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) && !ast.IsElementAccessExpression(callee) {
+var listMutators = jskit.NewSet("copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift")
+
+func listChangedBeforeUse(identifier *ast.Node, typeChecker *checker.Checker) bool {
+	for _, reference := range coresyntaxast.ReferencesOf(identifier, ast.GetSourceFileOfNode(identifier).AsNode(), typeChecker) {
+		if reference.Pos() >= identifier.Pos() {
+			continue
+		}
+		receiver := sharedmisc.OutermostExpression(reference)
+		access := tsx.Parent(receiver)
+		if !collections.IsAccessExpression(access) || tsx.Unreparse(access.Expression()) != receiver {
+			continue
+		}
+		member := sharedmisc.OutermostExpression(access)
+		parent := tsx.Parent(member)
+		if ast.IsCallExpression(parent) && tsx.Unreparse(parent.Expression()) == member {
+			if method, known := coresyntaxast.StaticMemberName(access); known && listMutators.Has(method) {
+				return true
+			}
+		}
+		if ast.IsBinaryExpression(parent) && tsx.Unreparse(parent.AsBinaryExpression().Left) == member {
+			operator := parent.AsBinaryExpression().OperatorToken.Kind
+			if operator >= ast.KindFirstAssignment && operator <= ast.KindLastAssignment {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func listSource(receiver *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	target := skipOuterExpressions(receiver)
+	if ast.IsIdentifier(target) {
+		source := perfanalysis.InitializerOf(target, typeChecker)
+		if source != nil && ast.IsArrayLiteralExpression(source) && listChangedBeforeUse(target, typeChecker) {
+			return nil
+		}
+		return source
+	}
+	return target
+}
+
+// A spread of runtime rows can insert or remove items even inside a literal.
+func isStaticList(receiver *ast.Node, typeChecker *checker.Checker) bool {
+	list := listSource(receiver, typeChecker)
+	if list == nil || !ast.IsArrayLiteralExpression(list) {
 		return false
 	}
-	receiver := callee.Expression()
-	target := skipOuterExpressions(receiver)
-	if ast.IsArrayLiteralExpression(target) {
-		return true
+	for _, item := range list.Elements() {
+		if !ast.IsSpreadElement(item) {
+			continue
+		}
+		source := listSource(item.Expression(), typeChecker)
+		if source == nil || !ast.IsArrayLiteralExpression(source) || slices.ContainsFunc(source.Elements(), ast.IsSpreadElement) {
+			return false
+		}
 	}
-	var initializer *ast.Node
-	if ast.IsIdentifier(target) {
-		initializer = perfanalysis.InitializerOf(target, typeChecker)
-	}
-	return initializer != nil && ast.IsArrayLiteralExpression(skipOuterExpressions(initializer))
+	return true
 }
 
 func jsxAttributesOf(element *ast.Node) []*ast.Node {
@@ -317,7 +380,7 @@ func jsxAttributesOf(element *ast.Node) []*ast.Node {
 	return nil
 }
 
-func indexKeyAttribute(element *ast.Node, indexName string, typeChecker *checker.Checker) *ast.Node {
+func indexKeyAttribute(element, indexParameter *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	for _, attribute := range jsxAttributesOf(element) {
 		if !ast.IsJsxAttribute(attribute) || !ast.IsIdentifier(attribute.Name()) || attribute.Name().Text() != "key" {
 			continue
@@ -327,7 +390,7 @@ func indexKeyAttribute(element *ast.Node, indexName string, typeChecker *checker
 		if value != nil && ast.IsJsxExpression(value) && value.Expression() != nil {
 			expression = skipOuterExpressions(value.Expression())
 		}
-		if expression != nil && isIndexDerived(expression, indexName, typeChecker) {
+		if expression != nil && isIndexDerived(expression, indexParameter, typeChecker) {
 			return attribute
 		}
 	}
@@ -335,36 +398,31 @@ func indexKeyAttribute(element *ast.Node, indexName string, typeChecker *checker
 }
 
 // `i`, a template literal like row-${i}, `'row-' + i`, `String(i)` or `i.toString()`: a key that changes with the position alone.
-func isIndexDerived(expression *ast.Node, indexName string, typeChecker *checker.Checker) bool {
+func isIndexDerived(expression, indexParameter *ast.Node, typeChecker *checker.Checker) bool {
 	target := skipOuterExpressions(expression)
 	if ast.IsIdentifier(target) {
-		return target.Text() == indexName
+		return collections.SameBinding(target, indexParameter, typeChecker)
 	}
 	if ast.IsTemplateExpression(target) {
 		for _, span := range target.AsTemplateExpression().TemplateSpans.Nodes {
-			if !isIndexDerived(span.Expression(), indexName, typeChecker) {
+			if !isIndexDerived(span.Expression(), indexParameter, typeChecker) {
 				return false
 			}
 		}
 		return true
 	}
-	if ast.IsBinaryExpression(target) && target.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusToken {
-		parts := []*ast.Node{skipOuterExpressions(target.AsBinaryExpression().Left), skipOuterExpressions(target.AsBinaryExpression().Right)}
-		var literal *ast.Node
-		for _, part := range parts {
-			if ast.IsStringLiteralLike(part) {
-				literal = part
-				break
-			}
+	if ast.IsBinaryExpression(target) {
+		operation := target.AsBinaryExpression()
+		adds := operation.OperatorToken.Kind == ast.KindPlusToken
+		if !adds && operation.OperatorToken.Kind != ast.KindMinusToken {
+			return false
 		}
-		var other *ast.Node
-		for _, part := range parts {
-			if part != literal {
-				other = part
-				break
-			}
+		left, right := skipOuterExpressions(operation.Left), skipOuterExpressions(operation.Right)
+		if ast.IsNumericLiteral(left) || adds && ast.IsStringLiteralLike(left) {
+			return isIndexDerived(right, indexParameter, typeChecker)
 		}
-		return literal != nil && other != nil && isIndexDerived(other, indexName, typeChecker)
+		return (ast.IsNumericLiteral(right) || adds && ast.IsStringLiteralLike(right)) &&
+			isIndexDerived(left, indexParameter, typeChecker)
 	}
 	if !ast.IsCallExpression(target) {
 		return false
@@ -372,17 +430,41 @@ func isIndexDerived(expression *ast.Node, indexName string, typeChecker *checker
 	callee := skipOuterExpressions(target.Expression())
 	arguments := tsx.Arguments(target)
 	if coresyntaxast.IsUnshadowedGlobal(callee, "String", typeChecker) && len(arguments) == 1 {
-		return isIndexDerived(arguments[0], indexName, typeChecker)
+		return isIndexDerived(arguments[0], indexParameter, typeChecker)
 	}
 	return ast.IsPropertyAccessExpression(callee) &&
 		callee.Name().Text() == "toString" &&
 		len(arguments) == 0 &&
-		isIndexDerived(callee.Expression(), indexName, typeChecker)
+		isIndexDerived(callee.Expression(), indexParameter, typeChecker)
 }
 
-func checkReactIndexKey(call *ast.Node, context *rule.Context) {
+// Visit the item a map callback actually returns, including conditional items.
+// JSX inside the returned item or a nested callback belongs to a different list.
+func visitListItem(expression *ast.Node, visit func(*ast.Node)) {
+	item := skipOuterExpressions(expression)
+	if ast.IsConditionalExpression(item) {
+		choice := item.AsConditionalExpression()
+		visitListItem(choice.WhenTrue, visit)
+		visitListItem(choice.WhenFalse, visit)
+		return
+	}
+	if ast.IsBinaryExpression(item) {
+		operation := item.AsBinaryExpression()
+		switch operation.OperatorToken.Kind {
+		case ast.KindBarBarToken, ast.KindQuestionQuestionToken:
+			visitListItem(operation.Left, visit)
+			visitListItem(operation.Right, visit)
+		case ast.KindAmpersandAmpersandToken, ast.KindCommaToken:
+			visitListItem(operation.Right, visit)
+		}
+		return
+	}
+	visit(item)
+}
+
+func checkListKeys(call *ast.Node, context *rule.Context) {
 	callee := skipOuterExpressions(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "map" {
+	if name, _ := coresyntaxast.StaticMemberName(callee); name != "map" {
 		return
 	}
 	callback := mapCallback(call)
@@ -390,24 +472,27 @@ func checkReactIndexKey(call *ast.Node, context *rule.Context) {
 		return
 	}
 	parameters := tsx.Parameters(callback)
-	if len(parameters) < 2 {
-		return
+	var indexParameter *ast.Node
+	if len(parameters) >= 2 && parameters[1].Name() != nil && ast.IsIdentifier(parameters[1].Name()) {
+		indexParameter = parameters[1].Name()
 	}
-	indexParameter := parameters[1].Name()
-	if indexParameter == nil || !ast.IsIdentifier(indexParameter) {
-		return
-	}
-	attributes := []*ast.Node{}
-	for _, item := range frontendlifecycle.ReturnedExpressions(callback) {
-		attribute := indexKeyAttribute(item, indexParameter.Text(), context.Checker)
-		if attribute != nil {
-			attributes = append(attributes, attribute)
+	var attributes, calls []*ast.Node
+	collect := func(item *ast.Node) {
+		if ast.IsCallExpression(item) {
+			calls = append(calls, item)
+		} else if indexParameter != nil {
+			if attribute := indexKeyAttribute(item, indexParameter, context.Checker); attribute != nil {
+				attributes = append(attributes, attribute)
+			}
 		}
 	}
-	if len(attributes) == 0 {
+	for _, item := range frontendlifecycle.ReturnedExpressions(callback) {
+		visitListItem(item, collect)
+	}
+	if len(attributes) == 0 && len(calls) == 0 {
 		return
 	}
-	if !collections.IsArrayValue(callee.Expression(), context.Checker) || isStaticList(call, context.Checker) {
+	if !collections.IsArrayValue(callee.Expression(), context.Checker) || isStaticList(callee.Expression(), context.Checker) {
 		return
 	}
 	for _, attribute := range attributes {
@@ -419,6 +504,7 @@ func checkReactIndexKey(call *ast.Node, context *rule.Context) {
 			nil,
 		)
 	}
+	checkVueListKeys(calls, context)
 }
 
 // A fresh object only defeats React.memo when the child is memoised, so the tag must resolve to a
@@ -442,11 +528,16 @@ func isMemoComponent(tagName *ast.Node, typeChecker *checker.Checker) bool {
 
 func checkInlineObjectProps(element *ast.Node, context *rule.Context) {
 	tagName := element.TagName()
-	// JSX outside any function, such as a module-scope element, is created once, not on every render.
-	if tsx.FindAncestor(element, ast.IsFunctionLike) == nil {
+	if !ast.IsIdentifier(tagName) {
 		return
 	}
-	if !ast.IsIdentifier(tagName) || !isMemoComponent(tagName, context.Checker) {
+	name := tagName.Text()
+	if len(name) == 0 || name[0] >= 'a' && name[0] <= 'z' {
+		return
+	}
+	// JSX outside any function, such as a module-scope element, is created once, not on every render.
+	owner := tsx.FindAncestor(element, ast.IsFunctionLike)
+	if owner == nil || !isMemoComponent(tagName, context.Checker) || frontendfrontend.ConstantMemoCallback(owner, context.Checker) {
 		return
 	}
 	for _, attribute := range element.Attributes().Properties() {
@@ -545,12 +636,35 @@ func componentMetadata(classNode *ast.Node, typeChecker *checker.Checker) *angul
 	return nil
 }
 
-func checkAngularChangeDetection(classNode *ast.Node, context *rule.Context) {
-	component := componentMetadata(classNode, context.Checker)
-	if component == nil {
-		return
+func changeDetectionProperty(metadata *ast.Node, typeChecker *checker.Checker) (*ast.Node, bool) {
+	options := coresyntaxast.EffectivePropertyOptions{
+		Checker: typeChecker,
+		ResolveSpread: func(value *ast.Node) *ast.Node {
+			if ast.IsIdentifier(value) {
+				return perfanalysis.InitializerOf(value, typeChecker)
+			}
+			return nil
+		},
 	}
-	if slices.ContainsFunc(component.metadata.Properties(), func(property *ast.Node) bool { return propertyNameIs(property, "changeDetection") }) {
+	return coresyntaxast.EffectiveProperty(metadata, "changeDetection", &options, 0)
+}
+
+// Unknown metadata prevents inserting OnPush, but it does not establish that
+// the component already sets a strategy. Keep the contextual advisory then.
+func setsChangeDetection(metadata *ast.Node, typeChecker *checker.Checker) bool {
+	strategy, unknown := changeDetectionProperty(metadata, typeChecker)
+	if !unknown {
+		return strategy != nil
+	}
+	// A later spread can obscure the value of an explicit property.
+	return slices.ContainsFunc(metadata.Properties(), func(property *ast.Node) bool {
+		name, _ := coresyntaxast.StaticPropertyName(property.Name(), typeChecker)
+		return name == "changeDetection"
+	})
+}
+
+func checkAngularChangeDetection(classNode *ast.Node, component *angularComponent, context *rule.Context) {
+	if setsChangeDetection(component.metadata, context.Checker) {
 		return
 	}
 	if frontendfrontend.InZonelessAngularApp(ast.GetSourceFileOfNode(classNode), context) {
@@ -569,9 +683,9 @@ func checkAngularClass(classNode *ast.Node, context *rule.Context) {
 	if !ast.CanHaveDecorators(classNode) || len(classNode.Decorators()) == 0 {
 		return
 	}
-	checkAngularChangeDetection(classNode, context)
 	component := componentMetadata(classNode, context.Checker)
 	if component != nil {
+		checkAngularChangeDetection(classNode, component, context)
 		template := frontendfrontend.ComponentExternalTemplate(context.FS(), component.metadata)
 		frontendfrontend.CheckNgForTrackBy(component.metadata, template, context)
 		checkForTrackIndex(component.metadata, template, context)
@@ -608,29 +722,19 @@ func checkAngularClass(classNode *ast.Node, context *rule.Context) {
 	})
 }
 
-func hasKeyProperty(propsArgument *ast.Node) bool {
-	props := skipOuterExpressions(propsArgument)
-	if !ast.IsObjectLiteralExpression(props) {
-		return false
-	}
-	return slices.ContainsFunc(props.Properties(), func(property *ast.Node) bool {
-		return ast.IsSpreadAssignment(property) || propertyNameIs(property, "key")
-	})
-}
-
 // A props argument that is a variable could hold a key, so only a missing or literal props object
 // counts.
 func lacksKnownKey(hCall *ast.Node, typeChecker *checker.Checker) bool {
-	propsArgument := astkit.RawArgument(hCall, 1)
-	if propsArgument == nil {
+	props := skipOuterExpressions(astkit.RawArgument(hCall, 1))
+	if frontendlifecycle.OptionAbsent(props, typeChecker) {
 		return true
 	}
-	props := skipOuterExpressions(propsArgument)
-	isReference := ast.IsIdentifier(props) || ast.IsCallExpression(props) || ast.IsPropertyAccessExpression(props)
-	if isReference {
-		return isChildrenArgument(props, typeChecker)
+	if ast.IsObjectLiteralExpression(props) {
+		key, known := frontendlifecycle.ObjectOption(props, "key", typeChecker)
+		return known && frontendlifecycle.OptionAbsent(key, typeChecker)
 	}
-	return !hasKeyProperty(propsArgument)
+	return ast.IsArrayLiteralExpression(props) || ast.IsStringLiteralLike(props) || ast.IsNumericLiteral(props) ||
+		isChildrenArgument(props, typeChecker)
 }
 
 // `h('li', row)` passes text or an array as the second argument, which Vue reads as children rather
@@ -640,27 +744,7 @@ func isChildrenArgument(expression *ast.Node, typeChecker *checker.Checker) bool
 	return typ.Flags()&(checker.TypeFlagsStringLike|checker.TypeFlagsNumberLike) != 0 || typeChecker.IsArrayType(typ)
 }
 
-func checkVueListKey(call *ast.Node, context *rule.Context) {
-	callee := skipOuterExpressions(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "map" {
-		return
-	}
-	callback := mapCallback(call)
-	if callback == nil {
-		return
-	}
-	calls := []*ast.Node{}
-	for _, node := range frontendlifecycle.ReturnedExpressions(callback) {
-		if ast.IsCallExpression(node) {
-			calls = append(calls, node)
-		}
-	}
-	if len(calls) == 0 {
-		return
-	}
-	if !collections.IsArrayValue(callee.Expression(), context.Checker) || isStaticList(call, context.Checker) {
-		return
-	}
+func checkVueListKeys(calls []*ast.Node, context *rule.Context) {
 	for _, item := range calls {
 		if !collections.IsVueImport(item.Expression(), context.Checker, "h") {
 			continue
@@ -680,10 +764,9 @@ func checkVueListKey(call *ast.Node, context *rule.Context) {
 
 func checkCall(call *ast.Node, context *rule.Context) {
 	checkReactEffect(call, context)
-	checkReactIndexKey(call, context)
+	checkListKeys(call, context)
 	frontendjsx.CheckVueMounted(call, context)
 	frontendjsx.CheckVueOptionsMounted(call, context)
-	checkVueListKey(call, context)
 	frontendjsx.CheckMountHookCleanup(call, context)
 	frontendfrontend.CheckAddEventListener(call, context)
 	frontendfrontend.CheckForEachLayoutThrashing(call, context)

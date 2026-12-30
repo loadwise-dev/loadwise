@@ -224,28 +224,31 @@ func (p *planner) collectPackageDirectories(root string, patterns []string, targ
 	if resolve == nil {
 		resolve = p.defaultResolve(root)
 	}
-	included := map[string]bool{}
+	// Glob expansion uses disk spelling, while literal segments keep the manifest's casing.
+	included := map[string]string{}
+	rootKey := fileKey(root)
 	for _, pattern := range patterns {
 		exclude := strings.HasPrefix(pattern, "!")
 		glob := strings.TrimPrefix(pattern, "!")
 		for directory := range p.expandPattern(root, glob, target, resolve) {
-			if !exclude {
-				included[directory] = true
-				continue
+			key := fileKey(directory)
+			if exclude && boundaries != nil && key != rootKey {
+				boundaries[key] = false
 			}
-			delete(included, directory)
-			if boundaries != nil && directory != root {
-				boundaries[fileKey(directory)] = false
+			if exclude {
+				delete(included, key)
+			} else if _, known := included[key]; !known {
+				included[key] = directory
 			}
 		}
 	}
-	delete(included, root)
+	delete(included, rootKey)
 	directories := []string{}
-	for directory := range included {
+	for key, directory := range included {
 		if isFile, _ := p.workspaceGlobStat(joinPath(directory, "package.json"), resolve); isFile {
 			directories = append(directories, directory)
 			if boundaries != nil {
-				boundaries[fileKey(directory)] = true
+				boundaries[key] = true
 			}
 		}
 	}

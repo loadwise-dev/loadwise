@@ -21,12 +21,19 @@ export const agentCommands = subcommands.map((command) => `agent ${command}`);
 const MCP_TIMEOUT_MS = 30_000;
 const PROTOCOL_VERSION = '2025-11-25';
 
-function checkMcp(project: string, config: string): void {
+export function mcpArguments(project: string, config: string): string[] {
   const server = JSON.parse(config);
   assert.equal(server.type, 'stdio');
-  assert.equal(path.basename(server.command), path.basename(process.execPath));
+  assert.ok(path.isAbsolute(server.command), 'Expected an absolute MCP command');
+  const executable = fs.realpathSync.native(server.command);
+  assert.equal(executable, fs.realpathSync.native(process.execPath), 'Wrong Node executable');
   const cli = path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
   assert.deepEqual(server.args, [cli, 'agent', 'mcp', project]);
+  return server.args;
+}
+
+function checkMcp(project: string, config: string): void {
+  const args = mcpArguments(project, config);
   const requests = [
     {
       id: 1,
@@ -36,7 +43,7 @@ function checkMcp(project: string, config: string): void {
     { method: 'notifications/initialized' },
     { id: 2, method: 'tools/list' },
   ];
-  const response = spawnSync(process.execPath, server.args, {
+  const response = spawnSync(process.execPath, args, {
     cwd: project,
     env: { ...process.env, HOME: project, USERPROFILE: project, LOCALAPPDATA: project, XDG_STATE_HOME: project },
     encoding: 'utf8',
@@ -45,14 +52,32 @@ function checkMcp(project: string, config: string): void {
   });
   if (response.error) throw response.error;
   assert.equal(response.status, 0, response.stderr);
-  const messages = response.stdout
+  verifyMcpOutput(response.stdout);
+}
+
+export function verifyMcpOutput(stdout: string): void {
+  const messages = stdout
     .trim()
     .split(/\r?\n/)
     .map((line) => JSON.parse(line));
   const handshake = messages.find((message) => message.id === 1)?.result;
   assert.equal(handshake?.serverInfo?.name, 'loadwise');
   assert.equal(handshake?.protocolVersion, PROTOCOL_VERSION);
-  assert.ok(messages.find((message) => message.id === 2)?.result?.tools?.length, 'MCP tools/list returned no tools');
+  const tools = messages.find((message) => message.id === 2)?.result?.tools;
+  assert.ok(Array.isArray(tools), 'MCP tools/list must return a tools array');
+  for (const name of ['loadwise_check', 'loadwise_list_reports', 'loadwise_read_report']) {
+    assert.ok(
+      tools.some((tool) => tool?.name === name),
+      'Missing packaged MCP tool ' + name,
+    );
+  }
+}
+
+export function verifyVerdictOutput(listing: string, stats: string): void {
+  assert.ok(Array.isArray(JSON.parse(listing).verdicts), 'Expected a verdicts array');
+  const report = JSON.parse(stats);
+  assert.ok(Array.isArray(report.rules), 'Expected a rules array');
+  assert.ok(Array.isArray(report.modelSuggestions), 'Expected a modelSuggestions array');
 }
 
 export function checkAgentCommands(
@@ -87,7 +112,6 @@ export function checkAgentCommands(
   fs.writeFileSync(path.join(fixture, 'index.js'), 'export const answer = 42;\n');
   assert.ok(Array.isArray(JSON.parse(agent('triage', '--json')).findings));
   agent('forget');
-  assert.ok(agent('verdicts', 'list', '--json'));
-  assert.ok(agent('verdicts', 'stats', '--json'));
+  verifyVerdictOutput(agent('verdicts', 'list', '--json'), agent('verdicts', 'stats', '--json'));
   checkMcp(project, agent('mcp', project, '--print-config'));
 }

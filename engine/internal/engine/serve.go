@@ -59,8 +59,7 @@ func Serve(input io.Reader, output io.Writer) error {
 			return err
 		}
 		length := body.N
-		request := &protocol.Request{}
-		decodeErr := json.NewDecoder(body).Decode(request)
+		request, decodeErr := protocol.DecodeRequest(body, false)
 		// Even invalid JSON must consume its entire frame. Never run a request
 		// until all announced bytes have arrived.
 		if _, err := io.Copy(io.Discard, body); err != nil || body.N != 0 {

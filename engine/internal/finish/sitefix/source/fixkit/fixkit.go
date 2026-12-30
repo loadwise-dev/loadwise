@@ -215,7 +215,17 @@ func AddProperty(source *ast.SourceFile, literal *ast.Node, property string) sit
 	text := source.Text()
 	properties := literal.AsObjectLiteralExpression().Properties
 	if len(properties.Nodes) == 0 {
-		return sitefix.Edit{Start: Start(source, literal), End: literal.End(), NewText: "{ " + property + " }"}
+		start := Start(source, literal)
+		if !HasCommentBetween(text, start, literal.End()) {
+			return sitefix.Edit{Start: start, End: literal.End(), NewText: "{ " + property + " }"}
+		}
+		// An otherwise empty options object may still contain notes or commented-out options.
+		closeBrace := literal.End() - 1
+		if row := LineStart(text, closeBrace); row > start && jskit.Trim(text[row:closeBrace]) == "" {
+			return sitefix.Edit{Start: row, End: row, NewText: IndentationAt(text, closeBrace) + "  " + property + "\n"}
+		}
+		endComment := start + len(strings.TrimRight(text[start:closeBrace], " \t"))
+		return sitefix.Edit{Start: endComment, End: closeBrace, NewText: " " + property + " "}
 	}
 	last := properties.Nodes[len(properties.Nodes)-1]
 	trailingComma := properties.HasTrailingComma()

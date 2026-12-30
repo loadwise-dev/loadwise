@@ -59,8 +59,7 @@ func isMatchLine(line []byte) bool {
 	return brace > 0 && jskit.TrimStart(string(line[:brace])) == ""
 }
 
-// decodeMatch reads the fields of match from one JSON object; ok is false for a malformed line or one without a start
-// position.
+// decodeMatch rejects malformed lines and matches without an identity or a usable source position.
 func decodeMatch(line []byte) (*match, bool) {
 	parsed := &match{}
 	at := skipSpace(line, bytes.IndexByte(line, '{')+1)
@@ -84,6 +83,8 @@ func decodeMatch(line []byte) (*match, bool) {
 		case "text":
 			target = &parsed.Text
 		case "range":
+			// Zero is a valid coordinate. Preserve a sentinel for missing or null values.
+			parsed.Range.Start = &position{Line: -1, Column: -1}
 			target = &parsed.Range
 		case "file":
 			target = &parsed.File
@@ -100,11 +101,17 @@ func decodeMatch(line []byte) (*match, bool) {
 		at = skipSpace(line, end)
 		if at < len(line) && line[at] == ',' {
 			at = skipSpace(line, at+1)
+			if at < len(line) && line[at] == '}' {
+				return nil, false
+			}
 		} else if at >= len(line) || line[at] != '}' {
 			return nil, false
 		}
 	}
-	if at >= len(line) || skipSpace(line, at+1) != len(line) || parsed.Range.Start == nil {
+	if at >= len(line) || skipSpace(line, at+1) != len(line) || parsed.File == "" || parsed.RuleID == "" {
+		return nil, false
+	}
+	if start := parsed.Range.Start; start == nil || start.Line < 0 || start.Column < 0 {
 		return nil, false
 	}
 	return parsed, true

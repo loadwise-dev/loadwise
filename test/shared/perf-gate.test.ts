@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   assertFixtureReport,
@@ -7,9 +9,12 @@ import {
   defaultThresholds,
   hasRegression,
   median,
+  peakNodeMiB,
+  readBaselineFile,
   scenarioNames,
   type Measurements,
 } from '../../bench/perf-gate.js';
+import { tempDirectory } from './temp-project.js';
 
 const baseline = { medianMs: 2000, peakRssMiB: 400 };
 
@@ -31,6 +36,16 @@ test('the fixture requires complete checker runs even when a changed-line scope 
     accessibility: empty,
   };
   assertFixtureReport(0, JSON.stringify(report));
+  const fileCount = 3;
+  const complete = Object.fromEntries(
+    Object.keys(report).map((checker) => [checker, { findings: [], scannedFiles: fileCount }]),
+  );
+  assertFixtureReport(0, JSON.stringify(complete), fileCount);
+  assertFixtureReport(0, JSON.stringify(complete), fileCount - 1);
+  for (const scannedFiles of [undefined, 0, fileCount - 1]) {
+    const incomplete = { ...complete, performance: { findings: [], scannedFiles } };
+    assert.throws(() => assertFixtureReport(0, JSON.stringify(incomplete), fileCount), /performance.*fixture/);
+  }
   const findings = [{ ruleId: 'array-repeated-membership', message: 'Repeated membership lookup' }];
   assertFixtureReport(1, JSON.stringify({ ...report, performance: { findings } }));
   for (const invalid of [
@@ -53,6 +68,58 @@ test('median handles odd, even and unsorted input', () => {
   assert.equal(median([5, 1, 3]), 3);
   assert.equal(median([4, 1, 3, 2]), 2.5);
   assert.throws(() => median([]));
+});
+
+test('a smaller final sample does not replace the process peak in a shared RSS window', (context) => {
+  const directory = tempDirectory(context);
+  const mib = 1024 * 1024;
+  fs.writeFileSync(
+    path.join(directory, 'parent.rss.json'),
+    JSON.stringify({
+      samples: [
+        [100, 120 * mib],
+        [109, 40 * mib],
+        [125, 50 * mib],
+      ],
+    }),
+  );
+  const child = path.join(directory, 'child.rss.json');
+  fs.writeFileSync(
+    child,
+    JSON.stringify({
+      samples: [
+        [108, 20 * mib],
+        [125, 75 * mib],
+      ],
+    }),
+  );
+  assert.equal(peakNodeMiB(directory), 140);
+  for (const samples of [[], [[100, null]], [[100, -1]], [[null, 100]]]) {
+    fs.writeFileSync(child, JSON.stringify({ samples }));
+    assert.throws(() => peakNodeMiB(directory), /RSS/);
+  }
+});
+
+test('baseline comparisons distinguish missing platforms, partial scenarios and invalid measurements', (context) => {
+  const file = path.join(tempDirectory(context), 'baseline.json');
+  const platform = 'fixture-x64';
+  const save = (scenarios: unknown) => {
+    const platforms = { [platform]: { node: process.version, runs: 3, scenarios } };
+    fs.writeFileSync(file, JSON.stringify({ schema: 1, platforms }));
+  };
+  const complete = uniformMeasurements(baseline);
+  save(complete);
+  assert.deepEqual(readBaselineFile(file, platform).platforms[platform].scenarios, complete);
+  assert.throws(() => readBaselineFile(file, 'missing-platform'), /No baseline/);
+  save({ cold: baseline });
+  assert.deepEqual(readBaselineFile(file).platforms[platform].scenarios.cold, baseline);
+  assert.throws(() => readBaselineFile(file, platform), /warm/);
+  for (const cold of [null, {}, { ...baseline, medianMs: '0' }, { ...baseline, peakRssMiB: -1 }]) {
+    save({ ...complete, cold });
+    assert.throws(() => readBaselineFile(file), /cold/);
+  }
+  save({});
+  assert.throws(() => readBaselineFile(file), /scenario/);
 });
 
 test('a time regression needs both the ratio and the absolute slack', () => {

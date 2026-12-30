@@ -783,28 +783,31 @@ func absolutePathKey(key string) bool {
 	return strings.HasPrefix(path, "/") || (isWin32Absolute(path) && win32RootLength(path) > 1)
 }
 
+// A relative key can match first even when a later absolute key proves that changing
+// directories cannot affect the match.
+func matchingWritePath(readKeys, writeKeys *jskit.Set[string], directoryChanges bool) (matches, stable bool) {
+	for _, key := range writeKeys.Values() {
+		if !readKeys.Has(key) {
+			continue
+		}
+		if !directoryChanges || absolutePathKey(key) {
+			return true, true
+		}
+		matches = true
+	}
+	return matches, false
+}
+
 // overwritingWrite is the first write that can follow the site's failure on the path it read.
 func overwritingWrite(site *model.Site, writes []*model.Write, directoryChanges []*ast.Node, scan *model.Scan) *model.Write {
 	readKeys := jskit.NewSet(coreboundary.PathKeys(site.Path, scan, true, 0)...)
 	for _, candidate := range writes {
-		matchingKeys := []string{}
-		for _, key := range candidate.Keys.Values() {
-			if readKeys.Has(key) {
-				matchingKeys = append(matchingKeys, key)
-			}
-		}
-		if len(matchingKeys) == 0 {
+		matches, stable := matchingWritePath(readKeys, candidate.Keys, len(directoryChanges) > 0)
+		if !matches {
 			continue
 		}
-		hasAbsoluteKey := false
-		for _, key := range matchingKeys {
-			if absolutePathKey(key) {
-				hasAbsoluteKey = true
-				break
-			}
-		}
 		var follows bool
-		if len(directoryChanges) == 0 || hasAbsoluteKey {
+		if stable {
 			follows = followsFailure(site, candidate, scan, nil)
 		} else {
 			stableTo := func(call *ast.Node, readCall *ast.Node) bool {

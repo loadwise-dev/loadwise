@@ -1,0 +1,61 @@
+{
+  "failures": [],
+  "inventory": {
+    "assignment-in-condition": {
+      "expect": ["detection-rel-callbacks-extra/conditions.js:12"],
+      "clean": ["detection-rel-callbacks-extra/conditions.js:17"]
+    },
+    "async-array-predicate": {
+      "expect": ["detection-rel-callbacks-extra/callbacks.ts:63"],
+      "clean": ["detection-rel-callbacks-extra/callbacks.ts:68"]
+    },
+    "async-callback-unhandled-rejection": {
+      "expect": ["detection-rel-callbacks-extra/callbacks.ts:28", "detection-rel-callbacks-extra/callbacks.ts:6"],
+      "clean": ["detection-rel-callbacks-extra/callbacks.ts:13", "detection-rel-callbacks-extra/callbacks.ts:23"]
+    },
+    "async-promise-executor": {
+      "expect": ["detection-rel-callbacks-extra/callbacks.ts:39"],
+      "clean": ["detection-rel-callbacks-extra/callbacks.ts:46", "detection-rel-callbacks-extra/callbacks.ts:53"]
+    },
+    "browser-not-closed": {
+      "expect": ["detection-rel-callbacks-extra/browser.ts:4"],
+      "clean": ["detection-rel-callbacks-extra/browser.ts:11"]
+    },
+    "crlf-unsafe-line-split": {
+      "expect": ["detection-rel-callbacks-extra/files.ts:4"],
+      "clean": ["detection-rel-callbacks-extra/files.ts:9"]
+    },
+    "discarded-error-result": {
+      "expect": ["detection-rel-callbacks-extra/errors.ts:6"],
+      "clean": ["detection-rel-callbacks-extra/errors.ts:10"]
+    },
+    "discarded-file-write-count": {
+      "expect": ["detection-rel-callbacks-extra/files.ts:27"],
+      "clean": ["detection-rel-callbacks-extra/files.ts:38"]
+    },
+    "drizzle-unfiltered-write": {
+      "expect": ["detection-rel-callbacks-extra/database.ts:10"],
+      "clean": ["detection-rel-callbacks-extra/database.ts:14"]
+    },
+    "drizzle-write-preflight": {
+      "expect": ["detection-rel-callbacks-extra/database.ts:19"],
+      "clean": ["detection-rel-callbacks-extra/database.ts:25"]
+    },
+    "error-rethrown-without-cause": {
+      "expect": ["detection-rel-callbacks-extra/errors.ts:17"],
+      "clean": ["detection-rel-callbacks-extra/errors.ts:25"]
+    },
+    "invalid-typeof-comparison": {
+      "expect": ["detection-rel-callbacks-extra/conditions.js:2"],
+      "clean": ["detection-rel-callbacks-extra/conditions.js:6"]
+    },
+    "loop-index-past-length": {
+      "expect": ["detection-rel-callbacks-extra/conditions.js:24"],
+      "clean": ["detection-rel-callbacks-extra/conditions.js:33"]
+    },
+    "lossy-same-file-text-rewrite": {
+      "expect": ["detection-rel-callbacks-extra/files.ts:15"],
+      "clean": ["detection-rel-callbacks-extra/files.ts:20"]
+    }
+  }
+}

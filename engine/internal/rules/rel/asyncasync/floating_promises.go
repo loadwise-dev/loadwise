@@ -90,7 +90,7 @@ var fsExtraPromiseMethods = func() map[string]bool {
 
 // `pubsub.publish(...)` / `eventBus.emit(...)` fan an event out to subscribers; callers
 // deliberately do not wait on it.
-var eventPublishMethods = jskit.SetOf("publish", "emit", "dispatch")
+var eventPublishMethods = jskit.SetOf("publish", "emit", "emitAsync", "dispatch")
 var eventBusReceiverName = jsre.MustCompile(`pub-?sub|event-?bus|event-?emitter|message-?bus`, "i")
 var javaScriptFile = jsre.MustCompile(`\.[cm]?jsx?$`, "i")
 
@@ -138,16 +138,7 @@ func hasRejectionHandler(call *ast.Node, handlerIndex int, context *rule.Context
 	if value.Kind == ast.KindNullKeyword || value.Kind == ast.KindVoidExpression {
 		return false
 	}
-	typ := context.Checker.GetTypeAtLocation(value)
-	if typ.IsUnion() {
-		for _, member := range typ.Types() {
-			if member.Flags()&nullishFlags == 0 {
-				return true
-			}
-		}
-		return false
-	}
-	return typ.Flags()&nullishFlags == 0
+	return possiblyCallable(context.Checker.GetTypeAtLocation(value), context)
 }
 
 // A handler on an earlier promise cannot catch a failure created by a later callback.
@@ -173,15 +164,18 @@ func canStartRejection(call *ast.Node, context *rule.Context) bool {
 func rejectionHandled(call *ast.Node, context *rule.Context) bool {
 	for current := call; current.Kind == ast.KindCallExpression; {
 		callee := coresyntaxast.SkipParentheses(expressionOf(current))
-		if callee.Kind != ast.KindPropertyAccessExpression || !chainMethods[callee.Name().Text()] {
+		method, _ := coresyntaxast.StaticMemberName(callee)
+		if !chainMethods[method] {
 			return false
 		}
-		method := callee.Name().Text()
 		if method == "catch" && hasRejectionHandler(current, 0, context) {
-			return true
+			return handlesRejection(argumentAt(current, 0), context, nil)
 		}
 		if method == "then" && hasRejectionHandler(current, 1, context) {
-			return true
+			// The two callbacks are siblings. A rejection created by either is
+			// forwarded to the next link, never to the other callback.
+			return handlesRejection(argumentAt(current, 1), context, nil) &&
+				(!hasRejectionHandler(current, 0, context) || handlesRejection(argumentAt(current, 0), context, nil))
 		}
 		if method != "catch" && canStartRejection(current, context) {
 			return false
@@ -196,7 +190,7 @@ func rejectionHandled(call *ast.Node, context *rule.Context) bool {
 // awaited.
 func returnsReceiverType(call *ast.Node, context *rule.Context) bool {
 	callee := coresyntaxast.SkipParentheses(expressionOf(call))
-	if callee.Kind != ast.KindPropertyAccessExpression || chainMethods[callee.Name().Text()] {
+	if method, known := coresyntaxast.StaticMemberName(callee); !known || chainMethods[method] {
 		return false
 	}
 	resultSymbol := context.Checker.GetTypeAtLocation(call).Symbol()
@@ -270,18 +264,6 @@ func awaitsInside(callback *ast.Node) bool {
 	}
 	visit(callback)
 	return found
-}
-
-func asyncCallback(call *ast.Node) *ast.Node {
-	first := argumentAt(call, 0)
-	if first == nil {
-		return nil
-	}
-	callback := coresyntaxast.SkipParentheses(first)
-	if isArrowOrFunctionExpression(callback) && coresyntaxast.IsAsyncFunction(callback) {
-		return callback
-	}
-	return nil
 }
 
 // An untyped receiver, such as a JavaScript parameter, is taken for an array: a `forEach` that waits
@@ -464,10 +446,112 @@ func containedByTryCatch(callee *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	statements := tsx.Statements(body)
-	if len(statements) != 1 {
+	if len(statements) == 0 || !ast.IsTryStatement(statements[len(statements)-1]) {
 		return false
 	}
-	return catchesWithoutRethrow(statements[0], context)
+	// Declaring a local callback does not run its body. A factory call, on
+	// the other hand, could fail before the try block is reached.
+	for _, setup := range statements[:len(statements)-1] {
+		if ast.IsFunctionDeclaration(setup) {
+			continue
+		}
+		if !ast.IsVariableStatement(setup) {
+			return false
+		}
+		declarations := setup.AsVariableStatement().DeclarationList
+		if declarations.Flags&ast.NodeFlagsConst == 0 {
+			return false
+		}
+		for _, local := range declarations.AsVariableDeclarationList().Declarations.Nodes {
+			if !ast.IsIdentifier(local.Name()) || local.Initializer() == nil ||
+				!isArrowOrFunctionExpression(skipOuterExpressions(local.Initializer())) {
+				return false
+			}
+		}
+	}
+	return catchesWithoutRethrow(statements[len(statements)-1], context)
+}
+
+// An omitted final option is undefined, so an optional-chain test cannot
+// rethrow unless the parameter is reassigned. Check every other failure path.
+func rethrowRequiresOmittedOption(call, helper *ast.Node, context *rule.Context) bool {
+	if !coresyntaxast.IsAsyncFunction(helper) || !ast.IsBlock(helper.Body()) {
+		return false
+	}
+	parameters, arguments := tsx.Parameters(helper), astkit.Arguments(call)
+	if len(parameters) != len(arguments)+1 || parameters[0].Name().Text() == "this" {
+		return false
+	}
+	option := parameters[len(arguments)]
+	if option.Initializer() != nil || option.AsParameterDeclaration().DotDotDotToken != nil {
+		return false
+	}
+	for _, argument := range arguments {
+		if argument.Kind == ast.KindSpreadElement {
+			return false
+		}
+	}
+	statements := tsx.Statements(helper.Body())
+	if len(statements) == 2 && isEarlyExit(statements[0], context) {
+		statements = statements[1:]
+	}
+	if len(statements) != 1 || !ast.IsTryStatement(statements[0]) {
+		return false
+	}
+	if !catchesUnlessEnabled(statements[0], helper.Body(), option.Name(), context) {
+		return false
+	}
+	if ast.IsFunctionDeclaration(helper) && helper.Name() != nil {
+		symbol := context.Checker.GetSymbolAtLocation(helper.Name())
+		return symbol != nil && !assignedBindings(ast.GetSourceFileOfNode(helper), context)[symbol]
+	}
+	return true
+}
+
+func isEarlyExit(statement *ast.Node, context *rule.Context) bool {
+	if !ast.IsIfStatement(statement) {
+		return false
+	}
+	guard := statement.AsIfStatement()
+	if guard.ElseStatement != nil || escapesGuard(statement, context, true) {
+		return false
+	}
+	branch := guard.ThenStatement
+	if ast.IsBlock(branch) && len(tsx.Statements(branch)) == 1 {
+		branch = tsx.Statements(branch)[0]
+	}
+	return ast.IsReturnStatement(branch) && branch.Expression() == nil
+}
+
+func catchesUnlessEnabled(statement, body, option *ast.Node, context *rule.Context) bool {
+	guarded := statement.AsTryStatement()
+	if guarded.CatchClause == nil || guarded.FinallyBlock != nil {
+		return false
+	}
+	recovery := guarded.CatchClause.AsCatchClause()
+	if recovery.VariableDeclaration != nil && !ast.IsIdentifier(recovery.VariableDeclaration.Name()) {
+		return false
+	}
+	steps := tsx.Statements(recovery.Block)
+	if len(steps) == 0 || !ast.IsIfStatement(steps[len(steps)-1]) {
+		return false
+	}
+	rethrow := steps[len(steps)-1].AsIfStatement()
+	test := skipOuterExpressions(expressionOf(steps[len(steps)-1]))
+	if rethrow.ElseStatement != nil || !ast.IsThrowStatement(rethrow.ThenStatement) ||
+		!ast.IsPropertyAccessExpression(test) || test.AsPropertyAccessExpression().QuestionDotToken == nil {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(option, body, context.Checker)
+	if len(uses) != 1 || uses[0] != expressionOf(test) {
+		return false
+	}
+	for _, step := range steps[:len(steps)-1] {
+		if escapesGuard(step, context, true) {
+			return false
+		}
+	}
+	return !escapesGuard(guarded.TryBlock, context, false)
 }
 
 func throwsOnAccess(node *ast.Node, context *rule.Context) bool {
@@ -698,6 +782,30 @@ func calleeImplementation(call *ast.Node, context *rule.Context) *ast.Node {
 	return nil
 }
 
+// Parameter evaluation precedes a helper's try/catch. Also avoid crediting
+// a mutable binding with the behavior of its initial function.
+func inspectableHelper(call *ast.Node, context *rule.Context) *ast.Node {
+	helper := calleeImplementation(call, context)
+	if helper == nil || hasAsteriskToken(helper) {
+		return nil
+	}
+	if parent := tsx.Parent(helper); parent != nil && ast.IsVariableDeclaration(parent) && !coresyntaxast.IsImmutableVariable(parent) {
+		return nil
+	}
+	for index, parameter := range tsx.Parameters(helper) {
+		if !ast.IsIdentifier(parameter.Name()) {
+			return nil
+		}
+		if parameter.Initializer() != nil {
+			argument := argumentAt(call, index)
+			if index != 0 || argument == nil || !ast.IsObjectLiteralExpression(argument) {
+				return nil
+			}
+		}
+	}
+	return helper
+}
+
 func isEventPublish(call *ast.Node) bool {
 	callee := coresyntaxast.SkipParentheses(expressionOf(call))
 	if callee.Kind != ast.KindPropertyAccessExpression || !eventPublishMethods[callee.Name().Text()] {
@@ -718,15 +826,21 @@ func contextualReason(call *ast.Node, context *rule.Context) string {
 	if isEventPublish(call) {
 		return "Publishing to a pub/sub or event bus is usually deliberate fire-and-forget fan-out. Confirm a failed publish may go unnoticed."
 	}
-	callee := calleeImplementation(call, context)
+	callee := inspectableHelper(call, context)
 	if callee == nil {
 		return ""
+	}
+	if coresyntaxast.IsAsyncFunction(callee) && ast.IsBlock(callee.Body()) && len(tsx.Statements(callee.Body())) == 0 {
+		return "The declared async helper has an empty body. Check whether a runtime override can reject or needs to complete first."
 	}
 	if skipsUnguardedBranch(call, callee, context) {
 		return "This literal option skips the branch before the helper catches its awaited failures. Check whether setup or logging can throw and whether the caller must wait for completion."
 	}
 	if containedByTryCatch(callee, context) || containedByCatchHandler(callee, context) {
 		return "The called helper catches its own failures without rethrowing, so this is likely deliberate background work. Confirm the caller does not need it to finish first."
+	}
+	if rethrowRequiresOmittedOption(call, callee, context) {
+		return "The helper catches failures and only rethrows when an option omitted by this call is enabled. Confirm the caller can continue before the work finishes."
 	}
 	return ""
 }
@@ -834,7 +948,7 @@ func isUntypedJavaScriptChain(call *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	callee := coresyntaxast.SkipParentheses(expressionOf(call))
-	if callee.Kind != ast.KindPropertyAccessExpression || !chainMethods[callee.Name().Text()] {
+	if method, _ := coresyntaxast.StaticMemberName(callee); !chainMethods[method] {
 		return false
 	}
 	arguments := astkit.Arguments(call)
@@ -858,7 +972,7 @@ func resolvesWithoutRejection(call *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	value := argumentAt(call, 0)
-	return value == nil || !isThenable(context.Checker, context.Checker.GetTypeAtLocation(value))
+	return value == nil || !mayAdoptThenable(context.Checker.GetTypeAtLocation(value), context)
 }
 
 func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
@@ -870,7 +984,7 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	isForEach := hasName && name == "forEach"
 	standardArrayForEach := isForEach && collections.IsStandardArrayCall(call, typeChecker)
 	if isForEach && (standardArrayForEach || isUntypedForEach(call, context)) {
-		callback := asyncCallback(call)
+		callback := asyncCallbackAt(call, 0)
 		if callback == nil || !awaitsInside(callback) || !isStatement(call) {
 			return
 		}

@@ -68,6 +68,35 @@ func writeFixture(t *testing.T, directory string, files *rule.Object) {
 	}
 }
 
+func TestConfigInheritanceRespectsFilenameCase(t *testing.T) {
+	directory := t.TempDir()
+	child := filepath.Join(directory, "Team.json")
+	parent := filepath.Join(directory, "team.json")
+	if err := os.WriteFile(child, []byte(`{"extends":"./team.json"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(parent)
+	distinct := os.IsNotExist(statErr)
+	if statErr != nil && !distinct {
+		t.Fatal(statErr)
+	}
+	if distinct {
+		if err := os.WriteFile(parent, []byte(`{"checkers":["perf"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config, err := LoadConfig(directory, &child, directory, func(string) string { return "" })
+	if !distinct {
+		if err == nil || !strings.Contains(err.Error(), "Circular config inheritance") {
+			t.Fatalf("expected a cycle through a case alias, got %v", err)
+		}
+		return
+	}
+	if err != nil || config == nil || config.Parent == nil || config.Parent.Filename != parent {
+		t.Fatalf("expected a distinct parent %q, got %v (%v)", parent, config, err)
+	}
+}
+
 // TestFixtures runs every case of testdata/cases.json and compares the outcome with what the Node CLI recorded in
 // testdata/expected.json (regenerate with testdata/gen_fixtures.mjs).
 func TestFixtures(t *testing.T) {

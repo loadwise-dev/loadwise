@@ -18,6 +18,7 @@ func TestServiceLoopWithoutMongooseDeclarations(t *testing.T) {
 	const source = `
 import type { Model as Collection } from "mongoose";
 import type { Model as Cache } from "./cache";
+declare const method: "read";
 class Store {
   constructor(protected rows: Collection<Record>, private cache: Cache<Record>) {}
   async lookup(id: number) {
@@ -45,6 +46,9 @@ class Reader extends Store {
       await this.read(id);
       await this.list(id);
       await this.modify(id);
+      await this["read"](id);
+      await this[method](id);
+      await this["memory"](id);
       await this.unused(id);
       await this.shadowed(id);
       await this.replaced(id);
@@ -67,7 +71,7 @@ class Reader extends Store {
 			ServiceLoopsCheck(node, context)
 		}
 	}
-	if want := []string{"read", "list", "modify"}; !slices.Equal(reported, want) {
+	if want := []string{"read", "list", "modify", "read"}; !slices.Equal(reported, want) {
 		t.Errorf("reported service calls %v, want %v", reported, want)
 	}
 }
@@ -158,6 +162,9 @@ func TestServiceCallbackExecution(t *testing.T) {
 		{"load((() => db.read()));", true},
 		{"memoiseResult(() => db.read());", false},
 		{"clientCache.wrap(function(){ db.get() });", false},
+		{"clientCache['wrap'](function(){ db.get() });", false},
+		{"helpers['memoiseResult'](() => db.read());", false},
+		{"client['wrap'](function(){ db.get() });", true},
 		{"client.wrap(function(){ db.get() });", true},
 		{"const later = () => db.read();", false},
 	} {

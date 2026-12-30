@@ -3,6 +3,14 @@
   "title": "loadwise.config.json",
   "type": "object",
   "definitions": {
+    "projectRelativePath": {
+      "type": "string",
+      "pattern": "^(?:\\.[/\\\\])?[^/\\\\\\u0000]+(?:[/\\\\][^/\\\\\\u0000]+)*[/\\\\]?$",
+      "not": {
+        "$comment": "The runtime trims a trailing separator only when it follows a character matched by JavaScript's dot.",
+        "pattern": "^(?:(?:\\.[/\\\\])?[A-Za-z]:|\\.\\.(?:[/\\\\]|$)|\\.[/\\\\]?$)|[/\\\\]\\.{1,2}(?:[/\\\\]|$)|[\\r\\n\\u2028\\u2029][/\\\\]$"
+      }
+    },
     "projectRelativeFolder": {
       "type": "string",
       "description": "A project-relative folder, or . for the project root.",
@@ -11,11 +19,7 @@
           "pattern": "^\\.(?:[/\\\\]\\.[/\\\\]?)?$"
         },
         {
-          "pattern": "^(?:\\.[/\\\\])?[^/\\\\\\u0000]+(?:[/\\\\][^/\\\\\\u0000]+)*[/\\\\]?$",
-          "not": {
-            "$comment": "The runtime trims a trailing separator only when it follows a character matched by JavaScript's dot.",
-            "pattern": "^(?:(?:\\.[/\\\\])?[A-Za-z]:|\\.\\.(?:[/\\\\]|$)|\\.[/\\\\]?$)|[/\\\\]\\.{1,2}(?:[/\\\\]|$)|[\\r\\n\\u2028\\u2029][/\\\\]$"
-          }
+          "$ref": "#/definitions/projectRelativePath"
         }
       ]
     },
@@ -2019,7 +2023,7 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "minLength": 1
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           }
         }
       },
@@ -2281,7 +2285,7 @@
         "exclude": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/definitions/projectRelativePath"
           }
         },
         "boundaries": {

@@ -2,11 +2,15 @@ package ormcartesian2
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func includesTestExpression(test *testing.T, source string) *ast.Node {
@@ -83,5 +87,38 @@ func TestCartesianPlainWhereField(test *testing.T) {
 		if got := plainWhereField(includesTestExpression(test, example.source), "posts") != nil; got != example.want {
 			test.Errorf("%s gave %v", example.source, got)
 		}
+	}
+}
+
+func TestSequelizeFilterJoinsWithOverriddenOptions(t *testing.T) {
+	const associations = `[{ association: "posts", attributes: [] }, { association: "tags", attributes: [] }]`
+	const source = `import { Model } from "sequelize";
+	class Post {}
+	class Tag {}
+	class Owner extends Model { posts!: Post[]; tags!: Tag[] }
+	declare const options: object;
+	declare const or: symbol;
+	Owner.findAll({ where: { [or]: [{ "$posts.id$": 1 }, { "$tags.id$": 2 }] }, include: ASSOCIATIONS, ...options });
+	Owner.findAll({ where: { "$posts.id$": 1, "$tags.id$": 2 }, include: ASSOCIATIONS, ...{ where: {} } });
+	Owner.findAll({ where: { "$posts.id$": 1, "$tags.id$": 2 }, include: ASSOCIATIONS, ...{ include: [] } });
+	Owner.findAll({ ...options, where: { "$posts.id$": 1, "$tags.id$": 2 }, include: ASSOCIATIONS });
+	Owner.findAll({ include: [{ association: "posts" }, { association: "tags" }] });`
+	project := testprogram.New(t, map[string]string{
+		"main.ts":                           strings.ReplaceAll(source, "ASSOCIATIONS", associations),
+		"node_modules/sequelize/index.d.ts": "export class Model { static findAll(options: object): Promise<unknown[]> }",
+	})
+	main := project.File(t, "main.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, main, "perf")
+	var contextual []bool
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		contextual = append(contextual, report.ContextualReason != "")
+	}
+	tsx.ForEachDescendant(main.AsNode(), func(node *ast.Node) {
+		if ast.IsCallExpression(node) {
+			CartesianIncludesCheck(context, node)
+		}
+	})
+	if want := []bool{true, false, true, false}; !slices.Equal(contextual, want) {
+		t.Errorf("contextual joins = %v, want %v", contextual, want)
 	}
 }

@@ -7,6 +7,34 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestStrayConsoleStaticMembers(t *testing.T) {
+	const file = "src/worker.ts"
+	const path = "/repo/" + file
+	for _, sample := range []struct {
+		statement string
+		want      int
+	}{
+		{"console .warn(value)", 1},
+		{"(console.log)(value)", 1},
+		{"console?.log(value)", 1},
+		{"console.log?.(value)", 1},
+		{"(console)['info'](value)", 1},
+		{"console?.['debug'](value)", 1},
+		{"console[level](value)", 0},
+		{"console['time'](value)", 0},
+		{"const console = reporter; console['log'](value)", 0},
+		{"other.console['log'](value)", 0},
+		{"// eslint-disable-next-line no-console\nconsole['log'](value)", 0},
+	} {
+		text := "import 'node:path'; export function run() {\n" + sample.statement + ";\n}"
+		files := vfstest.FromMap(map[string]string{"/repo/package.json": "{}", path: text}, true)
+		got := CheckStrayConsole(files, parseTypeScript(text, path), file, ConsolePolicy{})
+		if len(got) != sample.want {
+			t.Errorf("%s: got %d findings, want %d", sample.statement, len(got), sample.want)
+		}
+	}
+}
+
 func TestStrayConsoleDesktopReporterAndStartup(t *testing.T) {
 	const desktop = "desktop/src/"
 	const electron = `{"main":"lib/electron-main.js","devDependencies":{"electron":"1"}}`

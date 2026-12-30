@@ -1,0 +1,10 @@
+{
+  "name": "detection-perf-runtime-extra",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@store/reads": "0.0.0-recall-stub",
+    "bcryptjs": "0.0.0-recall-stub",
+    "mongoose": "^8.0.0"
+  }
+}

@@ -22,6 +22,37 @@ type vendorTestFS struct {
 func (files vendorTestFS) LoadwiseScan() *rule.Scan       { return files.program.Scan }
 func (files vendorTestFS) LoadwiseProgram() *rule.Program { return files.program }
 
+func TestTransactionFetchReceivers(t *testing.T) {
+	const source = `
+declare const key: string
+function checkout() {
+  globalThis["fetch"]("url");
+  (globalThis).fetch("url")
+  globalThis.fetch("url")
+  fetch("url")
+  globalThis[key]("url")
+  globalThis["fetchLater"]("url")
+}
+function shadow(globalThis: any, fetch: any) {
+  globalThis["fetch"]("local")
+  globalThis.fetch("local")
+  fetch("local")
+}
+`
+	project := testprogram.New(t, map[string]string{"orders.ts": source})
+	file := project.File(t, "orders.ts")
+	var calls []string
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) && externalLabel(node, project.Engine.Checker) == "fetch" {
+			calls = append(calls, testprogram.Text(file, node.Expression()))
+		}
+	}
+	want := []string{`globalThis["fetch"]`, "(globalThis).fetch", "globalThis.fetch", "fetch"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("global fetch calls %v, want %v", calls, want)
+	}
+}
+
 func TestTransactionWaitsForVendorRequests(t *testing.T) {
 	const source = `
 import stripe from "stripe";

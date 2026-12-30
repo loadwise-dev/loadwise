@@ -42,6 +42,24 @@ func TestSvelteEachFindings(t *testing.T) {
 	}
 }
 
+func TestSvelteEachColumnsAcrossBlocks(t *testing.T) {
+	const row = "{#each rows as row}<input />{/each}"
+	const skipped = "{#each items as item}<span />{/each}"
+	source := "😀" + row + skipped + "é" + row + "\r\n" + row + "😀" + row
+	var tags []template.SvelteTag
+	document := template.TemplateDocument("view.svelte", source, template.DialectSvelte, &template.TemplateDocumentOptions{Observers: &template.TemplateObservers{SvelteTag: func(tag template.SvelteTag) { tags = append(tags, tag) }}})
+	findings := SvelteEachFindings(document, tags)
+	want := [][2]int{{1, 3}, {1, len(row) + len(skipped) + 4}, {2, 1}, {2, len(row) + 3}}
+	if len(findings) != len(want) {
+		t.Fatalf("got %d findings, want %d", len(findings), len(want))
+	}
+	for index, finding := range findings {
+		if position := [2]int{finding.Line(), finding.Column()}; position != want[index] {
+			t.Errorf("block %d at %v, want %v", index, position, want[index])
+		}
+	}
+}
+
 // Every element of a minified component sits on one line.
 func TestSvelteEachStaysLinearOnOneLine(t *testing.T) {
 	source := "{#each items as item}" + strings.Repeat("<p class={a}>e</p>", 40_000) + "<input />{/each}"

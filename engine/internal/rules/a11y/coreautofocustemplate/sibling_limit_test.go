@@ -8,6 +8,19 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestSiblingLimitCountsScriptsOnly(t *testing.T) {
+	files := map[string]string{
+		"/app/z.ts": "@Component({ templateUrl: './panel.html', styleUrl: './panel.css' }) class Panel {}",
+	}
+	for index := range maxSiblingScriptCount {
+		files[fmt.Sprintf("/app/folder%d.ts/readme.md", index)] = ""
+	}
+	siblings := readSiblingTemplates(vfstest.FromMap(files, true), "/app")
+	if siblings.incomplete || !siblings.stylesByTemplate.Has("panel.html") {
+		t.Fatal("directories with a .ts suffix should not displace the component script")
+	}
+}
+
 // Past the sibling limit, or beside an oversized sibling, a component template's styles stay unknown.
 func TestUncertainSiblingStylesStayLocalToComponentTemplates(t *testing.T) {
 	const markup = `<img style="display:none" src="a.png">` + "\n" + `<img style="display:none !important" src="b.png">`

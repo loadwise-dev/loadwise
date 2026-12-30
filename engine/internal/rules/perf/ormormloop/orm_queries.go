@@ -478,7 +478,79 @@ func reportLoopQuery(call *ast.Node, facts loopQueryFacts, context *rule.Context
 	if reason == "" && facts.recognisedFromSource && write && isCall && !isObjectLiteralArgument(call) {
 		reason = unknownWriteShapeReason
 	}
+	if reason == "" && !write && owner == "Kysely" && name == "execute" &&
+		kyselyGroupedRead(call, collections.FindRepeatOwner(call, context.Checker), context) {
+		message = "This Kysely read fetches a group of keys at once. Combine groups only when their target tables and filters match, and preserve lock order."
+		reason = "The loop supplies the table name and the query already uses an IN list."
+	}
 	context.Report(reportAt, "orm-query-in-loop", message, reason, nil)
+}
+
+// A grouped read can already combine all keys for each table. An IN list alone
+// does not prove this: the loop must supply the table, too.
+func kyselyGroupedRead(call *ast.Node, owner model.RepeatOwner, context *rule.Context) bool {
+	if owner == nil || !ast.IsForOfStatement(owner) {
+		return false
+	}
+	hasList := false
+	for step := call; ast.IsCallExpression(step); {
+		access := skipOuterExpressions(step.Expression())
+		if !ast.IsPropertyAccessExpression(access) {
+			return false
+		}
+		switch access.Name().Text() {
+		case "selectFrom":
+			return hasList && tableFromIteration(astkit.Argument(step, 0), owner, context.Checker)
+		case "where":
+			arguments := astkit.Arguments(step)
+			if len(arguments) == 3 && ast.IsStringLiteralLike(arguments[1]) && arguments[1].Text() == "in" {
+				hasList = hasList || groupKeyList(arguments[2], owner, context)
+			}
+		case "execute", "select", "selectAll", "distinct", "orderBy", "forUpdate", "forNoKeyUpdate", "forShare", "forKeyShare":
+		default:
+			return false
+		}
+		step = skipOuterExpressions(access.Expression())
+	}
+	return false
+}
+
+func groupKeyList(expression, owner *ast.Node, context *rule.Context) bool {
+	value := skipOuterExpressions(expression)
+	if ast.IsIdentifier(value) {
+		if initializer := collections.LocalInitializer(value, owner, context.Checker); initializer != nil {
+			value = skipOuterExpressions(initializer)
+		}
+	}
+	if ast.IsArrayLiteralExpression(value) {
+		elements := value.Elements()
+		return len(elements) == 1 && ast.IsSpreadElement(elements[0])
+	}
+	return isArrayType(value, context)
+}
+
+func tableFromIteration(table, owner *ast.Node, typeChecker *checker.Checker) bool {
+	value := skipOuterExpressions(table)
+	if value == nil {
+		return false
+	}
+	if ast.IsIdentifier(value) {
+		if initializer := collections.LocalInitializer(value, owner, typeChecker); initializer != nil {
+			value = skipOuterExpressions(initializer)
+		}
+	}
+	for value != nil && (ast.IsPropertyAccessExpression(value) || ast.IsCallExpression(value) || ast.IsYieldExpression(value)) {
+		value = skipOuterExpressions(value.Expression())
+	}
+	if value == nil || !ast.IsIdentifier(value) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(value)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	bindings := owner.Initializer()
+	return tsx.FindAncestor(symbol.ValueDeclaration, func(node *ast.Node) bool { return node == bindings }) != nil
 }
 
 // queryShape is QueryShape; propertyAccess, length and rowMap are nil and exists is "" where the TS leaves them
@@ -657,7 +729,7 @@ func CheckOrmQuery(call *ast.Node, context *rule.Context) {
 	}
 	awaited := queryloopsquery.AwaitedResult(call)
 	length := ormresolverslibrary.LengthRead(awaited)
-	exists := ormresolverslibrary.ExistenceUse(call, awaited, name)
+	exists := ormresolverslibrary.ExistenceUse(call, awaited, name, context.Checker)
 	var rowMap *ast.Node
 	if name == "find" && awaited != nil && ormtypeorm.IsWhereOnlyOptions(call) {
 		rowMap = ormtypeorm.ReturnedRowMap(awaited)

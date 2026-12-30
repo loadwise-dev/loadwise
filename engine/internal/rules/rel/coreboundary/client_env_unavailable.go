@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	resource "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/depsexposure"
 	boundary "github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -308,7 +309,7 @@ func importsExpoApp(sourceFile *ast.SourceFile) bool {
 			continue
 		}
 		declaration := statement.AsImportDeclaration()
-		if (declaration.ImportClause == nil || !declaration.ImportClause.IsTypeOnly()) && ast.IsStringLiteral(declaration.ModuleSpecifier) && expoAppModule.Test(declaration.ModuleSpecifier.Text()) {
+		if ast.IsStringLiteral(declaration.ModuleSpecifier) && expoAppModule.Test(declaration.ModuleSpecifier.Text()) && resource.IsRuntimeImport(statement) {
 			return true
 		}
 	}
@@ -317,11 +318,16 @@ func importsExpoApp(sourceFile *ast.SourceFile) bool {
 
 func hasUseServerDirective(sourceFile *ast.SourceFile) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
-		if ast.IsExpressionStatement(statement) {
-			expression := tsx.Unreparse(statement.Expression())
-			if ast.IsStringLiteral(expression) && expression.Text() == "use server" {
-				return true
-			}
+		// Type declarations disappear before the directive prologue is evaluated.
+		if ast.IsTypeAliasDeclaration(statement) || ast.IsInterfaceDeclaration(statement) ||
+			ast.IsImportDeclaration(statement) && !resource.IsRuntimeImport(statement) || tsx.HasModifier(statement, ast.KindDeclareKeyword) {
+			continue
+		}
+		if !ast.IsExpressionStatement(statement) || !ast.IsStringLiteral(tsx.Unreparse(statement.Expression())) {
+			return false
+		}
+		if tsx.Unreparse(statement.Expression()).Text() == "use server" {
+			return true
 		}
 	}
 	return false

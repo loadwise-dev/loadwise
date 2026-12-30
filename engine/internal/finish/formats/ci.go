@@ -26,16 +26,17 @@ type locatedRow struct {
 
 func (r *renderer) locatedRows(entry Entry) []locatedRow {
 	lookup := r.entryFindingFile(entry)
-	var located []locatedRow
-	for _, row := range r.reportRows(entry) {
-		file, ok := lookup.find(row.finding.Get("file"))
+	findings := entry.findings()
+	located := make([]locatedRow, 0, len(findings))
+	for _, finding := range findings {
+		file, ok := lookup.find(finding.Get("file"))
 		if !ok {
 			continue
 		}
-		row.file = file.path
+		row := reportRow{finding: finding, file: file.path, level: r.findingLevel(entry.Pillar, finding), pillar: entry.Pillar}
 		line, column := 1.0, 1.0
 		if !file.fallback {
-			line, column = positivePosition(row.finding.Get("line")), positivePosition(row.finding.Get("column"))
+			line, column = positivePosition(finding.Get("line")), positivePosition(finding.Get("column"))
 		}
 		located = append(located, locatedRow{reportRow: row, line: line, column: column})
 	}

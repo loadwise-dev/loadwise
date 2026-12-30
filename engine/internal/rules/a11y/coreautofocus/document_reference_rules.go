@@ -39,9 +39,6 @@ var inlineVisibility = jsre.MustCompile(`(?:^|;)\s*visibility\s*:([^;]+)`, "gi")
 var visibleValue = jsre.MustCompile(`^\s*visible\s*(?:!\s*important\s*)?$`, "i")
 var idRefSeparator = jsre.MustCompile(`[\t\n\f\r ]+`, "")
 
-// ARIA 1.3 adds `image` as a synonym of `img`, so either names an SVG that must have an accessible name.
-var imageRoles = []string{"img", "image"}
-
 func styleMayHide(element *template.MarkupElement) bool {
 	attribute := template.AttributeNamed(element, "style")
 	if attribute == nil {
@@ -107,14 +104,8 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 	if element.TagName != "svg" || isUncertainMarkup(element) {
 		return []*rule.Finding{}
 	}
-	hasImageRole := false
-	for _, role := range imageRoles {
-		if template.IsStaticValue(element, "role", role) {
-			hasImageRole = true
-			break
-		}
-	}
-	if !hasImageRole {
+	// ARIA 1.3 adds image as a synonym of img.
+	if role := template.ExplicitRole(element); role != "img" && role != "image" {
 		return []*rule.Finding{}
 	}
 	visibility := elementVisibility(element, svgVisibility)
@@ -133,7 +124,7 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 		return []*rule.Finding{}
 	}
 	for _, child := range element.Children {
-		if child.TagName == "title" && (child.StaticText == nil || jskit.Trim(*child.StaticText) != "") {
+		if child.TagName == "title" && !child.IsNativePropValue && (child.StaticText == nil || jskit.Trim(*child.StaticText) != "") {
 			return []*rule.Finding{}
 		}
 	}
@@ -251,7 +242,7 @@ func IndexCompleteDocumentIds(document *template.MarkupDocument, includesOtherTe
 		return nil
 	}
 	ids := DocumentIds{}
-	for _, element := range template.WalkElements(document.Roots) {
+	for element := range template.Elements(document.Roots) {
 		attribute := template.AttributeNamed(element, "id")
 		if isUncertainMarkup(element) || element.TagName == "script" || (attribute != nil && attribute.Value.Kind == template.MarkupValueDynamic) {
 			return nil

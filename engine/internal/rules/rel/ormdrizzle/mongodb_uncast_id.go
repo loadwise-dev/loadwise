@@ -477,11 +477,15 @@ func collectionsWithObjectIds(sourceFile *ast.SourceFile, context *rule.Context)
 	}
 	keys := map[string]bool{}
 	tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
-		if !ast.IsCallExpression(node) || !ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) {
+		if !ast.IsCallExpression(node) {
 			return
 		}
 		callee := tsx.Unreparse(node.Expression())
-		for _, value := range idValues(node, callee.Name().Text(), context) {
+		method, known := coresyntaxast.StaticMemberName(callee)
+		if !known {
+			return
+		}
+		for _, value := range idValues(node, method, context) {
 			if idHasObjectIdEvidence(value, context) {
 				keys[collectionKey(callee.Expression(), context)] = true
 				break
@@ -606,10 +610,7 @@ func comparisonMessage(operand uncastOperand) string {
 
 func MongodbUncastIdCheck(call *ast.Node, context *rule.Context) {
 	callee := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(callee) {
-		return
-	}
-	method := callee.Name().Text()
+	method, _ := coresyntaxast.StaticMemberName(callee)
 	if method != "aggregate" && method != "distinct" && !filterMethods[method] {
 		return
 	}

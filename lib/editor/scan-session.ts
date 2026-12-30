@@ -7,7 +7,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { readFindings, runFolderCheck } from './checker-run.js';
 import {
-  isProbeFile,
+  probeFileDirectories,
   probeWorkspaceFiles,
   recordInputFile,
   sourceSuffixes,
@@ -207,7 +207,8 @@ function polyglotTasks(inputs: FolderInputs): ScanTask[] {
 
 // An older project CLI appends performance's template findings to the accessibility report, even beside the
 // performance report that already lists them.
-function withoutListed(findings: readonly Finding[], listed: readonly Finding[]): Finding[] {
+function withoutListed(findings: Finding[], listed: readonly Finding[]): Finding[] {
+  if (!findings.length || !listed.length) return findings;
   const key = ({ ruleId, file, line, column }: Finding) => JSON.stringify([ruleId, file, line, column]);
   const known = new Set(listed.map(key));
   return findings.filter((finding) => !known.has(key(finding)));
@@ -269,8 +270,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
         return !ruleId.startsWith('a11y-') && typeof file === 'string' && isPerfMarkupFile(path.resolve(root, file));
       });
       findings = groups.get(false) ?? [];
-      const markup = withoutListed(groups.get(true) ?? [], reports.get(perf)?.findings ?? []);
-      if (sharedMarkup && markup.length) {
+      const markup = sharedMarkup ? withoutListed(groups.get(true) ?? [], reports.get(perf)?.findings ?? []) : [];
+      if (markup.length) {
         reports.set(performanceMarkup, { source: perf, findings: markup });
         log(performanceMarkup, markup.length + ' finding(s)');
       } else reports.delete(performanceMarkup);
@@ -278,10 +279,15 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     reports.set(id, { source, findings });
     log(id, findings.length + ' finding(s)');
   }
-  function clear(id: string): void {
+  function removeReport(id: string): boolean {
     completedPolyglot.delete(id);
-    if (id === accessibility) reports.delete(performanceMarkup);
-    if (reports.delete(id)) options.onReports();
+    const removedMarkup = id === accessibility && reports.delete(performanceMarkup);
+    return reports.delete(id) || removedMarkup;
+  }
+  function clear(...ids: string[]): void {
+    let changed = false;
+    for (const id of ids) if (removeReport(id)) changed = true;
+    if (changed) options.onReports();
   }
   // Checked once per scan, before its first run.
   function scriptCheck(script: string): () => Promise<void> {
@@ -354,10 +360,11 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
     }
     // Validate only the new paths, after debouncing, without blocking the editor's event handler.
     for (const filename of probe.created) {
-      const visible = await isProbeFile(root, filename);
+      const directories = await probeFileDirectories(root, filename);
       scanSignal.throwIfAborted();
-      if (visible) {
-        probe.result.files.directoryKeys.add(fileKey(path.dirname(filename)));
+      if (directories) {
+        // A single delete event for any ancestor must invalidate the cached inputs.
+        for (const directory of directories) probe.result.files.directoryKeys.add(fileKey(directory));
         recordInputFile(probe.result.files, path.dirname(filename), path.basename(filename), probe.includeKotlin);
       }
       probe.created.delete(filename);
@@ -451,7 +458,8 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       (checker) =>
         inputs.hasFiles && (!selected || selected.includes(checker)) && (checker !== 'maint' || inputs.hasSource),
     );
-    for (const checker of checkerNames) if (!checkers.includes(checker)) clear(checkReports[checker].id);
+    const inactive = checkerNames.filter((checker) => !checkers.includes(checker));
+    clear(...inactive.map((checker) => checkReports[checker].id));
     if (!checkers.length) return;
     try {
       await scriptCheck(cli)();
@@ -463,7 +471,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       for (const { checker, findings } of outcomes) {
         const { id, source } = checkReports[checker];
         if (findings) keep(id, source, findings, checkers.includes('perf'));
-        else clear(id);
+        else removeReport(id);
       }
       publish();
       const incomplete = outcomes.filter(
@@ -477,7 +485,7 @@ function createScanSession(options: ScanSessionOptions): ScanSession {
       if (scanSignal.aborted || disposed.signal.aborted) return;
       const message = errorMessage(error);
       configUnconfirmed = true;
-      if (!configProblem(root, message)) for (const checker of checkers) clear(checkReports[checker].id);
+      if (!configProblem(root, message)) clear(...checkers.map((checker) => checkReports[checker].id));
       logFailure('loadwise check', message);
     }
   }

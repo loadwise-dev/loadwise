@@ -5,6 +5,9 @@
 package coreresource
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -61,12 +64,30 @@ var nodeTypesPackages = []string{"@types/node"}
 // pipeMethod stands for the string form of isMethodCall's `names` argument.
 var pipeMethod = map[string]bool{"pipe": true}
 
-// isMethodCall is `isMethodCall(node, names)`; the TS accepts a single name or a set, and the single names are passed
-// as one-entry sets here.
 func isMethodCall(node *ast.Node, names map[string]bool) bool {
-	return ast.IsCallExpression(node) &&
-		ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) &&
-		names[tsx.Unreparse(node.Expression()).Name().Text()]
+	if node == nil || !ast.IsCallExpression(node) {
+		return false
+	}
+	method, ok := coresyntaxast.StaticMemberName(sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression())))
+	return ok && names[method]
+}
+
+func streamMethodReceiver(call *ast.Node) *ast.Node {
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
+	return tsx.Unreparse(callee.Expression())
+}
+
+func chainedMethodCall(receiver *ast.Node, methods map[string]bool) *ast.Node {
+	receiver = sharedmisc.OutermostExpression(receiver)
+	access := tsx.Parent(receiver)
+	if !ast.IsPropertyAccessExpression(access) && !ast.IsElementAccessExpression(access) {
+		return nil
+	}
+	call := tsx.Parent(sharedmisc.OutermostExpression(access))
+	if !isMethodCall(call, methods) || streamMethodReceiver(call) != receiver {
+		return nil
+	}
+	return call
 }
 
 // isPackageTypeChecks holds the per-file isPackageType of the performance context (createPackageTypeChecker).
@@ -122,9 +143,10 @@ func pipeStages(call *ast.Node) (source *ast.Node, stages []*ast.Node) {
 		if arguments := tsx.Arguments(current); len(arguments) > 0 {
 			stage = tsx.Unreparse(arguments[0])
 		}
-		stages = append([]*ast.Node{stage}, stages...)
-		current = sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Unreparse(current.Expression()).Expression()))
+		stages = append(stages, stage)
+		current = sharedmisc.UnwrapExpression(streamMethodReceiver(current))
 	}
+	slices.Reverse(stages)
 	return current, stages
 }
 
@@ -206,11 +228,20 @@ func looksLikeOperatorPipe(call *ast.Node, context *rule.Context) bool {
 	if ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) {
 		return true
 	}
-	// `obs.pipe(map(...))`: operators are plain function calls; stream factories are the exception.
-	if ast.IsCallExpression(value) && ast.IsIdentifier(tsx.Unreparse(value.Expression())) && !isStreamFactoryCall(value) {
-		return true
+	// A qualified operator such as Effect.provide(...) composes values even when the receiver is called request.
+	if ast.IsCallExpression(value) && !isStreamFactoryCall(value) {
+		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
+		if ast.IsIdentifier(callee) {
+			return true
+		}
+		if origin := importedReference(callee, context.Checker); origin != nil {
+			module := origin.moduleName
+			if module == "effect" || strings.HasPrefix(module, "effect/") || module == "rxjs" || module == "rxjs/operators" {
+				return true
+			}
+		}
 	}
-	receiver := tsx.Unreparse(tsx.Unreparse(call.Expression()).Expression())
+	receiver := streamMethodReceiver(call)
 	return observableTypes.Test(typeSymbolName(receiver, context))
 }
 
@@ -219,7 +250,7 @@ func streamValue(expression *ast.Node) *ast.Node {
 	current := sharedmisc.UnwrapExpression(expression)
 	for ast.IsCallExpression(current) {
 		if isMethodCall(current, errorListenerMethods) || isMethodCall(current, chainedStreamMethods) {
-			current = sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Unreparse(current.Expression()).Expression()))
+			current = sharedmisc.UnwrapExpression(streamMethodReceiver(current))
 		} else if arguments := tsx.Arguments(current); isMethodCall(current, pipeMethod) && len(arguments) > 0 {
 			current = sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[0]))
 		} else {
@@ -262,7 +293,7 @@ func isErrorListener(call *ast.Node) bool {
 func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	unhandled := jskit.NewSet(streams...)
 	var alias *ast.Node
-	if parent := tsx.Parent(call); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
+	if parent := tsx.Parent(sharedmisc.OutermostExpression(call)); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
 		alias = parent.Name()
 	}
 	handled := func(expression *ast.Node) {
@@ -287,7 +318,7 @@ func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Ch
 				handled(tsx.Unreparse(arguments[index]))
 			}
 			if isErrorListener(node) {
-				handled(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression()))
+				handled(streamMethodReceiver(node))
 				if holder := listenerHolder(node); holder != nil {
 					handled(holder)
 				}
@@ -402,8 +433,7 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 		return
 	}
 	// Report the whole chain once, at its outermost `.pipe()`.
-	parent := tsx.Parent(node)
-	if ast.IsPropertyAccessExpression(parent) && parent.Name().Text() == "pipe" && ast.IsCallExpression(tsx.Parent(parent)) {
+	if chainedMethodCall(node, pipeMethod) != nil {
 		return
 	}
 	if looksLikeOperatorPipe(node, context) ||
@@ -414,8 +444,9 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 	if anyNode(stages, func(stage *ast.Node) bool { return stage == nil }) {
 		return
 	}
-	streams := make([]*ast.Node, 0, len(stages)+1)
-	for _, stream := range append([]*ast.Node{source}, stages...) {
+	streams := make([]*ast.Node, 1, len(stages)+1)
+	streams[0] = streamValue(source)
+	for _, stream := range stages {
 		streams = append(streams, streamValue(stream))
 	}
 	evidence := make([]streamEvidenceKind, len(streams))
@@ -465,35 +496,46 @@ func isExported(declaration *ast.Node) bool {
 	return tsx.HasModifier(declaration, ast.KindExportKeyword)
 }
 
+var advanceIterator = jskit.SetOf("next")
+
+func invokesInsideTry(call, helper *ast.Node) bool {
+	if !isInsideTry(call) {
+		return false
+	}
+	if helper.AsFunctionDeclaration().AsteriskToken != nil {
+		// Creating an iterator doesn't execute the generator. The try must
+		// cover the operation that advances it.
+		iterator := sharedmisc.OutermostExpression(call)
+		parent := tsx.Parent(iterator)
+		if ast.IsForOfStatement(parent) && tsx.Unreparse(parent.Expression()) == iterator {
+			return true
+		}
+		call = chainedMethodCall(iterator, advanceIterator)
+		if call == nil {
+			return false
+		}
+	}
+	// An async helper's rejection reaches the catch only when awaited.
+	return !isAsync(helper) || ast.IsAwaitExpression(tsx.Parent(sharedmisc.OutermostExpression(call)))
+}
+
 // A private helper whose every call sits inside try/catch in the same file: the parse cannot escape
 // unhandled, and the helper is usually the one place that opens the file. A shorthand export or any
 // other reference counts as an unguarded caller.
-func isGuardedByEveryCaller(node *ast.Node) bool {
+func isGuardedByEveryCaller(node *ast.Node, typeChecker *checker.Checker) bool {
 	helper := coresyntaxast.EnclosingFunction(node)
-	if helper == nil || !ast.IsFunctionDeclaration(helper) || helper.Name() == nil || isExported(helper) {
+	if helper == nil || !ast.IsFunctionDeclaration(helper) || helper.Name() == nil || isExported(helper) || typeChecker == nil {
 		return false
 	}
-	helperName := helper.Name()
-	callerCount := 0
-	allGuarded := true
-	perfmisc.ForEachInScope(ast.GetSourceFileOfNode(node).AsNode(), func(candidate *ast.Node) {
-		if !ast.IsIdentifier(candidate) || candidate.Text() != helperName.Text() || candidate == helperName {
-			return
+	references := coresyntaxast.ReferencesOf(helper.Name(), ast.GetSourceFileOfNode(node).AsNode(), typeChecker)
+	for _, candidate := range references {
+		callee := sharedmisc.OutermostExpression(candidate)
+		call := tsx.Parent(callee)
+		if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != callee || !invokesInsideTry(call, helper) {
+			return false
 		}
-		call := tsx.Parent(candidate)
-		if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != candidate {
-			allGuarded = false
-			return
-		}
-		callerCount++
-		for ast.IsAwaitExpression(tsx.Parent(call)) || ast.IsParenthesizedExpression(tsx.Parent(call)) {
-			call = tsx.Parent(call)
-		}
-		if !isInsideTry(call) {
-			allGuarded = false
-		}
-	})
-	return callerCount > 0 && allGuarded
+	}
+	return len(references) > 0
 }
 
 func usesExpress5(context *rule.Context, sourceFile *ast.SourceFile) bool {
@@ -641,6 +683,9 @@ func parseContext(node *ast.Node, kind perfmisc.OutsideInputKind, context *rule.
 		return ""
 	}
 	owner := coresyntaxast.EnclosingFunction(node)
+	if kind == perfmisc.OutsideInputFile && checksModuleEntry(context) {
+		return "This module checks whether it is running as a command. Check whether malformed files should stop that command before adding a fallback."
+	}
 	if kind == perfmisc.OutsideInputFile &&
 		owner != nil &&
 		ast.IsFunctionDeclaration(owner) &&
@@ -685,7 +730,8 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 		return
 	}
 	kind := outsideInput(tsx.Unreparse(arguments[0]), context.Checker, 0, false)
-	if kind == "" || isGuardedByEveryCaller(node) {
+	if kind == "" || isGuardedByEveryCaller(node, context.Checker) ||
+		(kind == perfmisc.OutsideInputCall && isSWRFetcher(coresyntaxast.EnclosingFunction(node), context.Checker)) {
 		return
 	}
 	reason := parseContext(node, kind, context)

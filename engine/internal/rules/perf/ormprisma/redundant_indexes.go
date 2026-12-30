@@ -2,6 +2,7 @@ package ormprisma
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -117,30 +118,20 @@ func schemaIndexes(indexes []model.SchemaIndex) []comparableIndex {
 	return result
 }
 
-// Spelling only changes how a key is shown, never which index can stand in for another.
-func keySignature(key comparableKey) string {
-	// Object.entries(rest) in localeCompare order.
-	extras := []any{}
-	if key.Columns != nil {
-		extras = append(extras, []any{"columns", key.Columns})
+func normalizedIndexDirection(direction string) string {
+	if direction == "asc" {
+		return ""
 	}
-	if key.Expression != "" {
-		extras = append(extras, []any{"expression", key.Expression})
-	}
-	if key.Opclass != "" {
-		extras = append(extras, []any{"opclass", key.Opclass})
-	}
-	if key.Ordering != "" {
-		extras = append(extras, []any{"ordering", key.Ordering})
-	}
-	var column, direction any
-	if key.Column != "" {
-		column = key.Column
-	}
-	if key.direction != "" && key.direction != "asc" {
-		direction = key.direction
-	}
-	return jskit.JSONStringify([]any{column, direction, extras})
+	return direction
+}
+
+// Spelling is display-only. Preserve the distinction between missing and explicitly empty expression columns.
+func sameIndexKey(left, right comparableKey) bool {
+	return left.Column == right.Column &&
+		normalizedIndexDirection(left.direction) == normalizedIndexDirection(right.direction) &&
+		left.Opclass == right.Opclass && left.Ordering == right.Ordering &&
+		left.Expression == right.Expression &&
+		(left.Columns == nil) == (right.Columns == nil) && slices.Equal(left.Columns, right.Columns)
 }
 
 // Only plain btree indexes over plain columns can be compared by their key lists: a partial index
@@ -175,7 +166,7 @@ func keepRank(index comparableIndex) int {
 
 func startsWithKeys(longer, shorter comparableIndex) bool {
 	for position, key := range shorter.keys {
-		if position >= len(longer.keys) || keySignature(key) != keySignature(longer.keys[position]) {
+		if position >= len(longer.keys) || !sameIndexKey(key, longer.keys[position]) {
 			return false
 		}
 	}

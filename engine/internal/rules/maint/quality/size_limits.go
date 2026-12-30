@@ -461,11 +461,14 @@ func statelessRepositoryContext(classNode *ast.Node) string {
 		return ""
 	}
 	touchesOtherState := maintanalysis.SearchNodes(classNode, func(node *ast.Node) model.WalkStep {
-		if !ast.IsPropertyAccessExpression(node) || node.Expression().Kind != ast.KindThisKeyword {
+		if !ast.IsAccessExpression(node) || node.Expression().Kind != ast.KindThisKeyword {
 			return model.WalkStepContinue
 		}
-		name := node.Name().Text()
-		if injected[name] || ownMethods[name] {
+		if ast.IsAssignmentTarget(node) || ast.IsDeleteExpression(node.Parent) {
+			return model.WalkStepStop
+		}
+		name := ast.GetElementOrPropertyAccessName(node)
+		if name != nil && (injected[name.Text()] || ownMethods[name.Text()]) {
 			return model.WalkStepContinue
 		}
 		return model.WalkStepStop

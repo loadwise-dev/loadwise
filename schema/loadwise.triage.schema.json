@@ -114,6 +114,12 @@
       "type": "array",
       "items": { "enum": ["perf", "rel", "maint", "sec", "a11y"] }
     },
+    "skippedFilesByChecker": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "enum": ["perf", "rel", "maint", "sec", "a11y"] },
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
     "skippedFiles": { "type": "integer", "minimum": 1 },
     "outcome": {
       "type": "object",

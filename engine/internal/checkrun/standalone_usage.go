@@ -49,6 +49,7 @@ The traces command reads one OTLP, Jaeger, or Zipkin JSON export. Its threshold 
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`,
 	"rel": `Usage:
   loadwise rel [-p <project> | <files...>] [options]
+  loadwise rel --watch [-p <project>]
 
 Specialist commands
   loadwise rel contracts [options]            Compare API contracts against a Git ref
@@ -74,6 +75,7 @@ migrations reads migration files only; contracts compares the working tree with 
 Exit codes: 0 passed, 1 findings meeting the exit threshold, 2 invalid input, configuration error or incomplete scan.`,
 	"a11y": `Usage:
   loadwise a11y [-p <project> | <files...>] [options]
+  loadwise a11y --watch [-p <project>]
 
 Scan options
   -p <project>  --workspace <name|path>
@@ -139,7 +141,7 @@ A loadwise.config.json in the directory also applies: its "maintainability" sect
 The default directory is the current folder. Source mode discovers supported files.
 Graph mode accepts project-relative files and dependency edges from any language.
 Findings with a safe rewrite carry it as a diff, and as "fix" in --json output.
---fix shows each available code fix and asks before applying it; --fix --yes applies every one without asking.
+--fix asks before applying each fix. --fix --yes applies eligible fixes without asking and skips those requiring individual review.
 If a selected fix can no longer be applied, the command exits 2. Rerun the scan to refresh the fixes.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 --fix adds a "// Loadwise <rule-id>: <why>" comment above each fixed statement and formats the changed lines with the project's Prettier; --no-comments and --no-format turn these off.

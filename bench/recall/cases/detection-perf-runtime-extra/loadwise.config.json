@@ -1,0 +1,5 @@
+{
+  "performance": {
+    "parallelReads": [{ "from": "@store/reads", "exports": ["readOwnerId", "readOrders"] }]
+  }
+}

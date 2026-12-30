@@ -71,6 +71,7 @@ type rawHtmlAttribute struct {
 type parsedAttributes struct {
 	externalThen        bool
 	attributes          []*MarkupAttribute
+	tabindex            *MarkupAttribute
 	hasSpreadAttributes bool
 	isConditional       bool
 	isSelfClosing       bool

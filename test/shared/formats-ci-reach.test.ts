@@ -97,6 +97,39 @@ test('GitHub annotations keep the highest-impact findings within the per-level l
   assert.doesNotMatch(formatGithub([entryOf('performance', findings.slice(0, 3))]), /::notice/);
 });
 
+test('GitHub preserves ties across levels when later checkers take priority and a notice slot', () => {
+  const findings: Finding[] = [];
+  const tiesPerLevel = 12;
+  for (let index = 0; index < tiesPerLevel; index++) {
+    const common = { ruleId: 'sample', file: 'a.ts', line: index + 1, impactLevel: 'low' as const };
+    findings.push(
+      { ...common, message: `error ${index}`, level: 'error' },
+      { ...common, message: `warning ${index}` },
+      { ...common, message: `note ${index}`, contextualReason: 'Review.' },
+    );
+  }
+  const critical: Finding = {
+    ruleId: 'urgent',
+    file: 'b.ts',
+    message: 'critical',
+    level: 'error',
+    impactLevel: 'critical',
+  };
+  const output = formatGithub([
+    entryOf('performance', findings),
+    { ...entryOf('reliability', [critical]), coverage: { status: 'incomplete', exitCode: 2 } },
+  ]);
+  const lines = output.split('\n');
+  assert.match(lines[0], /reliability: Incomplete checker run/);
+  assert.match(lines[1], /::critical$/);
+  const shownPerLevel = 9;
+  assert.deepEqual(
+    lines.slice(2, -1).map((line) => line.split('::').at(-1)),
+    Array.from({ length: shownPerLevel }, (_, index) => [`error ${index}`, `warning ${index}`, `note ${index}`]).flat(),
+  );
+  assert.match(lines.at(-1) ?? '', /^::notice title=loadwise::9 more annotations are not shown/);
+});
+
 test('GitHub keeps the omitted-annotations summary inside the 10 notice limit', () => {
   const notes: Finding[] = Array.from({ length: 12 }, (_, index) => ({
     ruleId: 'prefer-lazy-loading',
@@ -172,6 +205,8 @@ test('the job summary lists findings by impact, escaped, and counts the rows it 
   const rows = summary.split('\n').filter((line) => line.startsWith('| bad') || line.startsWith('| pg-query'));
   assert.equal(rows.length, 100);
   assert.equal(rows[0], '| bad&#124;rule | src/&#64;org&#124;team.ts:7 | critical |');
+  assert.equal(rows[1], '| pg-query-in-loop | a.ts:1 | low |');
+  assert.equal(rows.at(-1), '| pg-query-in-loop | a.ts:99 | low |');
   assert.match(summary, /\n6 more findings not listed\./);
   assert.ok(Buffer.byteLength(summary) < 1_000_000);
   assert.doesNotMatch(actionSummary([entryOf('performance', [])]), /### Findings/);

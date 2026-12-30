@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 // Typing and cursor moves arrive in bursts. Checking the line asks every code action provider in the
 // editor, so the check waits until the burst settles.
 const refreshDelayMs = 100;
@@ -19,6 +21,21 @@ function lineFix(actions, diagnostics) {
       !action.disabled && titles.has(action.title) && (action.edit || action.command?.command === 'loadwise.applyFix'),
   );
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+// Several findings can share a rule title. Compare the actual text operations across provider requests.
+function textChanges(entries) {
+  return entries.map(([uri, edits]) => [
+    uri.toString(),
+    edits.map(({ range: { start, end }, newText, newEol }) => [
+      start.line,
+      start.character,
+      end.line,
+      end.character,
+      newText,
+      newEol,
+    ]),
+  ]);
 }
 
 export function registerTabFix(vscode, subscriptions, options = {}) {
@@ -103,12 +120,28 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
   async function accept() {
     const selected = pendingFix;
     if (!selected || !stillAt(selected.site)) return vscode.commands.executeCommand('tab');
-    ++revision;
+    const request = ++revision;
     pendingFix = undefined;
     void setAvailable(false);
-    const { action } = selected;
+    let { action } = selected;
+    // The active document's version cannot validate edits to other files. Ask the provider to recheck them.
+    const activeUri = selected.site.editor.document.uri.toString();
+    const prepared = action.edit?.entries();
+    if (prepared?.some(([uri]) => uri.toString() !== activeUri)) {
+      const refreshed = await actionAt(selected.site).catch((error) => {
+        console.warn('Loadwise could not recheck the Tab fix', error);
+      });
+      if (request !== revision || !stillAt(selected.site)) return;
+      if (
+        refreshed?.title !== action.title ||
+        !refreshed.edit ||
+        !isDeepStrictEqual(textChanges(prepared), textChanges(refreshed.edit.entries()))
+      )
+        return vscode.commands.executeCommand('tab');
+      action = refreshed;
+    }
     if (action.edit) {
-      if (!(await vscode.workspace.applyEdit(action.edit)) && stillAt(selected.site))
+      if (!(await vscode.workspace.applyEdit(action.edit)) && request === revision && stillAt(selected.site))
         return vscode.commands.executeCommand('tab');
     } else if (action.command?.command === 'loadwise.applyFix') {
       await vscode.commands.executeCommand(action.command.command, ...(action.command.arguments ?? []));

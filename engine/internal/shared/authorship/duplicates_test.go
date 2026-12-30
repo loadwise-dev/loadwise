@@ -51,6 +51,29 @@ func TestDuplicatesWithOneSourceOfTruth(t *testing.T) {
 	}
 }
 
+func TestDuplicateInstallBoundariesFollowPackageGlobs(t *testing.T) {
+	const first = "apps/cart/total.ts"
+	const second = "apps/order/total.ts"
+	for _, sample := range []struct{ name, manifest, want string }{
+		{"inline list", "packages: ['apps/*']", ""},
+		{"unrelated list", "onlyBuiltDependencies:\n  - 'apps/*'", separateReason},
+		{"other list after packages", "packages:\n  - 'lib/*'\nignoredBuiltDependencies:\n  - 'apps/*'", separateReason},
+		{"excluded member", "packages:\n  - 'apps/*'\n  - '!./apps/cart/'", separateReason},
+		{"member reintroduced", "packages: ['apps/*', '!apps/cart', 'apps/cart']", ""},
+		{"broken list", "packages: [", separateReason},
+	} {
+		project := map[string]string{
+			"pnpm-workspace.yaml":    sample.manifest,
+			"apps/cart/package.json": `{"name":"cart"}`, "apps/cart/yarn.lock": "{}",
+			"apps/order/package.json": `{"name":"order"}`, "apps/order/yarn.lock": "{}",
+			first: totalCode, second: totalCode,
+		}
+		if got := groupReasonFor(project, site{first, 1}, site{second, 1}); got != sample.want {
+			t.Errorf("%s: got %q, want %q", sample.name, got, sample.want)
+		}
+	}
+}
+
 func TestDuplicatesAcrossInstalls(t *testing.T) {
 	const lock = "{}"
 	for _, test := range []struct {

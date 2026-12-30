@@ -17,7 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const maxSortedTupleFields = 8
+const maxTupleFields = 8
 const untypedFlags = checker.TypeFlagsAny | checker.TypeFlagsUnknown
 const jsonScalarFlags = checker.TypeFlagsStringLike | checker.TypeFlagsNumberLike | checker.TypeFlagsBooleanLike | checker.TypeFlagsNull | checker.TypeFlagsUndefined
 
@@ -82,7 +82,7 @@ func sortedMapUsesStandardArray(call, loop *ast.Node, typeChecker *checker.Check
 // Fixed tuples returned from a sorted map commonly encode each item's identity.
 func sortedTupleOutput(call, value, loop *ast.Node, typeChecker *checker.Checker) string {
 	tuple := sharedmisc.UnwrapExpression(value)
-	if !ast.IsArrayLiteralExpression(tuple) || len(tuple.Elements()) > maxSortedTupleFields || len(tsx.Arguments(call)) != 1 {
+	if !ast.IsArrayLiteralExpression(tuple) || len(tuple.Elements()) > maxTupleFields || len(tsx.Arguments(call)) != 1 {
 		return ""
 	}
 	standardArray, ok := sortedMapUsesStandardArray(call, loop, typeChecker)
@@ -356,10 +356,53 @@ func isJsonEquality(call *ast.Node) bool {
 
 var migrationDirectory = jsre.MustCompile(`(?:^|[/\\])migrations?[/\\]`, "i")
 
+// A migration may append a new entry to a decoded row column before storing it,
+// sometimes via a packing helper. A shared spread can still be expensive.
+func spreadsRowColumn(value, call, loop *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsCallExpression(value) && ast.IsIdentifier(value.Expression()) && len(tsx.Arguments(value)) == 1 {
+		value = sharedmisc.UnwrapExpression(tsx.Arguments(value)[0])
+	}
+	if ast.IsIdentifier(value) {
+		value = requestsql.ConstSource(value, typeChecker)
+	}
+	if value == nil || !ast.IsArrayLiteralExpression(value) {
+		return false
+	}
+	spread := false
+	for _, element := range value.Elements() {
+		if !ast.IsSpreadElement(element) {
+			continue
+		}
+		if !requestwebhook.DependsOnIteration(element.Expression(), call, loop, typeChecker, requestwebhook.EvidenceKindMigration) {
+			return false
+		}
+		spread = true
+	}
+	return spread
+}
+
 // An update can serialize a fresh row-local accumulator whose mutations defeat
 // immutable alias tracing. Keep shared values and constants at default priority.
 func migrationRecord(fileSystem vfs.FS, call, value, loop *ast.Node, typeChecker *checker.Checker) bool {
-	if len(tsx.Arguments(call)) != 1 || !ast.IsPropertyAssignment(tsx.Parent(call)) || !ast.IsIdentifier(value) {
+	if len(tsx.Arguments(call)) != 1 {
+		return false
+	}
+	parent := tsx.Parent(call)
+	if ast.IsCallExpression(parent) && requestsql.IsGlobalMethodCall(parent, "Buffer", "from", typeChecker) &&
+		len(tsx.Arguments(parent)) > 0 && tsx.Arguments(parent)[0] == call {
+		parent = tsx.Parent(parent)
+	}
+	property := ast.IsPropertyAssignment(parent)
+	if !property && !(ast.IsArrayLiteralExpression(parent) && ast.IsCallExpression(tsx.Parent(parent))) {
+		return false
+	}
+	if !migrationDirectory.Test(requestnode.RelativeToProject(fileSystem, ast.GetSourceFileOfNode(call).FileName(), true)) {
+		return false
+	}
+	if spreadsRowColumn(value, call, loop, typeChecker) {
+		return true
+	}
+	if !property || !ast.IsIdentifier(value) {
 		return false
 	}
 	symbol := requestsql.ValueSymbol(value, typeChecker)
@@ -368,9 +411,6 @@ func migrationRecord(fileSystem vfs.FS, call, value, loop *ast.Node, typeChecker
 	}
 	binding := symbol.ValueDeclaration
 	if !ast.IsVariableDeclaration(binding) || tsx.FindAncestor(binding, func(node *ast.Node) bool { return node == loop }) == nil {
-		return false
-	}
-	if !migrationDirectory.Test(requestnode.RelativeToProject(fileSystem, ast.GetSourceFileOfNode(call).FileName(), true)) {
 		return false
 	}
 	body := loop
@@ -500,18 +540,100 @@ func encodesField(call, value, loop *ast.Node, typeChecker *checker.Checker) boo
 	return false
 }
 
+// Composite lookup keys often pair an item identifier with another scalar or a flag.
+// Keep full warnings for shared inputs, spreads, and fields of unknown size.
+func isItemTuple(value, loop *ast.Node, typeChecker *checker.Checker) bool {
+	tuple := sharedmisc.UnwrapExpression(value)
+	if !ast.IsArrayLiteralExpression(tuple) || len(tuple.Elements()) > maxTupleFields {
+		return false
+	}
+	hasItem := false
+	for _, element := range tuple.Elements() {
+		field := sharedmisc.UnwrapExpression(element)
+		if requestwebhook.IsLiteralScalar(field) {
+			continue
+		}
+		if ast.IsBinaryExpression(field) {
+			comparison := field.AsBinaryExpression()
+			operator := comparison.OperatorToken.Kind
+			if (!ast.IsRelationalOperator(operator) && !ast.IsEqualityOperator(operator)) ||
+				!requestwebhook.IsLiteralScalar(sharedmisc.UnwrapExpression(comparison.Right)) {
+				return false
+			}
+			field = sharedmisc.UnwrapExpression(comparison.Left)
+		}
+		if !requestwebhook.IsDirectIterationValue(field, loop, typeChecker, nil) || !isJsonScalar(typeChecker.GetTypeAtLocation(field)) {
+			return false
+		}
+		hasItem = true
+	}
+	return hasItem
+}
+
+// A projection of a row's own collection can vary per row. A shared receiver or
+// a callback that ignores its input can still repeat the same serialization.
+func projectsItemFields(value, loop *ast.Node, typeChecker *checker.Checker) bool {
+	projection := sharedmisc.UnwrapExpression(value)
+	if !ast.IsCallExpression(projection) || len(tsx.Arguments(projection)) != 1 {
+		return false
+	}
+	member, known := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(projection.Expression()))
+	if !known || member.Name != "map" || !collections.IsStandardArrayCall(projection, typeChecker) {
+		return false
+	}
+	callback := sharedmisc.UnwrapExpression(tsx.Arguments(projection)[0])
+	return ast.IsArrowFunction(callback) && !ast.IsAsyncFunction(callback) && !ast.IsBlock(callback.Body()) &&
+		requestwebhook.IsDirectIterationValue(callback.Body(), projection, typeChecker, nil) &&
+		requestwebhook.DependsOnIteration(member.Receiver, projection, loop, typeChecker, requestwebhook.EvidenceKindOutput)
+}
+
+// Each shorthand field must come from a const destructuring of this item.
+// A default expression or a mixed-in accumulator could reference shared data.
+func destructuredItemRecord(value, loop *ast.Node, typeChecker *checker.Checker) bool {
+	record := sharedmisc.UnwrapExpression(value)
+	if !ast.IsObjectLiteralExpression(record) || len(record.Properties()) == 0 {
+		return false
+	}
+	for _, property := range record.Properties() {
+		if !ast.IsShorthandPropertyAssignment(property) || property.Name().Text() == "toJSON" || property.Name().Text() == "__proto__" {
+			return false
+		}
+		field := property.Name()
+		for depth := 0; !requestwebhook.IsDirectIterationValue(field, loop, typeChecker, nil); depth++ {
+			if depth >= requestsql.MAX_SOURCE_DEPTH || !ast.IsIdentifier(field) {
+				return false
+			}
+			symbol := requestsql.ValueSymbol(field, typeChecker)
+			if symbol == nil || symbol.ValueDeclaration == nil || !ast.IsBindingElement(symbol.ValueDeclaration) ||
+				symbol.ValueDeclaration.Initializer() != nil {
+				return false
+			}
+			field = requestsql.ConstSource(field, typeChecker)
+			if field == nil || !(ast.IsIdentifier(field) || ast.IsPropertyAccessExpression(field) || ast.IsElementAccessExpression(field)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 var jsonEncodingOutput = jsre.MustCompile(`^(?:fsWriteFile|writeFile(?:Sync)?|\$executeRawUnsafe|btoa)$`, "")
 var jsonEncodingHash = jsre.MustCompile(`hash|digest|checksum`, "i")
 
 // Hoisting the serialization would reuse the first item's data. Keep the cost
-// visible for large payloads and preserve warnings for JSON cloning or a custom
+// visible for large payloads and preserve warnings for composite JSON clones or a custom
 // replacer, which may do substantial work even on small records.
 func itemEncoding(call, value, loop *ast.Node, typeChecker *checker.Checker) bool {
-	parent := tsx.Parent(call)
+	if requestwebhook.IsDirectIterationValue(value, loop, typeChecker, nil) {
+		return true
+	}
+	parent := tsx.Parent(sharedmisc.OutermostExpression(call))
 	if ast.IsCallExpression(parent) && requestsql.IsGlobalMethodCall(parent, "JSON", "parse", typeChecker) {
 		return false
 	}
-	if requestwebhook.IsDirectIterationValue(value, loop, typeChecker, nil) || encodesField(call, value, loop, typeChecker) {
+	if encodesField(call, value, loop, typeChecker) ||
+		isItemTuple(value, loop, typeChecker) || projectsItemFields(value, loop, typeChecker) ||
+		destructuredItemRecord(value, loop, typeChecker) {
 		return true
 	}
 	if !requestwebhook.DependsOnIteration(value, call, loop, typeChecker, requestwebhook.EvidenceKindOutput) {

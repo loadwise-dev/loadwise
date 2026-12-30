@@ -47,14 +47,25 @@ func load(directory string, key [digestSize]byte) (*entry, error) {
 		return nil, err
 	}
 	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, maxEntryBytes+1))
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
-	if len(content) > maxEntryBytes {
+	size := info.Size()
+	if size < int64(entryHeaderSize) || size > maxEntryBytes {
 		return nil, errCorrupt
 	}
-	stored, err := decodeEntry(content)
+	// The extra byte catches growth since Stat. Neither a partial entry nor a
+	// prefix of a longer file should be replayed.
+	content := make([]byte, size+1)
+	count, err := file.ReadAt(content, 0)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	if int64(count) != size {
+		return nil, errCorrupt
+	}
+	stored, err := decodeEntry(content[:count])
 	if err != nil {
 		return nil, err
 	}

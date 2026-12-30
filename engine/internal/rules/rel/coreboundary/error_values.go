@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -212,15 +213,43 @@ func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file stri
 	return finding
 }
 
+func unaryThrowKind(unary *ast.PrefixUnaryExpression, typeChecker *checker.Checker) string {
+	switch unary.Operator {
+	case ast.KindExclamationToken:
+		return "a boolean"
+	case ast.KindPlusToken, ast.KindMinusToken, ast.KindTildeToken:
+		switch nonErrorValueKind(unary.Operand, typeChecker) {
+		case "a number", "a boolean", "a string", "null", "undefined":
+			return "a number"
+		case "a bigint":
+			// Unary plus on a bigint raises TypeError before the throw executes.
+			if unary.Operator != ast.KindPlusToken {
+				return "a bigint"
+			}
+		}
+	}
+	return ""
+}
+
 func nonErrorValueKind(expression *ast.Node, typeChecker *checker.Checker) string {
 	value := sharedmisc.UnwrapExpression(expression)
 	switch {
-	case ast.IsStringLiteralLike(value) || ast.IsTemplateExpression(value):
+	case ast.IsStringLiteralLike(value) || ast.IsTemplateExpression(value) || ast.IsTypeOfExpression(value):
 		return "a string"
-	case ast.IsNumericLiteral(value) || ast.IsBigIntLiteral(value):
+	case ast.IsNumericLiteral(value):
 		return "a number"
-	case ast.IsPrefixUnaryExpression(value) && nonErrorValueKind(value.AsPrefixUnaryExpression().Operand, typeChecker) == "a number":
-		return "a number"
+	case ast.IsBigIntLiteral(value):
+		return "a bigint"
+	case ast.IsVoidExpression(value):
+		return "undefined"
+	case ast.IsPrefixUnaryExpression(value):
+		return unaryThrowKind(value.AsPrefixUnaryExpression(), typeChecker)
+	case ast.IsConditionalExpression(value):
+		choice := value.AsConditionalExpression()
+		kind := nonErrorValueKind(choice.WhenTrue, typeChecker)
+		if kind != "" && kind == nonErrorValueKind(choice.WhenFalse, typeChecker) {
+			return kind
+		}
 	case ast.IsIdentifier(value) && coresyntaxast.IsGlobalNamed(value, "undefined", typeChecker):
 		return "undefined"
 	case ast.IsObjectLiteralExpression(value):
@@ -472,6 +501,64 @@ func reportsFailure(statement *ast.Node, context *rule.Context) bool {
 	return leavesFailureStatus(statement, context)
 }
 
+func overridesProcessReturn(node *ast.Node) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	return ast.IsReturnStatement(node) || ast.IsThrowStatement(node) || node.Kind == ast.KindBreakStatement ||
+		node.Kind == ast.KindContinueStatement || tsx.ForEachChildUntil(node, overridesProcessReturn)
+}
+
+// A numeric return is a failure status only when the private CLI entry forwards it to process.exit.
+func returnsProcessFailure(statement *ast.Node, context *rule.Context) bool {
+	if !ast.IsReturnStatement(statement) || statement.Expression() == nil || !isNonZeroLiteral(statement.Expression()) {
+		return false
+	}
+	owner := tsx.FindAncestor(statement, ast.IsFunctionLike)
+	if owner == nil || !ast.IsFunctionDeclaration(owner) || owner.Name() == nil || !ast.IsSourceFile(tsx.Parent(owner)) ||
+		ast.GetCombinedModifierFlags(owner)&ast.ModifierFlagsExport != 0 {
+		return false
+	}
+	entry, ok := requestnode.PrivateProcessEntries(context, context.File).Get(owner.Name().Text())
+	if !ok {
+		return false
+	}
+	// An enclosing finally can replace the status, even outside the try that caught the error.
+	for child := statement; child != owner; child = tsx.Parent(child) {
+		if parent := tsx.Parent(child); ast.IsTryStatement(parent) {
+			cleanup := parent.AsTryStatement().FinallyBlock
+			if cleanup != nil && cleanup != child && overridesProcessReturn(cleanup) {
+				return false
+			}
+		}
+	}
+	member := tsx.Parent(tsx.Parent(entry))
+	if !ast.IsPropertyAccessExpression(member) || member.Name().Text() != "then" || !ast.IsCallExpression(tsx.Parent(member)) {
+		return false
+	}
+	callbacks := tsx.Arguments(tsx.Parent(member))
+	if len(callbacks) == 0 || !ast.IsArrowFunction(callbacks[0]) {
+		return false
+	}
+	parameters := tsx.Parameters(callbacks[0])
+	if len(parameters) != 1 || !ast.IsIdentifier(parameters[0].Name()) || parameters[0].AsParameterDeclaration().DotDotDotToken != nil {
+		return false
+	}
+	exit := callbacks[0].Body()
+	if ast.IsBlock(exit) {
+		statements := tsx.Statements(exit)
+		if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) {
+			return false
+		}
+		exit = statements[0].Expression()
+	}
+	if !isProcessExit(exit, context) {
+		return false
+	}
+	args := tsx.Arguments(exit)
+	return len(args) == 1 && ast.IsIdentifier(args[0]) && args[0].Text() == parameters[0].Name().Text()
+}
+
 func exitsOrThrows(block *ast.Node, context *rule.Context, log *ast.Node) bool {
 	// A conditional exit only protects logs in that branch, not a log reached on a continuing path.
 	for current := tsx.Parent(log); current != nil; current = tsx.Parent(current) {
@@ -485,7 +572,7 @@ func exitsOrThrows(block *ast.Node, context *rule.Context, log *ast.Node) bool {
 	statements := tsx.Statements(block)
 	if len(statements) > 0 {
 		last := statements[len(statements)-1]
-		if ast.IsIfStatement(last) && reportsFailure(last, context) {
+		if returnsProcessFailure(last, context) || (ast.IsIfStatement(last) && reportsFailure(last, context)) {
 			return true
 		}
 	}

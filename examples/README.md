@@ -19,6 +19,8 @@ npx loadwise perf loadwise-demo/indexed.ts --all-findings
 
 The first scan reports three findings. `array-repeated-membership` flags the repeated search through allowed IDs, `array-repeated-find` flags the repeated customer lookup and `reduce-copy-accumulator` flags copying the growing list of names. The control uses a `Set` for membership, a `Map` for customer lookups and appends each visible name to one output array.
 
+The indexed example uses `forEach` so it skips empty order slots just as `filter` does. Both examples assume a dense array of customers.
+
 ## Recorded traces and query plans
 
 These commands read local JSON files. They need no database connection.

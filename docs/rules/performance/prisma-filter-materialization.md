@@ -19,7 +19,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Check database collation and null semantics before moving the predicate.
+The suggested edit requires review. Check database collation and null handling before moving the predicate. For example, a case-insensitive database comparison may match both `"Open"` and `"open"` where JavaScript matched only one.
 
 ## Configuration
 

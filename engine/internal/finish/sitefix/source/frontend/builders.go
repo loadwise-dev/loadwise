@@ -17,7 +17,7 @@ func Builders() sitefix.Registry {
 			nil,
 		),
 		"react-fetch-in-effect-no-abort": reactFetchAbortFix,
-		"dom-listener-without-cleanup":   domListenerCleanupFix,
+		"react-missing-cleanup":          domListenerCleanupFix,
 		"angular-subscribe-without-cleanup": fixkit.RequireReview(
 			"Confirm `takeUntilDestroyed()` is called inside an injection context (constructor or field initializer).",
 			angularSubscribeCleanupFix,

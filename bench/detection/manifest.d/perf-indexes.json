@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "ruleId": "index-missing-filter",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-indexes"]
+    },
+    {
+      "ruleId": "index-missing-order",
+      "pillar": "perf",
+      "projects": ["detection-perf-indexes"]
+    },
+    {
+      "ruleId": "index-unusable-expression",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-indexes"]
+    },
+    {
+      "ruleId": "index-unusable-pattern",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-indexes"]
+    }
+  ]
+}

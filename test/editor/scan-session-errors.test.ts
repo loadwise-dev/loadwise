@@ -100,6 +100,27 @@ test('a missing source config warns only when JavaScript or TypeScript went unch
   assert.deepEqual(warnings, [note]);
 });
 
+test('a markup report still warns about scripts skipped without a source config', async (context) => {
+  const note = 'The performance checker read only markup and left out index.js.';
+  const report = {
+    performance: { findings: [] },
+    _coverage: { performance: { status: 'incomplete', reason: 'no-source-config' } },
+  };
+  const directory = tempProject(context, {
+    'partial.cjs': `console.error(${JSON.stringify(note)}); console.log(JSON.stringify(${JSON.stringify(report)}));`,
+  });
+  const root = tempProject(context, {
+    'loadwise.config.json': JSON.stringify({ checkers: ['perf'] }),
+    'index.html': '<p>Hello</p>',
+    'index.js': 'export const count = 1;',
+  });
+  const { session, warnings } = coverageSession(root, path.join(directory, 'partial.cjs'), note);
+  context.after(() => session.dispose());
+  await session.scanNow();
+  assert.deepEqual(warnings, [note]);
+  assert.equal([...session.reports()].length, 1);
+});
+
 test('a second save lets the replacement scan publish and queues one follow-up', async (context) => {
   const directory = tempProject(context, { 'legacy.cjs': 'console.log(JSON.stringify({performance:{findings:[]}}));' });
   const root = tempProject(context, { ...plainJavaScript, 'loadwise.config.json': '{"checkers":["perf"]}' });
@@ -148,14 +169,16 @@ test('a second save lets the replacement scan publish and queues one follow-up',
   assert.deepEqual(published, [2, 3]);
 });
 
-test('disabling the session clears all checker reports in one notification', async (context) => {
+test('skipping several checkers or disabling the session clears their reports in one notification', async (context) => {
   const root = tempProject(context, plainJavaScript);
-  const emptyReport = 'const empty = { findings: [] };\n';
   const reportNames = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'];
-  const checkers = reportNames.map((name) => name + ': empty').join(', ');
-  const directory = tempProject(context, {
-    'empty.cjs': emptyReport + `console.log(JSON.stringify({ ${checkers} }));`,
-  });
+  function checkerScript(skipped: string[]) {
+    const reports = Object.fromEntries(
+      reportNames.map((name) => [name, skipped.includes(name) ? null : { findings: [] }]),
+    );
+    return `console.log(JSON.stringify(${JSON.stringify(reports)}));`;
+  }
+  const directory = tempProject(context, { 'empty.cjs': checkerScript([]) });
   const cli = path.join(directory, 'empty.cjs');
   const current = settings(cli);
   let notifications = 0;
@@ -173,7 +196,14 @@ test('disabling the session clears all checker reports in one notification', asy
   });
   context.after(() => session.dispose());
   await session.scanNow();
-  assert.ok([...session.reports()].length > 1);
+  assert.equal([...session.reports()].length, reportNames.length);
+  notifications = 0;
+  const skipped = ['performance', 'reliability'];
+  await fs.writeFile(cli, checkerScript(skipped));
+  await session.scanNow();
+  assert.equal([...session.reports()].length, reportNames.length - skipped.length);
+  assert.equal(notifications, 1);
+
   notifications = 0;
   current.enabled = false;
   await session.scanNow();

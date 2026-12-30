@@ -66,12 +66,14 @@ test('a created file updates the finished workspace probe and a deleted one walk
     });
     assert.ok(!checked.some((message) => message.includes('sec-polyglot')), 'only discoverable files enable scans');
 
-    const created = path.join(root, 'src', 'sample.py');
-    fs.mkdirSync(path.dirname(created));
+    const created = path.join(root, 'src', 'scripts', 'sample.py');
+    fs.mkdirSync(path.dirname(created), { recursive: true });
     fs.writeFileSync(created, 'print("sample")\n');
     await rescan({ filesAddedOrRemoved: true, createdFiles: [created] });
     assert.equal(walks, 1, 'a created file does not walk the tree again');
     assert.ok(checked.some((message) => message.includes('sec-polyglot')));
+    assert.ok(session.hasInputDirectory(path.dirname(created)));
+    assert.ok(session.hasInputDirectory(path.join(root, 'src')), 'the editor may report only the outer deletion');
 
     fs.unlinkSync(created);
     await rescan({ filesAddedOrRemoved: true });

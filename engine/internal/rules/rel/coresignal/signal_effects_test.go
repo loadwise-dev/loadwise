@@ -148,3 +148,33 @@ createEffect(() => { count(); if (ready) return; setCount(previous => previous +
 		t.Errorf("signal effects = %v, want %v", got, want)
 	}
 }
+
+func TestEffectsRunOnlyActiveCallbackBindings(t *testing.T) {
+	const filename = "/effects.ts"
+	context := signalTestContext(t, filename, `import { createEffect, createSignal } from "solid-js";
+const [count, setCount] = createSignal(0);
+const sync = async () => { await work(); count() };
+const first = sync, second = first;
+createEffect(second);
+function bump() { setCount(count() + 1) }
+const update = bump;
+createEffect(update);
+function* dormant() { setCount(count() + 1) }
+createEffect(dormant);
+createEffect(async function* () { await work(); count() });
+function shadow(second: () => void) { createEffect(second) }
+function replaced() { setCount(count() + 1) }
+replaced = other;
+const alias = replaced;
+createEffect(alias);
+const cycle = cycle;
+createEffect(cycle);
+`)
+	var lines []int
+	for _, finding := range CheckSignalEffects(context, filename) {
+		lines = append(lines, finding.Line())
+	}
+	if want := []int{3, 6}; !slices.Equal(lines, want) {
+		t.Errorf("reported lines = %v, want %v", lines, want)
+	}
+}

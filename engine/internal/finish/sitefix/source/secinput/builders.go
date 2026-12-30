@@ -19,5 +19,6 @@ func Builders() sitefix.Registry {
 		"insecure-random-for-secret":    insecureRandomFix,
 		"jwt-verify-without-algorithms": jwtVerifyFix,
 		"insecure-cipher":               insecureCipherWrappedFix,
+		"weak-hash":                     weakHashFix,
 	}
 }

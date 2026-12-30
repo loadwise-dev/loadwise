@@ -118,6 +118,10 @@ function checkChild(tarball, { platform, arch }, version, pinned) {
   if (manifest.scripts) throw new Error(`${name} carries npm scripts, which would run on every install.`);
   if (!isDeepStrictEqual(manifest.os, [platform]) || !isDeepStrictEqual(manifest.cpu, [arch]))
     throw new Error(`${name} must install only on ${platform} ${arch}.`);
+  for (const filename of ['LICENSE', 'THIRD-PARTY-NOTICES.txt']) {
+    if (!files.get(`package/${filename}`)?.contents.toString('utf8').trim())
+      throw new Error(`${name} has a missing or empty ${filename}.`);
+  }
   const binary = files.get(`package/${engineBinaryRelativePath(platform)}`);
   if (!binary) throw new Error(`${name} has no ${engineBinaryRelativePath(platform)}.`);
   const actual = createHash('sha256').update(binary.contents).digest('hex');

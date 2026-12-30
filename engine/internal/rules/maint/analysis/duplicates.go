@@ -170,6 +170,37 @@ func isBlockBodiedFunction(node *ast.Node) bool {
 	return body != nil && body.Kind == ast.KindBlock
 }
 
+// test.extend stores setup callbacks as object properties, which otherwise look like named helpers.
+// Require a fixture handed to the runner in a try/finally, so ordinary test utilities remain comparable.
+func isFixtureCallback(function *ast.Node) bool {
+	property := tsx.Parent(function)
+	if !ast.IsPropertyAssignment(property) || !ast.IsObjectLiteralExpression(property.Parent) {
+		return false
+	}
+	extension := property.Parent.Parent
+	if !ast.IsCallExpression(extension) || !ast.IsPropertyAccessExpression(extension.Expression()) ||
+		extension.Expression().Name().Text() != "extend" {
+		return false
+	}
+	parameters := tsx.Parameters(function)
+	if len(parameters) != 2 || !ast.IsObjectBindingPattern(parameters[0].Name()) || !ast.IsIdentifier(parameters[1].Name()) {
+		return false
+	}
+	for _, statement := range tsx.Statements(function.Body()) {
+		if !ast.IsTryStatement(statement) || statement.AsTryStatement().FinallyBlock == nil {
+			continue
+		}
+		steps := tsx.Statements(statement.AsTryStatement().TryBlock)
+		if len(steps) != 1 || !ast.IsExpressionStatement(steps[0]) || !ast.IsAwaitExpression(steps[0].Expression()) {
+			continue
+		}
+		call := steps[0].Expression().Expression()
+		return ast.IsCallExpression(call) && ast.IsIdentifier(call.Expression()) &&
+			call.Expression().Text() == parameters[1].Name().Text()
+	}
+	return false
+}
+
 // Append directly to the walk's stack instead of allocating a child buffer per node.
 // Reverse only the new entries so popping visits them in source order.
 func pushChildren(pending []*ast.Node, node *ast.Node, includeTokens bool) []*ast.Node {
@@ -628,7 +659,7 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 		if !testSource || !ast.IsFunctionLike(node) {
 			pending = pushChildren(pending, node, false)
 		}
-		if !isBlockBodiedFunction(node) {
+		if !isBlockBodiedFunction(node) || testSource && isFixtureCallback(node) {
 			continue
 		}
 		name := functionName(node, tsx.Parent(node))

@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- clean-next: a11y-html-invalid-lang -->
+<html lang="en-US">
+  <head>
+    <title>Workshop registration</title>
+    <!-- clean-next: a11y-viewport-zoom-disabled -->
+    <meta name="viewport" content="width=device-width, maximum-scale=2" />
+  </head>
+  <body>
+    <main>
+      <h1>Manage your registration</h1>
+      <!-- clean-next: a11y-heading-level-skipped -->
+      <h2>Your contact details</h2>
+      <form method="post">
+        <label for="email">Your email address</label>
+        <!-- clean-next: a11y-input-missing-autocomplete -->
+        <input id="email" name="email" type="email" autocomplete="email" autofocus />
+        <!-- clean-next: a11y-invalid-id-reference -->
+        <button type="submit" aria-describedby="privacy terms">Update email</button>
+        <p id="privacy">Your details are private.</p>
+        <p id="terms">Your registration is transferable.</p>
+      </form>
+      <dialog open>
+        <!-- clean-next: a11y-competing-autofocus -->
+        <button type="button" autofocus>Close receipt</button>
+      </dialog>
+
+      <!-- clean-next: a11y-svg-image-missing-name -->
+      <svg role="img" viewBox="0 0 32 32">
+        <title>Workshop map</title>
+        <circle cx="16" cy="16" r="8" />
+      </svg>
+      <!-- clean-next: a11y-link-text-not-descriptive -->
+      <a href="/schedule" aria-label="Read more about the schedule">Read more →</a>
+      <!-- clean-next: a11y-data-table-missing-headers -->
+      <table>
+        <caption>
+          Session times
+        </caption>
+        <tr>
+          <th scope="col">Track</th>
+          <th scope="col">Time</th>
+        </tr>
+        <tr>
+          <td>Design</td>
+          <td>10:00</td>
+        </tr>
+        <tr>
+          <td>Development</td>
+          <td>12:00</td>
+        </tr>
+      </table>
+      <!-- clean-next: a11y-media-autoplay -->
+      <audio src="/welcome.ogg" autoplay muted></audio>
+      <!-- clean-next: a11y-video-captions-review -->
+      <video src="/tour.mp4" controls>
+        <track kind="captions" srclang="en" src="/tour.vtt" />
+      </video>
+    </main>
+  </body>
+</html>

@@ -30,6 +30,7 @@ const needsEnginePackage = !process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync
 const releasePinsPath = 'engine/release-pins.json';
 const executableMode = 0o700;
 const compiledRoots = ['bin', 'lib'];
+const hashBufferBytes = 128 * 1024;
 
 interface CacheManifest {
   key: string;
@@ -124,7 +125,7 @@ async function installEngine(runtime: string): Promise<void> {
     { cwd: destination, stdio: 'inherit' },
   );
   const binary = path.join(destination, 'bin', engineBinaryName);
-  const actual = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
+  const actual = fileDigest(binary);
   const pinned = loadwiseEngine.sha256[engineTarget];
   if (actual !== pinned) {
     fs.rmSync(destination, { recursive: true, force: true });
@@ -138,13 +139,18 @@ async function installEngine(runtime: string): Promise<void> {
 
 // An unbuilt checkout has no compiler to install: Node removes the types itself, which needs erasable syntax only.
 function compileRuntime(runtime: string): void {
+  const outputDirectories = new Set<string>();
   for (const root of compiledRoots) {
     const entries = fs.readdirSync(path.join(runtime, root), { recursive: true, withFileTypes: true });
     for (const entry of entries) {
       const relative = path.relative(runtime, path.join(entry.parentPath, entry.name));
       if (!entry.isFile() || !/(?<!\.d)\.c?ts$/.test(relative)) continue;
       const output = path.join(runtime, 'dist', relative.replace(/ts$/, 'js'));
-      fs.mkdirSync(path.dirname(output), { recursive: true });
+      const directory = path.dirname(output);
+      if (!outputDirectories.has(directory)) {
+        fs.mkdirSync(directory, { recursive: true });
+        outputDirectories.add(directory);
+      }
       try {
         fs.writeFileSync(output, stripTypeScriptTypes(fs.readFileSync(path.join(runtime, relative), 'utf8')));
       } catch (error) {
@@ -154,9 +160,25 @@ function compileRuntime(runtime: string): void {
   }
 }
 
+// The engine and optional native dependencies can each be tens of megabytes.
+function fileDigest(filename: string, buffer: Buffer = Buffer.allocUnsafe(hashBufferBytes)): string {
+  const hash = createHash('sha256');
+  const descriptor = fs.openSync(filename, 'r');
+  try {
+    for (;;) {
+      const bytesRead = fs.readSync(descriptor, buffer);
+      if (!bytesRead) return hash.digest('hex');
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 // Maps each file below the entries to its SHA-256, and each symlink to its target, by relative path.
 function fingerprint(root: string, entries: readonly string[], skipMaps = false): Record<string, string> {
   const files: Record<string, string> = {};
+  const buffer = Buffer.allocUnsafe(hashBufferBytes);
   const visit = (relative: string) => {
     const filename = path.join(root, relative);
     const stats = fs.lstatSync(filename, { throwIfNoEntry: false });
@@ -165,7 +187,7 @@ function fingerprint(root: string, entries: readonly string[], skipMaps = false)
     if (stats.isSymbolicLink()) files[key] = `symlink:${fs.readlinkSync(filename)}`;
     else if (stats.isDirectory()) for (const child of fs.readdirSync(filename)) visit(path.join(relative, child));
     else if (!skipMaps || !key.endsWith('.map')) {
-      files[key] = createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+      files[key] = fileDigest(filename, buffer);
     }
   };
   for (const entry of entries) visit(entry);

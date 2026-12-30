@@ -512,13 +512,24 @@ func buildModel(block schemaBlock, schema *model.PrismaSchema) *model.SchemaTabl
 				continue
 			}
 		}
-		for position, fieldName := range fieldNames {
-			if column, ok := table.Columns.Get(fieldName); ok && position < len(references) && references[position] != "" {
-				column.ForeignKey = &model.ColumnForeignKey{Table: relation["type"], Column: references[position], Position: &position}
-			}
-		}
+		setRelationColumns(table, relation["type"], fieldNames, references)
 	}
 	return table
+}
+
+func setRelationColumns(table *model.SchemaTable, target string, fields, references []string) {
+	for position, field := range fields {
+		column, ok := table.Columns.Get(field)
+		if !ok || position >= len(references) || references[position] == "" {
+			continue
+		}
+		key := &model.ColumnForeignKey{Table: target, Column: references[position], Position: &position}
+		// Overlapping relations cannot be disambiguated by the single key on a column.
+		if position == 0 && len(fields) > 1 && len(fields) == len(references) && column.ForeignKey == nil {
+			key.CompositeColumns = fields
+		}
+		column.ForeignKey = key
+	}
 }
 
 func collectBlockIndexes(blockAttributes []logicalLine, block schemaBlock, table *model.SchemaTable) {

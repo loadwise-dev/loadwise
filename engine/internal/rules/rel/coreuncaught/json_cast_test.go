@@ -4,11 +4,37 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestJSONCastStaticSources(t *testing.T) {
+	for _, test := range []struct {
+		source string
+		want   int
+	}{
+		{`function read(JSON: any, text: string) { return JSON.parse(text) as User }`, 0},
+		{`function read(JSON: any, text: string) { return JSON["parse"](text) as User }`, 0},
+		{`function read(text: string) { return JSON["parse"](text) as User }`, 1},
+		{`function read(text: string) { return (JSON /* parser */ .parse)(text) as User }`, 1},
+		{`function read(text: string) { return JSON.parse(JSON['stringify'](text)) as User }`, 0},
+		{`function read(req: any) { return req["body"] as User }`, 1},
+		{`async function read(res: any) { return await res['json']() as User }`, 1},
+		{`async function read(res: any) { return await res.json( ) as User }`, 1},
+		{`function read(text: string, parse: any) { return JSON[parse](text) as User }`, 0},
+	} {
+		project := testprogram.New(t, map[string]string{"src/read.ts": test.source})
+		context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "src/read.ts"), "rel")
+		CheckJsonCasts(context)
+		if got := len(context.Findings()); got != test.want {
+			t.Errorf("%s: findings = %d, want %d", test.source, got, test.want)
+		}
+	}
+}
 
 func TestJSONSourceGuard(t *testing.T) {
 	for _, text := range []string{
@@ -62,7 +88,7 @@ func TestJSONSources(t *testing.T) {
 		{"await response.json(1) as User", "", false},
 	} {
 		cast := parseJSONSource(test.source).Statements.Nodes[0].Expression()
-		source, request := jsonSourceOf(cast.Expression(), cast.Type())
+		source, request := jsonSourceOf(cast.Expression(), cast.Type(), nil)
 		if source != test.want || request != test.request {
 			t.Errorf("%s gave (%q,%v), want (%q,%v)", test.source, source, request, test.want, test.request)
 		}

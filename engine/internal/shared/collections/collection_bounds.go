@@ -168,9 +168,10 @@ func isSafeInteger(number float64) bool {
 	return number == math.Trunc(number) && math.Abs(number) <= maxSafeInteger
 }
 
-// A negative start limits the suffix. A nonnegative end caps the prefix. Two
-// indices measured from the same end also bound the window by their difference.
-func sliceSizeBound(call model.MethodCall, typeChecker *checker.Checker) int {
+// SliceWindowBound returns an upper bound for the window, assuming standard
+// slice semantics. Two indices measured from the same end bound the window
+// by their difference. Negative zero, like zero, starts at the beginning.
+func SliceWindowBound(call *ast.Node, typeChecker *checker.Checker) int {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 {
 		return infinity
@@ -197,6 +198,11 @@ func sliceSizeBound(call model.MethodCall, typeChecker *checker.Checker) int {
 	if hasStart && hasEnd && suffix == (end < 0) {
 		limit = max(0, end-start)
 	}
+	return limit
+}
+
+func sliceSizeBound(call model.MethodCall, typeChecker *checker.Checker) int {
+	limit := SliceWindowBound(call, typeChecker)
 	if limit > SmallLiteralLimit || !IsStandardArrayCall(call, typeChecker) {
 		return infinity
 	}

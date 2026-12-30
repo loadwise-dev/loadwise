@@ -214,6 +214,43 @@ test('Python rules flag bare and swallowed exceptions and keep expected control 
   assert.deepEqual((await checkPolyglot([directory])).findings, []);
 });
 
+test(
+  'Python broad catches inspect exception types without counting aliases or comments',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'handlers.py': `try:
+    fetch()
+except ValueError as Exception:
+    pass
+except (OSError, EOFError) as BaseException:
+    pass
+except (
+    KeyError,  # Exception handled locally
+    IndexError,
+):
+    pass
+except (ValueError, Exception) as error:
+    pass
+except BaseException as error:
+    ...
+except builtins.Exception:
+    pass
+except vendor.Exception:
+    pass
+except (vendor.BaseException, LookupError) as exc:
+    pass
+except (builtins.BaseException, ValueError) as exc:
+    pass
+`,
+    });
+    assert.deepEqual(
+      await reliabilityIds(directory),
+      [12, 14, 16, 22].map((line) => `handlers.py:${line}:python-swallowed-exception`),
+    );
+  },
+);
+
 test('Python mutable defaults are reported only when their parameter is mutated', nativeOnly, async (context) => {
   const directory = fixture(context, {
     'service.py': `def append(items=[]):
@@ -405,6 +442,125 @@ def lambda_default_rebinds_eagerly(items=[0]):
     'assignment-value.py:14:python-mutated-mutable-default',
     'unpack-order.py:5:python-mutated-mutable-default',
     'unpack-order.py:14:python-mutated-mutable-default',
+  ]);
+});
+
+test(
+  'Go discarded errors distinguish lookup failures, pipe handles and multiple expressions',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'lookup.go': `package app
+import "io"
+import "net"
+import "os"
+func lookups() {
+    port, _ := net.LookupPort("tcp", "http")
+    names, _ := net.LookupAddr("127.0.0.1")
+    port, _ = net.LookupPort("tcp", "smtp")
+    reader, _ := io.Pipe()
+    client, _ := net.Pipe()
+    home, _ := os.LookupEnv("HOME")
+    pid, _ := os.Getpid(), true
+    pid, _ = 0, os.Getpid()
+    info, _ := /* check later */ os.Stat("file")
+    read, write, _ := os.Pipe()
+    use(port, names, reader, client, home, pid, info, read, write)
+}
+`,
+      'results.go': `package app
+import ("database/sql"; "encoding/json"; "os")
+func collect(rows *sql.Rows, path string, value any) {
+    first, _ := path, os.WriteFile(path, nil, 0644)
+    first, _ = path, json.Unmarshal(nil, value)
+    first, _ = path, rows.Scan(value)
+    err, _ := os.WriteFile(path, nil, 0644), true
+    err, _ = json.Unmarshal(nil, value), os.Getpid()
+    err, _ = rows.Scan(value), true
+    use(first, err)
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      ...[6, 7, 8, 14, 15].map((line) => `lookup.go:${line}:go-error-discarded`),
+      ...[4, 5, 6].map((line) => `results.go:${line}:go-error-discarded`),
+    ]);
+  },
+);
+
+test('Go raw import paths preserve HTTP, SQL and discarded-result checks', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'raw.go': `package app
+import \`encoding/json\`
+import \`os\`
+import \`net/http\`
+import \`io\`
+import \`database/sql\`
+func read(request *http.Request) ([]byte, error) {
+    response, err := http.Get(url)
+    if err != nil { return nil, err }
+    return io.ReadAll(response.Body)
+}
+func query(db *sql.DB) (int, error) {
+    rows, err := db.Query("SELECT value FROM items")
+    if err != nil { return 0, err }
+    count := 0
+    for rows.Next() { count++ }
+    return count, nil
+}
+func save(row *sql.Row) {
+    _ = row.Scan(&item)
+    _ = json.Unmarshal(text, &item)
+    _ = os.WriteFile(path, text, 0600)
+}
+`,
+    'alias.go': `package app
+import web \`net/http\`
+func fetch(request *web.Request) {
+    web.Get(url)
+}
+`,
+  });
+  assert.deepEqual((await reliabilityIds(directory)).sort(), [
+    'alias.go:4:go-http-call-without-deadline',
+    'raw.go:13:go-sql-rows-unchecked-err',
+    'raw.go:20:go-error-discarded',
+    'raw.go:21:go-error-discarded',
+    'raw.go:22:go-error-discarded',
+    'raw.go:8:go-http-call-without-deadline',
+    'raw.go:8:go-http-response-body-not-closed',
+  ]);
+});
+
+test('Go SQL checks distinguish exhaustion from a break that exits the rows loop', nativeOnly, async (context) => {
+  function iteration(body: string, result = 'count, nil'): string {
+    return `package store
+import \`database/sql\`
+func scan(db *sql.DB) (int, error) {
+    rows, err := db.Query("SELECT value FROM items")
+    if err != nil { return 0, err }
+    defer rows.Close()
+    count := 0
+    for rows.Next() {
+        count++
+        ${body}
+    }
+    return ${result}
+}
+`;
+  }
+  const directory = fixture(context, {
+    'constant.go': iteration('inspect(count)', '1, nil'),
+    'nested.go': iteration('for _, field := range fields { if field == skip { break } }'),
+    'switch.go': iteration('switch count { case 1: break }'),
+    'early.go': iteration('if count > limit { break }'),
+    'failure.go': iteration('for _, field := range fields { if field == skip { return count, nil } }'),
+    'checked.go': iteration('inspect(count)', 'count, rows.Err()'),
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'constant.go:4:go-sql-rows-unchecked-err',
+    'nested.go:4:go-sql-rows-unchecked-err',
+    'switch.go:4:go-sql-rows-unchecked-err',
   ]);
 });
 
@@ -785,32 +941,47 @@ test('request advisories are disabled in the native scanner until enabled', nati
     context.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  const nativeOffFlags = (scan: number) =>
-    spawn.mock.calls[scan]?.arguments[1]?.filter((argument) => argument.startsWith('--off='));
+  // A directory with exclusions and an explicit file can run in separate native batches.
+  function assertNativeOffFlags(expected: string[]): void {
+    assert.ok(spawn.mock.callCount() > 0);
+    for (const call of spawn.mock.calls) {
+      assert.deepEqual(
+        call.arguments[1]?.filter((argument) => argument.startsWith('--off=')),
+        expected,
+      );
+    }
+    spawn.mock.resetCalls();
+  }
   const args = [directory, file, '--json', '--loadwise-config', policy];
 
   assert.equal(await runPolyglot(args, 'reliability'), 0);
   const summary = JSON.parse(String(output.mock.calls[0]?.arguments[0]));
   assert.deepEqual(summary.findings, []);
   assert.equal(summary.scannedFiles, 2);
+  assert.equal(summary.skippedFiles, 0);
   assert.equal(summary.contextualFindingCount, undefined);
-  assert.deepEqual(nativeOffFlags(0), [`--off=${goRule}`, `--off=${pythonRule}`]);
+  assertNativeOffFlags([`--off=${goRule}`, `--off=${pythonRule}`]);
   assert.ok(!reads.mock.calls.some(({ arguments: [filename] }) => filename === file));
 
   // Listed contextual findings never count toward the exit code.
   assert.equal(await runPolyglot([...args, '--include-contextual'], 'reliability'), 0);
   const report = JSON.parse(String(output.mock.calls[1]?.arguments[0]));
+  assert.equal(report.scannedFiles, 2);
+  assert.equal(report.skippedFiles, 0);
   assert.equal(report.contextualFindingCount, requestsPerLine);
   assert.equal(report.findings.length, requestsPerLine);
+  assert.ok(report.findings.every((finding: { file: string }) => path.basename(finding.file) === 'outbound.py'));
   assert.equal(new Set(report.findings.map(({ id }: { id: string }) => id)).size, requestsPerLine);
-  assert.deepEqual(nativeOffFlags(1), []);
+  assertNativeOffFlags([]);
 
   fs.writeFileSync(policy, JSON.stringify({ rules: { [pythonRule]: 'off' } }));
   assert.equal(await runPolyglot([...args, '--include-contextual'], 'reliability'), 0);
   const disabled = JSON.parse(String(output.mock.calls[2]?.arguments[0]));
+  assert.equal(disabled.scannedFiles, 3);
+  assert.equal(disabled.skippedFiles, 0);
   assert.equal(disabled.contextualFindingCount, undefined);
   assert.deepEqual(disabled.findings, []);
-  assert.deepEqual(nativeOffFlags(2), [`--off=${pythonRule}`]);
+  assertNativeOffFlags([`--off=${pythonRule}`]);
 
   fs.writeFileSync(
     policy,
@@ -821,10 +992,40 @@ test('request advisories are disabled in the native scanner until enabled', nati
   );
   assert.equal(await runPolyglot([...args, '--include-contextual'], 'reliability'), 0);
   const enabledByOverride = JSON.parse(String(output.mock.calls[3]?.arguments[0]));
+  assert.equal(enabledByOverride.scannedFiles, 3);
+  assert.equal(enabledByOverride.skippedFiles, 0);
   assert.equal(enabledByOverride.contextualFindingCount, requestsPerLine);
+  assert.equal(enabledByOverride.findings.length, requestsPerLine);
+  assert.ok(
+    enabledByOverride.findings.every((finding: { file: string }) => path.basename(finding.file) === 'outbound.py'),
+  );
   assert.ok(enabledByOverride.findings.every((finding: { level: string }) => finding.level === 'warn'));
-  assert.deepEqual(nativeOffFlags(3), []);
+  assertNativeOffFlags([]);
 });
+
+test(
+  'Java resource constructors accept exact JDK qualification and keep ownership controls',
+  nativeOnly,
+  async (context) => {
+    const directory = fixture(context, {
+      'Streams.java': `class Streams {
+    void load(String path) throws Exception {
+        var input = new java.io.FileInputStream(path);
+        var connection = java.sql.DriverManager.getConnection(url);
+        var custom = new vendor.FileInputStream(path);
+        try (var reader = new java.io.FileReader(path)) { inspect(reader); }
+        var writer = new java.io.FileWriter(path);
+        try { inspect(writer); } finally { writer.close(); }
+    }
+}
+`,
+    });
+    assert.deepEqual(await reliabilityIds(directory), [
+      'Streams.java:3:java-resource-without-try',
+      'Streams.java:4:java-resource-without-try',
+    ]);
+  },
+);
 
 test('Java rule flags resources outside try-with-resources only', nativeOnly, async (context) => {
   const directory = fixture(context, {
@@ -1108,6 +1309,63 @@ class LambdaDates {
     'LambdaDates.java:11:java-shared-date-format',
     'LambdaDates.java:12:java-shared-date-format',
     'LambdaDates.java:13:java-shared-date-format',
+  ]);
+});
+
+test('C# finally and using blocks distinguish disposal from inspecting an open stream', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'FileLoader.cs': `using System.IO;
+class FileLoader {
+    async Task Load(string path) {
+        var open = new StreamReader(path);
+        try { Inspect(open); } finally { Log(open.EndOfStream); }
+        var closed = new StreamReader(path);
+        try { Inspect(closed); } finally { closed.Close(); }
+        var disposed = new StreamReader(path);
+        try { Inspect(disposed); } finally { disposed?.Dispose(); }
+        var writer = new StreamWriter(path);
+        try { Write(writer); } finally { await writer.DisposeAsync(); }
+        var another = new StreamReader(path);
+        try { Inspect(another); } finally { Close(another); }
+        var inspected = new StreamReader(path);
+        using (var operation = Begin()) { Inspect(inspected); }
+        var alias = new StreamReader(path);
+        using (var owner = alias) { Inspect(owner); }
+        var lazy = new StreamReader(path);
+        try { Inspect(lazy); } finally { Action release = () => lazy.Dispose(); }
+    }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'FileLoader.cs:4:csharp-disposable-without-using',
+    'FileLoader.cs:14:csharp-disposable-without-using',
+    'FileLoader.cs:18:csharp-disposable-without-using',
+  ]);
+});
+
+test('C# completion guards stop applying after the Task changes', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'Check.cs': `using System.Threading.Tasks;
+class Check {
+    async Task<int> Read(Task<int> task, Task<int> next) {
+        if (task.IsCompleted) {
+            var original = task.Result;
+            task = next;
+            return task.Result;
+        }
+        if (next.IsCompletedSuccessfully) {
+            Reset(ref next);
+            return next.GetAwaiter().GetResult();
+        }
+        return await task;
+    }
+}
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'Check.cs:7:csharp-sync-task-wait-in-async',
+    'Check.cs:11:csharp-sync-task-wait-in-async',
   ]);
 });
 
@@ -2363,6 +2621,49 @@ class GenericReader<Task> where Task : CustomOperation {
   assert.deepEqual(await reliabilityIds(directory), [
     'Shadowed.cs:8:csharp-sync-task-wait-in-async',
     'Shadowed.cs:18:csharp-sync-task-wait-in-async',
+  ]);
+});
+
+test('Kotlin shadowing stays within the relevant suspend function or class', nativeOnly, async (context) => {
+  const directory = fixture(context, {
+    'scopes.kt': `import kotlinx.coroutines.runBlocking
+suspend fun shadowed(runBlocking: (() -> Unit) -> Unit) {
+    runBlocking { Unit }
+}
+suspend fun namespace(kotlinx: Vendor) {
+    kotlinx.coroutines.runBlocking { Unit }
+}
+suspend fun imported() {
+    runBlocking { Unit }
+    kotlinx.coroutines.runBlocking { Unit }
+}
+class Shadow {
+    fun runBlocking(block: () -> Unit) = block()
+    suspend fun skip() { runBlocking { Unit } }
+}
+class Other {
+    suspend fun call() { runBlocking { Unit } }
+}
+class Handler(private val runBlocking: (() -> Unit) -> Unit) {
+    suspend fun dispatch() { runBlocking { Unit } }
+}
+suspend fun process(workers: List<(() -> Unit) -> Unit>) {
+    for (runBlocking in workers) { runBlocking { Unit } }
+}
+`,
+    'aliases.kt': `import kotlinx.coroutines.runBlocking as blocking
+suspend fun local() {
+    val blocking = { work: () -> Unit -> work() }
+    blocking { Unit }
+}
+suspend fun direct() { blocking { Unit } }
+`,
+  });
+  assert.deepEqual(await reliabilityIds(directory), [
+    'aliases.kt:6:kotlin-run-blocking-in-suspend',
+    'scopes.kt:9:kotlin-run-blocking-in-suspend',
+    'scopes.kt:10:kotlin-run-blocking-in-suspend',
+    'scopes.kt:17:kotlin-run-blocking-in-suspend',
   ]);
 });
 

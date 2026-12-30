@@ -16,14 +16,17 @@ const millisecondsPerDay = 86_400_000
 // recorded in any order, so a request takes the first unanswered entry whose command matches it.
 type mongoGateway struct {
 	databaseName string
-	entries      []mongoExchange
+	replies      map[mongoRequest]*mongoReply
 }
 
-type mongoExchange struct {
-	method   string
-	command  string
-	response any
-	used     bool
+type mongoRequest struct {
+	method  string
+	command string
+}
+
+type mongoReply struct {
+	value any
+	next  *mongoReply
 }
 
 func newMongoGateway(document any) (*mongoGateway, error) {
@@ -31,31 +34,36 @@ func newMongoGateway(document any) (*mongoGateway, error) {
 	if !ok {
 		return nil, errors.New("expected a recorded MongoDB transcript")
 	}
-	gateway := &mongoGateway{databaseName: jsString(member(object, "databaseName"))}
 	transcript, _ := memberOf(object, "transcript").([]any)
-	for _, raw := range transcript {
+	gateway := &mongoGateway{
+		databaseName: jsString(member(object, "databaseName")),
+		replies:      make(map[mongoRequest]*mongoReply, len(transcript)),
+	}
+	// Build the queues backwards so duplicates replay in order, with one allocation for all replies.
+	replies := make([]mongoReply, len(transcript))
+	for index := len(transcript) - 1; index >= 0; index-- {
+		raw := transcript[index]
 		args, _ := memberOf(raw, "args").([]any)
 		if len(args) == 0 {
 			continue
 		}
-		gateway.entries = append(gateway.entries, mongoExchange{
-			method:   jsString(member(raw, "method")),
-			command:  stringify(args[0]),
-			response: decodeInput(memberOf(raw, "response")),
-		})
+		request := mongoRequest{method: jsString(member(raw, "method")), command: stringify(args[0])}
+		replies[index] = mongoReply{value: decodeInput(memberOf(raw, "response")), next: gateway.replies[request]}
+		gateway.replies[request] = &replies[index]
 	}
 	return gateway, nil
 }
 
 func (g *mongoGateway) take(method string, command string) (any, bool) {
-	for index := range g.entries {
-		entry := &g.entries[index]
-		if !entry.used && entry.method == method && entry.command == command {
-			entry.used = true
-			return entry.response, true
-		}
+	request := mongoRequest{method: method, command: command}
+	reply := g.replies[request]
+	if reply == nil {
+		return nil, false
 	}
-	return nil, false
+	g.replies[request] = reply.next
+	value := reply.value
+	reply.value = nil
+	return value, true
 }
 
 func (g *mongoGateway) command(document *rule.Object) (any, error) {
@@ -149,6 +157,35 @@ func dropIndexFix(collection string, index any) string {
 	return "db.getCollection(" + jskit.JSONStringify(collection) + ").dropIndex(" + stringify(memberOf(index, "name")) + ")"
 }
 
+func reportsZeroAccesses(value any) bool {
+	switch count := value.(type) {
+	case float64:
+		return count == 0
+	case string:
+		return jskit.Trim(count) != "" && jskit.NumberOrNaN(count) == 0
+	default:
+		return false
+	}
+}
+
+// Every reporting node must show zero accesses. The youngest counter limits their shared history.
+func unusedStatisticsWindow(readings []any, now float64) (*float64, bool) {
+	latestStart := math.Inf(-1)
+	for _, reading := range readings {
+		accesses := memberOf(reading, "accesses")
+		if !reportsZeroAccesses(memberOf(accesses, "ops")) {
+			return nil, false
+		}
+		since := memberOf(accesses, "since")
+		latestStart = math.Max(latestStart, dateValue(since, since != nil))
+	}
+	if math.IsNaN(latestStart) || math.IsInf(latestStart, 0) {
+		return nil, true
+	}
+	days := math.Max(0, (now-latestStart)/millisecondsPerDay)
+	return &days, true
+}
+
 func unusedIndexFindings(target string, collection string, indexStats []any, specs []any, now float64) []*rule.Finding {
 	var findings []*rule.Finding
 	specByName := map[string]any{}
@@ -157,18 +194,25 @@ func unusedIndexFindings(target string, collection string, indexStats []any, spe
 			specByName[indexName(candidate)] = candidate
 		}
 	}
+	byName := jskit.NewMap[string, []any]()
 	for _, stat := range indexStats {
-		spec, ok := specByName[indexName(stat)]
-		accesses := memberOf(stat, "accesses")
-		if !ok || !isRemovableSpec(spec) || toNumber(member(accesses, "ops")) != 0 {
+		name := indexName(stat)
+		readings, _ := byName.Get(name)
+		byName.Set(name, append(readings, stat))
+	}
+	for _, name := range byName.Keys() {
+		spec, ok := specByName[name]
+		if !ok || !isRemovableSpec(spec) {
 			continue
 		}
-		var days *float64
-		if since, present := member(accesses, "since"); present {
-			if started := dateValue(since, true); !math.IsNaN(started) && !math.IsInf(started, 0) {
-				elapsed := math.Max(0, (now-started)/millisecondsPerDay)
-				days = &elapsed
-			}
+		readings, _ := byName.Get(name)
+		days, unused := unusedStatisticsWindow(readings, now)
+		if !unused {
+			continue
+		}
+		scope := "on the node that answered"
+		if len(readings) > 1 {
+			scope = "across the nodes that answered"
 		}
 		fix := dropIndexFix(collection, spec)
 		finding := rule.EmptyFinding().
@@ -176,7 +220,7 @@ func unusedIndexFindings(target string, collection string, indexStats []any, spe
 			Set("ruleId", "db-unused-index").
 			Set("message", "Index `"+indexName(spec)+"` "+describeKey(spec)+" on `"+collection+"` had 0 accesses (measured by $indexStats) "+
 				sinceEvent(days, "index statistics began")+
-				" on the node that answered; other replica set members keep their own counters. It slows every write. "+
+				" "+scope+"; other replica set members keep their own counters. It slows every write. "+
 				"If no member uses it, drop it: `"+fix+"`").
 			Set("suggestion", fix)
 		if days == nil || *days < minimumStatsAgeDays {

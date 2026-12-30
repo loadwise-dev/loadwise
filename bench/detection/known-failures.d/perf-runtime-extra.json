@@ -1,0 +1,45 @@
+{
+  "failures": [],
+  "inventory": {
+    "known-reads-awaited-serially": {
+      "expect": ["detection-perf-runtime-extra/dashboard.ts:5"],
+      "clean": ["detection-perf-runtime-extra/dashboard.ts:11"]
+    },
+    "loop-copy-accumulator": {
+      "expect": ["detection-perf-runtime-extra/dashboard.ts:18"],
+      "clean": ["detection-perf-runtime-extra/dashboard.ts:26"]
+    },
+    "mongoose-hydrate-for-to-object": {
+      "expect": ["detection-perf-runtime-extra/orders.ts:9"],
+      "clean": ["detection-perf-runtime-extra/orders.ts:15"]
+    },
+    "mongoose-missing-lean": {
+      "expect": ["detection-perf-runtime-extra/orders.ts:23"],
+      "clean": ["detection-perf-runtime-extra/orders.ts:27"]
+    },
+    "node-event-listener-leak": {
+      "expect": ["detection-perf-runtime-extra/exports.ts:27"],
+      "clean": ["detection-perf-runtime-extra/exports.ts:34"]
+    },
+    "node-sync-compression-in-async": {
+      "expect": ["detection-perf-runtime-extra/exports.ts:7"],
+      "clean": ["detection-perf-runtime-extra/exports.ts:11"]
+    },
+    "node-sync-process-in-async": {
+      "expect": ["detection-perf-runtime-extra/exports.ts:15"],
+      "clean": ["detection-perf-runtime-extra/exports.ts:19"]
+    },
+    "numeric-sort-for-extreme": {
+      "expect": ["detection-perf-runtime-extra/dashboard.ts:32"],
+      "clean": ["detection-perf-runtime-extra/dashboard.ts:36"]
+    },
+    "orm-count-materialization": {
+      "expect": ["detection-perf-runtime-extra/orders.ts:31"],
+      "clean": ["detection-perf-runtime-extra/orders.ts:35"]
+    },
+    "password-hash-pure-js": {
+      "expect": ["detection-perf-runtime-extra/dispatch.ts:8"],
+      "clean": ["detection-perf-runtime-extra/dispatch.ts:4"]
+    }
+  }
+}

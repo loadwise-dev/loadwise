@@ -333,7 +333,7 @@ func IsToolingSource(context *rule.Context, source *ast.SourceFile) bool {
 	return isInToolingFolder && !sharedmisc.RunsInPage(context, source) ||
 		databaseScriptPattern.Test(relative) ||
 		migrationScriptPattern.Test(relative) ||
-		(requesthelpers.PrivateProcessEntries(source).Len() > 0 && !exportsFromModule(context, source))
+		(requesthelpers.PrivateProcessEntries(context, source).Len() > 0 && !exportsFromModule(context, source))
 }
 
 var (
@@ -615,7 +615,7 @@ func loopShapeContext(context *rule.Context, node *ast.Node, ruleID string) stri
 func specificReviewContext(context *rule.Context, node *ast.Node, ruleID string, source *ast.SourceFile) string {
 	file := source.FileName()
 	if ruleID == "typeorm-existence-materialization" && seedModuleFile.Test(file) &&
-		requesthelpers.PrivateProcessEntries(source).Len() > 0 && collections.FindRepeatOwner(node, context.Checker) == nil {
+		requesthelpers.PrivateProcessEntries(context, source).Len() > 0 && collections.FindRepeatOwner(node, context.Checker) == nil {
 		return "One existence check in a seed module with a standalone process entry. Prioritize if this path also runs during requests."
 	}
 	if ruleID != "array-repeated-membership" && ruleID != "orm-query-in-loop" {
@@ -650,7 +650,7 @@ func benchmarkContext(context *rule.Context, node *ast.Node, source *ast.SourceF
 		}
 		if parent.Kind == ast.KindFunctionDeclaration && tsx.Parent(parent) == source.AsNode() && parent.Name() != nil &&
 			!hasExportModifier(parent) {
-			if requesthelpers.PrivateProcessEntries(source).Has(parent.Name().Text()) {
+			if requesthelpers.PrivateProcessEntries(context, source).Has(parent.Name().Text()) {
 				return "This work runs in a standalone benchmark. Check measurement isolation and per-run dependencies before changing it."
 			}
 		}

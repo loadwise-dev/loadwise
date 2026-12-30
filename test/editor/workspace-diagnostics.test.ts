@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import type { Connection } from 'vscode-languageserver/node';
 import { createDismissals } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument, type EditorDocument } from '../../lib/editor/editor-document.js';
 import { createWorkspaceDiagnostics } from '../../lib/editor/workspace-diagnostics.js';
@@ -24,7 +25,11 @@ function report(source: string, file: string, line = 1): CheckerReport {
   return { source, findings: [{ ruleId: 'await-in-loop', message: 'Sequential await.', file, line, column: 1 }] };
 }
 
-function workspaceFixture(root: string, logError: (message: string) => void = assert.fail) {
+function workspaceFixture(
+  root: string,
+  logError: (message: string) => void = assert.fail,
+  sendDiagnostics: Connection['sendDiagnostics'] = async () => {},
+) {
   const reports = new Map<string, CheckerReport>();
   const folder: FolderState = {
     root,
@@ -44,10 +49,11 @@ function workspaceFixture(root: string, logError: (message: string) => void = as
   };
   const reads: string[] = [];
   const openFiles = new Map<string, EditorDocument>();
+  const openUris = new Map<string, string>();
   const workspace = createWorkspaceDiagnostics({
     logError,
     connection: {
-      sendDiagnostics: async () => {},
+      sendDiagnostics,
       sendRequest: () => Promise.reject(new Error('The fixture client has no refresh support.')),
       languages: { inlayHint: { refresh: async () => {} } },
     },
@@ -58,10 +64,10 @@ function workspaceFixture(root: string, logError: (message: string) => void = as
       reads.push(path.basename(filename));
       return openFiles.get(fileKey(filename)) ?? readDiskDocument(filename);
     },
-    uriFor: (filename) => pathToFileURL(filename).href,
-    openFileKeys: () => openFiles.keys(),
+    uriFor: (filename) => openUris.get(fileKey(filename)) ?? pathToFileURL(filename).href,
+    openFiles,
   });
-  return { folder, reports, reads, openFiles, workspace };
+  return { folder, reports, reads, openFiles, openUris, workspace };
 }
 
 test('an editor report retains the engine occurrence even when only one matching line is visible', (context) => {
@@ -193,6 +199,94 @@ test('a new report also rebuilds the other reports in open files, whose buffers 
   assert.deepEqual(reads.toSorted(), ['a.ts', 'b.ts']);
   assert.equal(folder.entries.length, 3);
   assert.equal(workspace.entriesFor(uri)[0].diagnostic.range.start.line, 1);
+});
+
+test('unrelated tabs skip cached findings and related locations still follow their buffers', (context) => {
+  const root = tempProject(context, { 'a.ts': 'one();\n', 'b.ts': 'two();\n', 'c.ts': 'three();\n' });
+  const { folder, reports, reads, openFiles, workspace } = workspaceFixture(root);
+  const first = report('loadwise maint', 'a.ts');
+  first.findings[0].related = [{ file: 'b.ts', line: 1, column: 1 }];
+  const other = report('loadwise perf', 'c.ts');
+  reports.set('first', first);
+  reports.set('same file', report('loadwise perf', 'a.ts'));
+  reports.set('other', other);
+  workspace.republish(folder);
+  const original = folder.entries;
+  reads.length = 0;
+  Object.defineProperty(other, 'findings', {
+    get: () => assert.fail('an unrelated file should not traverse a cached report'),
+  });
+  workspace.republishDocument(path.join(root, 'extra.ts'));
+  assert.equal(folder.entries, original);
+  assert.deepEqual(reads, []);
+
+  const related = path.join(root, 'b.ts');
+  const source = path.join(root, 'a.ts');
+  const sourceUri = pathToFileURL(source).href;
+  const relatedLine = () =>
+    workspace.entriesFor(sourceUri)[0].diagnostic.relatedInformation?.[0].location.range.start.line;
+  assert.equal(relatedLine(), 0);
+  openFiles.set(fileKey(source), createEditorDocument(source, '// unsaved\none();\n', { version: 1, isDirty: true }));
+  openFiles.set(fileKey(related), createEditorDocument(related, '// unsaved\ntwo();\n', { version: 1, isDirty: true }));
+  workspace.republishDocument(related);
+  assert.equal(relatedLine(), 1);
+  assert.deepEqual(
+    workspace.entriesFor(sourceUri).map((entry) => entry.diagnostic.range.start.line),
+    [1, 1],
+    'the client replaces all diagnostics of the source file at once',
+  );
+  openFiles.delete(fileKey(related));
+  workspace.republishDocument(related);
+  assert.equal(relatedLine(), 0);
+});
+
+test('failed publications and clears retry on the next refresh, then skip identical updates', async (context) => {
+  const root = tempProject(context, { 'a.ts': 'one();\n' });
+  const attempts: number[] = [];
+  const errors: string[] = [];
+  const { folder, reports, workspace } = workspaceFixture(
+    root,
+    (message) => errors.push(message),
+    async ({ diagnostics }) => {
+      attempts.push(diagnostics.length);
+      if (attempts.length % 2) throw new Error('delivery failed');
+    },
+  );
+  async function publishRetryAndRefresh() {
+    workspace.republish(folder);
+    await Promise.resolve();
+    workspace.republish(folder);
+    await Promise.resolve();
+    workspace.republish(folder);
+  }
+  reports.set('first', report('loadwise perf', 'a.ts'));
+  await publishRetryAndRefresh();
+  reports.clear();
+  await publishRetryAndRefresh();
+  assert.deepEqual(attempts, [1, 1, 0, 0]);
+  assert.match(errors[0], /publish diagnostics/);
+  assert.match(errors[1], /clear diagnostics/);
+});
+
+test('a config error follows the editor URI even when no checker produced a report', (context) => {
+  const root = tempProject(context, { 'loadwise.config.json': '{' });
+  const published = new Set<string>();
+  const { folder, workspace, openUris } = workspaceFixture(root, assert.fail, async ({ uri, diagnostics }) => {
+    if (diagnostics.length) published.add(uri);
+    else published.delete(uri);
+  });
+  const file = path.join(root, 'loadwise.config.json');
+  const diskUri = pathToFileURL(file).href;
+  const editorUri = diskUri.replace('loadwise.config.json', '%6Coadwise.config.json');
+  folder.configProblem = { file, message: 'Invalid JSON', line: 1, column: 1 };
+  workspace.republish(folder);
+  assert.deepEqual([...published], [diskUri]);
+  openUris.set(fileKey(file), editorUri);
+  workspace.republishDocument(file);
+  assert.deepEqual([...published], [editorUri]);
+  openUris.clear();
+  workspace.republishDocument(file);
+  assert.deepEqual([...published], [diskUri]);
 });
 
 test('requests read only the diagnostics of their own file', (context) => {

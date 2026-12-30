@@ -2,7 +2,6 @@ package formats
 
 import (
 	"encoding/json"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,12 +22,15 @@ type reportFindingItem struct {
 }
 
 type reportSummary struct {
-	rows     [][]string
 	items    []reportFindingItem
 	coverage []string
 	summary  string
 	ran      int
 	selected int
+}
+
+func (item reportFindingItem) tableCells() []string {
+	return []string{item.pillar, item.location, item.ruleID, item.level, item.message}
 }
 
 // rowLocation is the file, line and column of a row, or "Project" for one without a file.
@@ -45,17 +47,20 @@ func rowLocation(row reportRow) string {
 	return strings.Join(parts, ":")
 }
 
-func vscodeFileURI(absPath string, line, column string) string {
-	slashPath := strings.ReplaceAll(absPath, `\`, "/")
+func (r *renderer) vscodeFileURI(absPath string, line, column string) string {
+	slashPath := absPath
+	if r.host.Windows {
+		slashPath = strings.ReplaceAll(absPath, `\`, "/")
+	}
 	if !strings.HasPrefix(slashPath, "/") {
 		slashPath = "/" + slashPath
 	}
 	parts := strings.Split(slashPath, "/")
 	for i, part := range parts {
-		if i == 1 && len(part) == 2 && part[1] == ':' && ((part[0] >= 'A' && part[0] <= 'Z') || (part[0] >= 'a' && part[0] <= 'z')) {
+		if r.host.Windows && i == 1 && len(part) == 2 && part[1] == ':' && ((part[0] >= 'A' && part[0] <= 'Z') || (part[0] >= 'a' && part[0] <= 'z')) {
 			continue
 		}
-		parts[i] = url.PathEscape(part)
+		parts[i] = jskit.EncodeURIComponent(part)
 	}
 	uri := "vscode://file" + strings.Join(parts, "/")
 	if line != "" {
@@ -129,37 +134,34 @@ func (r *renderer) rowURI(entryRoot string, row reportRow) string {
 	if row.file == "" || rawFile == "" {
 		return ""
 	}
-	return vscodeFileURI(r.resolve(entryRoot, rawFile), optionalPart(row.finding, "line"), optionalPart(row.finding, "column"))
+	return r.vscodeFileURI(r.resolve(entryRoot, rawFile), optionalPart(row.finding, "line"), optionalPart(row.finding, "column"))
 }
 
-func (r *renderer) summarizeRow(entryRoot string, row reportRow) ([]string, reportFindingItem) {
-	location := rowLocation(row)
-	ruleID := jsString(row.finding.Get("ruleId"))
+func (r *renderer) summarizeRow(entryRoot string, row reportRow, includeHTMLDetails bool) reportFindingItem {
 	id := ""
 	if rawID := row.finding.Get("id"); jsv.Truthy(rawID) {
 		id = jsString(rawID)
 	}
-	message := jsString(row.finding.Get("message"))
 	item := reportFindingItem{
 		pillar:   row.pillar,
-		location: location,
-		uri:      r.rowURI(entryRoot, row),
-		ruleID:   ruleID,
+		location: rowLocation(row),
+		ruleID:   jsString(row.finding.Get("ruleId")),
 		id:       id,
 		level:    row.level,
-		message:  message,
-		fixDiff:  formatFixDiff(row.finding.Get("fix")),
+		message:  jsString(row.finding.Get("message")),
 	}
-	return []string{row.pillar, location, ruleID, row.level, message}, item
+	if includeHTMLDetails {
+		item.uri = r.rowURI(entryRoot, row)
+		item.fixDiff = formatFixDiff(row.finding.Get("fix"))
+	}
+	return item
 }
 
-func (r *renderer) summarize(entries []Entry) reportSummary {
+func (r *renderer) summarize(entries []Entry, includeHTMLDetails bool) reportSummary {
 	var summary reportSummary
 	for _, entry := range entries {
 		for _, row := range r.reportRows(entry) {
-			tableRow, item := r.summarizeRow(entry.Root, row)
-			summary.rows = append(summary.rows, tableRow)
-			summary.items = append(summary.items, item)
+			summary.items = append(summary.items, r.summarizeRow(entry.Root, row, includeHTMLDetails))
 		}
 	}
 	for _, entry := range entries {
@@ -182,7 +184,7 @@ func (r *renderer) summarize(entries []Entry) reportSummary {
 	}
 	summary.ran = scanned
 	summary.selected = len(entries)
-	summary.summary = summaryLine(len(summary.rows), scanned, len(entries))
+	summary.summary = summaryLine(len(summary.items), scanned, len(entries))
 	return summary
 }
 
@@ -227,7 +229,7 @@ func markdownCell(cell string) string {
 var headings = []string{"Checker", "Location", "Rule", "Level", "Finding"}
 
 func (r *renderer) formatMarkdown(entries []Entry) string {
-	summary := r.summarize(entries)
+	summary := r.summarize(entries, false)
 	lines := []string{"# Loadwise report", "", summary.summary, ""}
 	if len(summary.coverage) > 0 {
 		lines = append(lines, "## Coverage", "")
@@ -236,14 +238,14 @@ func (r *renderer) formatMarkdown(entries []Entry) string {
 		}
 		lines = append(lines, "")
 	}
-	if len(summary.rows) > 0 {
+	if len(summary.items) > 0 {
 		lines = append(lines, "| "+strings.Join(headings, " | ")+" |", "| --- | --- | --- | --- | --- |")
-		for _, cells := range summary.rows {
-			escaped := make([]string, len(cells))
+		for _, item := range summary.items {
+			cells := item.tableCells()
 			for index, cell := range cells {
-				escaped[index] = markdownCell(cell)
+				cells[index] = markdownCell(cell)
 			}
-			lines = append(lines, "| "+strings.Join(escaped, " | ")+" |")
+			lines = append(lines, "| "+strings.Join(cells, " | ")+" |")
 		}
 	}
 	return jskit.TrimEnd(strings.Join(lines, "\n"))
@@ -336,7 +338,7 @@ func padSeverity(level string) string {
 }
 
 func (r *renderer) formatCompact(entries []Entry) string {
-	summary := r.summarize(entries)
+	summary := r.summarize(entries, false)
 	sorted := sortFindingItems(summary.items)
 	var lines []string
 	for _, item := range sorted {
@@ -375,7 +377,7 @@ type ruleGroup struct {
 }
 
 func (r *renderer) formatGrouped(entries []Entry) string {
-	summary := r.summarize(entries)
+	summary := r.summarize(entries, false)
 	sorted := sortFindingItems(summary.items)
 	groupsByKey := map[[2]string]*ruleGroup{}
 	var groups []*ruleGroup
@@ -462,7 +464,7 @@ func safeJSONForScript(value any) string {
 }
 
 func (r *renderer) formatHTML(entries []Entry) string {
-	summary := r.summarize(entries)
+	summary := r.summarize(entries, true)
 	e, w, n := levelCounts(summary.items)
 	type htmlFinding struct {
 		Pillar   string `json:"pillar"`
@@ -533,7 +535,7 @@ func (r *renderer) formatHTML(entries []Entry) string {
 		`var sevWrap=el("div","controls");var chkWrap=el("div","controls");var list=el("div");` +
 		`app.appendChild(controls);app.appendChild(sevWrap);if(checkers.length>1)app.appendChild(chkWrap);app.appendChild(list);` +
 		`function renderPills(wrap,items,cur,onPick){wrap.textContent="";items.forEach(function(v){var b=el("button","pill"+(cur===v?" active":""),v);b.onclick=function(){onPick(v);};wrap.appendChild(b);});}` +
-		`function filtered(){var s=q.toLowerCase();return data.findings.filter(function(f){if(sev!=="all"&&f.level!==sev)return false;if(chk!=="all"&&f.pillar!==chk)return false;if(s&&(f.location+" "+f.ruleId+" "+(f.id||"")+" "+f.message+" "+f.pillar).toLowerCase().indexOf(s)===-1)return false;return true;});}` +
+		`function filtered(){var s=q.toLowerCase();return data.findings.filter(function(f){if(sev!=="all"&&f.level!==sev)return false;if(chk!=="all"&&f.pillar!==chk)return false;if(s&&(f.location+" "+f.ruleId+(f.id?" #"+f.id:"")+" "+f.message+" "+f.pillar).toLowerCase().indexOf(s)===-1)return false;return true;});}` +
 		`function render(){` +
 		`renderPills(sevWrap,["all","error","warning","note"],sev,function(v){sev=v;render();});` +
 		`if(checkers.length>1)renderPills(chkWrap,["all"].concat(checkers),chk,function(v){chk=v;render();});` +
@@ -571,16 +573,16 @@ func (r *renderer) formatHTML(entries []Entry) string {
 			`</div>`,
 		`<div id="app"></div>`,
 	}
-	if len(summary.rows) > 0 {
+	if len(summary.items) > 0 {
 		var head strings.Builder
 		for _, heading := range headings {
 			head.WriteString(`<th scope="col">` + heading + "</th>")
 		}
 		lines = append(lines, "<noscript><h2>Findings</h2><table><thead><tr>"+head.String()+"</tr></thead><tbody>")
-		for _, cells := range summary.rows {
+		for _, item := range summary.items {
 			var row strings.Builder
 			row.WriteString("<tr>")
-			for _, cell := range cells {
+			for _, cell := range item.tableCells() {
 				row.WriteString("<td>" + escapeMarkup(cell) + "</td>")
 			}
 			row.WriteString("</tr>")

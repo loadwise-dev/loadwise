@@ -136,7 +136,7 @@ test('explains that git must be on PATH', (context) => {
   }
 });
 
-test('keeps nearby edits apart when git config sets diff.interHunkContext', (context) => {
+test('keeps nearby edits apart despite diff.interHunkContext and GIT_DIFF_OPTS', (context) => {
   const root = tempDirectory(context, 'loadwise-changed-lines-');
   git(root, 'init', '-q');
   git(root, 'config', 'diff.interHunkContext', '5');
@@ -145,6 +145,12 @@ test('keeps nearby edits apart when git config sets diff.interHunkContext', (con
   git(root, 'commit', '-qm', 'base');
   write(root, 'edited.ts', fourLines.replace('one = 1', 'one = 10').replace('four = 4', 'four = 40'));
   git(root, 'add', '.');
+  const previousOptions = process.env.GIT_DIFF_OPTS;
+  context.after(() => {
+    if (previousOptions === undefined) delete process.env.GIT_DIFF_OPTS;
+    else process.env.GIT_DIFF_OPTS = previousOptions;
+  });
+  process.env.GIT_DIFF_OPTS = '--unified=2';
   const expected = expectedRanges({
     'edited.ts': [
       [1, 1],

@@ -3,8 +3,6 @@
 package orm
 
 import (
-	"strconv"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionsdatastores"
@@ -132,15 +130,9 @@ func isSingleRowEquality(statement string) bool {
 // The statement with `$1`, `$2`... in place of interpolated values. A fragment, helper or nested
 // query (anything typed by postgres.js itself) changes the SQL, so the text is unknown (ok is false).
 func postgresJsQueryText(node *ast.Node, context *rule.Context) (text string, ok bool) {
-	template := tsx.Unreparse(node.AsTaggedTemplateExpression().Template)
-	if ast.IsNoSubstitutionTemplateLiteral(template) {
-		return template.Text(), true
-	}
-	expression := template.AsTemplateExpression()
-	text = expression.Head.Text()
-	for index, span := range expression.TemplateSpans.Nodes {
-		spanNode := span.AsTemplateSpan()
-		value := sharedmisc.UnwrapExpression(tsx.Unreparse(spanNode.Expression))
+	query := postgresJsBindings(node)
+	for _, expression := range query.values {
+		value := sharedmisc.UnwrapExpression(expression)
 		if ast.IsTaggedTemplateExpression(value) || isPackageType(context, value, postgresJsPackages, nil) {
 			return "", false
 		}
@@ -149,9 +141,8 @@ func postgresJsQueryText(node *ast.Node, context *rule.Context) (text string, ok
 		if changesSql(typ, context) {
 			return "", false
 		}
-		text += "$" + strconv.Itoa(index+1) + spanNode.Literal.Text()
 	}
-	return text, true
+	return query.text, true
 }
 
 func CheckPostgresJsTemplate(context *rule.Context, node *ast.Node) {

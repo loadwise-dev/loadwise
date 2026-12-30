@@ -38,6 +38,34 @@ func parseSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName, Path: fileName}, source, core.ScriptKindTS)
 }
 
+func TestDuplicateFixtureCallbacks(test *testing.T) {
+	const callback = `async ({ port }, use) => {
+		const endpoint = await port.getConnectionUri();
+		const client = await openClient({ endpoint, timeout: 3000 });
+		try { await use(client) } finally { await client.close() }
+	}`
+	const setup = "const suite = browserTest.extend({ client: " + callback + " });"
+	for _, sample := range []struct {
+		file, source string
+		count        int
+	}{
+		{"client.test.ts", setup, 0},
+		{"client.spec.ts", strings.Replace(setup, "browserTest.extend", "test.extend", 1), 0},
+		{"client.ts", setup, 1},
+		{"client.test.ts", "const helper = " + callback, 1},
+		{"client.test.ts", strings.Replace(setup, "browserTest.extend", "browserTest.configure", 1), 1},
+		{"client.test.ts", strings.Replace(setup, "use(client)", "verify(client)", 1), 1},
+	} {
+		filename := "/repo/" + sample.file
+		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: filename, Path: tspath.Path(filename)}, sample.source, core.ScriptKindTS)
+		files := vfstest.FromMap(map[string]string{filename: sample.source}, true)
+		implementations := ExtractImplementations(files, file, sample.file, nil, nil)
+		if implementations == nil || len(implementations.Implementations) != sample.count {
+			test.Errorf("%s: got %+v, want %d for %s", sample.file, implementations, sample.count, sample.source)
+		}
+	}
+}
+
 func TestReleaseDuplicatesKeepIndependentLocalPairs(t *testing.T) {
 	const body = "function normalize(value) { const left = value.slice(1).trim().toLowerCase(); if (left.length>10) return left.slice(0,10); return left + value.trim().toUpperCase() + left.trim().slice(0, 1); }"
 	const early = "// Editor version 3.2\nwindow.Editor = (function() {\n" + body + "\nEditor.version = \"3.2.0\";\nreturn Editor;\n})();"

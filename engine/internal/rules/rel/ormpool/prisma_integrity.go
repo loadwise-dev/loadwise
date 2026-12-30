@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -135,6 +136,22 @@ func checkTransaction(call *ast.Node, method *ast.Node, context *rule.Context) {
 	visit(callback.Body())
 }
 
+func samePrismaClient(client, queryClient *ast.Node, typeChecker *checker.Checker) bool {
+	if sameReference(client, queryClient, typeChecker) {
+		return true
+	}
+	client = skipOuterExpressions(client)
+	queryClient = skipOuterExpressions(queryClient)
+	if !ast.IsIdentifier(client) || !ast.IsIdentifier(queryClient) {
+		return false
+	}
+	// Immutable aliases must lead to the very same construction or factory call.
+	// Two calls with identical source text can create independent clients.
+	origin := perfanalysis.InitializerOf(client, typeChecker)
+	return origin != nil && (ast.IsNewExpression(origin) || ast.IsCallExpression(origin)) &&
+		origin == perfanalysis.InitializerOf(queryClient, typeChecker)
+}
+
 func outsideQuery(call, client, callback *ast.Node, modern bool, context *rule.Context) bool {
 	// Transactions adopt their callback result even for a synchronous callback.
 	result := sharedmisc.OutermostExpression(call)
@@ -143,11 +160,11 @@ func outsideQuery(call, client, callback *ast.Node, modern bool, context *rule.C
 	if modern {
 		query, ok := perfanalysis.Prisma8Call(call, context.Checker)
 		return ok && query.Operation != "build" && query.Client != nil && (query.Runs || returned) &&
-			sameReference(client, query.Client, context.Checker)
+			samePrismaClient(client, query.Client, context.Checker)
 	}
 	method := tsx.Unreparse(call.Expression())
 	delegate := tsx.Unreparse(method.Expression())
-	return ast.IsPropertyAccessExpression(delegate) && sameReference(client, delegate.Expression(), context.Checker) &&
+	return ast.IsPropertyAccessExpression(delegate) && samePrismaClient(client, delegate.Expression(), context.Checker) &&
 		(returned || ormprisma.ConsumesPrismaQuery(call, context.Checker)) && hasPrismaModelName(context, method.Name())
 }
 
@@ -377,7 +394,7 @@ func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Conte
 	}
 	for _, operand := range []*ast.Node{value.AsBinaryExpression().Left, value.AsBinaryExpression().Right} {
 		access := skipOuterExpressions(operand)
-		if !ast.IsPropertyAccessExpression(access) || access.Name().Text() != field.Name().Text() {
+		if name, known := coresyntaxast.StaticMemberName(access); !known || name != field.Name().Text() {
 			continue
 		}
 		row := skipOuterExpressions(access.Expression())
@@ -471,7 +488,7 @@ func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 	var calculated []*ast.Node
 	for _, property := range data.Properties() {
 		if ast.IsPropertyAssignment(property) &&
-			ast.IsIdentifier(property.Name()) &&
+			(ast.IsIdentifier(property.Name()) || ast.IsStringLiteral(property.Name())) &&
 			ast.IsBinaryExpression(skipOuterExpressions(property.Initializer())) {
 			calculated = append(calculated, property)
 		}

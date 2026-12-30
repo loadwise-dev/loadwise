@@ -44,7 +44,10 @@ func TestMutationReceiver(t *testing.T) {
 	}{
 		{"items()[0].tags.push(item)", "items()[0].tags", "push"},
 		{"items().map(toTag)", "", ""},
-		{"items()['push'](item)", "", ""},
+		{"items()['push'](item)", "items()", "push"},
+		{"(items()?.['push'])?.(item)", "items()", "push"},
+		{"items()[method](item)", "", ""},
+		{"items()['map'](toTag)", "", ""},
 		{"(this.値.items[0]) += 1", "this.値.items", ""},
 		{"delete items().tag", "items()", ""},
 		{"++items().count", "items()", ""},
@@ -107,6 +110,10 @@ func TestLitSuperUpdateOrder(t *testing.T) {
 	}{
 		{"change(); super.update();", true},
 		{"super.update(); change();", false},
+		{"super['update'](); change();", false},
+		{"change(); super['update']();", true},
+		{"super[method](); change();", true},
+		{"flag ? super['update']() : change();", true},
 		{"if (flag) {super.update();} else {change();}", true},
 		{"while (flag) {if (ok) {super.update();} else {change();}}", false},
 		{"if (flag) {super.update(); return;} change();", true},

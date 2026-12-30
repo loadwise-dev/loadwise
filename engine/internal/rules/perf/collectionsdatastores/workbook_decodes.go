@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -37,8 +38,8 @@ func inputOf(expression *ast.Node) *workbookInput {
 	if ast.IsIdentifier(input) {
 		return &workbookInput{binding: input, buffer: false}
 	}
-	if ast.IsPropertyAccessExpression(input) && input.Name().Text() == "buffer" && ast.IsIdentifier(expressionOf(input)) {
-		return &workbookInput{binding: expressionOf(input), buffer: true}
+	if member, ok := coresyntaxast.MemberAccess(input); ok && member.Name == "buffer" && ast.IsIdentifier(member.Receiver) {
+		return &workbookInput{binding: member.Receiver, buffer: true}
 	}
 	return nil
 }
@@ -147,18 +148,12 @@ func directDecodeInput(node *ast.Node, context *rule.Context) *workbookInput {
 	if !ast.IsCallExpression(node) || len(astkit.Arguments(node)) != 1 {
 		return nil
 	}
-	if name, ok := perfanalysis.CalleeName(node); !ok || name != "load" {
+	load, ok := coresyntaxast.MemberAccess(skipOuterExpressions(node.Expression()))
+	if !ok || load.Name != "load" {
 		return nil
 	}
-	callee := expressionOf(node)
-	var xlsx *ast.Node
-	if ast.IsPropertyAccessExpression(callee) || ast.IsElementAccessExpression(callee) {
-		xlsx = expressionOf(callee)
-	}
-	if xlsx == nil ||
-		!ast.IsPropertyAccessExpression(xlsx) ||
-		xlsx.Name().Text() != "xlsx" ||
-		!isPackageType(context, expressionOf(xlsx), []string{"exceljs"}, []string{"Workbook"}) {
+	xlsx, ok := coresyntaxast.MemberAccess(skipOuterExpressions(load.Receiver))
+	if !ok || xlsx.Name != "xlsx" || !isPackageType(context, xlsx.Receiver, []string{"exceljs"}, []string{"Workbook"}) {
 		return nil
 	}
 	return inputOf(astkit.Arguments(node)[0])

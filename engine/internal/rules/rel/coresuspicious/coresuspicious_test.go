@@ -1,14 +1,50 @@
 package coresuspicious
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestNanComparisonRespectsCompilerCoverage(t *testing.T) {
+	const comparisons = `export function invalid(value) {
+		return value === NaN ||
+			value == Number.NaN ||
+			Number["NaN"] !== value ||
+			globalThis.NaN != value;
+	}
+	export function local(value, Number, globalThis) {
+		return value === Number.NaN || globalThis.NaN !== value || Number.isNaN(value);
+	}`
+	project := testprogram.New(t, map[string]string{
+		"checked.ts": comparisons,
+		"checked.js": "// @ts-check\n" + comparisons,
+		"plain.js":   comparisons,
+	})
+	for filename, expected := range map[string][]int{
+		"checked.ts": {3, 4, 5},
+		"checked.js": {4, 5, 6},
+		"plain.js":   {2, 3, 4, 5},
+	} {
+		context := rule.NewContext(nil, project.Engine, project.File(t, filename), "rel")
+		var lines []int
+		for _, finding := range CheckSuspiciousLogic(context, filename) {
+			if finding.String("ruleId") != "nan-comparison" {
+				t.Errorf("%s: unexpected rule %s", filename, finding.String("ruleId"))
+			}
+			lines = append(lines, finding.Line())
+		}
+		if !slices.Equal(lines, expected) {
+			t.Errorf("%s: got comparisons on lines %v, want %v", filename, lines, expected)
+		}
+	}
+}
 
 func parseSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/test.ts", Path: "/test.ts"}, source, core.ScriptKindTS)

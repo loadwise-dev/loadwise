@@ -25,13 +25,13 @@ type ruleSetting struct {
 
 type settingsOverride struct {
 	matches func(relativeFile string) bool
-	rules   map[string]ruleSetting
+	setting ruleSetting
 }
 
 type settingsLayer struct {
 	directory string
 	rules     map[string]ruleSetting
-	overrides []settingsOverride
+	overrides map[string][]settingsOverride
 }
 
 type performanceRuleScope struct {
@@ -94,11 +94,16 @@ func newRuleSettings(policy *protocol.Policy, fileSystem vfs.FS, currentDirector
 	for _, layer := range policy.RuleSettings.Layers {
 		// Node sends the folder as path.resolve spells it, with backslashes on Windows.
 		parsed := settingsLayer{directory: settings.resolve(layer.Directory), rules: parseRuleSettings(layer.Rules)}
+		if len(layer.Overrides) > 0 {
+			parsed.overrides = make(map[string][]settingsOverride)
+		}
 		for _, override := range layer.Overrides {
-			parsed.overrides = append(parsed.overrides, settingsOverride{
-				matches: system.CreateGlobMatcher(override.Files),
-				rules:   parseRuleSettings(override.Rules),
-			})
+			matches := system.CreateGlobMatcher(override.Files)
+			for ruleID, raw := range override.Rules {
+				parsed.overrides[ruleID] = append(parsed.overrides[ruleID], settingsOverride{
+					matches: matches, setting: parseRuleSetting(raw),
+				})
+			}
 		}
 		settings.layers = append(settings.layers, parsed)
 	}
@@ -152,29 +157,29 @@ func (s *ruleSettings) relativeToBase(base string, file string) string {
 	return relativeFile
 }
 
-// levelFor is the level of the last setting that names the rule for the file: each layer's own rules, then its
-// overrides whose globs match. ok is false when no setting names the rule.
-func (s *ruleSettings) levelFor(ruleID string, file string) (level string, ok bool) {
+// The last level wins, starting with each layer's own rule and then its matching overrides.
+func (s *ruleSettings) isRuleEnabled(ruleID string, fileBaseOrFilename string, file string) bool {
+	enabled := true
+	var absolute string
 	for _, layer := range s.layers {
 		if setting, own := layer.rules[ruleID]; own {
-			level, ok = setting.level, true
+			enabled = setting.level != "off"
 		}
-		if len(layer.overrides) == 0 {
+		overrides := layer.overrides[ruleID]
+		if len(overrides) == 0 {
 			continue
 		}
-		relative := s.relativeToBase(layer.directory, file)
-		for _, override := range layer.overrides {
-			if setting, own := override.rules[ruleID]; own && override.matches(relative) {
-				level, ok = setting.level, true
+		if absolute == "" {
+			absolute = s.resolve(fileBaseOrFilename, file)
+		}
+		relative := s.relativeToBase(layer.directory, absolute)
+		for _, override := range overrides {
+			if override.matches(relative) {
+				enabled = override.setting.level != "off"
 			}
 		}
 	}
-	return level, ok
-}
-
-func (s *ruleSettings) isRuleEnabled(ruleID string, fileBaseOrFilename string, file string) bool {
-	level, _ := s.levelFor(ruleID, s.resolve(fileBaseOrFilename, file))
-	return level != "off"
+	return enabled
 }
 
 // IsRuleEnabled is settings.isRuleEnabled(ruleId, filename).
@@ -203,29 +208,28 @@ func (s *ruleSettings) RuleOptions(ruleID string, relativeFile string) map[strin
 			merged[name] = value
 		}
 	}
-	file := ""
-	if s.directory != "" && relativeFile != "" {
-		file = s.resolve(s.directory, relativeFile)
-	}
+	var file string
 	for _, layer := range s.layers {
 		if setting, own := layer.rules[ruleID]; own && setting.options != nil {
 			merge(setting.options)
 		}
-		if file == "" {
+		if s.directory == "" || relativeFile == "" {
 			continue
 		}
 		relative := ""
 		relativeKnown := false
-		for _, override := range layer.overrides {
-			setting, own := override.rules[ruleID]
-			if !own || setting.options == nil {
+		for _, override := range layer.overrides[ruleID] {
+			if override.setting.options == nil {
 				continue
+			}
+			if file == "" {
+				file = s.resolve(s.directory, relativeFile)
 			}
 			if !relativeKnown {
 				relative, relativeKnown = s.relativeToBase(layer.directory, file), true
 			}
 			if override.matches(relative) {
-				merge(setting.options)
+				merge(override.setting.options)
 			}
 		}
 	}

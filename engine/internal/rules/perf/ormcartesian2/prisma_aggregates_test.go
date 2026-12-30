@@ -5,10 +5,13 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func parseAggregateOptions(source string) *ast.Node {
@@ -22,12 +25,16 @@ func TestDistinctFields(t *testing.T) {
 		source string
 		want   []string
 	}{
-		{"{ distinct: ['z', `a`, 'z'] as const, distinct: 'ignored' }", []string{"z", "a", "z"}},
+		{"{ distinct: ['z', `a`, 'z'] as const }", []string{"z", "a", "z"}},
+		{"{ distinct: ['z', `a`, 'z'] as const, distinct: 'last' }", []string{"last"}},
 		{"{ 'distinct': '🦷' }", []string{"🦷"}},
 		{"{ distinct: ['a', other] }", nil},
 		{"{ distinct: [] }", nil},
 		{"{ distinct }", nil},
-		{"{ ['distinct']: 'x' }", nil},
+		{"{ ['distinct']: 'x' }", []string{"x"}},
+		{"{ distinct: 'x', ...other }", nil},
+		{"{ ...other, distinct: 'x' }", []string{"x"}},
+		{"{ distinct: 'x', [key]: 'y' }", nil},
 	} {
 		got := distinctFields(optionProperty(parseAggregateOptions(test.source), "distinct"))
 		if !slices.Equal(got, test.want) || (got == nil) != (test.want == nil) {
@@ -43,12 +50,58 @@ func TestCountedRelations(t *testing.T) {
 	}{
 		{"{ select: { _count: true }, include: { _count: false } }", nil},
 		{"{ include: { _count: false } }", []string{}},
-		{"{ include: { _count: {select: {z: true, 'a': false, z, ...extra, [k]: true, '': true}} } }", []string{"z", "a", "z"}},
+		{"{ include: { _count: {select: {z: true, 'a': false, z, ...extra, [k]: true, '': true}} } }", []string{}},
+		{"{ include: { _count: {select: {a: false, b: true, c: {where: {}}, ['d']: true}} } }", []string{"b", "c", "d"}},
+		{"{ include: { _count: {select: {a: true, a: false, b, c: enabled}} } }", []string{}},
+		{"{ include: { _count: {select: {...other, a: false, a: true, b: true}} } }", []string{"a", "b"}},
+		{"{ include: { _count: {select: {a: true, ...other}} } }", []string{}},
+		{"{ select: { _count: {select: {a: true, b: true, ...{b: false, c: true}}} } }", []string{"a", "c"}},
+		{"{ select: { _count: {select: {a: true, ...{...other, b: true}, c: true}}} } }", []string{"b", "c"}},
+		{"{ select: { _count: true, _count: false } }", []string{}},
 	} {
 		got := countedRelations(relationCountProperty(parseAggregateOptions(test.source)))
 		if !slices.Equal(got, test.want) || (got == nil) != (test.want == nil) {
 			t.Errorf("countedRelations(%s) = %#v, want %#v", test.source, got, test.want)
 		}
+	}
+}
+
+func TestPrismaAggregatePages(t *testing.T) {
+	const client = `export interface UserDelegate { findMany(options: object): Promise<object[]> }`
+	const query = `import type {UserDelegate} from "@prisma/client";
+		declare const users: UserDelegate;
+		users.findMany({distinct: "city", include: {_count: true}, `
+	for _, sample := range []struct {
+		options string
+		want    []string
+	}{
+		{"take: 0", nil},
+		{"take: -0 as const", nil},
+		{"take: 3, ['take']: 0", nil},
+		{"take: undefined", []string{prismaDistinctRuleID}},
+		{"take: 0, take: -2", []string{prismaDistinctRuleID, prismaRelationCountRuleID}},
+		{"take: 2, include: {_count: {select: {posts: false}}}", []string{prismaDistinctRuleID}},
+	} {
+		t.Run(sample.options, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{
+				"node_modules/@prisma/client/index.d.ts": client,
+				"main.ts":                                query + sample.options + "})",
+			})
+			main := project.File(t, "main.ts")
+			context := rule.NewContext(project.Engine.Scan, project.Engine, main, "perf")
+			var got []string
+			context.Reporter = func(_ *rule.Context, report rule.Report) {
+				got = append(got, report.RuleID)
+			}
+			tsx.ForEachDescendant(main.AsNode(), func(node *ast.Node) {
+				if ast.IsCallExpression(node) {
+					PrismaAggregatesCheck(context, node)
+				}
+			})
+			if !slices.Equal(got, sample.want) {
+				t.Fatalf("got %v, want %v", got, sample.want)
+			}
+		})
 	}
 }
 

@@ -1,0 +1,10 @@
+{
+  "name": "detection-perf-requests-extra",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "redis": "^4.7.0",
+    "typeorm": "^1.1.4"
+  }
+}

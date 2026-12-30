@@ -52,6 +52,26 @@ func TestNamesPaging(t *testing.T) {
 	}
 }
 
+func TestListComputedLimitOptions(t *testing.T) {
+	for _, example := range []struct {
+		source string
+		lacks  bool
+	}{
+		{"{ ['take']: 4 }", false},
+		{"{ [key]: 4 }", false},
+		{"{ ...options }", false},
+		{"{ ['skip']: 4 }", true},
+		{"{ take }", false},
+		{"{ skip: 4 }", true},
+	} {
+		method := parseFunction(t, "function query() { return "+example.source+"; }")
+		options := method.Body().AsBlock().Statements.Nodes[0].Expression()
+		if got := lacksLimit(options, "take"); got != example.lacks {
+			t.Errorf("%s lacks a take option = %v, want %v", example.source, got, example.lacks)
+		}
+	}
+}
+
 func TestCountsWithStandalone(t *testing.T) {
 	scanned, coverage := CountsWithStandalone(5, &model.StandaloneCoverage{})
 	if scanned != 5 || coverage != nil {

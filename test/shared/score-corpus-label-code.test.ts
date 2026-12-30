@@ -6,8 +6,11 @@ import test from 'node:test';
 import { unprovenRuleReason } from '../../lib/shared/review-first-rules.js';
 import { addCodesToLabelText } from '../../scripts/backfill-label-hashes.js';
 import { compareLabels } from '../../scripts/compare-labels.js';
+import { collectUnits } from '../../scripts/score-corpus-collect.js';
+import { producer } from '../../scripts/score-corpus-evidence.js';
+import { readReviewedLabels } from '../../scripts/score-corpus-inputs.js';
 import { hashLabelLine, normalizeLabelLine } from '../../scripts/score-corpus-label-code.js';
-import { scoreUnits } from '../../scripts/score-corpus-metrics.js';
+import { findRegressions, scoreUnits } from '../../scripts/score-corpus-metrics.js';
 import { sampleWarnings } from '../../scripts/score-corpus-sample.js';
 import { computeLabelDigest } from '../../scripts/score-corpus.js';
 import type { Label, ScanUnit } from '../../scripts/score-corpus-metrics.js';
@@ -38,6 +41,31 @@ function score(labels: Label[], findings: ReturnType<typeof finding>[], sourceDi
   const unit: ScanUnit = { repo: 'r', pillar: 'rel', findings, sourceDir };
   return scoreUnits([unit], { r: labels });
 }
+
+test('shifted labels read only files with an unclaimed finding of the same rule', (context) => {
+  const directory = makeRepo(context, SOURCE);
+  const reads = context.mock.method(fs, 'readFileSync');
+  const labels = [label({ line: 1 }), label()];
+  const unrelated = [finding(1), finding(2, 'other-rule'), { ...finding(2), file: 'other.ts' }];
+  const missing = score(labels, unrelated, directory);
+  assert.equal(missing.labelResults[1].present, false);
+  assert.equal(reads.mock.callCount(), 0);
+
+  const shifted = score(labels, [...unrelated, finding(2)], directory);
+  assert.equal(shifted.labelResults[1].findingLine, 2);
+  assert.equal(reads.mock.callCount(), 1);
+});
+
+test('reviewed labels cannot silently drop or credit an invalid verdict', (context) => {
+  const file = path.join(tempDirectory(context), 'demo.json');
+  const reviewed = [label(), label({ verdict: 'missed' }), label({ verdict: 'fp' })];
+  fs.writeFileSync(file, JSON.stringify(reviewed));
+  assert.deepEqual(readReviewedLabels(file), reviewed);
+  for (const invalid of [null, label({ verdict: 'fpp' }), label({ line: 0 }), label({ file: '' })]) {
+    fs.writeFileSync(file, JSON.stringify([label(), invalid]));
+    assert.throws(() => readReviewedLabels(file), /demo\.json: invalid label 2/);
+  }
+});
 
 test('hash normalization trims and collapses whitespace', () => {
   assert.equal(normalizeLabelLine('  a \t  b\n'), 'a b');
@@ -146,6 +174,23 @@ test('a second finding on a labelled line is unlabelled', (context) => {
   assert.equal(result.rules['rel/rule-x'].unlabelled, 1);
 });
 
+test('an ambiguous exact finding cannot be claimed by another label through its line hash', (context) => {
+  const labels = [label({ line: 2 }), label({ line: 2, verdict: 'fp' }), label({ line: 10 })];
+  const result = score(labels, [finding(2)], makeRepo(context, SOURCE));
+  const stats = result.rules['rel/rule-x'];
+  assert.deepEqual([stats.tp, stats.fp, stats.missed, stats.unlabelled], [0, 0, 1, 1]);
+  assert.deepEqual(
+    result.labelResults.map(({ ambiguous, present }) => [!!ambiguous, present]),
+    [
+      [true, false],
+      [true, false],
+      [false, false],
+    ],
+  );
+  const baseline = { rules: {}, labels: { [result.labelResults[0].key]: true } };
+  assert.deepEqual(findRegressions(result, baseline, { compareMetrics: false }), []);
+});
+
 test('hash matching picks the nearest label whatever the label order', (context) => {
   // The labelled lines 10 and 20 changed, so both labels moved and the hash fallback applies.
   const repo = makeRepo(
@@ -184,7 +229,7 @@ test('an equidistant match between opposite verdicts is left unresolved for revi
   }
 });
 
-test('the hash fallback reads the pinned commit, not uncommitted edits', (context) => {
+test('the hash fallback reads the pinned commit even for a legacy replay with local edits', async (context) => {
   const repo = makeRepo(context, SOURCE);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
   git('init', '-q');
@@ -195,6 +240,20 @@ test('the hash fallback reads the pinned commit, not uncommitted edits', (contex
   const unit: ScanUnit = { repo: 'r', pillar: 'rel', findings: [finding(2)], sourceDir: repo, sourceCommit: commit };
   assert.equal(scoreUnits([unit], { r: [label()] }).rules['rel/rule-x'].tp, 1);
   assert.equal(score([label()], [finding(2)], repo).rules['rel/rule-x'].tp, 0);
+
+  const reports = tempDirectory(context);
+  const name = path.basename(repo);
+  const repos = [{ name, commit }];
+  const report = { reliability: { scannedFiles: 1, findings: [finding(2)] } };
+  fs.writeFileSync(path.join(reports, `${name}.rel.json`), JSON.stringify(report));
+  const replay = await collectUnits({
+    options: { from: reports, corpus: path.dirname(repo) },
+    repos,
+    source: producer(repo, undefined, { repos }, 'labels'),
+    pillars: ['rel'],
+  });
+  assert.equal(replay.evidence, undefined);
+  assert.equal(scoreUnits(replay.units, { [name]: [label()] }).rules['rel/rule-x'].tp, 1);
 });
 
 test('findings hidden only by the visibility policy count when policy-hidden scoring is requested', () => {
