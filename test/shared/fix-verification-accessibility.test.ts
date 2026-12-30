@@ -9,10 +9,12 @@ describe('accessibility fixes', { concurrency: concurrentSamples }, () => {
     );
   }
 
-  test('a reviewed correction to a quoted JSX role compiles and removes its finding', () =>
-    verifyFix({
-      pillar: 'accessibility',
-      ruleId: 'a11y-invalid-aria',
-      files: { 'App.tsx': 'export const view = <div role="buton" />;\n' },
-    }));
+  for (const file of ['App.tsx', 'App.jsx']) {
+    test(`a reviewed correction to a quoted JSX role in ${file} compiles and removes its finding`, () =>
+      verifyFix({
+        pillar: 'accessibility',
+        ruleId: 'a11y-invalid-aria',
+        files: { [file]: 'export const view = <div role="buton" />;\n' },
+      }));
+  }
 });

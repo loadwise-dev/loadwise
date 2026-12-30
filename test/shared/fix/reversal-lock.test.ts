@@ -53,6 +53,19 @@ test('a reversal reclaims a dead owner without overriding a live or ambiguous cl
   }
 });
 
+test('invalid zero PID claims are left untouched without probing a process group', (context) => {
+  const directory = tempDirectory(context);
+  const claim = path.join(directory, 'run.reversal-active.lock');
+  const probe = context.mock.method(process, 'kill', () => true);
+  for (const prefix of ['0', '00']) {
+    const owner = `${prefix}-${randomUUID()}.lock`;
+    fs.writeFileSync(claim, owner);
+    assert.throws(() => withReversalLock(directory, 'run', () => assert.fail()), ReversalLockBusy);
+    assert.equal(fs.readFileSync(claim, 'utf8'), owner);
+  }
+  assert.equal(probe.mock.callCount(), 0);
+});
+
 test('a reversal recovers interrupted collectors only when their owners are dead', (context) => {
   const directory = tempDirectory(context);
   const dead = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });

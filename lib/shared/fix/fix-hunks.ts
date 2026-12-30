@@ -26,16 +26,16 @@ function lineOf(entry: Pick<LoadedFile, 'lineStarts'>, offset: number): number {
 }
 
 function applyEdits(text: string, edits: readonly TextEdit[]): string {
-  let result = text;
-  const indexed = edits.map((edit: TextEdit, index: number) => ({ edit, index }));
-  // Replace the old span before inserting at its start, keeping same-position insertions in input order.
-  indexed.sort(
-    (left, right) => right.edit.start - left.edit.start || right.edit.end - left.edit.end || right.index - left.index,
-  );
-  for (const { edit } of indexed) {
-    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  // Stable sorting keeps insertions in input order before a replacement at the same offset.
+  const ordered = [...edits].sort((left, right) => left.start - right.start || left.end - right.end);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const edit of ordered) {
+    parts.push(text.slice(cursor, edit.start), edit.text);
+    cursor = edit.end;
   }
-  return result;
+  parts.push(text.slice(cursor));
+  return parts.join('');
 }
 
 // Groups edits into hunks and renders each as the original and rewritten lines. A why-comment

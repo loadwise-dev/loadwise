@@ -22,6 +22,15 @@ const allPerformanceCases: FixVerificationCase[] = [
 ];
 
 describe('performance fixes', { concurrency: concurrentSamples }, () => {
+  test('the Vue list key edit leaves a readable component and clears its only finding', () =>
+    verifyFix({
+      pillar: 'performance',
+      ruleId: 'vue-v-for-missing-key',
+      files: {
+        'View.vue': '<template><span v-for="item of items" v-bind:id="item.id" /></template>\n',
+      },
+    }));
+
   for (const { ruleId, files, policy, todo } of allPerformanceCases) {
     test(`the ${ruleId} fix compiles and removes its finding`, { todo }, () =>
       verifyFix({ pillar: 'performance', ruleId, files, policy }),
