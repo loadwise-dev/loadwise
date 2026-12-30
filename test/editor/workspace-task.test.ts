@@ -354,6 +354,27 @@ test('a generated task lets each editor folder allocate its own matcher owner', 
   assert.equal(hasWorkspaceTask(directory), true);
 });
 
+test('setup preserves a watch task whose only customization is its CLI argument', (context) => {
+  const directory = tempProject(context, {
+    'node_modules/loadwise/dist/bin/loadwise.js': '',
+    'node_modules/loadwise/dist/lib/shared/formats/editor.js': '',
+  });
+  const file = setupWorkspaceTask(directory);
+  const task = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const wrapper of [
+    '${workspaceFolder}/scripts/loadwise-wrapper.js',
+    './scripts/loadwise.js',
+    path.join(directory, 'tools/dist/bin/loadwise.js'),
+  ]) {
+    task.tasks[0].args[0] = wrapper;
+    const custom = JSON.stringify(task);
+    fs.writeFileSync(file, custom);
+    assert.equal(hasWorkspaceTask(directory), false);
+    assert.throws(() => setupWorkspaceTask(directory), /already exists/);
+    assert.equal(fs.readFileSync(file, 'utf8'), custom);
+  }
+});
+
 test('setup repairs a moved generated CLI without rewriting the other task text', (context) => {
   const home = tempProject(context, {
     'node_modules/loadwise/dist/bin/loadwise.js': '',
@@ -712,6 +733,31 @@ test('repeating setup after an interrupted publish accepts the complete installe
   assert.equal(setupWorkspaceTask(directory), file);
   assert.equal(fs.readFileSync(file, 'utf8'), live);
   assert.equal(fs.existsSync(abandoned), false);
+});
+
+test('setup and hints reject ambiguous watch tasks before provisioning a server', (context) => {
+  const directory = tempDirectory(context, 'loadwise-task-duplicate-');
+  const file = setupWorkspaceTask(directory);
+  const { tasks } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const source of [
+    JSON.stringify({ version: '2.0.0', tasks: [...tasks, { label: 'Loadwise: watch', command: 'custom' }] }),
+    `{"version":"2.0.0","tasks":[],"tasks":${JSON.stringify(tasks)}}`,
+  ]) {
+    fs.writeFileSync(file, source);
+    assert.equal(hasWorkspaceTask(directory), false);
+    assert.throws(() => setupWorkspaceTask(directory, null), /already exists|Expected one tasks array/);
+    assert.throws(() => setupWorkspaceTask(directory), /already exists|Expected one tasks array/);
+    assert.equal(fs.readFileSync(file, 'utf8'), source);
+  }
+});
+
+test('setup refuses to rewrite non-UTF-8 comments in a workspace task file', (context) => {
+  const directory = tempProject(context, { '.vscode/tasks.json': '' });
+  const file = path.join(directory, '.vscode', 'tasks.json');
+  const original = Buffer.from('// Café\n{"version":"2.0.0","tasks":[]}', 'latin1');
+  fs.writeFileSync(file, original);
+  assert.throws(() => setupWorkspaceTask(directory), /UTF-8/);
+  assert.deepEqual(fs.readFileSync(file), original);
 });
 
 test('extension-free setup preserves existing JSONC tasks and customized tasks', (context) => {
