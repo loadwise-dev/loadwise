@@ -6,7 +6,39 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestRootListingKeepsItsSeparator(t *testing.T) {
+	for _, root := range []string{"/", "C:/"} {
+		shared := newScanFS(vfstest.FromMap(map[string]string{root + "index.ts": "export {}"}, true))
+		shared.watch = &inputWatch{}
+		job := newJobFS(shared, nil)
+		listing := job.GetAccessibleEntries(root)
+		if len(listing.Files) != 1 || listing.Files[0] != "index.ts" {
+			t.Fatalf("listing %q returned %v", root, listing)
+		}
+		if recorded := job.inputs().Listings; len(recorded) != 1 || recorded[0][0] != root {
+			t.Errorf("cached listing for %q = %v", root, recorded)
+		}
+		if observed := shared.watch.snapshot().Listings; len(observed) != 1 || observed[0] != root {
+			t.Errorf("watched listing for %q = %v", root, observed)
+		}
+	}
+}
+
+func TestCaseInsensitiveListingsUseCompilerSpelling(t *testing.T) {
+	disk := vfstest.FromMap(map[string]string{
+		"/repo/İtem.ts":       "export {}",
+		"/repo/İtem/index.ts": "export {}",
+	}, false)
+	shared := newScanFS(disk)
+	for _, stem := range []string{"/repo/İtem", "/repo/İTEM", "/repo/item"} {
+		if shared.FileExists(stem+".ts") != disk.FileExists(stem+".ts") || shared.DirectoryExists(stem) != disk.DirectoryExists(stem) {
+			t.Errorf("cached file or directory probe disagrees with the compiler for %q", stem)
+		}
+	}
+}
 
 // directoryQuestions counts what the disk is asked about folders.
 type directoryQuestions struct {
