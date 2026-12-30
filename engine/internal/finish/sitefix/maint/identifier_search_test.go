@@ -1,6 +1,7 @@
 package maint
 
 import (
+	"hash/maphash"
 	"math/rand/v2"
 	"runtime"
 	"slices"
@@ -11,6 +12,35 @@ import (
 	"testing"
 	"time"
 )
+
+func TestIdentifierSearchRepeatedRunAfterCacheCollision(t *testing.T) {
+	var first [recentRunSlots]string
+	for index := 0; index <= recentRunSlots; index++ {
+		name := "method_" + strconv.Itoa(index) + "_"
+		slot := maphash.String(runHash, name) % recentRunSlots
+		previous := first[slot]
+		if previous == "" {
+			first[slot] = name
+			continue
+		}
+		project := &searchedProject{texts: map[string]string{
+			"own":   previous + " " + name + " " + previous,
+			"other": "different",
+		}}
+		search := &identifierSearch{}
+		files := searchedFiles("own", "other")
+		if used, failed := search.find(files, "/own", previous, project.text); used || failed {
+			t.Fatalf("a duplicate or stale run counted as another file: used %v failed %v", used, failed)
+		}
+		for _, want := range []string{previous, name, "different"} {
+			if used, failed := search.find(files, "/absent", want, project.text); !used || failed {
+				t.Fatalf("lost %q across batches: used %v failed %v", want, used, failed)
+			}
+		}
+		return
+	}
+	t.Fatal("more distinct names than slots must collide")
+}
 
 // searchedProject answers reads from a map; a file without an entry cannot be read.
 type searchedProject struct {

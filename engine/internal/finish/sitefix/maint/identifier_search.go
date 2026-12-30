@@ -30,6 +30,7 @@ type identifierSearch struct {
 	unreadable []int // positions of the files among them that could not be read
 	batch      int   // files in the last batch
 	shards     [searchShards]runShard
+	scratch    [][searchShards][]string
 }
 
 const (
@@ -37,6 +38,9 @@ const (
 	searchShards = 16
 	// largestSearchBatch bounds the source texts held at once.
 	largestSearchBatch = 512
+	// Cap retained string headers at 8 MiB across a full batch on 64-bit systems.
+	maxCachedRunsPerShard = 64
+	recentRunSlots        = 256
 )
 
 // runShard holds the runs whose hash falls to it.
@@ -119,17 +123,27 @@ var identifierBytes = func() (table [256]bool) {
 func (search *identifierSearch) addBatch(files []applicationFile, read func(file applicationFile) (string, bool)) {
 	search.batch = min(max(1, 2*search.batch), largestSearchBatch, len(files)-search.indexed)
 	first := search.indexed
-	runs := make([][searchShards][]string, search.batch)
+	if len(search.scratch) < search.batch {
+		search.scratch = append(search.scratch, make([][searchShards][]string, search.batch-len(search.scratch))...)
+	}
+	runs := search.scratch[:search.batch]
 	readable := make([]bool, search.batch)
 	parallelEach(search.batch, func(index int) {
 		text, ok := read(files[first+index])
 		if readable[index] = ok; ok {
-			runs[index] = runsOf(text)
+			collectRuns(text, &runs[index])
 		}
 	})
 	parallelEach(searchShards, func(shard int) {
 		for index := range runs {
-			search.shards[shard].add(first+index, runs[index][shard])
+			names := runs[index][shard]
+			search.shards[shard].add(first+index, names)
+			if cap(names) > maxCachedRunsPerShard {
+				runs[index][shard] = nil
+			} else {
+				clear(names)
+				runs[index][shard] = names[:0]
+			}
 		}
 	})
 	for index, ok := range readable {
@@ -140,9 +154,10 @@ func (search *identifierSearch) addBatch(files []applicationFile, read func(file
 	search.indexed += search.batch
 }
 
-// runsOf are the distinct runs of a text by shard.
-func runsOf(text string) (runs [searchShards][]string) {
-	seen := map[string]bool{}
+// A small cache filters common repeats without allocating a set for each file.
+// Hash collisions can pass repeats through, so add checks the file position too.
+func collectRuns(text string, runs *[searchShards][]string) {
+	var recent [recentRunSlots]string
 	for offset := 0; offset < len(text); offset++ {
 		if !identifierBytes[text[offset]] {
 			continue
@@ -152,16 +167,17 @@ func runsOf(text string) (runs [searchShards][]string) {
 			offset++
 		}
 		run := text[start:offset]
-		if !seen[run] {
-			seen[run] = true
-			shard := shardOf(run)
+		hash := maphash.String(runHash, run)
+		slot := hash % recentRunSlots
+		if recent[slot] != run {
+			recent[slot] = run
+			shard := hash % searchShards
 			runs[shard] = append(runs[shard], run)
 		}
 	}
-	return runs
 }
 
-// add records the distinct runs of the file at position.
+// add records the runs of the file at position.
 func (shard *runShard) add(position int, runs []string) {
 	if shard.owners == nil {
 		shard.owners = map[string]runOwners{}
@@ -174,7 +190,7 @@ func (shard *runShard) add(position int, runs []string) {
 			shard.owners[strings.Clone(run)] = runOwners{first: position, second: noFile}
 			shard.runs.WriteString(run)
 			shard.runs.WriteByte('\n')
-		case owners.second == noFile:
+		case owners.first != position && owners.second == noFile:
 			owners.second = position
 			shard.owners[run] = owners
 		}
