@@ -1,0 +1,48 @@
+{
+  "failures": [],
+  "inventory": {
+    "array-repeated-find": {
+      "expect": [
+        "detection-perf-collections-extra/collections.ts:7",
+        "detection-perf-collections-extra/collections.ts:11"
+      ],
+      "clean": ["detection-perf-collections-extra/collections.ts:15"]
+    },
+    "array-shift-in-fifo-drain": {
+      "expect": ["detection-perf-collections-extra/collections.ts:28"],
+      "clean": ["detection-perf-collections-extra/collections.ts:34"]
+    },
+    "await-before-early-exit": {
+      "expect": ["detection-perf-collections-extra/requests.ts:4"],
+      "clean": ["detection-perf-collections-extra/requests.ts:10"]
+    },
+    "drizzle-last-insert-id": {
+      "expect": ["detection-perf-collections-extra/drizzle.ts:12"],
+      "clean": ["detection-perf-collections-extra/drizzle.ts:17"]
+    },
+    "drizzle-query-in-loop": {
+      "expect": ["detection-perf-collections-extra/drizzle.ts:24", "detection-perf-collections-extra/drizzle.ts:32"],
+      "clean": ["detection-perf-collections-extra/drizzle.ts:37"]
+    },
+    "filter-for-existence": {
+      "expect": ["detection-perf-collections-extra/collections.ts:19"],
+      "clean": ["detection-perf-collections-extra/collections.ts:23"]
+    },
+    "graphql-n-plus-one-resolver": {
+      "expect": ["detection-perf-collections-extra/requests.ts:36"],
+      "clean": ["detection-perf-collections-extra/requests.ts:39", "detection-perf-collections-extra/requests.ts:44"]
+    },
+    "heavy-media-in-request-handler": {
+      "expect": ["detection-perf-collections-extra/requests.ts:20"],
+      "clean": ["detection-perf-collections-extra/requests.ts:25"]
+    },
+    "js-fixed-regexp-in-loop": {
+      "expect": ["detection-perf-collections-extra/collections.ts:38"],
+      "clean": ["detection-perf-collections-extra/collections.ts:42"]
+    },
+    "json-roundtrip-clone": {
+      "expect": ["detection-perf-collections-extra/collections.ts:46"],
+      "clean": ["detection-perf-collections-extra/collections.ts:50"]
+    }
+  }
+}
