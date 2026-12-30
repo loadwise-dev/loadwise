@@ -7,6 +7,7 @@ import { workerData, type MessagePort } from 'node:worker_threads';
 interface SessionWorkerData {
   command: string;
   args: string[];
+  cwd: string;
   maxReplyLength: number;
   port: MessagePort;
   /** Slot 0 counts answers, slot 1 counts heartbeats, slot 2 holds the engine PID when present. */
@@ -33,7 +34,7 @@ const heartbeatMilliseconds = 1000;
 const shutdownKillMilliseconds = 500;
 const pidSlot = 2;
 
-function startSession({ command, args, port, signal, maxReplyLength }: SessionWorkerData): void {
+function startSession({ command, args, cwd, port, signal, maxReplyLength }: SessionWorkerData): void {
   const waiting: number[] = [];
   let lostReason: string | undefined;
 
@@ -51,7 +52,7 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
   const notStarted = (error: Error) => `the engine session did not start (${error.message})`;
   let engine: ChildProcessWithoutNullStreams;
   try {
-    engine = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    engine = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   } catch (error) {
     // Thrown rather than emitted: answer every request, so the caller does not wait for a dead worker.
     if (!(error instanceof Error)) throw error;
@@ -67,9 +68,16 @@ function startSession({ command, args, port, signal, maxReplyLength }: SessionWo
     if (signal.length > pidSlot) Atomics.store(signal, pidSlot, 0);
   });
   engine.on('close', (code, signalName) => lose(`the engine session ended (${signalName ?? `exit ${code}`})`));
+  // A broken pipe can leave the child running and the heartbeat alive with no way to receive an answer.
+  const pipeError = (error: Error) => lose(`the engine session pipe failed (${error.message})`);
+  engine.stdin.on('error', pipeError);
+  engine.stdout.on('error', pipeError);
+  engine.stderr.on('error', pipeError);
+  const outputEnded = () => lose('the engine session output ended');
+  engine.stdout.once('end', outputEnded);
+  engine.stdout.once('close', outputEnded);
   // A request that fails reports its own message; anything else the engine prints is not part of an answer.
   engine.stderr.resume();
-  engine.stdin.on('error', () => {});
   engine.stdout.setEncoding('utf8');
   // A reply line is JSON, which holds no raw line break, so the end line is the only line that starts like it. Only the
   // start of each line is examined; the rest is kept as received.

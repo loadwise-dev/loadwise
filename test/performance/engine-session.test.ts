@@ -34,6 +34,7 @@ process.stdin.on('data', (chunk) => {
     if (buffer.length < newline + 1 + length) return;
     const request = JSON.parse(buffer.subarray(newline + 1, newline + 1 + length).toString());
     buffer = buffer.subarray(newline + 1 + length);
+    if (request.cwd) console.log(JSON.stringify(process.cwd()));
     if (request.environment) process.stdout.write(JSON.stringify({
       database: 'DATABASE_URL' in process.env,
       redis: 'REDIS_URL' in process.env,
@@ -106,6 +107,20 @@ test('sessions and one-shot scans omit connection variables but keep ordinary se
   assert.equal(scanOnce(engine, '{}').status, 0);
 });
 
+test('a queued request uses the working directory captured before its worker starts', async (context) => {
+  const engine = useFakeEngine(context);
+  const original = process.cwd();
+  const otherDirectory = tempProject(context);
+  const pending = startEngineRun(engine, JSON.stringify({ cwd: true }));
+  try {
+    process.chdir(otherDirectory);
+    assert.equal(JSON.parse(pending.wait().stdout), original);
+  } finally {
+    process.chdir(original);
+    await closeEngineSession();
+  }
+});
+
 test(
   'the worker bounds each reply separately, including fragmented lines and UTF-8',
   { timeout: 10_000 },
@@ -115,6 +130,7 @@ test(
     const workerData: SessionWorkerData = {
       command: process.execPath,
       args: [path.join(root, 'engine.cjs')],
+      cwd: process.cwd(),
       maxReplyLength: 40,
       port: port2,
       signal: new Int32Array(new SharedArrayBuffer(8)),
@@ -147,6 +163,7 @@ test('an engine that cannot be spawned at all loses the request at once', { time
     // A null byte makes spawn throw instead of emitting an error event, on every system.
     command: 'engine\0',
     args: ['serve'],
+    cwd: process.cwd(),
     maxReplyLength: 40,
     port: port2,
     signal: new Int32Array(new SharedArrayBuffer(8)),
