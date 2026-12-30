@@ -1,5 +1,6 @@
 const reliabilityUsage = `Usage:
   loadwise rel [-p <project> | <files...>] [options]
+  loadwise rel --watch [-p <project>]
 
 Specialist commands
   loadwise rel contracts [options]            Compare API contracts against a Git ref

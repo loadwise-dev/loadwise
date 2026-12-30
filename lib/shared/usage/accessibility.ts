@@ -1,5 +1,6 @@
 const accessibilityUsage = `Usage:
   loadwise a11y [-p <project> | <files...>] [options]
+  loadwise a11y --watch [-p <project>]
 
 Scan options
   -p <project>  --workspace <name|path>
