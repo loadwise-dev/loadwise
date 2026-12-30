@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { writeResolvedFileAtomic } from '../../shared/system/atomic-write.js';
 import { median } from './measure.js';
 import type { IndexKey, IndexModel, SchemaModel } from '../types/db-model.js';
 import type { RoundTrip, SchemaSnapshot, SnapshotIndex, SnapshotTable, SnapshotTables } from '../types/db-snapshot.js';
@@ -108,7 +109,7 @@ function buildSnapshot({
 
 function writeSnapshot(filename: string, snapshot: SchemaSnapshot) {
   fs.mkdirSync(path.dirname(filename), { recursive: true });
-  fs.writeFileSync(filename, JSON.stringify(snapshot, null, 2) + '\n');
+  writeResolvedFileAtomic(filename, JSON.stringify(snapshot, null, 2) + '\n');
 }
 
 export { measureRoundTrip, snapshotTables, buildSnapshot, writeSnapshot };

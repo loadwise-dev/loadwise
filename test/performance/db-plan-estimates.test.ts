@@ -183,6 +183,19 @@ test('a HypoPG-validated candidate is a missing-index finding with an estimated 
   assert.match(unused.message, /did not change the plan/);
 });
 
+test('a missing HypoPG cost stays unknown across the engine session', () => {
+  const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
+  const finding = planFinding({
+    subject: 'This query',
+    candidate,
+    fix: 'CREATE INDEX ...;',
+    hypothetical: { before: undefined, after: 0, used: true },
+  });
+  assert.equal(finding.impact?.before, Number.NaN);
+  assert.equal(finding.impact?.after, 0);
+  assert.match(finding.message, /cost NaN -> 0, estimated by HypoPG/);
+});
+
 test('a measured index must lower the median time even when HypoPG selected it', () => {
   const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
   const location = { file: 'queries.sql', line: 3, column: 1 };

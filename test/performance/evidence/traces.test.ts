@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inspectTraces } from '../../../lib/performance/evidence/traces.js';
-import { SpanTiming } from '../../../lib/performance/evidence/span-timing.js';
-import type { OtlpValue } from '../../../lib/performance/types/otlp-attributes.js';
+
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDirectory } from '../../shared/temp-project.js';
+
+/**
+ * One OTLP attribute value; exporters set exactly one member. Integers arrive as numbers or decimal
+ * strings.
+ */
+interface OtlpValue {
+  stringValue?: string;
+  intValue?: string | number;
+  boolValue?: boolean;
+  doubleValue?: number | string;
+  arrayValue?: { values?: OtlpValue[] };
+}
 
 type TraceOptions = Parameters<typeof inspectTraces>[1];
 
@@ -948,20 +959,21 @@ test('repeated-span impact is the union of overlapping and disjoint intervals ag
 
 test('OTLP timing keeps nanosecond offsets at modern dates and rejects invalid numeric values', () => {
   const origin = 1_717_000_000_000_000_000n;
-  const timing = new SpanTiming();
-  for (const [start, end] of [
+  const intervals = [
     [5n, 11n],
     [0n, 8n],
     [20n, 21n],
-  ]) {
-    timing.add({ startTimeUnixNano: String(origin + start), endTimeUnixNano: String(origin + end) });
-  }
-  assert.equal(timing.impact()?.before, 12 / MILLISECOND_NANOSECONDS);
-  assert.equal(timing.impact()?.after, 8 / MILLISECOND_NANOSECONDS);
+  ];
+  const spans = intervals.map(([start, end], index) =>
+    span(index + 1, postgres, { startTimeUnixNano: String(origin + start), endTimeUnixNano: String(origin + end) }),
+  );
+  const inspect = (group: TestSpan[]) =>
+    analyzeTraces({ resourceSpans: [resource(group)] }, { threshold: 3 })[0].impact;
+  assert.equal(inspect(spans)?.before, 12 / MILLISECOND_NANOSECONDS);
+  assert.equal(inspect(spans)?.after, 8 / MILLISECOND_NANOSECONDS);
   for (const invalid of [Infinity, NaN, '9'.repeat(400)]) {
-    const broken = new SpanTiming();
-    broken.add({ startTimeUnixNano: 0, endTimeUnixNano: invalid });
-    assert.equal(broken.impact(), undefined);
+    const broken = span(4, postgres, { startTimeUnixNano: 0, endTimeUnixNano: invalid });
+    assert.equal(inspect([...spans, broken]), undefined);
   }
 });
 

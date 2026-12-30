@@ -1,3 +1,4 @@
+import { requestEngineScan } from '../../shared/system/engine-scan.js';
 import { postgresTableKey, sizeGateRows } from './checks.js';
 import { mysqlTableAliases } from './mysql-aliases.js';
 import type { MysqlAliases } from './mysql-aliases.js';
@@ -184,63 +185,24 @@ function describeQuery(text: string) {
   return collapsed.length > maxQueryTextLength ? collapsed.slice(0, maxQueryTextLength - 3) + '...' : collapsed;
 }
 
-function formatCost(cost: number | undefined) {
-  return (cost ?? Number.NaN).toLocaleString('en-US', { maximumFractionDigits: 0 });
-}
-
-function hypotheticalImpact(hypothetical: HypotheticalResult): DbImpact {
-  return {
-    kind: 'estimated',
-    before: Math.round(hypothetical.before ?? Number.NaN),
-    after: Math.round(hypothetical.after ?? Number.NaN),
-    unit: 'planner cost',
-    method: 'HypoPG hypothetical index, planner cost estimate',
-  };
-}
-
-/**
- * One finding per scanned table of a statement. `subject` already names the statement and how it
- * was observed;
- * `hypothetical` is the HypoPG result and `measured` the --measure impact, either of which may be
- * absent.
- */
-function planFinding({ subject, location, candidate, fix, hypothetical, measured }: PlanFindingInput): DbFinding {
-  const { table } = candidate;
-  const columns = candidate.columns.map((column) => `\`${column}\``).join(', ');
-  const scan =
-    `${subject} plans a sequential scan of \`${postgresTableKey(table.schema, table.name)}\` (about ` +
-    `${Math.round(table.rowEstimate).toLocaleString('en-US')} rows, estimated) filtering on ${columns}.`;
-  const site = location ?? { target: postgresTableKey(table.schema, table.name) };
-  if (measured && measured.after >= measured.before) {
-    return {
-      ...site,
-      ruleId: 'db-slow-query-plan',
-      message: scan + ' Building the index in a rolled-back transaction did not reduce the median execution time.',
-      impact: measured,
-    };
+function planFinding({ candidate, ...input }: PlanFindingInput): DbFinding {
+  // Only the referenced table identity and estimate are needed, not its indexes or foreign keys.
+  const { schema, name, rowEstimate } = candidate.table;
+  const document = { ...input, candidate: { table: { schema, name, rowEstimate }, columns: candidate.columns } };
+  const answer = requestEngineScan<DbFinding>(
+    'evidence',
+    'planFinding',
+    { operation: 'planFinding', document },
+    'session',
+  );
+  if ('error' in answer) throw new TypeError(answer.error);
+  const { impact } = answer.result;
+  // JSON represents unknown planner costs as null. Keep the in-process numeric contract.
+  if (impact?.kind === 'estimated') {
+    impact.before ??= Number.NaN;
+    impact.after ??= Number.NaN;
   }
-  const validated = Boolean(measured) || Boolean(hypothetical?.used);
-  let advice: string;
-  if (measured) {
-    advice = ` Building the index inside a rolled-back transaction on this database confirmed the gain. Add it: \`${fix}\``;
-  } else if (hypothetical?.used) {
-    advice =
-      ` With a hypothetical \`${fix}\` the planner switches to it (cost ${formatCost(hypothetical.before)} -> ` +
-      `${formatCost(hypothetical.after)}, estimated by HypoPG). Add it.`;
-  } else if (hypothetical) {
-    advice = ` A hypothetical \`${fix}\` did not change the plan (HypoPG), so the filter is not selective enough for it; narrow the query or index a more selective column.`;
-  } else {
-    advice = ` Add \`${fix}\`, then confirm the plan change with HypoPG or \`--measure\` on staging.`;
-  }
-  const finding: DbFinding = {
-    ...site,
-    ruleId: validated ? 'db-missing-index' : 'db-slow-query-plan',
-    message: scan + advice,
-    suggestion: fix,
-  };
-  if (measured) finding.impact = measured;
-  else if (hypothetical?.used) finding.impact = hypotheticalImpact(hypothetical);
-  return finding;
+  return answer.result;
 }
 
 function isTableAccess(value: JsonObject): value is JsonObject & MysqlTableAccess {

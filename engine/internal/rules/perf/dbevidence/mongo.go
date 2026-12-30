@@ -1,4 +1,4 @@
-// Port of inspectMongo in lib/performance/db/mongo.ts, replayed from a recorded driver transcript.
+// MongoDB checks shared by live catalogs and recorded driver transcripts.
 package dbevidence
 
 import (
@@ -11,6 +11,29 @@ import (
 )
 
 const millisecondsPerDay = 86_400_000
+
+func inspectMongoCatalog(document any) ([]*rule.Finding, error) {
+	databaseName, named := memberOf(document, "databaseName").(string)
+	now, timed := numberOf(memberOf(document, "now"))
+	collections, listed := memberOf(document, "collections").([]any)
+	operations, profiled := memberOf(document, "operations").([]any)
+	if !named || !timed || !listed || !profiled {
+		return nil, errors.New("expected MongoDB catalog metadata, collections and operations")
+	}
+	findings := []*rule.Finding{}
+	for _, entry := range collections {
+		collection, named := memberOf(entry, "collection").(string)
+		specs, indexed := memberOf(entry, "specs").([]any)
+		indexStats, measured := memberOf(entry, "indexStats").([]any)
+		if !named || !indexed || !measured {
+			return nil, errors.New("expected MongoDB collection name, indexes and statistics")
+		}
+		target := databaseName + "." + collection
+		findings = append(findings, unusedIndexFindings(target, collection, indexStats, specs, now)...)
+		findings = append(findings, duplicateIndexFindings(target, collection, specs)...)
+	}
+	return append(findings, collectionScanFindings(databaseName, operations)...), nil
+}
 
 // mongoGateway answers the commands inspectMongo sends from a recorded transcript. Concurrent reads may have been
 // recorded in any order, so a request takes the first unanswered entry whose command matches it.

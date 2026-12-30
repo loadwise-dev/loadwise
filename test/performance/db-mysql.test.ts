@@ -235,6 +235,42 @@ test('MySQL before 8.0.13 and MariaDB are refused with the version they report',
   assert.equal((await inspectMysql(gateway, inspectContext())).serverVersion, '8.0.13');
 });
 
+test('MySQL groups interleaved catalog rows by table and name in column order', () => {
+  const tables = ['shop', 'archive'].map((schema_name) => ({
+    schema_name,
+    table_name: 'orders',
+    row_estimate: 1,
+    size_bytes: 1,
+  }));
+  const indexes = [
+    mysqlIndexRow('customer', 'user_id'),
+    { ...mysqlIndexRow('customer', 'owner_id'), schema_name: 'archive' },
+    mysqlIndexRow('customer', 'team_id'),
+  ];
+  const foreignKeys = indexes.map(({ schema_name, table_name, index_name, column_name }) => ({
+    schema_name,
+    table_name,
+    constraint_name: index_name,
+    column_name,
+    referenced_schema: schema_name,
+    referenced_table: 'users',
+    referenced_column: column_name,
+  }));
+  const model = buildMysqlModel({ tables, indexes, foreignKeys });
+  assert.equal(model.size, tables.length);
+  for (const table of model.values()) {
+    const columns = table.schema === 'shop' ? ['user_id', 'team_id'] : ['owner_id'];
+    assert.deepEqual(
+      table.indexes.map((index) => index.keys),
+      [columns.map((column) => ({ column }))],
+    );
+    assert.deepEqual(
+      table.foreignKeys.map((key) => key.columns),
+      [columns],
+    );
+  }
+});
+
 test('MySQL keeps an unused index that is the only one behind a foreign key', () => {
   const tables = [{ schema_name: 'shop', table_name: 'orders', row_estimate: 500_000, size_bytes: 1 }];
   const foreignKeys: MysqlForeignKeyRow[] = [

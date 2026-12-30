@@ -1,4 +1,4 @@
-// Port of the catalog checks in lib/performance/db/checks.ts and planFinding in lib/performance/db/plan-estimates.ts.
+// Catalog checks and planFinding from lib/performance/db/plan-estimates.ts.
 package dbevidence
 
 import (
@@ -62,13 +62,30 @@ type tableModel struct {
 // schemaModel is a SchemaModel: tables in insertion order.
 type schemaModel []*tableModel
 
-func (m schemaModel) get(key string) *tableModel {
-	for _, table := range m {
-		if table.key == key {
-			return table
-		}
+// InspectCatalog checks an ordered schema from a live database session. The
+// driver uses qualified table names as keys, so JSON preserves catalog order.
+func InspectCatalog(document any) ([]*rule.Finding, error) {
+	if memberOf(document, "engine") == "mongo" {
+		return inspectMongoCatalog(document)
 	}
-	return nil
+	tables, ok := asRecord(memberOf(document, "tables"))
+	if !ok {
+		return nil, errors.New("expected database catalog tables")
+	}
+	model := make(schemaModel, 0, tables.Len())
+	tables.Each(func(key string, table any) {
+		model = append(model, decodeTable(key, table))
+	})
+	switch memberOf(document, "engine") {
+	case "postgres":
+		return postgresCatalogFindings(model, optionalNumber(member(document, "statsAgeDays")))
+	case "mysql":
+		unused := recordRows(memberOf(document, "unusedIndexes"))
+		redundant := recordRows(memberOf(document, "redundantIndexes"))
+		return mysqlCatalogFindings(model, unused, redundant, optionalNumber(member(document, "uptimeDays"))), nil
+	default:
+		return nil, errors.New("unknown database catalog engine")
+	}
 }
 
 func optionalNumber(value any, present bool) *float64 {
@@ -586,12 +603,10 @@ func seqScanHeavyTables(model schemaModel, statsAgeDays *float64) ([]*rule.Findi
 
 // postgresCatalogFindings reports unindexed foreign keys, unused and duplicate indexes and scan-heavy tables.
 func postgresCatalogFindings(model schemaModel, statsAgeDays *float64) ([]*rule.Finding, error) {
-	var findings []*rule.Finding
-	foreignKeys, err := unindexedForeignKeys(model)
+	findings, err := unindexedForeignKeys(model)
 	if err != nil {
 		return nil, err
 	}
-	findings = append(findings, foreignKeys...)
 	unused, err := unusedIndexes(model, statsAgeDays)
 	if err != nil {
 		return nil, err
@@ -619,8 +634,8 @@ func mysqlDropIndexSql(table *tableModel, indexName string) string {
 	return "ALTER TABLE " + mysqlQuote(table.name) + " DROP INDEX " + mysqlQuote(indexName) + ", ALGORITHM=INPLACE, LOCK=NONE;"
 }
 
-func removableMysqlIndex(model schemaModel, row record, nameKey string) (*tableModel, *indexModel) {
-	table := model.get(jsString(member(row, "schema_name")) + "." + jsString(member(row, "table_name")))
+func removableMysqlIndex(tables map[string]*tableModel, row record, nameKey string) (*tableModel, *indexModel) {
+	table := tables[jsString(member(row, "schema_name"))+"."+jsString(member(row, "table_name"))]
 	if table == nil {
 		return nil, nil
 	}
@@ -680,8 +695,15 @@ func recordRows(value any) []record {
 
 func mysqlCatalogFindings(model schemaModel, unusedRows []record, redundantRows []record, uptimeDays *float64) []*rule.Finding {
 	findings := []*rule.Finding{}
+	if len(unusedRows) == 0 && len(redundantRows) == 0 {
+		return findings
+	}
+	tables := make(map[string]*tableModel, len(model))
+	for _, table := range model {
+		tables[table.key] = table
+	}
 	for _, row := range unusedRows {
-		table, index := removableMysqlIndex(model, row, "index_name")
+		table, index := removableMysqlIndex(tables, row, "index_name")
 		if table == nil || backsForeignKeyAlone(table, index) {
 			continue
 		}
@@ -701,7 +723,7 @@ func mysqlCatalogFindings(model schemaModel, unusedRows []record, redundantRows 
 		findings = append(findings, finding)
 	}
 	for _, row := range redundantRows {
-		table, index := removableMysqlIndex(model, row, "redundant_index_name")
+		table, index := removableMysqlIndex(tables, row, "redundant_index_name")
 		if table == nil || backsForeignKeyAlone(table, index) {
 			continue
 		}
@@ -735,11 +757,18 @@ func roundedOrNaN(value any, present bool) any {
 	return finite(jskit.Round(toNumber(value, true)))
 }
 
-// planFinding is one finding per scanned table of a statement; hypothetical is the HypoPG result and measured the
+// PlanFinding is one finding per scanned table of a statement; hypothetical is the HypoPG result and measured the
 // --measure impact.
-func planFinding(input record) (*rule.Finding, error) {
+func PlanFinding(document any) (*rule.Finding, error) {
+	input, ok := asRecord(document)
+	if !ok {
+		return nil, errors.New("expected a plan finding input")
+	}
 	candidate := memberOf(input, "candidate")
-	table := memberOf(candidate, "table")
+	table, ok := asRecord(memberOf(candidate, "table"))
+	if !ok {
+		return nil, errors.New("expected a plan candidate table")
+	}
 	schema, name := jsString(member(table, "schema")), jsString(member(table, "name"))
 	tableKey, err := postgresTableKey(schema, name)
 	if err != nil {

@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { engineStartFailure, goCheck, runGoCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary } from '../../lib/shared/system/go-binary.js';
-import { packageRoot } from '../../lib/shared/package-root.js';
+import { cliEntryPath, packageRoot } from '../../lib/shared/package-root.js';
 import { EngineInstallError } from '../../lib/shared/system/engine-binary.js';
 import { withLauncherRequest } from '../../lib/shared/system/launcher-request.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
@@ -85,6 +85,34 @@ test('without an engine binary every scan stops with the message that names the 
   assert.equal(decideThere(['--help']), undefined);
 });
 
+test('the CLI exits without a report when the Go engine is missing for project or evidence scans', (context) => {
+  const project = tempProject(context, {
+    'example.ts': 'export const value = 1;',
+    'plan.json': JSON.stringify({ Plan: { 'Node Type': 'Result', 'Actual Rows': 1, 'Actual Loops': 1 } }),
+    'traces.json': JSON.stringify({ resourceSpans: [] }),
+  });
+  const env = { ...process.env, LOADWISE_ENGINE_BINARY: path.join(project, 'missing-engine') };
+  const scans = ['check', '.', 'perf', 'rel', 'maint', 'sec', 'a11y'].map((command) => [command]);
+  scans.push(['perf', 'plan', 'plan.json'], ['perf', 'traces', 'traces.json']);
+  for (const args of scans) {
+    const command = args.join(' ');
+    const result = childProcess.spawnSync(process.execPath, [cliEntryPath, ...args, '--json'], {
+      cwd: project,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2, command);
+    assert.equal(result.stdout, '', command);
+    assert.match(
+      result.stderr,
+      /needs the Go engine binary at .*missing-engine, which LOADWISE_ENGINE_BINARY names/,
+      command,
+    );
+  }
+});
+
 test('a permission error starting the engine explains how to check file and volume permissions', () => {
   const denied = Object.assign(new Error('spawn /bin/loadwise-engine EACCES'), { code: 'EACCES' });
   assert.match(engineStartFailure(denied), /\/bin\/loadwise-engine EACCES.*executable.*noexec/);
@@ -126,6 +154,25 @@ test('rel contracts, rel migrations and sec dockerfile start the engine, as chec
       launcherArgs: [checker, subcommand, '--help'],
       env: { LOADWISE_PACKAGE_ROOT: root },
     });
+});
+
+test('standalone evidence files go straight to the engine with original options and operands', () => {
+  for (const [command, route] of [
+    ['plan', 'evidence-plan'],
+    ['traces', 'evidence-traces'],
+  ]) {
+    const options = command === 'traces' ? ['--threshold', '7'] : [];
+    const args = [...options, '--json', '--', '--input file.json'];
+    const argv = ['--report-crashes', 'perf', '--concurrency=2', command, ...args];
+    assert.deepEqual(decide(argv), {
+      binary: bundled,
+      args: [route, '--report-crashes', '--concurrency=2', ...args],
+      launcherArgs: ['--report-crashes', 'perf', command, ...args],
+      env: { LOADWISE_PACKAGE_ROOT: root },
+    });
+    assert.deepEqual(decide(['perf', command, '--help'])?.args, [route, '--help']);
+    assert.deepEqual(decide(['perf', '--', command])?.args, ['checker', 'perf', '--', command]);
+  }
 });
 
 test('the Node CLI keeps every other command line', () => {
@@ -185,7 +232,6 @@ test('a standalone checker starts the engine, except for its other commands and 
   assert.ok(decide(['sec', '--online'])?.env.LOADWISE_DEPENDENCY_HELPER);
   for (const argv of [
     ['perf', 'db'],
-    ['perf', 'traces', 'spans.json'],
     ['sec', 'deps'],
     ['maint', 'agent', 'init'],
     ['perf', '--fix'],

@@ -71,6 +71,10 @@ func main() {
 		runContracts(os.Args[2:])
 	case "dockerfile":
 		runDockerfile(os.Args[2:])
+	case "evidence-plan":
+		runEvidence("plan", os.Args[2:])
+	case "evidence-traces":
+		runEvidence("traces", os.Args[2:])
 	case "fixture":
 		if err := engine.RunFixtures(os.Stdin, os.Stdout); err != nil {
 			fail(err)

@@ -18,6 +18,14 @@ function setup(options = {}, responses = {}) {
   return { adapter, signals, gateway, texts: () => adapter.sent.map(({ text }) => text) };
 }
 
+test('malformed EXPLAIN JSON is refused without quoting the plan', async () => {
+  const { gateway } = setup({}, { explain: [{ 'QUERY PLAN': 'invalid-plan' }] });
+  await assert.rejects(
+    gateway.explain('SELECT 1'),
+    new GatewayRefusal('The database returned invalid JSON for EXPLAIN.'),
+  );
+});
+
 test('the session is made read-only with timeouts before anything else', async () => {
   const { gateway, texts } = setup();
   await gateway.open();
@@ -202,6 +210,21 @@ test('SIGINT waits for teardown after rollback but keeps the original deadline',
     await pending;
     assert.deepEqual(signals.exitCodes, [130]);
   }
+});
+
+test('SIGINT still bounds stalled teardown when the transaction body finishes immediately', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const { gateway, adapter, signals } = setup();
+  const teardown = Promise.withResolvers<void>();
+  adapter.destroy = () => teardown.promise;
+  await gateway.unit(() => signals.emit('SIGINT'));
+  assert.equal(signals.listenerCount('SIGINT'), 0);
+  assert.deepEqual(signals.exitCodes, []);
+  context.mock.timers.tick(500);
+  assert.deepEqual(signals.exitCodes, [130]);
+  teardown.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(signals.exitCodes, [130]);
 });
 
 test('SIGINT bounds stalled rollback and a second interrupt forces immediate exit', async (context) => {

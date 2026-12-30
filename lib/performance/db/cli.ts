@@ -12,6 +12,7 @@ import { inspectSqlite, SqliteReadError } from './sqlite-plan.js';
 import { formatImpact } from '../../shared/reporting/impact-text.js';
 import { assignLineFindingIds } from '../../shared/reporting/finding-ids.js';
 import { findingLabel } from '../../shared/reporting/finding-text.js';
+import { engineBinary } from '../../shared/system/go-binary.js';
 import { terminalPrinter, terminalSafe } from '../../shared/system/terminal-safe.js';
 import type { Finding } from '../../shared/types.js';
 import type {
@@ -563,6 +564,8 @@ async function executeWithConnection(
   const loaded: QueryLoad = options.queries
     ? await readQueries(options.queries, connection.engine)
     : { queries: [], notes: [] };
+  // Fail before loading a project driver or opening a connection.
+  engineBinary();
   const driver = dependencies.loadDriver(connection.engine, drivers.findProjectRoot(dependencies.cwd));
   const adapter = await dependencies.connect(driver, connection);
   let inspected: Inspection;
