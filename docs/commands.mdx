@@ -5,7 +5,7 @@ description: "Commands, shared flags, exit codes, fixes, dismissals and changed-
 
 ## Everyday commands
 
-Run `npx loadwise --help` for an overview. Use `npx loadwise check --help` for scan filters and `npx loadwise fix --help` for previews and edits. A check leaves source files untouched.
+Run `npx loadwise --help` for an overview. Use `npx loadwise check --help` for scan filters and `npx loadwise fix --help` for previews and edits. A check leaves source files untouched unless you apply a fix in the interactive terminal.
 
 ```sh
 npx loadwise check                             # scan the project
@@ -109,7 +109,7 @@ Redirecting input or output gives a grouped text report. Use `--tui` separately 
 - `loadwise check --format gitlab` produces Code Quality JSON for GitLab's `artifacts:reports:codequality`. It includes findings with repository-relative locations and one `info` entry with `check_name` `loadwise.coverage` for each coverage gap, such as an incomplete checker or a skipped file. A gap without a file in the repository is attached to line 1 of the project's manifest file. Checkers that do not apply to the project are left out. [GitLab Code Quality](https://docs.gitlab.com/ci/testing/code_quality/)
 - `loadwise check --format junit` produces JUnit XML for `artifacts:reports:junit` and other JUnit readers. Findings appear as failures and coverage gaps as skipped entries. Loadwise keeps the scan's original exit policy. [GitLab unit test reports](https://docs.gitlab.com/ci/testing/unit_test_reports/)
 - `loadwise check --format checkstyle` produces Checkstyle XML for consumers configured to import that report type. Each coverage gap appears as a `warning` with source `loadwise.coverage`, on the skipped file or the project's manifest file. Checkers that do not apply to the project are left out. [Checkstyle result reports](https://checkstyle.org/result-reports.html)
-- Use `--format compact` for one scannable line per finding (`LEVEL  checker/rule #id  location  message`), `--format grouped` to collapse repeated findings by rule, `--format markdown` for a portable table, or `--format html` for an interactive, standalone offline report with search, severity/checker filters, grouped/table views, `vscode://file/` jump links, and collapsible fix diffs. Add `--open` to save the HTML report to a temp file and open it in your browser automatically, or pass `--tui` to browse findings interactively in the terminal with keyboard navigation, search, filters, diffs, and inline safe fixes.
+- Use `--format compact` for one scannable line per finding (`LEVEL  checker/rule #id  location  message`), `--format grouped` to collapse repeated findings by rule, `--format markdown` for a portable table, or `--format html` for an interactive, standalone offline report with search, severity/checker filters, grouped/table views, `vscode://file/` jump links, and collapsible fix diffs. Add `--open` to save the HTML report to a temp file and open it in your browser automatically.
 
 For scans that exceed the terminal's scrollback, save the report to a file and open it in a browser. Use a path outside the project so future scans do not pick up the report as source. Keep stdout and stderr separate so coverage messages stay visible and the HTML remains valid.
 
