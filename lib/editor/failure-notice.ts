@@ -33,8 +33,21 @@ function firstLine(note: string): string {
   const lines = note
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean);
-  const line = lines.find((candidate) => !isInformationalNote(candidate)) ?? lines[0] ?? '';
+    .filter(
+      (line) =>
+        line && !/^\d+ findings? hidden by earlier review verdicts \(loadwise agent verdicts list\)$/.test(line),
+    );
+  const line =
+    lines.find((candidate) => !isInformationalNote(candidate)) ??
+    lines[0] ??
+    'The checker reported incomplete coverage.';
+  if (line.startsWith('Note: no tsconfig.json or jsconfig.json in ') && line.length > maxReasonLength) {
+    const skipped = line.lastIndexOf('; skipped ');
+    if (skipped !== -1) {
+      const summary = 'No tsconfig.json or jsconfig.json found' + line.slice(skipped);
+      if (summary.length <= maxReasonLength) return summary;
+    }
+  }
   const shortened = line.length > maxReasonLength ? line.slice(0, maxReasonLength - 1) + '…' : line;
   return /[.!?…]$/.test(shortened) ? shortened : shortened + '.';
 }

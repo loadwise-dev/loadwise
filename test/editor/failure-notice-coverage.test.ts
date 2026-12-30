@@ -19,6 +19,29 @@ function noticeMessages() {
   return { messages, notify };
 }
 
+test('review totals never explain an incomplete scan or hide the actual reason', () => {
+  const folder = { root: process.cwd(), name: 'shop' };
+  const mixed = noticeMessages();
+  mixed.notify(
+    folder,
+    '1 finding hidden by earlier review verdicts (loadwise agent verdicts list)\r\nSkipped 2 files.',
+  );
+  assert.match(mixed.messages[0], /completely: Skipped 2 files\./);
+
+  const totals = noticeMessages();
+  totals.notify(folder, '2 findings hidden by earlier review verdicts (loadwise agent verdicts list)');
+  assert.match(totals.messages[0], /checker reported incomplete coverage/);
+});
+
+test('long workspace notices still identify the skipped checker', () => {
+  const { messages, notify } = noticeMessages();
+  notify(
+    { root: process.cwd(), name: 'shop' },
+    'Note: no tsconfig.json or jsconfig.json in ' + 'workspace/'.repeat(20) + '; skipped the performance checker.',
+  );
+  assert.match(messages[0], /No tsconfig.json or jsconfig.json found; skipped the performance checker\./);
+});
+
 test('an incomplete scan names the first line of the checker note, once per folder', () => {
   const { messages, notify } = noticeMessages();
   const folder = { root: process.cwd(), name: 'shop' };
