@@ -225,6 +225,35 @@ test('findings for the edited file come back as blocking feedback with fix comma
   assert.doesNotMatch(output.reason, /zzz/);
 });
 
+test('packaged and standalone hooks limit the environment of local checkers', (context) => {
+  const root = makeProject(
+    context,
+    `
+if (process.argv[2] === 'perf') {
+  const allowed = Boolean(process.env.PATH) && !('UNLISTED' in process.env) && !('DATABASE_URL' in process.env);
+  require('node:fs').appendFileSync('env-check.log', allowed ? 'ok' : 'unexpected');
+}
+console.log(JSON.stringify({ findings: [] }));
+`,
+  );
+  const standalone = path.join(root, 'check-edited-file.mjs');
+  fs.copyFileSync(hookScript, standalone);
+  const input = JSON.stringify({
+    cwd: root,
+    tool_name: 'Edit',
+    tool_input: { file_path: path.join(root, 'src/a.ts') },
+  });
+  for (const script of [hookScript, standalone]) {
+    const result = spawnSync(process.execPath, [script], {
+      input,
+      encoding: 'utf8',
+      env: { ...process.env, UNLISTED: 'ignored', DATABASE_URL: 'ignored' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.equal(fs.readFileSync(path.join(root, 'env-check.log'), 'utf8'), 'okok');
+});
+
 test('security feedback comes from scanning the edited file and includes the sec fix command', (context) => {
   const root = makeProject(
     context,
@@ -1118,6 +1147,54 @@ console.log(JSON.stringify({ findings }));
   assert.match(text, /issue\(s\) in src[\\/]new\.ts/);
   assert.match(text, /issue\(s\) in src[\\/]moved\.ts/);
   assert.doesNotMatch(text, /issue\(s\) in src[\\/]a\.ts/);
+});
+
+test('a patch reuses maintainability coverage per project and checks JSX in JavaScript files', (context) => {
+  const root = makeProject(
+    context,
+    `
+const [checker, file] = process.argv.slice(2);
+const findings = [];
+if (checker === 'maint') {
+  require('node:fs').appendFileSync('maint.log', 'run\\n');
+  const nested = require('node:path').basename(process.cwd()) === 'nested';
+  for (const name of nested ? ['plain.js'] : ['a.js', 'b.cjs', 'c.mjs', 'unrelated.js']) {
+    const absolute = require('node:path').resolve('src', name);
+    findings.push({ file: absolute, line: 1, ruleId: 'large-module', id: 'maint-' + name, message: 'Large file' });
+  }
+  process.exitCode = 2;
+}
+if (checker === 'a11y') {
+  findings.push({ file, line: 1, ruleId: 'a11y-img-missing-alt', id: 'jsx-' + require('node:path').basename(file), message: 'Check' });
+}
+console.log(JSON.stringify({ findings }));
+`,
+  );
+  const nested = path.join(root, 'nested');
+  const launcher = 'node_modules/.bin/loadwise';
+  fs.mkdirSync(path.dirname(path.join(nested, launcher)), { recursive: true });
+  fs.copyFileSync(path.join(root, launcher), path.join(nested, launcher));
+  fs.mkdirSync(path.join(nested, 'src'));
+  const names = ['a.js', 'b.cjs', 'c.mjs', 'plain.js'];
+  const patchLines = ['*** Begin Patch'];
+  for (const name of names) {
+    const source = name === 'plain.js' ? 'export default 1;' : name === 'a.js' ? '<div></div>' : '<img />';
+    const file = name === 'plain.js' ? 'nested/src/plain.js' : `src/${name}`;
+    fs.writeFileSync(path.join(root, file), source);
+    patchLines.push(`*** Update File: ${file}`);
+  }
+  const patch = [...patchLines, '*** End Patch'].join('\n');
+  const input = JSON.stringify({ cwd: root, tool_name: 'apply_patch', tool_input: { command: patch } });
+  const run = spawnSync(process.execPath, [hookScript, 'codex'], { input, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(fs.readFileSync(path.join(root, 'maint.log'), 'utf8'), 'run\n');
+  assert.equal(fs.readFileSync(path.join(nested, 'maint.log'), 'utf8'), 'run\n');
+  assert.equal(run.stdout.match(/maint returned partial coverage/g)?.length, names.length);
+  for (const name of names) {
+    assert.ok(run.stdout.includes(`#maint-${name}`));
+    assert.equal(run.stdout.includes(`#jsx-${name}`), name !== 'plain.js');
+  }
+  assert.doesNotMatch(run.stdout, /unrelated/);
 });
 
 test('the Codex adapter ignores header-like context lines and accepts CRLF patches', (context) => {

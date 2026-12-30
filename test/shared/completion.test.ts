@@ -146,6 +146,8 @@ test('completion reads every help text in process, including wrapped usage lines
     assert.match(scope(checker) ?? '', /--watch\b/, `missing --watch in ${checker} completion`);
   }
   assert.doesNotMatch(scope('maint') ?? '', /--watch\b/);
+  assert.match(scope('perf plan') ?? '', /--json\b/);
+  assert.match(scope('perf traces') ?? '', /--threshold\b/);
   assert.ok(!perfOptions.includes('--schema-snapshot'), 'prose flag --schema-snapshot leaked into perf completion');
   assert.ok(
     !perfOptions.includes('--include-contextual'),

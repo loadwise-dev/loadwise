@@ -488,28 +488,53 @@ const MAX_MCP_LINE_BYTES = 4 * 1024 * 1024;
 const lineFeed = 10;
 const carriageReturn = 13;
 
+// Advance each search independently so LF-only input scans for CR just once per chunk.
+function* lineEnds(bytes: Buffer): Generator<number> {
+  let nextFeed = bytes.indexOf(lineFeed);
+  let nextReturn = bytes.indexOf(carriageReturn);
+  while (nextFeed >= 0 || nextReturn >= 0) {
+    if (nextReturn < 0 || (nextFeed >= 0 && nextFeed < nextReturn)) {
+      yield nextFeed;
+      nextFeed = bytes.indexOf(lineFeed, nextFeed + 1);
+    } else {
+      yield nextReturn;
+      nextReturn = bytes.indexOf(carriageReturn, nextReturn + 1);
+    }
+  }
+  yield bytes.length;
+}
+
+function growLineBuffer(line: Buffer, length: number, size: number): Buffer {
+  if (size <= line.length) return line;
+  const larger = Buffer.alloc(Math.min(MAX_MCP_LINE_BYTES, Math.max(size, line.length * 2)));
+  line.copy(larger, 0, 0, length);
+  return larger;
+}
+
 // Report an oversized record once, then drain it without retaining the rest of its bytes.
 async function* messageLines(input: NodeJS.ReadableStream): AsyncGenerator<string | null> {
-  const line = Buffer.alloc(MAX_MCP_LINE_BYTES);
+  let line: Buffer = Buffer.alloc(0);
   let length = 0;
   let oversized = false;
   for await (const chunk of input) {
-    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-    for (const byte of bytes) {
-      const delimiter = byte === lineFeed || byte === carriageReturn;
-      if (delimiter && !oversized && length) yield line.toString('utf8', 0, length);
-      if (delimiter) {
-        length = 0;
-        oversized = false;
-        continue;
-      }
-      if (oversized) continue;
-      if (length === MAX_MCP_LINE_BYTES) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    let start = 0;
+    for (const end of lineEnds(bytes)) {
+      const size = length + end - start;
+      if (!oversized && size > MAX_MCP_LINE_BYTES) {
         oversized = true;
         yield null;
-        continue;
       }
-      line[length++] = byte;
+      if (!oversized && end > start) {
+        line = growLineBuffer(line, length, size);
+        bytes.copy(line, length, start, end);
+        length = size;
+      }
+      if (end === bytes.length) continue;
+      if (!oversized && length) yield line.toString('utf8', 0, length);
+      length = 0;
+      oversized = false;
+      start = end + 1;
     }
   }
   if (!oversized && length) yield line.toString('utf8', 0, length);

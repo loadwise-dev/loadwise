@@ -27,6 +27,8 @@ const usageByCommand = new Map([
   ['maint', maintainabilityUsage],
   ['sec', securityUsage],
   // The Go engine answers these, so no checker is loaded for their text.
+  ['perf plan', 'Usage: loadwise perf plan <explain.json> [--json]'],
+  ['perf traces', 'Usage: loadwise perf traces <trace.json> [--threshold <count>] [--json]'],
   ['rel contracts', contractsUsage],
   ['rel migrations', migrationsUsage],
   ['sec dockerfile', specializedUsage('dockerfile')],
