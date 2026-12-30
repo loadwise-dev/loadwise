@@ -647,7 +647,7 @@ test('go-engine selects reproducibility builds on pull requests by toolchain, bu
     assert.equal(evaluate(build.if, { needs: { scope: { outputs: { build: output } } } }), started);
 });
 
-test('the CPU budget skips only pull requests limited to Go tests and replay data', (context) => {
+test('the CPU budget skips PRs limited to Go tests, replays and package pin checks', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   const steps = workflow('go-engine-cpu').jobs['cpu-budget'].steps;
   const index = steps.findIndex(({ id }) => id === 'workflow');
@@ -657,6 +657,9 @@ test('the CPU budget skips only pull requests limited to Go tests and replay dat
     [[engineReplay, 'changes/replay.md'], true],
     [[engineTest, engineRule], false],
     [[engineReplay, 'bin/loadwise.ts'], false],
+    [['scripts/go-engine/engine-pins.mjs', 'scripts/go-engine/engine-pins.test.mjs', 'changes/pins.md'], true],
+    [['scripts/go-engine/engine-pins.mjs', 'scripts/go-engine/build.mjs'], false],
+    [['scripts/go-engine/engine-pins.test.mjs', engineRule], false],
     [['scripts/go-engine/cpu-gate.test.mjs'], false],
   ]) {
     repository.change(changed);
