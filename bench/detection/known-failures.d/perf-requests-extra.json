@@ -1,0 +1,60 @@
+{
+  "failures": [],
+  "inventory": {
+    "rebuild-lookup-in-loop": {
+      "expect": ["detection-perf-requests-extra/discounts.ts:9", "detection-perf-requests-extra/discounts.ts:26"],
+      "clean": ["detection-perf-requests-extra/discounts.ts:18"]
+    },
+    "redis-keys-command": {
+      "expect": [
+        "detection-perf-requests-extra/subscriptions.ts:6",
+        "detection-perf-requests-extra/subscriptions.ts:10"
+      ],
+      "clean": [
+        "detection-perf-requests-extra/subscriptions.ts:14",
+        "detection-perf-requests-extra/subscriptions.ts:18",
+        "detection-perf-requests-extra/subscriptions.ts:22"
+      ]
+    },
+    "reduce-copy-accumulator": {
+      "expect": ["detection-perf-requests-extra/discounts.ts:33", "detection-perf-requests-extra/discounts.ts:46"],
+      "clean": ["detection-perf-requests-extra/discounts.ts:40"]
+    },
+    "repeated-workbook-decode": {
+      "expect": ["detection-perf-requests-extra/reports.ts:26"],
+      "clean": ["detection-perf-requests-extra/reports.ts:34", "detection-perf-requests-extra/reports.ts:40"]
+    },
+    "serial-awaits-in-literal": {
+      "expect": ["detection-perf-requests-extra/reports.ts:9", "detection-perf-requests-extra/reports.ts:14"],
+      "clean": ["detection-perf-requests-extra/reports.ts:18"]
+    },
+    "service-query-in-loop": {
+      "expect": ["detection-perf-requests-extra/orders.ts:14"],
+      "clean": ["detection-perf-requests-extra/orders.ts:27"]
+    },
+    "typeorm-existence-materialization": {
+      "expect": ["detection-perf-requests-extra/catalog.ts:14", "detection-perf-requests-extra/catalog.ts:18"],
+      "clean": ["detection-perf-requests-extra/catalog.ts:23", "detection-perf-requests-extra/catalog.ts:28"]
+    },
+    "typeorm-load-then-save": {
+      "expect": ["detection-perf-requests-extra/catalog.ts:65"],
+      "clean": ["detection-perf-requests-extra/catalog.ts:69", "detection-perf-requests-extra/catalog.ts:76"]
+    },
+    "typeorm-transaction-in-loop": {
+      "expect": ["detection-perf-requests-extra/orders.ts:45"],
+      "clean": ["detection-perf-requests-extra/orders.ts:50", "detection-perf-requests-extra/orders.ts:54"]
+    },
+    "typeorm-unused-count": {
+      "expect": ["detection-perf-requests-extra/catalog.ts:47", "detection-perf-requests-extra/catalog.ts:52"],
+      "clean": ["detection-perf-requests-extra/catalog.ts:57"]
+    },
+    "typeorm-wide-projection": {
+      "expect": ["detection-perf-requests-extra/catalog.ts:32"],
+      "clean": ["detection-perf-requests-extra/catalog.ts:37", "detection-perf-requests-extra/catalog.ts:42"]
+    },
+    "unbounded-module-cache": {
+      "expect": ["detection-perf-requests-extra/subscriptions.ts:34"],
+      "clean": ["detection-perf-requests-extra/subscriptions.ts:43"]
+    }
+  }
+}

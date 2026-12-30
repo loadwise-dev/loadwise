@@ -1,0 +1,41 @@
+{
+  "rules": [
+    {
+      "ruleId": "rebuild-lookup-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-requests-extra"]
+    },
+    {
+      "ruleId": "redis-keys-command",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-requests-extra"]
+    },
+    { "ruleId": "reduce-copy-accumulator", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    { "ruleId": "repeated-workbook-decode", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    { "ruleId": "serial-awaits-in-literal", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    {
+      "ruleId": "service-query-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-requests-extra"]
+    },
+    { "ruleId": "typeorm-existence-materialization", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    {
+      "ruleId": "typeorm-load-then-save",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-requests-extra"]
+    },
+    {
+      "ruleId": "typeorm-transaction-in-loop",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-perf-requests-extra"]
+    },
+    { "ruleId": "typeorm-unused-count", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    { "ruleId": "typeorm-wide-projection", "pillar": "perf", "projects": ["detection-perf-requests-extra"] },
+    { "ruleId": "unbounded-module-cache", "pillar": "perf", "projects": ["detection-perf-requests-extra"] }
+  ]
+}
