@@ -139,6 +139,9 @@ type MarkupDocument struct {
 
 // Memo returns what build makes for the key, building it once per document. Rules may ask concurrently.
 func (document *MarkupDocument) Memo(key any, build func() any) any {
+	if cached, ok := document.memo.Load(key); ok {
+		return cached.(func() any)()
+	}
 	once, _ := document.memo.LoadOrStore(key, sync.OnceValue(build))
 	return once.(func() any)()
 }

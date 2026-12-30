@@ -31,12 +31,6 @@ type jsonWriter struct {
 	indent string
 }
 
-// orderedObject is a decoded Marshaler object: keys in the order the Marshaler wrote them.
-type orderedObject struct {
-	keys   []string
-	values []any
-}
-
 func (w *jsonWriter) write(value any, depth int) {
 	switch typed := value.(type) {
 	case nil:
@@ -51,10 +45,24 @@ func (w *jsonWriter) write(value any, depth int) {
 		w.writeNumber(float64(typed))
 	case int:
 		w.out.WriteString(strconv.FormatInt(int64(typed), 10))
-	case int8, int16, int32, int64:
-		w.out.WriteString(fmt.Sprint(typed))
-	case uint, uint8, uint16, uint32, uint64:
-		w.out.WriteString(fmt.Sprint(typed))
+	case int8:
+		w.out.WriteString(strconv.FormatInt(int64(typed), 10))
+	case int16:
+		w.out.WriteString(strconv.FormatInt(int64(typed), 10))
+	case int32:
+		w.out.WriteString(strconv.FormatInt(int64(typed), 10))
+	case int64:
+		w.out.WriteString(strconv.FormatInt(typed, 10))
+	case uint:
+		w.out.WriteString(strconv.FormatUint(uint64(typed), 10))
+	case uint8:
+		w.out.WriteString(strconv.FormatUint(uint64(typed), 10))
+	case uint16:
+		w.out.WriteString(strconv.FormatUint(uint64(typed), 10))
+	case uint32:
+		w.out.WriteString(strconv.FormatUint(uint64(typed), 10))
+	case uint64:
+		w.out.WriteString(strconv.FormatUint(typed, 10))
 	case json.Number:
 		parsed, err := strconv.ParseFloat(string(typed), 64)
 		if err != nil && !errors.Is(err, strconv.ErrRange) {
@@ -69,10 +77,8 @@ func (w *jsonWriter) write(value any, depth int) {
 		w.write(items, depth)
 	case []any:
 		w.writeArray(typed, depth)
-	case *orderedObject:
-		w.writeObject(typed, depth)
 	case json.Marshaler:
-		w.write(decodeMarshaled(typed), depth)
+		w.writeMarshaled(typed, depth)
 	default:
 		panic(fmt.Sprintf("jskit: JSONStringify does not support %T", value))
 	}
@@ -113,28 +119,6 @@ func (w *jsonWriter) writeArray(items []any, depth int) {
 	w.out.WriteByte(']')
 }
 
-func (w *jsonWriter) writeObject(object *orderedObject, depth int) {
-	if len(object.keys) == 0 {
-		w.out.WriteString("{}")
-		return
-	}
-	w.out.WriteByte('{')
-	for index, key := range object.keys {
-		if index > 0 {
-			w.out.WriteByte(',')
-		}
-		w.newline(depth + 1)
-		writeJSONString(w.out, key)
-		w.out.WriteByte(':')
-		if w.indent != "" {
-			w.out.WriteByte(' ')
-		}
-		w.write(object.values[index], depth+1)
-	}
-	w.newline(depth)
-	w.out.WriteByte('}')
-}
-
 // writeJSONString quotes text as JSON.stringify does: only the quote, the backslash and control characters are
 // escaped (lowercase \u00xx); `<`, `&`, U+2028 and U+2029 stay raw. Invalid UTF-8 becomes U+FFFD.
 func writeJSONString(out *strings.Builder, text string) {
@@ -167,45 +151,63 @@ func writeJSONString(out *strings.Builder, text string) {
 	out.WriteByte('"')
 }
 
-// decodeMarshaled turns a Marshaler's output into a tree that keeps key order, so it can be re-escaped and re-indented
-// the way JavaScript would.
-func decodeMarshaled(marshaler json.Marshaler) any {
+// Stream the tokens in their original order, applying JavaScript escaping, numbers and indentation.
+func (w *jsonWriter) writeMarshaled(marshaler json.Marshaler, depth int) {
 	encoded, err := marshaler.MarshalJSON()
 	if err != nil {
 		panic("jskit: MarshalJSON failed: " + err.Error())
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.UseNumber()
-	tree := decodeToken(decoder)
+	w.writeToken(decoder, depth)
 	if _, err := decoder.Token(); err != io.EOF {
 		panic("jskit: trailing data after MarshalJSON output")
 	}
-	return tree
 }
 
-func decodeToken(decoder *json.Decoder) any {
+func nextJSONToken(decoder *json.Decoder) json.Token {
 	token, err := decoder.Token()
 	if err != nil {
 		panic("jskit: invalid MarshalJSON output: " + err.Error())
 	}
+	return token
+}
+
+func (w *jsonWriter) writeToken(decoder *json.Decoder, depth int) {
+	token := nextJSONToken(decoder)
 	delimiter, isDelimiter := token.(json.Delim)
 	if !isDelimiter {
-		return token
+		w.write(token, depth)
+		return
 	}
-	if delimiter == '[' {
-		items := []any{}
-		for decoder.More() {
-			items = append(items, decodeToken(decoder))
-		}
-		_, _ = decoder.Token()
-		return items
-	}
-	object := &orderedObject{}
+	w.out.WriteByte(byte(delimiter))
+	first := true
 	for decoder.More() {
-		key, _ := decoder.Token()
-		object.keys = append(object.keys, key.(string))
-		object.values = append(object.values, decodeToken(decoder))
+		if !first {
+			w.out.WriteByte(',')
+		}
+		first = false
+		w.newline(depth + 1)
+		if delimiter == '{' {
+			key, ok := nextJSONToken(decoder).(string)
+			if !ok {
+				panic("jskit: invalid MarshalJSON output: expected object key")
+			}
+			writeJSONString(w.out, key)
+			w.out.WriteByte(':')
+			if w.indent != "" {
+				w.out.WriteByte(' ')
+			}
+		}
+		w.writeToken(decoder, depth+1)
 	}
-	_, _ = decoder.Token()
-	return object
+	if !first {
+		w.newline(depth)
+	}
+	// Token verifies that the closing delimiter matches the opening one.
+	closing, ok := nextJSONToken(decoder).(json.Delim)
+	if !ok {
+		panic("jskit: invalid MarshalJSON output: expected closing delimiter")
+	}
+	w.out.WriteByte(byte(closing))
 }

@@ -134,7 +134,8 @@ func (t *svelteScopeTracker) trackConditional(content string) {
 		t.snippetDepth += snippetChange
 	} else if t.conditionalDepth > 0 {
 		t.conditionalDepth--
-		t.snippetDepth = max(0, t.snippetDepth-snippetChange)
+		// Even a mismatched closer cannot leave more snippets than open blocks.
+		t.snippetDepth = min(t.conditionalDepth, max(0, t.snippetDepth-snippetChange))
 	}
 }
 

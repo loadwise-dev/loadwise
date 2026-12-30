@@ -99,14 +99,8 @@ const (
 // HasHiddenInlineStyle is hasHiddenInlineStyle; pass HiddenStyleSelf for the TS default target.
 func HasHiddenInlineStyle(element *MarkupElement, requiresPriority bool, target HiddenStyleTarget) bool {
 	style, ok := StaticAttributeText(element, "style")
-	// Compound CSS values can contain semicolons. Only interpret simple literal declarations.
 	if !ok || style == "" {
 		return false
-	}
-	for index := 0; index < len(style); index++ {
-		if !isInlineStyleCharacter(style[index]) {
-			return false
-		}
 	}
 	styleAttributes := 0
 	for _, attribute := range element.Attributes {
@@ -117,7 +111,16 @@ func HasHiddenInlineStyle(element *MarkupElement, requiresPriority bool, target 
 	if styleAttributes != 1 {
 		return false
 	}
+	return hiddenByDeclarations(style, requiresPriority, target)
+}
 
+func hiddenByDeclarations(style string, requiresPriority bool, target HiddenStyleTarget) bool {
+	// Compound CSS values can contain semicolons. Only interpret simple literal declarations.
+	for index := 0; index < len(style); index++ {
+		if !isInlineStyleCharacter(style[index]) {
+			return false
+		}
+	}
 	var display *visibilityDeclaration
 	var visibility *visibilityDeclaration
 	for declaration := range strings.SplitSeq(jskit.ToLowerCase(style), ";") {

@@ -51,6 +51,20 @@ func TestJSONParseValuesAndErrors(t *testing.T) {
 	}
 }
 
+func TestJSONParseBytesMatchesStringInput(t *testing.T) {
+	for _, input := range []string{
+		`{"a":1,"2":0,"a":2,"nested":[true,null,1.25]}`,
+		`["\ud83d\ude00","\ud800","\udfff","∑"]`,
+		`{}` + "\n", `[1,]`, `{} {}`, `{"value":`, "",
+	} {
+		want, stringErr := JSONParse(input)
+		got, bytesErr := JSONParseBytes([]byte(input))
+		if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(bytesErr, stringErr) {
+			t.Errorf("%q parsed as %v (%v), want %v (%v)", input, got, bytesErr, want, stringErr)
+		}
+	}
+}
+
 func TestJSONParseRefusesEndlessNesting(t *testing.T) {
 	const levels = 5_000_000
 	for _, text := range []string{strings.Repeat("[", levels), strings.Repeat(`{"a":`, levels)} {

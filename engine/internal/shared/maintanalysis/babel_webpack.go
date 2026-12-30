@@ -5,13 +5,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
 // A programmatic React preset on babel-loader can replace an automatic preset from .babelrc.
 type webpackReactRules struct {
-	tests    []*regexp.Regexp
+	tests    []func(string) bool
 	jestTest func(string) bool
 }
 
@@ -21,8 +22,8 @@ func (rules webpackReactRules) matches(file string) bool {
 	if rules.jestTest != nil && jestTestPath.MatchString(file) && rules.jestTest(file) {
 		return false
 	}
-	return !strings.Contains(file, "/node_modules/") && slices.ContainsFunc(rules.tests, func(test *regexp.Regexp) bool {
-		return test.MatchString(file)
+	return !strings.Contains(file, "/node_modules/") && slices.ContainsFunc(rules.tests, func(test func(string) bool) bool {
+		return test(file)
 	})
 }
 
@@ -87,22 +88,22 @@ func babelJestTransform(read func(string) (string, bool)) func(string) bool {
 	}
 	extensions := propertyValue(config, "moduleFileExtensions")
 	if extensions == nil {
-		return pattern.MatchString
+		return pattern
 	}
 	if !ast.IsArrayLiteralExpression(extensions) {
 		return nil
 	}
 	return func(file string) bool {
-		return pattern.MatchString(file) && slices.ContainsFunc(extensions.AsArrayLiteralExpression().Elements.Nodes, func(ext *ast.Node) bool {
+		return pattern(file) && slices.ContainsFunc(extensions.AsArrayLiteralExpression().Elements.Nodes, func(ext *ast.Node) bool {
 			return ast.IsStringLiteralLike(ext) && strings.HasSuffix(file, "."+ext.Text())
 		})
 	}
 }
 
-func jestTransformPattern(manifest, transform *ast.Node) *regexp.Regexp {
+func jestTransformPattern(manifest, transform *ast.Node) func(string) bool {
 	if transform == nil {
 		if declaredRange(manifest, "babel-jest") != "" && declaredRange(manifest, "jest") != "" {
-			return jestTestPath
+			return jestTestPath.MatchString
 		}
 		return nil
 	}
@@ -113,8 +114,19 @@ func jestTransformPattern(manifest, transform *ast.Node) *regexp.Regexp {
 	if !ast.IsPropertyAssignment(entry) || !ast.IsStringLiteralLike(entry.Name()) || !ast.IsStringLiteralLike(entry.Initializer()) || entry.Initializer().Text() != "babel-jest" {
 		return nil
 	}
-	pattern, _ := regexp.Compile(writtenName(entry))
-	return pattern
+	return transformTest(writtenName(entry), "")
+}
+
+func transformTest(pattern, flags string) func(string) bool {
+	// Stateful tests depend on previous files. Unicode sets are unsupported by jsre.
+	if strings.ContainsAny(flags, "gyv") {
+		return nil
+	}
+	compiled, err := jsre.Compile(pattern, flags)
+	if err != nil {
+		return nil
+	}
+	return compiled.Test
 }
 
 func jestConfigObject(name, content string) *ast.Node {
@@ -186,7 +198,7 @@ func classicLoader(files vfs.FS, directory string, rule *ast.Node) bool {
 }
 
 // Accept only file tests whose other conditions cannot restrict project sources.
-func webpackRuleTest(rule *ast.Node, dependencies map[string]bool) *regexp.Regexp {
+func webpackRuleTest(rule *ast.Node, dependencies map[string]bool) func(string) bool {
 	test := propertyValue(rule, "test")
 	if test == nil || !ast.IsRegularExpressionLiteral(test) {
 		return nil
@@ -202,12 +214,12 @@ func webpackRuleTest(rule *ast.Node, dependencies map[string]bool) *regexp.Regex
 			return nil
 		}
 	}
-	pattern, ok := strings.CutSuffix(strings.TrimPrefix(test.Text(), "/"), "/")
-	if !ok {
+	literal := test.Text()
+	end := strings.LastIndexByte(literal, '/')
+	if end <= 0 || literal[0] != '/' {
 		return nil
 	}
-	compiled, _ := regexp.Compile(pattern)
-	return compiled
+	return transformTest(literal[1:end], literal[end+1:])
 }
 
 func onlyDependencies(value *ast.Node, dependencies map[string]bool) bool {

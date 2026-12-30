@@ -15,6 +15,8 @@ func TestWebpackReactPresetLeavesBabelJestTestsAlone(t *testing.T) {
 	}{
 		{"__tests__/Example.js", dependencies, transform, babelAutomatic},
 		{"src/Example.test.js", dependencies, transform, babelAutomatic},
+		{"src/Example.test.js", dependencies, `module.exports = {transform: {'[':'babel-jest'}}`, babelClassic},
+		{"src/Example.test.js", dependencies, `module.exports = {transform: {'^(?!.*vendor).+[.]js$':'babel-jest'}}`, babelAutomatic},
 		{"src/Example.test.jsx", dependencies, transform, babelClassic},
 		{"src/Example.spec.jsx", dependencies, "", babelAutomatic},
 		{"src/Example.js", dependencies, transform, babelClassic},
@@ -49,6 +51,9 @@ func TestWebpackReactPresetCanOverrideAutomaticRuntime(t *testing.T) {
 		want              babelRuntime
 	}{
 		{"classic loader", jsx + "exclude: [deps], use: {" + classic + "}", "7", babelClassic},
+		{"case insensitive", `test: /\.JSX?$/i, ` + classic, "7", babelClassic},
+		{"lookahead", `test: /^(?!.*vendor).*\.jsx?$/, ` + classic, "7", babelClassic},
+		{"stateful test", `test: /\.jsx?$/g, ` + classic, "7", babelAutomatic},
 		{"other extension", `test: /\.tsx?$/, ` + classic, "7", babelAutomatic},
 		{"restricted directory", jsx + "include: elsewhere, " + classic, "7", babelAutomatic},
 		{"excluded sources", jsx + "exclude: /src/, " + classic, "7", babelAutomatic},

@@ -552,17 +552,12 @@ type migrationRead struct {
 // MigrationCache caches migration file parses and directory scans across concurrent programs
 // and schema checks within one session. Zero value is ready to use.
 type MigrationCache struct {
-	scans sync.Map // root -> *migrationScanEntry
+	scans sync.Map // root -> func() *MigrationScan
 	reads sync.Map // filename -> *migrationReadEntry
 }
 
 // NewMigrationCache returns an empty session-scoped migration cache.
 func NewMigrationCache() *MigrationCache { return &MigrationCache{} }
-
-type migrationScanEntry struct {
-	once sync.Once
-	scan *MigrationScan
-}
 
 type migrationReadEntry struct {
 	once sync.Once
@@ -861,13 +856,13 @@ func migrationScan(context *rule.Context, root string) *MigrationScan {
 	if sessionCache := migrationCacheOf(context.FS()); sessionCache != nil {
 		loaded, found := sessionCache.scans.Load(root)
 		if !found {
-			loaded, _ = sessionCache.scans.LoadOrStore(root, &migrationScanEntry{})
+			// Replay an unexpected analysis failure for every caller. sync.Once would
+			// leave later programs with a nil scan and lose the original error.
+			loaded, _ = sessionCache.scans.LoadOrStore(root, sync.OnceValue(func() *MigrationScan {
+				return scanMigrations(context.FS(), root)
+			}))
 		}
-		entry := loaded.(*migrationScanEntry)
-		entry.once.Do(func() {
-			entry.scan = scanMigrations(context.FS(), root)
-		})
-		return entry.scan
+		return loaded.(func() *MigrationScan)()
 	}
 	var cache *jskit.Map[string, *MigrationScan]
 	if inventory := SchemaInventory(context.Program); inventory != nil {
