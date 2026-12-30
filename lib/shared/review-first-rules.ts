@@ -81,20 +81,36 @@ const secretRules: ReadonlySet<string> = new Set(['hardcoded-secret', 'committed
 const dependencyRule = 'dependency-known-vulnerability';
 
 // The engine gives this reason to a stream failure it proves ends a serving process. The text must match the one in
-// engine/internal/rules/rel/relevidence, which keeps the same exemption.
+// engine/internal/shared/evidence, which keeps the same exemptions.
 export const serverCrashEvidence =
   'This request handler pipes a file or network stream, which reports a failed read, write or download through an `error` event, and no code here listens for it, so one failure becomes an uncaught exception, which ends a Node process by default.';
 
 /** Hidden rules mapped to the only confidence reason that shows their findings by default. */
 export const shownWhenConfirmed: ReadonlyMap<string, string> = new Map([
   ['stream-pipe-unhandled-error', serverCrashEvidence],
+  ['array-repeated-find', 'A loop over dynamic records searches the same data array by key on each iteration.'],
+  [
+    'error-logged-without-stack',
+    'The catch logs only the message from an awaited operation and discards the caught error.',
+  ],
+  ['reduce-copy-accumulator', 'Each append creates a new array and copies the entire accumulated prefix.'],
+  [
+    'react-context-value-recreated',
+    'A fresh provider value wraps stable inputs or props on every render of the children it receives.',
+  ],
+  ['mongoose-missing-lean', 'The repository hydrates a document only to convert it to a plain object with toObject().'],
+  ['promise-return-escapes-catch', 'Returning this promise directly bypasses the enclosing catch on rejection.'],
+  ['error-rethrown-without-cause', 'This catch throws a new Error without passing on the caught exception.'],
+  ['floating-promise', 'The caller discards a promise with an unhandled rejection path in the called code.'],
+  [
+    'http-call-without-timeout',
+    'This server code awaits an HTTP request to an explicit remote URL without passing a deadline or cancellation signal.',
+  ],
 ]);
 
 // A rule's own `confidence: 'confirmed'` does not show a hidden rule: on two holdouts of projects Loadwise was not
-// tuned on, confirmed findings of hidden rules were right in 1 of 23 labelled sites. Only these confirmations are
-// facts the code or data proves rather than judgements: an advisory whose affected versions hold the locked version, a
-// value in a provider's token format, a private key block that decodes to a whole key, and a stream failure that ends
-// a serving process.
+// tuned on, confirmed findings of hidden rules were right in 1 of 23 labelled sites. Require the rule's exact
+// evidence to distinguish a proven behavior from its weaker heuristics.
 /** True when the finding's confirmation shows it despite the strict default. */
 export function isFactualConfirmation(finding: Pick<Finding, 'ruleId' | 'confidence' | 'confidenceReason'>): boolean {
   if (finding.confidence !== 'confirmed') return false;

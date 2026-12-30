@@ -30,6 +30,7 @@ var claimRetryDelays = []time.Duration{10, 20, 40, 80, 160, 320}
 var claimOwnerName = regexp.MustCompile(`^(\d+)-[0-9a-f-]{36}\.lock$`)
 
 const maxClaimOwnerBytes = 64
+const baselineDirectoryMode = 0o755
 
 // claimBusy is FileClaimBusy.
 type claimBusy struct{ claim string }
@@ -60,7 +61,7 @@ func refreshBaseline(file string, update func(*jsv.Object) (*jsv.Object, error))
 	if err != nil {
 		return unwritableBaseline(file, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), baselineDirectoryMode); err != nil {
 		return unwritableBaseline(file, err)
 	}
 	owner := ""

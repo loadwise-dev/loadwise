@@ -7,7 +7,6 @@ package checkrun
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -368,19 +367,15 @@ func newScanContext(options Options, getenv func(string) string) scanSetup {
 	}
 	var engineMutex sync.Mutex
 	var maintTime, programTime time.Duration
-	run := func(request []byte) ([]*protocol.Reply, error) {
-		decoded := &protocol.Request{}
-		if err := json.Unmarshal(request, decoded); err != nil {
-			return nil, err
-		}
+	run := func(request *protocol.Request) ([]*protocol.Reply, error) {
 		begun := time.Now()
-		replies, err := session.Run(decoded)
+		replies, err := session.Run(request)
 		if options.answers != nil {
-			replies = options.answers(decoded, replies)
+			replies = options.answers(request, replies)
 		}
 		elapsed := time.Since(begun)
 		engineMutex.Lock()
-		if len(decoded.Scans) == 1 && decoded.Scans[0].Kind == "maint" {
+		if len(request.Scans) == 1 && request.Scans[0].Kind == "maint" {
 			maintTime += elapsed
 		} else {
 			programTime += elapsed

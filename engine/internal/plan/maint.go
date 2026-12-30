@@ -18,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -45,7 +46,7 @@ func isOtherSource(file string) bool {
 type maintRun struct {
 	root     string
 	done     chan struct{}
-	request  string
+	request  *protocol.Request
 	notes    []string
 	err      *Error
 	listing  time.Duration
@@ -110,11 +111,11 @@ func (run *maintRun) finish(child *Child, timings *PlanTimings) {
 	timings.Listing += run.listing
 	timings.Polyglot += run.polyglot
 	timings.Marshal += run.marshal
-	if run.err != nil {
+	if run.err != nil || run.skipped {
 		child.Err = run.err
 		return
 	}
-	child.Requests = append(child.Requests, []byte(run.request))
+	child.Requests = append(child.Requests, []byte(dumpScan(run.request)))
 }
 
 // maintPlanned is what scanInGo knows besides its request when the engine answers: the inputs of its PreviewScan.
@@ -299,9 +300,8 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 	if changedFiles != nil || len(jsFiles)+countPages(inventory) < parallelMaintFromJSFiles {
 		workerLimit = 1
 	}
-	w := &jsonWriter{}
 	origin := scanOrigin{cwd: check.Cwd, packageRoot: options.PackageRoot, getenv: getenv}
-	scanEnvelope(w, origin, "maint", func() {
+	run.request = origin.request("maint", func(w *jsonWriter) {
 		w.beginObject()
 		w.key("root")
 		w.str(root)
@@ -354,8 +354,7 @@ func (run *maintRun) plan(options Options, check *lwconfig.CheckOptions, tree *f
 		w.raw(jskit.JSONStringify(scanOptions))
 		w.endObject()
 	})
-	w.endObject()
-	run.request = w.String()
+
 	return &maintPlanned{
 		settings:           settings,
 		ignore:             ignore,

@@ -253,6 +253,6 @@ func (run *sourceRun) runPending() {
 		run.executePending(jobs)
 		return
 	}
-	run.request, _ = run.programRequest(jobs)
+	run.programRequest(jobs)
 	panic(stopScan{})
 }

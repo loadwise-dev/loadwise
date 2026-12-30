@@ -15,6 +15,7 @@ import {
   reviewFirstReason,
   reviewFirstRules,
   serverCrashEvidence,
+  shownWhenConfirmed,
   unprovenRuleReason,
 } from '../../lib/shared/review-first-rules.js';
 import { pillarOfRule } from '../../lib/shared/rule-registry.js';
@@ -170,7 +171,21 @@ test('a stream failure proven to crash the server shows; other findings of its r
     assert.equal(hidden.contextualReason, unprovenRuleReason, hidden.ruleId);
 });
 
-test('no other rule confirmation shows a hidden rule, and each keeps its label and reason', (context) => {
+test('only the exact confirmed reason for each exception can show a hidden rule', () => {
+  for (const [ruleId, confidenceReason] of shownWhenConfirmed) {
+    const finding = { ruleId, confidenceReason, confidence: 'confirmed' } as const;
+    assert.equal(isRuleHiddenByDefault(ruleId), true, ruleId);
+    assert.equal(defaultHidingReason(finding), undefined, ruleId);
+    assert.equal(defaultHidingReason({ ...finding, confidence: 'likely' }), unprovenRuleReason, ruleId);
+    assert.equal(
+      defaultHidingReason({ ...finding, confidenceReason: 'different evidence' }),
+      unprovenRuleReason,
+      ruleId,
+    );
+  }
+});
+
+test('other confirmations keep their label and reason while hidden', (context) => {
   const { root, settings } = settingsFor(context, {});
   const ruleIds = [
     'node-sync-fs-in-async',

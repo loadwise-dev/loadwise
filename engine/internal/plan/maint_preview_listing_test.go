@@ -63,7 +63,7 @@ func TestPreviewsShareOnlyACompleteUnfilteredListing(t *testing.T) {
 			Polyglot: func(PolyglotRequest) (PolyglotResult, error) {
 				return PolyglotResult{Analysis: json.RawMessage(`{"findings":[]}`)}, nil
 			},
-			Engine: func([]byte) ([]*protocol.Reply, error) {
+			Engine: func(*protocol.Request) ([]*protocol.Reply, error) {
 				return []*protocol.Reply{{Kind: "scan", Scan: "maint", Result: json.RawMessage(test.result)}}, nil
 			},
 		}

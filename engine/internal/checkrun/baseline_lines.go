@@ -57,7 +57,7 @@ func requestedLines(findings []*jsv.Object) (map[string]map[float64]bool, []stri
 	for _, finding := range findings {
 		file, _ := finding.String("file")
 		line, _ := finding.Number("line")
-		if file == "" || line == 0 {
+		if file == "" || line < 1 || line != float64(int(line)) {
 			continue
 		}
 		if lines[file] == nil {
@@ -171,7 +171,7 @@ func (c *Context) normalizedBaselineLines(findings []*jsv.Object) func(string, j
 		tokens := sourceTokens(source)
 		rows := map[float64]string{}
 		for line := range requested[file] {
-			if line != float64(int(line)) || line < 1 || int(line) > len(starts) {
+			if int(line) > len(starts) {
 				continue
 			}
 			from, to := int(starts[int(line)-1]), len(contents)
@@ -221,7 +221,7 @@ func (c *Context) baselineContexts(findings []*jsv.Object) func(string, *jsv.Obj
 		rows := map[float64]placedLine{}
 		for _, line := range lines {
 			offset, ok := firstNonBlankOffset(source, int(line))
-			if !ok || line != float64(int(line)) {
+			if !ok {
 				continue
 			}
 			statement := innermostStatement(source, offset)

@@ -1,11 +1,43 @@
 package lwconfig
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 )
+
+func TestProofOnlyRespectsFullReportsAndOverrides(t *testing.T) {
+	root := t.TempDir()
+	getenv := func(string) string { return "" }
+	check := func(args ...string) map[string]bool {
+		t.Helper()
+		options, err := ParseCheckArgs(args, root, getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ProofOnlyRules(options, getenv)
+	}
+	const id = "floating-promise"
+	if !check("--json")[id] || len(check("--json", "--include-contextual")) != 0 {
+		t.Fatal("proof gating must be limited to default reports")
+	}
+	config := filepath.Join(root, "loadwise.config.json")
+	for _, settings := range []string{
+		`{"showUnprovenRules":true}`,
+		`{"rules":{"floating-promise":"warn"}}`,
+		`{"overrides":[{"files":["src/**"],"rules":{"floating-promise":"error"}}]}`,
+	} {
+		if err := os.WriteFile(config, []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if check("--json")[id] {
+			t.Errorf("explicitly requested findings would be lost under %s", settings)
+		}
+	}
+}
 
 func TestDefaultCheckRunsHiddenRulesWithConfirmedFindings(t *testing.T) {
 	options, err := ParseCheckArgs([]string{"--json"}, t.TempDir(), func(string) string { return "" })
@@ -13,12 +45,12 @@ func TestDefaultCheckRunsHiddenRulesWithConfirmedFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	skipped := SkipRules(options.Settings, options, func(string) string { return "" })
-	for ruleID := range relevidence.ShownWhenConfirmed {
+	for ruleID := range ruleproof.ShownWhenConfirmed {
 		if !isRuleHiddenByDefault(ruleID) || slices.Contains(skipped, ruleID) {
 			t.Errorf("%s must be hidden by default and still run", ruleID)
 		}
 	}
-	if !slices.Contains(skipped, "http-call-without-timeout") {
+	if !slices.Contains(skipped, "swallowed-error") {
 		t.Error("a hidden rule without such findings runs")
 	}
 }

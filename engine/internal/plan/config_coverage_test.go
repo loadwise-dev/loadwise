@@ -1,7 +1,6 @@
 package plan
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -23,11 +22,7 @@ func TestExplicitPerformanceConfigDoesNotWiden(t *testing.T) {
 func checkPerformanceInputs(t *testing.T, files, want map[string]string, args ...string) Child {
 	t.Helper()
 	got := map[string]string{}
-	child := performanceConfigPlan(t, files, func(raw []byte) ([]*protocol.Reply, error) {
-		var request protocol.Request
-		if err := json.Unmarshal(raw, &request); err != nil {
-			return nil, err
-		}
+	child := performanceConfigPlan(t, files, func(request *protocol.Request) ([]*protocol.Reply, error) {
 		var replies []*protocol.Reply
 		for _, job := range request.Jobs {
 			for _, file := range job.Inputs {
@@ -93,7 +88,7 @@ func TestPerformanceEmptyIncludeWithIgnoredMarkup(t *testing.T) {
 		"loadwise.config.json": `{"ignore":["Page.vue","src/generated.ts"]}`,
 		"Page.vue":             `<template><div v-for="row in rows"></div></template>`,
 	}
-	child := performanceConfigPlan(t, files, func([]byte) ([]*protocol.Reply, error) {
+	child := performanceConfigPlan(t, files, func(*protocol.Request) ([]*protocol.Reply, error) {
 		t.Error("ignored markup should not reach the engine")
 		return nil, nil
 	})

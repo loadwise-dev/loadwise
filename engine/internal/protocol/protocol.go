@@ -56,6 +56,9 @@ type Request struct {
 	// findings are dropped and the entries that can report nothing else do not run. Node decides which rules may be
 	// skipped (lib/shared/review-first-rules.ts); empty runs every rule. Version 4.
 	SkipRules []string `json:"skipRules,omitempty"`
+	// ProofOnlyRules is a local optimization for a default check. External requests
+	// keep the complete candidate set so a caller can apply its own visibility policy.
+	ProofOnlyRules map[string]bool `json:"-"`
 	// Concurrency is how many programs load and scan at once; 0 lets the engine choose.
 	Concurrency int `json:"concurrency,omitempty"`
 	// OmitInputs skips the per-job input digests used for replaying individual outcomes.

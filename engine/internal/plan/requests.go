@@ -8,11 +8,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 )
 
 // programRequest is runPlannedPrograms and engineRequest of go-engine.ts for the jobs of one runPending. It returns
 // the jobs the request holds: the parts of a split program take its place, in order.
-func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob) {
+func (run *sourceRun) programRequest(jobs []*programJob) (*protocol.Request, []*programJob) {
 	started := time.Now()
 	defer func() { run.timings.Marshal += time.Since(started) }()
 	var workers int
@@ -34,34 +35,65 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 	if err != nil {
 		throw(err.Error())
 	}
+	policyJSON := jskit.JSONStringify(policy)
+	// The standalone security checker never requests fixes that need review.
+	fix := run.check.Standalone != nil && run.check.Standalone.Fix
+	request := &protocol.Request{
+		Version: engineProtocolVersion, Concurrency: max(1, workers), OmitInputs: true,
+		CurrentDirectory: run.cwd, Pillars: append([]string{}, run.pillars...),
+		ReviewFixes:            (run.check.Format != "text" || fix) && !run.securityAlone(),
+		SeparatesAnalyzerSkips: run.sharedPillars,
+		SQLParser:              true, PackageRoot: run.options.PackageRoot, Only: onlyFilter(run.getenv),
+		SkipRules: run.skipRules(),
+	}
+	if run.options.Engine == nil {
+		run.request = run.dumpProgram(request, policyJSON, jobs)
+		return nil, jobs
+	}
+	if len(request.SkipRules) != 0 && request.Only == nil {
+		request.ProofOnlyRules = lwconfig.ProofOnlyRules(run.check, run.getenv)
+	}
+	if err := json.Unmarshal([]byte(policyJSON), &request.Policy); err != nil {
+		stopDefect("a program policy (%v)", err)
+	}
+	if standalone := run.check.Standalone; standalone != nil {
+		request.Snapshot = standalone.Snapshot
+	}
+	request.Jobs = make([]protocol.Job, len(jobs))
+	for index, job := range jobs {
+		request.Jobs[index] = job.engineJob()
+	}
+	return request, jobs
+}
+
+// --dump-plan preserves the Node request's field order and raw settings.
+func (run *sourceRun) dumpProgram(request *protocol.Request, policyJSON string, jobs []*programJob) string {
 	w := &jsonWriter{}
 	w.Grow(estimatedSize(jobs))
 	w.beginObject()
 	w.key("version")
-	w.integer(engineProtocolVersion)
+	w.integer(request.Version)
 	w.key("concurrency")
-	w.integer(max(1, workers))
+	w.integer(request.Concurrency)
 	w.key("omitInputs")
-	w.boolean(true)
+	w.boolean(request.OmitInputs)
 	w.key("currentDirectory")
-	w.str(run.cwd)
+	w.str(request.CurrentDirectory)
 	w.key("pillars")
-	w.strings(run.pillars)
+	w.strings(request.Pillars)
 	w.key("policy")
-	w.raw(jskit.JSONStringify(policy))
+	w.raw(policyJSON)
 	w.key("reviewFixes")
-	// `loadwise sec` alone never asks for the fixes that need review.
-	fix := run.check.Standalone != nil && run.check.Standalone.Fix
-	w.boolean((run.check.Format != "text" || fix) && !run.securityAlone())
+	w.boolean(request.ReviewFixes)
 	w.key("separatesAnalyzerSkips")
-	w.boolean(run.sharedPillars)
+	w.boolean(request.SeparatesAnalyzerSkips)
 	writeSnapshot(w, run.check)
 	w.key("sqlParser")
-	w.boolean(true)
+	w.boolean(request.SQLParser)
 	w.key("packageRoot")
-	w.str(run.options.PackageRoot)
-	writeOnlyFilter(w, run.getenv)
-	if rules := lwconfig.SkipRules(run.check.Settings, run.check, run.getenv); len(rules) > 0 {
+	w.str(request.PackageRoot)
+	writeOnlyFilter(w, request.Only)
+	if rules := request.SkipRules; len(rules) > 0 {
 		w.key("skipRules")
 		w.strings(rules)
 	}
@@ -72,7 +104,25 @@ func (run *sourceRun) programRequest(jobs []*programJob) (string, []*programJob)
 	}
 	w.endArray()
 	w.endObject()
-	return w.String(), jobs
+	return w.String()
+}
+
+// normalizeJob rewrites paths in place. The planner may share the same slices
+// with other jobs or need the original spelling when merging their outcomes.
+func (job *programJob) engineJob() protocol.Job {
+	result := protocol.Job{
+		Index: job.index, Config: job.config,
+		Roots: append([]string{}, job.roots...), Inputs: append([]string{}, job.inputs...),
+		WorkspacePackages: append([][2]string{}, job.workspacePackages...),
+		VirtualScripts:    append([][2]string{}, job.virtualScripts...),
+		SharesLibs:        job.sharesLibs, RecordsSchemaToolingFiles: job.recordsSchemaToolingFiles,
+		EnablesSchemaTooling: job.enablesSchemaTooling, RecordsEmails: job.recordsEmails,
+		SourceBytes: job.sourceBytes,
+	}
+	if err := json.Unmarshal([]byte(job.settings), &result.Settings); err != nil {
+		stopDefect("program settings (%v)", err)
+	}
+	return result
 }
 
 func estimatedSize(jobs []*programJob) int {
@@ -123,18 +173,25 @@ func writeJob(w *jsonWriter, job *programJob) {
 	w.endObject()
 }
 
-// writeOnlyFilter is onlyFilter of go-engine.ts: the porting units and rules the parity harness limits the engine to.
-func writeOnlyFilter(w *jsonWriter, getenv func(string) string) {
+// onlyFilter limits the engine to the porting units and rules the parity harness requests.
+func onlyFilter(getenv func(string) string) *protocol.Only {
 	units, rules := listed(getenv(onlyEngineUnitsVariable)), listed(getenv(onlyEngineRulesVariable))
 	if len(units) == 0 && len(rules) == 0 {
+		return nil
+	}
+	return &protocol.Only{Units: units, Rules: rules}
+}
+
+func writeOnlyFilter(w *jsonWriter, filter *protocol.Only) {
+	if filter == nil {
 		return
 	}
 	w.key("only")
 	w.beginObject()
 	w.key("units")
-	w.strings(units)
+	w.strings(filter.Units)
 	w.key("rules")
-	w.strings(rules)
+	w.strings(filter.Rules)
 	w.endObject()
 }
 
@@ -155,35 +212,64 @@ type scanOrigin struct {
 	getenv      func(string) string
 }
 
-// scanEnvelope writes the request of runScanKind around a scan's payload.
-func scanEnvelope(w *jsonWriter, origin scanOrigin, kind string, payload func()) {
+func (origin scanOrigin) request(kind string, payload func(*jsonWriter)) *protocol.Request {
+	w := &jsonWriter{}
+	payload(w)
+	return &protocol.Request{
+		Version: engineProtocolVersion, CurrentDirectory: origin.cwd,
+		Pillars: []string{}, OmitInputs: true, PackageRoot: origin.packageRoot,
+		Only: onlyFilter(origin.getenv), Jobs: []protocol.Job{},
+		Scans: []protocol.ScanRequest{{Kind: kind, Payload: json.RawMessage(w.String())}},
+	}
+}
+
+// dumpScan retains the order and empty arrays expected by --dump-plan.
+func dumpScan(request *protocol.Request) string {
+	w := &jsonWriter{}
 	w.beginObject()
 	w.key("version")
-	w.integer(engineProtocolVersion)
+	w.integer(request.Version)
 	w.key("currentDirectory")
-	w.str(origin.cwd)
+	w.str(request.CurrentDirectory)
 	w.key("pillars")
-	w.strings(nil)
+	w.strings(request.Pillars)
 	w.key("omitInputs")
-	w.boolean(true)
+	w.boolean(request.OmitInputs)
 	w.key("packageRoot")
-	w.str(origin.packageRoot)
-	writeOnlyFilter(w, origin.getenv)
+	w.str(request.PackageRoot)
+	writeOnlyFilter(w, request.Only)
 	w.key("jobs")
 	w.strings(nil)
 	w.key("scans")
 	w.beginArray()
 	w.beginObject()
 	w.key("kind")
-	w.str(kind)
+	w.str(request.Scans[0].Kind)
 	w.key("payload")
-	payload()
+	w.raw(string(request.Scans[0].Payload))
 	w.endObject()
 	w.endArray()
+	if request.Documents != nil {
+		w.key("documents")
+		w.beginArray()
+		for _, parsed := range request.Documents {
+			w.beginObject()
+			w.key("kind")
+			w.str(parsed.Kind)
+			w.key("file")
+			w.str(parsed.File)
+			w.key("document")
+			w.raw(string(parsed.Document))
+			w.endObject()
+		}
+		w.endArray()
+	}
+	w.endObject()
+	return w.String()
 }
 
 // markupRequest is scanMarkupInGo of engine-markup.ts for markup files discovery planned.
-func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, error) {
+func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (*protocol.Request, error) {
 	started := time.Now()
 	defer func() { run.timings.Marshal += time.Since(started) }()
 	type document struct{ file, text string }
@@ -198,9 +284,8 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 			}
 		}
 	}
-	w := &jsonWriter{}
 	origin := scanOrigin{cwd: run.cwd, packageRoot: run.options.PackageRoot, getenv: run.getenv}
-	scanEnvelope(w, origin, "markup", func() {
+	request := origin.request("markup", func(w *jsonWriter) {
 		w.beginObject()
 		w.key("mode")
 		w.str(markup.Mode)
@@ -227,8 +312,7 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 		w.endObject()
 		w.endObject()
 	})
-	w.key("documents")
-	w.beginArray()
+	request.Documents = make([]protocol.ParsedDocument, 0, len(documents))
 	for _, parsed := range documents {
 		encoded := json.RawMessage(defaultAstroDocumentValue)
 		if run.options.AstroDocument != nil {
@@ -237,16 +321,7 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (string, er
 				encoded = document
 			}
 		}
-		w.beginObject()
-		w.key("kind")
-		w.str("astro")
-		w.key("file")
-		w.str(parsed.file)
-		w.key("document")
-		w.raw(string(encoded))
-		w.endObject()
+		request.Documents = append(request.Documents, protocol.ParsedDocument{Kind: "astro", File: parsed.file, Document: encoded})
 	}
-	w.endArray()
-	w.endObject()
-	return w.String(), nil
+	return request, nil
 }

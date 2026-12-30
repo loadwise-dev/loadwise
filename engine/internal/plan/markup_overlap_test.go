@@ -16,7 +16,7 @@ func TestTheSourceScanStartsBesideTheMarkupScan(t *testing.T) {
 	release := make(chan struct{})
 	run := &sourceRun{timings: &PlanTimings{}, cwd: t.TempDir(), getenv: func(string) string { return "" },
 		check: &lwconfig.CheckOptions{Settings: &lwconfig.Settings{}}, notes: &notes, noteKeys: map[string]bool{}, result: &SourceScan{}}
-	run.options.Engine = func([]byte) ([]*protocol.Reply, error) {
+	run.options.Engine = func(*protocol.Request) ([]*protocol.Reply, error) {
 		<-release
 		return []*protocol.Reply{{Kind: "scan", Scan: "markup", Result: json.RawMessage(`{"scannedFiles":1,"findings":[]}`),
 			Notes: []protocol.Note{{Line: "markup"}, {Key: "shared", Line: "markup keyed"}}}}, nil
@@ -43,7 +43,7 @@ func TestAMarkupScanThatPanicsIsRepeatedFileByFile(t *testing.T) {
 	run := &sourceRun{timings: &PlanTimings{}, cwd: t.TempDir(), getenv: func(string) string { return "" },
 		check: &lwconfig.CheckOptions{Settings: &lwconfig.Settings{}}, notes: &notes, noteKeys: map[string]bool{}, result: &SourceScan{}}
 	calls := 0
-	run.options.Engine = func([]byte) ([]*protocol.Reply, error) {
+	run.options.Engine = func(*protocol.Request) ([]*protocol.Reply, error) {
 		calls++
 		if calls == 1 {
 			panic("broken scan")

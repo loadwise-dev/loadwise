@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -205,7 +206,7 @@ func (scope *changedFiles) hasPrismaFileUnder(root string) bool {
 	for file := range scope.lines {
 		// The separator keeps a sibling such as `app2` out of `app`.
 		below, found := strings.CutPrefix(file, prefix)
-		if found && strings.HasSuffix(below, ".prisma") && strings.IndexAny(below, `\/`) == 0 {
+		if found && strings.IndexAny(below, `\/`) == 0 && strings.EqualFold(filepath.Ext(below), ".prisma") {
 			return true
 		}
 	}

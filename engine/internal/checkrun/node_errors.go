@@ -18,6 +18,11 @@ var nodeDescriptions = map[string]string{
 	"ENOENT": "no such file or directory", "ENOTDIR": "not a directory", "EPERM": "operation not permitted",
 }
 
+// FileError formats a failed filesystem operation as the Node CLI would report it.
+func FileError(err error) error {
+	return errors.New(nodeMessage(err))
+}
+
 // nodeMessage is `CODE: description, syscall 'path'`; an error without a known code keeps its own message.
 func nodeMessage(err error) string {
 	code := system.ErrorCode(err)
@@ -50,5 +55,5 @@ func makeDirectories(directory string, mode os.FileMode) error {
 			return errors.New("ENOTDIR: not a directory, mkdir '" + directory + "'")
 		}
 	}
-	return errors.New(nodeMessage(err))
+	return FileError(err)
 }

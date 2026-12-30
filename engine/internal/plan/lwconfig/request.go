@@ -201,7 +201,7 @@ func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 		}
 		data.Assign(policy)
 	} else if settings.Filename != "" && isTruthy(settings.Performance) {
-		policy, err := performanceSection(settings.Filename)
+		policy, err := ValidateQueryPolicy(settings.Performance)
 		if err != nil {
 			return nil, newError(performanceSectionPrefix + settings.Filename + ": " + err.Error())
 		}
@@ -298,15 +298,4 @@ func isTruthy(value any) bool {
 		return typed != ""
 	}
 	return true
-}
-
-// performanceSection is configPolicySource(filename).read(): the config loaded again from that file and its
-// "performance" section validated as a query policy.
-func performanceSection(filename string) (*rule.Object, error) {
-	loaded, err := LoadConfig(filepath.Dir(filename), &filename, filepath.Dir(filename), os.Getenv)
-	if err != nil {
-		return nil, err
-	}
-	section, _ := loaded.Config.Get("performance")
-	return ValidateQueryPolicy(section)
 }
