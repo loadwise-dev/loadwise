@@ -129,6 +129,12 @@ func FunctionAnchor(node *ast.Node, parent *ast.Node) *ast.Node {
 
 // AnalyzeFunctions takes limits nil when the TS passes undefined.
 func AnalyzeFunctions(sourceFile *ast.SourceFile, relativePath string, limits *FunctionLimits) []*rule.Finding {
+	return AnalyzeFunctionsWithDeclarations(sourceFile, relativePath, limits, nil)
+}
+
+// AnalyzeFunctionsWithDeclarations also records classes and functions with bodies in source
+// order, so size and duplicate checks can reuse the walk without retaining the whole tree.
+func AnalyzeFunctionsWithDeclarations(sourceFile *ast.SourceFile, relativePath string, limits *FunctionLimits, declarations *[]*ast.Node) []*rule.Finding {
 	nestingLimit := defaultNestingLimit
 	if limits != nil && limits.MaxDepth != nil {
 		nestingLimit = *limits.MaxDepth + 1
@@ -420,7 +426,11 @@ func AnalyzeFunctions(sourceFile *ast.SourceFile, relativePath string, limits *F
 	// Handles one node. Function bodies and control flow recurse through visit; returns true when the
 	// caller should descend into the children as plain syntax.
 	enter := func(node *ast.Node, scope *functionScope, depth int, parent *ast.Node) bool {
-		if ast.IsFunctionLike(node) && node.Body() != nil {
+		functionWithBody := ast.IsFunctionLike(node) && node.Body() != nil
+		if declarations != nil && (functionWithBody || ast.IsClassLike(node)) {
+			*declarations = append(*declarations, node)
+		}
+		if functionWithBody {
 			enterFunction(node, node.Body(), scope, parent)
 			return false
 		}

@@ -323,11 +323,12 @@ func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file strin
 		functionLimits = &architecturequalitydata.FunctionLimits{MaxDepth: limits.MaxDepth, MaxComplexity: limits.MaxComplexity}
 	}
 	bundled := maintanalysis.IsAttributedBundle(source, file)
-	duplicates := analysis.ExtractImplementationsIn(probe, source, file, &generated, minimumBodyNodes)
-	functionFindings := architecturequalitydata.AnalyzeFunctions(source, file, functionLimits)
+	declarations := []*ast.Node{}
+	functionFindings := architecturequalitydata.AnalyzeFunctionsWithDeclarations(source, file, functionLimits, &declarations)
+	duplicates := analysis.ExtractImplementationsIn(probe, source, file, &generated, minimumBodyNodes, declarations)
 	sizeFindings := []*rule.Finding{}
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
-	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, &generated)...)
+	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, &generated, declarations)...)
 	hygieneFindings := []*rule.Finding{}
 	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApisIn(source, file, generated)...)
 	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(probe.FileSystem, source, file, isolatedChecker)...)
