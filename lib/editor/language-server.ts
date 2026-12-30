@@ -89,6 +89,7 @@ function startServer(connection: Connection): void {
   let configurationVersion = 0;
   const previousScanSettings = new Map<FolderState, string>();
   const folders = new Map<string, FolderState>();
+  const retiringScans = new Set<Promise<boolean>>();
   // The latest workspace/configuration request per folder; an older answer arriving later is dropped.
   const settingsRequests = new Map<FolderState, { promise: Promise<void>; resolve(): void }>();
   const inheritedPolicyWatches = new Map<FolderState, Map<string, object>>();
@@ -343,7 +344,12 @@ function startServer(connection: Connection): void {
     const root = filenameOf(uri);
     const folder = root === undefined ? undefined : folders.get(fileKey(root));
     if (!folder || root === undefined) return;
-    folder.session.dispose();
+    const scan = folder.session.dispose();
+    if (scan) {
+      retiringScans.add(scan);
+      const forget = () => retiringScans.delete(scan);
+      void scan.then(forget, forget);
+    }
     projectWatches.remove(folder);
     updateInheritedPolicyWatches(folder, []);
     folders.delete(fileKey(root));
@@ -366,7 +372,7 @@ function startServer(connection: Connection): void {
     previousScanSettings.clear();
     for (const pending of settingsRequests.values()) pending.resolve();
     settingsRequests.clear();
-    await Promise.all([closing, Promise.allSettled(scans)]);
+    await Promise.all([closing, Promise.allSettled([...retiringScans, ...scans])]);
   }
 
   const filesChanged = createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll });
