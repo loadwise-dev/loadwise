@@ -24,7 +24,7 @@ interface QualifiedName {
 type Recognizer = (tokens: MysqlToken[]) => RecognizedStatement | null;
 
 const DEFAULT_DELIMITER = ';';
-const DELIMITER_COMMAND = /^delimiter[ \t]+(\S+)[^\n]*/i;
+const DELIMITER_COMMAND = /delimiter[ \t]+(\S+)[^\n]*/iy;
 const WORD_CHARACTER = /[\p{L}\p{N}_$@]/u;
 const COLUMN_SKIP_WORDS = new Set(['COLUMN']);
 const NON_COLUMN_DROP_WORDS = new Set(['INDEX', 'KEY', 'PRIMARY', 'FOREIGN', 'CONSTRAINT', 'CHECK', 'PARTITION']);
@@ -116,10 +116,10 @@ function tokenizeRange(text: string, start: number, end: number): MysqlToken[] {
 }
 
 function readDelimiterCommand(text: string, index: number) {
-  const match = DELIMITER_COMMAND.exec(
-    text.slice(index, text.indexOf('\n', index) === -1 ? undefined : text.indexOf('\n', index)),
-  );
-  return match ? { delimiter: match[1], end: index + match[0].length } : null;
+  // Avoid rescanning the rest of a long line for every ordinary statement.
+  DELIMITER_COMMAND.lastIndex = index;
+  const match = DELIMITER_COMMAND.exec(text);
+  return match ? { delimiter: match[1], end: DELIMITER_COMMAND.lastIndex } : null;
 }
 
 function findStatementEnd(text: string, start: number, delimiter: string): number {

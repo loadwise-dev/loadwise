@@ -5,16 +5,20 @@ import test from 'node:test';
 
 import {
   assertUniqueMarkers,
+  compareFailures,
   detectionExitCode,
   inventoryChanges,
   markersInSource,
   parseArgs,
   pillarFindings,
   ratio,
+  selectDetectionCases,
+  sourceFileCount,
 } from '../../bench/detection/runner.js';
 import { inventoryFile, readBaseline, readManifest } from '../../bench/detection/sources.js';
 import { TEMPLATE_MARKER_EXTENSION } from '../../bench/detection/template-markers.js';
-import { tempDirectory } from './temp-project.js';
+import { packagePath } from '../../lib/shared/package-root.js';
+import { tempDirectory, tempProject } from './temp-project.js';
 
 test('detection metrics distinguish missing evidence from zero and perfect scores', () => {
   assert.equal(ratio(0, 0), null);
@@ -35,6 +39,34 @@ test('a full detection run fails on a known failure that now passes, a --rule ru
   assert.equal(detectionExitCode(['FP rule-y proj/b.ts:3'], [], [], filtered), 1);
 });
 
+test('one known failure accounts for one row and scoped comparisons keep unrelated cases untouched', () => {
+  const falsePositive = 'FP rule-x proj/a.ts:12';
+  const fixed = 'MISS rule-x proj/a.ts:14';
+  const known = new Set([falsePositive, fixed, 'FP rule-y proj/b.ts:20']);
+  const selected = new Set(['rule-x']);
+  assert.deepEqual(compareFailures([falsePositive, falsePositive], known, selected), {
+    unexpected: [falsePositive],
+    fixed: [fixed],
+  });
+  assert.deepEqual(compareFailures([falsePositive, fixed], known, selected), { unexpected: [], fixed: [] });
+  assert.deepEqual(compareFailures([falsePositive], undefined, selected), { unexpected: [falsePositive], fixed: [] });
+});
+
+test('a selected detection rule reads only its projects and still validates their shared markers', () => {
+  const manifest = readManifest(packagePath('bench/detection'));
+  const ruleId = 'a11y-button-missing-name';
+  manifest.push({ ruleId: 'unrelated', pillar: 'rel', projects: ['missing-project'] });
+  const { rules, markers } = selectDetectionCases(manifest, [ruleId, ruleId]);
+  assert.deepEqual(
+    rules.map((rule) => rule.ruleId),
+    [ruleId],
+  );
+  assert.ok(markers.some((marker) => marker.ruleId === ruleId));
+  assert.ok(markers.every(({ project }) => rules[0].projects.includes(project)));
+  assert.throws(() => selectDetectionCases(rules, [ruleId]), /marker for unlisted rule/i);
+  assert.throws(() => selectDetectionCases(manifest, ['unknown']), /unknown detection rule/i);
+});
+
 test('detection rejects skipped counts and files even when source counts match', () => {
   const findings = (skippedFiles?: number | unknown[]) =>
     pillarFindings('advisory-adm-zip-slip', 'perf', { performance: { scannedFiles: 1, skippedFiles, findings: [] } });
@@ -53,6 +85,45 @@ test('detection checks incomplete coverage only for the requested checker', () =
     /incomplete scan.*perf.*coverage/i,
   );
   assert.deepEqual(pillarFindings(project, 'perf', { performance, _coverage: { reliability: incomplete } }), []);
+});
+
+test('detection checks coverage and finding positions only for the selected project rules', () => {
+  const selected = new Set(['unused-export']);
+  const findings = (evidence: object) =>
+    pillarFindings(
+      'detection-frontend-angular-templates',
+      'maint',
+      { maintainability: { scannedFiles: 1, findings: [], ...evidence } },
+      selected,
+    );
+  for (const field of ['skippedRules', 'partialRules']) {
+    assert.throws(() => findings({ [field]: ['unused-export'] }), /incomplete scan.*unused-export/i);
+    assert.deepEqual(findings({ [field]: ['unused-dependency'] }), []);
+  }
+  const invalid = { file: 'app.ts', line: '10', ruleId: 'unused-export', message: '' };
+  assert.throws(() => findings({ findings: [invalid] }), /invalid.*line.*unused-export/i);
+  const unrelated = { ...invalid, ruleId: 'unused-dependency' };
+  assert.deepEqual(findings({ findings: [unrelated] }), [unrelated]);
+});
+
+test('detection counts executable sources and excludes ambient declarations', (context) => {
+  const project = tempProject(context, {
+    'app.ts': 'export {};',
+    'types.d.ts': '',
+    'types.d.mts': '',
+    'types.d.cts': '',
+  });
+  assert.equal(sourceFileCount(project, 'rel'), 1);
+});
+
+test('detection accounts for both TSX and standalone HTML files in accessibility scans', (context) => {
+  const project = tempProject(context, { 'app.tsx': '', 'form.html': '', 'index.htm': '' });
+  assert.equal(sourceFileCount(project, 'a11y'), 3);
+  assert.equal(sourceFileCount(project, 'perf'), 1);
+  const findings = (scannedFiles: number) =>
+    pillarFindings('accessibility-workshop', 'a11y', { accessibility: { scannedFiles, findings: [] } });
+  assert.throws(() => findings(1), /expected 2 source files/);
+  assert.deepEqual(findings(2), []);
 });
 
 test('detection markers count only inside comments', () => {
@@ -84,6 +155,28 @@ test('detection markers in JSX text are not cases, but JSX comments are', () => 
   assert.deepEqual(locations('demo', 'view.tsx', source), ['expect jsx-rule:5']);
 });
 
+test('HTML detection reads comments throughout the page and skips attributes and raw text', () => {
+  const source = [
+    '<!doctype html><html lang="en"><head>',
+    '  <title>İstanbul <!-- expect: ignored --></title>',
+    '  <script>const example = "<!-- expect: ignored -->";</script>',
+    '  <style>/* <!-- expect: ignored --> */</style>',
+    '  <!-- clean-next: a11y-viewport-zoom-disabled -->',
+    '  <meta name="viewport" content="width=device-width">',
+    '</head><body title="<!-- expect: ignored -->">',
+    '  <textarea><!-- clean: ignored --></textarea>',
+    '  <iframe src="note.html"><!-- clean: ignored --></iframe>',
+    '  <template><span>Hello</span></template>',
+    '  <svg role="img"></svg> <!-- expect: a11y-svg-image-missing-name -->',
+    '</body></html>',
+  ].join('\n');
+  assert.deepEqual(locations('demo', 'index.html', source), [
+    'clean a11y-viewport-zoom-disabled:6',
+    'expect a11y-svg-image-missing-name:11',
+  ]);
+  assert.throws(() => locations('demo', 'index.htm', '<body><!-- clean: lost'), /unterminated HTML comment/);
+});
+
 test('detection markers in Vue files come from template and script comments only', () => {
   const source = [
     '<template>',
@@ -97,6 +190,45 @@ test('detection markers in Vue files come from template and script comments only
   ].join('\n');
 
   assert.deepEqual(locations('demo', 'OrderList.vue', source), ['expect vue-rule:3', 'clean vue-rule:7']);
+});
+
+test('Svelte markers include nested markup, void elements and script comments, excluding expressions', () => {
+  const source = [
+    '<script lang="ts">',
+    '  let count: number = 0; // clean: script-check',
+    '</script>',
+    '<section>',
+    '  <input value={count > 0 ? count : 0} title={"<!-- expect: ignored -->"}>',
+    '  {#if count > 0}',
+    '    <!-- expect-next: nested-check -->',
+    '    <span>{count}</span>',
+    '    {`prefix ${count} <!-- clean: ignored -->`}',
+    '    {@html "<!-- expect: ignored -->"}',
+    '  {/if}',
+    '  <div title="<!-- clean: ignored -->"><!-- clean: nested-check --></div>',
+    '</section>',
+    '<style>/* <!-- clean: ignored --> */</style>',
+  ].join('\n');
+  assert.deepEqual(locations('demo', 'Counter.svelte', source), [
+    'clean script-check:2',
+    'expect nested-check:8',
+    'clean nested-check:12',
+  ]);
+  assert.throws(() => locations('demo', 'Counter.svelte', '<main>{value'), /unterminated interpolation/);
+});
+
+test('marker lines remain exact across repeated comments, CRLF and markers sharing a comment', () => {
+  const source = `// expect: first clean-next: second
+const value = 1;
+/* clean: third
+   expect-next: fourth */
+work(value);`.replaceAll('\n', '\r\n');
+  assert.deepEqual(locations('demo', 'sample.ts', source), [
+    'expect first:1',
+    'clean second:2',
+    'clean third:3',
+    'expect fourth:5',
+  ]);
 });
 
 test('Vue attributes, interpolations, raw-text elements, style blocks and TSX text hold no markers', () => {
