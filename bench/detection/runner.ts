@@ -223,7 +223,8 @@ function svelteExpressionEnd(scanner: ts.Scanner, start: number): number {
 // The index past the tag's closing `>`, or -1 when it never closes.
 function openingTagEnd(text: string, tagStart: number, svelte?: ts.Scanner): number {
   let quote = '';
-  for (let index = tagStart; index < text.length; index++) {
+  let index = tagStart;
+  while (index < text.length) {
     const character = text[index];
     if (quote) {
       if (character === quote) quote = '';
@@ -231,8 +232,10 @@ function openingTagEnd(text: string, tagStart: number, svelte?: ts.Scanner): num
     else if (character === '{' && svelte) {
       const end = svelteExpressionEnd(svelte, index);
       if (end < 0) return -1;
-      index = end - 1;
+      index = end;
+      continue;
     } else if (character === '>') return index + 1;
+    index++;
   }
   return -1;
 }
