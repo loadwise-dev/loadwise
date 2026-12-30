@@ -16,19 +16,25 @@ export function addLcov(coverage: FileCoverage, lcov: string): boolean {
   let lines: Map<number, number> | undefined;
   for (const record of lcov.split(/\r?\n/)) {
     if (record.startsWith('SF:')) {
+      if (lines) throw new Error('Incomplete LCOV record before the next source file.');
       const file = record.slice('SF:'.length);
+      if (!file.trim()) throw new Error('Missing LCOV source file.');
       lines = coverage.get(file) ?? new Map();
       coverage.set(file, lines);
-    } else if (record.startsWith('DA:') && lines) {
-      const [lineNumber, hits] = record.slice('DA:'.length).split(',').map(Number);
-      if (Number.isFinite(lineNumber) && Number.isFinite(hits)) {
-        hasLines = true;
-        lines.set(lineNumber, Math.max(lines.get(lineNumber) ?? 0, hits));
-      }
+    } else if (record.startsWith('DA:')) {
+      if (!lines) throw new Error('LCOV DA: line outside a source record.');
+      const match = /^DA:(\d+),(\d+)(?:,[^,]+)?$/.exec(record);
+      const lineNumber = Number(match?.[1]);
+      const hits = Number(match?.[2]);
+      if (!Number.isSafeInteger(lineNumber) || lineNumber < 1 || !Number.isSafeInteger(hits))
+        throw new Error('Invalid LCOV DA: line number or hit count.');
+      hasLines = true;
+      lines.set(lineNumber, Math.max(lines.get(lineNumber) ?? 0, hits));
     } else if (record === 'end_of_record') {
       lines = undefined;
     }
   }
+  if (lines) throw new Error('Incomplete LCOV source record at the end of the report.');
   return hasLines;
 }
 

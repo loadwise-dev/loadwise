@@ -10,7 +10,11 @@ function countBy<Item>(items: readonly Item[], keyOf: (item: Item) => string): M
 }
 
 function newEntries(afterCounts: ReadonlyMap<string, number>, beforeCounts: ReadonlyMap<string, number>): string[] {
-  return [...afterCounts].filter(([key, count]) => count > (beforeCounts.get(key) ?? 0)).map(([key]) => key);
+  const increased: string[] = [];
+  for (const [key, count] of afterCounts) {
+    if (count > (beforeCounts.get(key) ?? 0)) increased.push(key);
+  }
+  return increased;
 }
 
 export { countBy, newEntries };
