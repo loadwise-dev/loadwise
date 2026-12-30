@@ -4,7 +4,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { ParsedCheckOptions } from '../check-args.js';
 import { supportsColor } from '../system/terminal-style.js';
-import { renderFrame, layoutHeights } from './render.js';
+import { navigationAction, searchAction } from './keyboard.js';
+import { canRenderFrame, renderFrame, layoutHeights } from './render.js';
 import {
   applyAction,
   buildVisibleRows,
@@ -250,12 +251,13 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
     if (cleanedUp) return;
     const cols = stdout.columns || 80;
     const termRows = stdout.rows || 24;
-    stdout.write(renderFrame(state, getRows(), cols, termRows, color, getSnippet));
+    const frameCols = process.platform === 'win32' && canRenderFrame(cols - 1, termRows) ? cols - 1 : cols;
+    stdout.write(renderFrame(state, getRows(), { cols: frameCols, termRows, color, sourceSnippet: getSnippet }));
   };
 
   const getListHeight = () => {
     const rows = getRows();
-    const activeDetail = state.detailOpen && rows[state.cursor]?.kind === 'finding';
+    const activeDetail = !state.helpOpen && state.detailOpen && rows[state.cursor]?.kind === 'finding';
     return layoutHeights(stdout.rows || 24, activeDetail).listHeight;
   };
 
@@ -442,19 +444,11 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
       }
 
       if (state.searchActive) {
-        if (name === 'escape') {
-          state = applyAction(state, { type: 'clearSearch' });
-        } else if (name === 'return' || name === 'enter') {
-          state = applyAction(state, { type: 'endSearch' });
-        } else if (name === 'backspace') {
-          state = applyAction(state, { type: 'setQuery', query: state.query.slice(0, -1) });
-        } else if (str && str >= ' ' && !ctrl && !key?.meta) {
-          state = applyAction(state, { type: 'setQuery', query: state.query + str });
-        }
+        const action = searchAction(state.query, str ?? '', key ?? {});
+        if (action) state = applyAction(state, action);
         render();
         return;
       }
-
       const listHeight = getListHeight();
       if (name === 'q' || (name === 'escape' && !state.query && !state.helpOpen && !state.detailOpen)) {
         finish(lastExitCode);
@@ -467,31 +461,13 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
         render();
         return;
       }
-      if (name === 'up' || str === 'k') state = applyAction(state, { type: 'move', delta: -1 }, listHeight);
-      else if (name === 'down' || str === 'j') state = applyAction(state, { type: 'move', delta: 1 }, listHeight);
-      else if (name === 'left') state = applyAction(state, { type: 'collapseOrParent' }, listHeight);
-      else if (name === 'right' || str === 'l') state = applyAction(state, { type: 'expandOrDetail' }, listHeight);
-      else if (name === 'pageup') state = applyAction(state, { type: 'move', delta: -listHeight }, listHeight);
-      else if (name === 'pagedown') state = applyAction(state, { type: 'move', delta: listHeight }, listHeight);
-      else if (str === 'g') state = applyAction(state, { type: 'top' }, listHeight);
-      else if (str === 'G') state = applyAction(state, { type: 'bottom' }, listHeight);
-      else if (str === 'n') state = applyAction(state, { type: 'jumpFinding', delta: 1 }, listHeight);
-      else if (str === 'N') state = applyAction(state, { type: 'jumpFinding', delta: -1 }, listHeight);
-      else if (str === '[' || (ctrl && name === 'u')) state = applyAction(state, { type: 'scrollDetail', delta: -3 });
-      else if (str === ']' || (ctrl && name === 'd')) state = applyAction(state, { type: 'scrollDetail', delta: 3 });
-      else if (str === 'a') state = applyAction(state, { type: 'toggleAllGroups' }, listHeight);
-      else if (str === '1') state = applyAction(state, { type: 'setMode', mode: 'rule' }, listHeight);
-      else if (str === '2') state = applyAction(state, { type: 'setMode', mode: 'file' }, listHeight);
-      else if (str === '3') state = applyAction(state, { type: 'setMode', mode: 'flat' }, listHeight);
-      else if (str === '0') state = applyAction(state, { type: 'resetFilters' }, listHeight);
-      else if (name === 'return' || name === 'enter' || name === 'space') {
-        state = applyAction(state, { type: 'toggle' }, listHeight);
-      } else if (name === 'tab') state = applyAction(state, { type: 'cycleMode' }, listHeight);
-      else if (str === '/') state = applyAction(state, { type: 'startSearch' }, listHeight);
-      else if (str === 's') state = applyAction(state, { type: 'cycleSeverity' }, listHeight);
-      else if (str === 'c') state = applyAction(state, { type: 'cycleChecker' }, listHeight);
-      else if (str === 'x') state = applyAction(state, { type: 'toggleFixable' }, listHeight);
-      else if (str === '?' || str === 'h') state = applyAction(state, { type: 'toggleHelp' }, listHeight);
+      const action = navigationAction(str ?? '', key ?? {}, listHeight);
+      if (state.helpOpen && action?.type !== 'toggleHelp') {
+        if (action?.type === 'move') state.helpOffset = Math.max(0, (state.helpOffset ?? 0) + action.delta);
+        else if (action?.type === 'top') state.helpOffset = 0;
+        else if (action?.type === 'bottom') state.helpOffset = Number.MAX_SAFE_INTEGER;
+        else return;
+      } else if (action) state = applyAction(state, action, listHeight);
       else if (str === 'r') {
         void rescan();
         return;

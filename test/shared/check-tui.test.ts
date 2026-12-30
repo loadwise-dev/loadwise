@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import {
   applyAction,
   buildVisibleRows,
@@ -10,7 +11,8 @@ import {
   formatFindingForClipboard,
   parseCheckJsonToTuiFindings,
 } from '../../lib/shared/tui/state.js';
-import { renderFrame } from '../../lib/shared/tui/render.js';
+import { canRenderFrame, layoutHeights, renderFrame } from '../../lib/shared/tui/render.js';
+import { cellWidth, fit, wrapLine } from '../../lib/shared/tui/text.js';
 
 function sampleJson(): string {
   return JSON.stringify({
@@ -115,7 +117,7 @@ test('renderFrame sanitizes terminal injection, shows fix diff split pane, and r
   state = applyAction(state, { type: 'toggle' }); // open detail pane
   state = applyAction(state, { type: 'requestUnsafeConfirm', id: 'sec1' });
 
-  const frame = renderFrame(state, buildVisibleRows(state), 100, 20, false);
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 100, termRows: 20, color: false });
   assert.ok(frame.startsWith('\x1b[?2026h\x1b[H'));
   assert.ok(frame.endsWith('\x1b[?2026l'));
   assert.ok(!frame.includes('\x1b]52;c;evil\x07'));
@@ -136,13 +138,122 @@ test('renderFrame clearly labels manual-fix findings in the detail pane', () => 
   state = applyAction(state, { type: 'move', delta: 1 }); // select perf1 (manual)
   state = applyAction(state, { type: 'toggle' }); // open detail pane
 
-  const frame = renderFrame(state, buildVisibleRows(state), 100, 20, false);
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 100, termRows: 20, color: false });
   assert.ok(frame.includes('[Manual fix — no automatic fix · y copy · o open in editor]'));
 });
 
 function singleFindingJson(pillar: string, finding: Record<string, unknown>): string {
   return JSON.stringify({ [pillar]: { findings: [finding] } });
 }
+
+test('TUI bulk eligibility needs an explicit safe change and excludes review-only fixes', () => {
+  const changes = [{ file: 'foo.ts', line: 1, before: 'foo', after: 'bar' }];
+  const fixes = [
+    undefined,
+    { changes },
+    { changes, safety: 'safe', requiresReview: true },
+    { changes, safety: 'safe', requiresExplicitSelection: true },
+    { changes, safety: 'safe' },
+  ];
+  const findings = fixes.map((fix, index) => ({ ruleId: 'rule', id: index, fixable: true, fix }));
+  const report = parseCheckJsonToTuiFindings(JSON.stringify({ performance: { findings } }), process.cwd());
+  assert.deepEqual(
+    report.findings.map((finding) => finding.fixSafety),
+    ['none', 'unsafe', 'unsafe', 'unsafe', 'safe'],
+  );
+});
+
+test('invalid rescans are rejected and incomplete coverage never claims a clean scan', () => {
+  for (const invalid of ['[]', '{}', '{"performance":{}}', '{"performance":{"findings":[false]}}']) {
+    assert.throws(() => parseCheckJsonToTuiFindings(invalid, process.cwd()));
+  }
+  const report = {
+    performance: { findings: [] },
+    reliability: null,
+    _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
+  };
+  const parsed = parseCheckJsonToTuiFindings(JSON.stringify(report), process.cwd());
+  const state = createInitialTuiState(process.cwd(), parsed);
+  const frame = renderFrame(state, [], { cols: 80, termRows: 12 });
+  assert.match(frame, /reliability incomplete/);
+  assert.doesNotMatch(frame, /project is clean/);
+  const clean = parseCheckJsonToTuiFindings('{"performance":{"findings":[]}}', process.cwd());
+  assert.match(renderFrame(createInitialTuiState('.', clean), [], { cols: 80, termRows: 12 }), /project is clean/);
+});
+
+test('skipped files keep empty TUI reports from claiming a clean scan', () => {
+  function report(skippedFiles: unknown, _coverage?: unknown) {
+    const json = JSON.stringify({ performance: { findings: [], skippedFiles }, _coverage });
+    return parseCheckJsonToTuiFindings(json, process.cwd());
+  }
+  for (const skippedFiles of [2, [{ file: 'broken.ts', reason: 'parse' }]]) {
+    const parsed = report(skippedFiles);
+    const frame = renderFrame(createInitialTuiState('.', parsed), [], { cols: 80, termRows: 12 });
+    assert.match(frame, /performance skipped [12] file/);
+    assert.doesNotMatch(frame, /project is clean/);
+  }
+  assert.deepEqual(report(1, { performance: { status: 'incomplete', exitCode: 2 } }).coverage, [
+    'performance incomplete (exit 2)',
+  ]);
+  for (const skippedFiles of [0, []]) assert.deepEqual(report(skippedFiles).coverage, []);
+  for (const invalid of [-1, '0', {}]) assert.throws(() => report(invalid), /Invalid performance/);
+  for (const malformed of [null, [], { performance: false }]) {
+    assert.throws(() => report(0, malformed), /coverage/);
+  }
+});
+
+test('TUI search accepts displayed #IDs, shows action results, and marks only the chosen checker', () => {
+  const findings = [
+    { ruleId: 'rule', id: 'a123' },
+    { ruleId: 'other', id: 'b456' },
+  ];
+  const report = parseCheckJsonToTuiFindings(
+    JSON.stringify({ performance: { findings }, reliability: { findings } }),
+    process.cwd(),
+  );
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'setQuery', query: '#a123' });
+  assert.equal(buildVisibleRows(state).length, 2);
+  state = applyAction(state, { type: 'markFixed', checkerShort: 'perf', ids: new Set(['a123', 'b456']) });
+  assert.equal(state.counts.fixed, 2);
+  assert.ok(state.findings.every((finding) => finding.fixed === (finding.pillar === 'performance')));
+  state = applyAction(state, { type: 'setStatus', message: 'Applied 2 fixes.' });
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 90, termRows: 15, color: false });
+  assert.match(frame, /Applied 2 fixes\..*#a123/);
+});
+
+test('expanding all keeps the selected child, collapsing all returns to its parent', () => {
+  const report = parseCheckJsonToTuiFindings(sampleJson(), process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'bottom' });
+  state = applyAction(state, { type: 'toggle' });
+  state = applyAction(state, { type: 'move', delta: 1 });
+  const rows = buildVisibleRows(state);
+  const selected = rows[state.cursor];
+  state = applyAction(state, { type: 'expandAll' }, 2, rows);
+  assert.deepEqual(buildVisibleRows(state)[state.cursor], selected);
+  assert.ok(state.cursor >= state.scrollTop && state.cursor < state.scrollTop + 2);
+  state = applyAction(state, { type: 'collapseAll' }, 2);
+  const parent = buildVisibleRows(state)[state.cursor];
+  assert.equal(parent.kind, 'group');
+  assert.equal(parent.label, 'performance/missing-index');
+});
+
+test('file groups distinguish project findings and sort line and column numbers numerically', () => {
+  const findings = [
+    { ruleId: 'slow', id: 'global' },
+    { ruleId: 'slow', id: 'later', file: 'Project', line: 10 },
+    { ruleId: 'slow', id: 'second', file: 'Project', line: 2, column: 10 },
+    { ruleId: 'slow', id: 'first', file: 'Project', line: 2, column: 3 },
+  ];
+  const report = parseCheckJsonToTuiFindings(JSON.stringify({ performance: { findings } }), process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'setMode', mode: 'file' });
+  assert.equal(buildVisibleRows(state).length, 2);
+  const expanded = applyAction(state, { type: 'toggle' });
+  const ids = buildVisibleRows(expanded).flatMap((row) => (row.kind === 'finding' ? [row.finding.id] : []));
+  assert.deepEqual(ids, ['first', 'second', 'later']);
+});
 
 function openFirstFindingDetail(json: string, dir = process.cwd()) {
   const report = parseCheckJsonToTuiFindings(json, dir);
@@ -152,6 +263,121 @@ function openFirstFindingDetail(json: string, dir = process.cwd()) {
   state = applyAction(state, { type: 'toggle' });
   return { report, state };
 }
+
+test('terminal layout respects actual height and cell width in both color modes', () => {
+  const { state } = openFirstFindingDetail(
+    singleFindingJson('performance', {
+      ruleId: 'repeated-work',
+      file: 'src/報告.ts',
+      line: 4,
+      message: '表格\t👩🏽‍💻 cafe\u0301 '.repeat(24),
+    }),
+  );
+  const rows = buildVisibleRows(state);
+  for (const color of [false, true]) {
+    for (const [cols, termRows] of [
+      [8, 2],
+      [20, 4],
+      [20, 6],
+      [32, 8],
+      [42, 14],
+      [100, 24],
+      [154, 38],
+    ]) {
+      const frame = renderFrame(state, rows, { cols, termRows, color });
+      const lines = stripVTControlCharacters(frame).split('\n');
+      assert.equal(lines.length, termRows);
+      assert.ok(
+        lines.every((line) => cellWidth(line) <= cols),
+        `Overflow in ${cols}x${termRows}`,
+      );
+      assert.ok(frame.isWellFormed());
+      assert.ok(!frame.includes('\t'));
+      if (cols === 32) assert.ok(frame.includes('[/] 1-1/'), 'keep the detail scroll hint visible');
+      if (canRenderFrame(cols, termRows)) {
+        assert.ok(
+          lines.some((line) => line.startsWith('▌')),
+          'selection must remain visible',
+        );
+      }
+    }
+  }
+});
+
+test('wrapping and clipping preserve full graphemes and double-width glyphs', () => {
+  assert.equal(cellWidth('表👩🏽‍💻e\u0301'), 5);
+  assert.equal(fit('foo👩🏽‍💻bar', 5), 'foo…');
+  assert.equal(fit('foo👩🏽‍💻bar', 6), 'foo👩🏽‍💻…');
+  assert.deepEqual(wrapLine('表格👩🏽‍💻e\u0301', 3), ['表', '格', '👩🏽‍💻e\u0301']);
+});
+
+test('the review pane shows edits at the end of long changed lines', () => {
+  const prefix = 'same text '.repeat(6);
+  const changes = [{ file: 'index.ts', line: 1, before: prefix + 'oldSuffix', after: prefix + 'newSuffix' }];
+  const { state } = openFirstFindingDetail(
+    singleFindingJson('performance', {
+      ruleId: 'slow',
+      id: 'long-change',
+      message: 'Replace tail',
+      fix: { changes, safety: 'unsafe' },
+    }),
+  );
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 48, termRows: 36 });
+  assert.match(frame, /oldSuffix/);
+  assert.match(frame, /newSuffix/);
+});
+
+test('detail scroll reverses immediately after overscroll and clamps again on resize', () => {
+  const message = Array.from({ length: 12 }, (_, index) => `Message line ${index + 1}`).join('\n');
+  const { state } = openFirstFindingDetail(singleFindingJson('performance', { ruleId: 'long', message }));
+  const rows = buildVisibleRows(state);
+  const options = { cols: 100, termRows: 14 };
+  const bottom = applyAction(state, { type: 'scrollDetail', delta: 99 });
+  assert.match(renderFrame(bottom, rows, options), /Message line 12/);
+  const up = applyAction(bottom, { type: 'scrollDetail', delta: -1 });
+  assert.doesNotMatch(renderFrame(up, rows, options), /Message line 12/);
+  renderFrame(up, rows, { ...options, termRows: 48 });
+  assert.equal(up.detailScroll, 0);
+});
+
+test('narrow screens preserve the location suffix, active mode, search cursor and paged help', () => {
+  const findings = [{ ruleId: 'slow', file: 'packages/project/src/feature/db.ts', line: 123, id: 'long-finding-id' }];
+  const report = parseCheckJsonToTuiFindings(JSON.stringify({ performance: { findings } }), process.cwd());
+  const state = applyAction(createInitialTuiState(process.cwd(), report), { type: 'setMode', mode: 'flat' });
+  const rows = buildVisibleRows(state);
+  const size = { cols: 28, termRows: 7 };
+  const frame = stripVTControlCharacters(renderFrame(state, rows, size));
+  assert.match(frame, /\[flat\]/);
+  assert.match(frame, /db\.ts:123/);
+  const search = { ...state, searchActive: true, query: 'very long path ending in 結果' };
+  assert.match(stripVTControlCharacters(renderFrame(search, [], size)), /….*結果▌/);
+  const help = { ...state, helpOpen: true, helpOffset: Number.MAX_SAFE_INTEGER };
+  const last = stripVTControlCharacters(renderFrame(help, rows, size));
+  assert.match(last, /Ctrl\+C abort/);
+  assert.ok(help.helpOffset > 0 && help.helpOffset < 100);
+  for (const cols of [20, 28, 48, 90]) {
+    const resized = stripVTControlCharacters(renderFrame(help, rows, { cols, termRows: 80 }));
+    assert.equal(help.helpOffset, 0);
+    for (const line of resized.split('\n')) assert.ok(cellWidth(line) <= cols, line);
+  }
+});
+
+test('opening detail keeps a low selection in view and help uses the entire body', () => {
+  const findings = Array.from({ length: 16 }, (_, index) => ({ ruleId: 'slow', id: index }));
+  const report = parseCheckJsonToTuiFindings(JSON.stringify({ performance: { findings } }), process.cwd());
+  let state = createInitialTuiState(process.cwd(), report);
+  state = applyAction(state, { type: 'setMode', mode: 'flat' });
+  state = applyAction(state, { type: 'bottom' });
+  state = applyAction(state, { type: 'toggle' });
+  const rows = buildVisibleRows(state);
+  const options = { cols: 100, termRows: 20 };
+  renderFrame(state, rows, options);
+  assert.equal(state.scrollTop + layoutHeights(options.termRows, true).listHeight, rows.length);
+  state = applyAction(state, { type: 'toggleHelp' });
+  const help = renderFrame(state, rows, options);
+  assert.match(help, /Toggle help/);
+  assert.doesNotMatch(help, /Detail & Suggested Fix/);
+});
 
 test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
   const { state } = openFirstFindingDetail(
@@ -166,7 +392,7 @@ test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
     }),
   );
 
-  const frame = renderFrame(state, buildVisibleRows(state), 110, 20, false);
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 110, termRows: 20, color: false });
   assert.ok(frame.includes('[Recipe: npx loadwise fix --all --recipe verified-private-types'));
 });
 
@@ -214,7 +440,7 @@ test('renderFrame wraps long finding messages across multiple lines in the detai
     }),
   );
 
-  const frame = renderFrame(state, buildVisibleRows(state), 60, 20, false);
+  const frame = renderFrame(state, buildVisibleRows(state), { cols: 60, termRows: 20, color: false });
   assert.ok(frame.includes('public package entry points'));
 });
 
@@ -268,7 +494,12 @@ test('renderFrame displays source context, recipe badge, and sub-bar counts, and
   );
 
   const snippet = ['  2 │ const x = 1;', '▶ 3 │ export type Foo = string;', '  4 │ const y: Foo = "a";'];
-  const frame = renderFrame(state, buildVisibleRows(state), 110, 22, false, () => snippet);
+  const frame = renderFrame(state, buildVisibleRows(state), {
+    cols: 110,
+    termRows: 22,
+    color: false,
+    sourceSnippet: () => snippet,
+  });
   assert.ok(frame.includes('0 fixable · 1 recipe · 0 manual'));
   assert.ok(frame.includes('[recipe]'));
   assert.ok(frame.includes('Source context:'));
