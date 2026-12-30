@@ -324,15 +324,13 @@ export function applyAction(
   if (action.type === 'setMode' && action.mode === state.mode) return next;
   if (changeFilters(next, action)) {
     resetCursor(next);
-    if (next.mode !== state.mode) {
-      const selected = (visibleRows ?? buildVisibleRows(state))[state.cursor];
-      if (selected?.kind === 'finding') {
-        if (next.mode !== 'flat') {
-          next.expandedGroups = new Set(next.expandedGroups).add(findingGroupKey(next.mode, selected.finding));
-        }
-        restoreSelection(next, selected, listHeight);
-      }
+    if (next.mode === state.mode) return next;
+    const selected = (visibleRows ?? buildVisibleRows(state))[state.cursor];
+    if (selected?.kind !== 'finding') return next;
+    if (next.mode !== 'flat') {
+      next.expandedGroups = new Set(next.expandedGroups).add(findingGroupKey(next.mode, selected.finding));
     }
+    restoreSelection(next, selected, listHeight);
     return next;
   }
   return navigate(next, action, visibleRows ?? buildVisibleRows(state), listHeight);
