@@ -836,12 +836,9 @@ func (c *Context) fixAllCommand(command string, project string, values sourceVal
 	if values.staged || values.changedSince != "" {
 		return c.changedFixCommand(command, project, values)
 	}
-	inputs := []string{"-p", project}
-	for _, name := range values.workspace {
-		inputs = append(inputs, "--workspace", name)
-	}
+	inputs := sourceFixInputs(project, values.workspace)
 	if values.loadwiseConfig != "" {
-		inputs = append(inputs, "--loadwise-config", values.loadwiseConfig)
+		inputs = append(inputs, text.OptionArguments("--loadwise-config", values.loadwiseConfig)...)
 	}
 	parts := []string{"npx loadwise " + command}
 	for _, input := range inputs {
@@ -850,14 +847,22 @@ func (c *Context) fixAllCommand(command string, project string, values sourceVal
 	return strings.Join(parts, " ")
 }
 
+func sourceFixInputs(project string, workspaces []string) []string {
+	var inputs []string
+	if project != "" {
+		if strings.HasPrefix(project, "-") {
+			project = "./" + project
+		}
+		inputs = append(inputs, "-p", project)
+	}
+	for _, workspace := range workspaces {
+		inputs = append(inputs, text.OptionArguments("--workspace", workspace)...)
+	}
+	return inputs
+}
+
 // changedFixCommand is changedFixCommand of fix-command.ts.
 func (c *Context) changedFixCommand(command string, project string, values sourceValues) string {
-	option := func(parts []string, flag, value string) []string {
-		if strings.HasPrefix(value, "-") {
-			return append(parts, flag+"="+value)
-		}
-		return append(parts, flag, value)
-	}
 	parts := []string{"npx", "loadwise", "fix", "--only", command}
 	if project != "" && project != "." {
 		if filepath.IsAbs(project) {
@@ -867,15 +872,15 @@ func (c *Context) changedFixCommand(command string, project string, values sourc
 		}
 	}
 	if values.loadwiseConfig != "" {
-		parts = option(parts, "--config", values.loadwiseConfig)
+		parts = append(parts, text.OptionArguments("--config", values.loadwiseConfig)...)
 	}
 	for _, name := range values.workspace {
-		parts = option(parts, "--workspace", name)
+		parts = append(parts, text.OptionArguments("--workspace", name)...)
 	}
 	if values.staged {
 		parts = append(parts, "--staged")
 	} else {
-		parts = option(parts, "--changed-since", values.changedSince)
+		parts = append(parts, text.OptionArguments("--changed-since", values.changedSince)...)
 	}
 	for index, part := range parts {
 		parts[index] = text.QuoteArgument(part, c.Env.Path.IsWindows())

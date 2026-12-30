@@ -14,6 +14,29 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
+func TestClientModuleNeedsRuntimeEvidence(t *testing.T) {
+	for _, sample := range []struct {
+		statement string
+		client    bool
+	}{
+		{"import type { ReactNode } from 'react'", false},
+		{"import { type Ref, type Component } from 'vue'", false},
+		{"import type * as React from 'react'", false},
+		{"import { type Ref, ref } from 'vue'", true},
+		{"import React, { type ReactNode } from 'react'", true},
+		{"import 'react'", true},
+		{"import {} from 'react'", true},
+	} {
+		const name = "service.ts"
+		project := testprogram.New(t, map[string]string{name: sample.statement + "; import lodash from 'lodash';"})
+		source := project.File(t, name)
+		context := rule.NewContext(project.Engine.Scan, project.Engine, source, "perf")
+		if got := isClientModule(context, source); got != sample.client {
+			t.Errorf("%s: got client=%t, want %t", sample.statement, got, sample.client)
+		}
+	}
+}
+
 // The cases of the proveBarrelSubpaths tests of test/performance/frontend/review-previews.test.ts.
 
 type probedFiles struct {

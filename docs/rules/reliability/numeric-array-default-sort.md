@@ -16,4 +16,4 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Loadwise can suggest an ascending numeric comparator for eligible calls. Review the intended order before applying the edit. Consider how to order `NaN` if it can appear. Numeric typed arrays use a numeric default order.
+The suggested edit adds an ascending numeric comparator, `(a, b) => a - b`. It requires review because the intended order may be descending or lexicographic. Decide where `NaN` belongs if it can appear. Numeric typed arrays already sort numerically by default.

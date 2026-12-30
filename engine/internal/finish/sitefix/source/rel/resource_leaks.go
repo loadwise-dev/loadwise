@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -213,11 +214,21 @@ func releaseStatementOf(call *ast.Node) *ast.Node {
 	return nil
 }
 
-func hidesHoistedFunction(statements []*ast.Node, boundary int) bool {
+// An earlier closure can capture a later declaration even if the closure is
+// called only after initialization. A new try block would hide that binding.
+func hidesEarlierReference(statements []*ast.Node, boundary int) bool {
 	names := jskit.NewSet[string]()
 	for _, stmt := range statements[boundary:] {
-		if ast.IsFunctionDeclaration(stmt) && stmt.Name() != nil {
-			names.Add(stmt.Name().Text())
+		switch stmt.Kind {
+		case ast.KindVariableStatement:
+			for _, declaration := range stmt.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+				coresyntaxast.BindingNames(declaration.Name(), names)
+			}
+		case ast.KindFunctionDeclaration, ast.KindClassDeclaration, ast.KindEnumDeclaration,
+			ast.KindInterfaceDeclaration, ast.KindTypeAliasDeclaration, ast.KindModuleDeclaration:
+			if name := stmt.Name(); name != nil {
+				names.Add(name.Text())
+			}
 		}
 	}
 	if names.Len() == 0 {
@@ -226,7 +237,8 @@ func hidesHoistedFunction(statements []*ast.Node, boundary int) bool {
 	var refsName func(*ast.Node) bool
 	refsName = func(node *ast.Node) bool {
 		if ast.IsIdentifier(node) && names.Has(node.Text()) {
-			return true
+			parent := tsx.Parent(node)
+			return parent.Name() != node || ast.IsShorthandPropertyAssignment(parent)
 		}
 		return tsx.ForEachChildUntil(node, refsName)
 	}
@@ -263,7 +275,7 @@ func wrapInFinally(input sitefix.Input) *sitefix.Result {
 	}
 	stmts := tsx.Statements(block)
 	boundary := slices.Index(stmts, statement) + 1
-	if boundary <= 0 || hidesHoistedFunction(stmts, boundary) {
+	if boundary <= 0 || hidesEarlierReference(stmts, boundary) {
 		return nil
 	}
 	following := stmts[boundary:]

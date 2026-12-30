@@ -24,6 +24,16 @@ test('ast-grep stdout tolerates blank lines and warnings without hiding damaged 
   assert.deepEqual(lines.map(parseAstGrepMatch).filter(Boolean), [match]);
   assert.throws(() => parseAstGrepMatch('{"file":'), /malformed match JSON/);
   assert.throws(() => parseAstGrepMatch('{}'), /incomplete match/);
+  for (const invalid of [
+    { file: '' },
+    { ruleId: '' },
+    { range: { start: { column: 1 } } },
+    { range: { start: { line: 0, column: null } } },
+    { range: { start: { line: -1, column: 0 } } },
+    { range: { start: { line: 0, column: 0.5 } } },
+  ]) {
+    assert.throws(() => parseAstGrepMatch(JSON.stringify({ ...match, ...invalid })), /incomplete match/);
+  }
 });
 
 const optIn: { rules: Record<string, string> } = JSON.parse(reviewFirstOptInConfig);
@@ -181,6 +191,47 @@ test(
   },
 );
 
+test('configured exclusions keep native directory ignores and literal filenames', nativeOnly, async (context) => {
+  const source = samples['items.py'];
+  const generated = 'generated[1].py';
+  const directory = fixture(context, {
+    [generated]: 'def broken(:',
+    'generated1.py': source,
+    'local.py': source,
+    'scratch.py': source,
+    '.gitignore': 'local.py\n',
+    '.ignore': 'scratch.py\n',
+  });
+  fs.mkdirSync(path.join(directory, '.git'));
+  const nested = path.join(directory, 'nested');
+  fs.mkdirSync(nested);
+  fs.writeFileSync(path.join(nested, generated), source);
+  const generatedTree = path.join(directory, 'generated {code,docs}');
+  fs.mkdirSync(generatedTree);
+  fs.writeFileSync(path.join(generatedTree, 'broken.py'), 'def broken(:');
+  const ignore = (_base: string, file: string) => file === path.join(directory, generated) || file === generatedTree;
+  const scan = await checkPolyglot([directory], 'performance', ignore);
+  assert.equal(scan.scannedFiles, 2);
+  assert.deepEqual(scan.findings.map((item) => path.basename(fileOf(item))).sort(), ['generated1.py', generated]);
+  const explicit = await checkPolyglot([directory, path.join(directory, 'local.py')], 'performance', ignore);
+  assert.equal(explicit.scannedFiles, 3);
+  assert.ok(explicit.findings.some((item) => path.basename(fileOf(item)) === 'local.py'));
+});
+
+test('non-source subdirectories do not change an entirely filtered scan', nativeOnly, async (context) => {
+  const directory = fixture(context, { 'generated.py': 'def broken(:' });
+  const notes = path.join(directory, 'notes');
+  fs.mkdirSync(notes);
+  fs.writeFileSync(path.join(notes, 'README.md'), 'No source code');
+  const ignore = (_base: string, file: string) => path.basename(file) === 'generated.py';
+  assert.deepEqual(await checkPolyglot([directory], 'performance', ignore), {
+    scannedFiles: 0,
+    skippedFiles: 0,
+    findings: [],
+  });
+  await assert.rejects(checkPolyglot([notes], 'performance', ignore), /No supported source files/);
+});
+
 test(
   'polyglot excludes common shadowed or unrelated regex APIs and loop control expressions',
   nativeOnly,
@@ -256,7 +307,8 @@ test('polyglot counts an empty supported file once and surfaces native input fai
     skippedFiles: 0,
     findings: [],
   });
-  assert.deepEqual(await checkPolyglot([directory]), {
+  const mixed = await checkPolyglot([directory]);
+  assert.deepEqual(mixed, {
     scannedFiles: 1,
     skippedFiles: [
       {
@@ -266,6 +318,7 @@ test('polyglot counts an empty supported file once and surfaces native input fai
     ],
     findings: [],
   });
+  assert.deepEqual(await checkPolyglot([directory, path.join(directory, 'bad.py')]), mixed);
 });
 
 test('explicit and directory inputs scan all supported mixed-case extensions', nativeOnly, async (context) => {
@@ -746,13 +799,22 @@ test(
   nativeOnly,
   async (context) => {
     const longFiles: Record<string, string> = {};
-    for (let i = 0; i < 400; i++) {
+    // Exceed the platform's command-line budget even when most entries are excluded.
+    const fileCount = process.platform === 'win32' ? 400 : 1_600;
+    for (let i = 0; i < fileCount; i++) {
       longFiles[`long_service_module_number_${String(i).padStart(4, '0')}_handler_implementation_file.py`] =
         i === 0 ? 'def skip_me():\n    pass\n' : `def fn_${i}():\n    return ${i}\n`;
     }
     const dir = fixture(context, longFiles);
     const res = await checkPolyglot([dir], 'performance', (_root, file) => file.includes('0000_handler'));
-    assert.equal(res.scannedFiles, 399);
+    assert.equal(res.scannedFiles, fileCount - 1);
+    const names = Object.keys(longFiles);
+    const kept = new Set(names.filter((_, index) => index % 20 === 0));
+    fs.writeFileSync(path.join(dir, '.ignore'), names[0] + '\n');
+    fs.writeFileSync(path.join(dir, names[0]), 'def broken(:');
+    const filtered = await checkPolyglot([dir], 'performance', (_root, file) => !kept.has(path.basename(file)));
+    assert.equal(filtered.scannedFiles, kept.size - 1);
+    assert.equal(filtered.skippedFiles, 0);
 
     const goDir = fixture(context, {
       'handlers.go': `package p

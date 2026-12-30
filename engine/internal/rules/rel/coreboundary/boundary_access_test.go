@@ -37,6 +37,69 @@ func TestBoundaryManifestPathExpressions(t *testing.T) {
 	}
 }
 
+func TestBoundaryLookupPresence(t *testing.T) {
+	const source = `type Row = {status: string; id: number};
+const Status = { rejected: 'rejected' } as const;
+declare const rows: Row[], map: Map<string, Row>, key: string, maybe: string | undefined;
+function direct() { const row = rows.find(Boolean); if (row?.status === "rejected") return row.id; }
+function constant() { const row = map.get(key); if (row?.status === Status.rejected) return row.id; }
+function reversed() { const row = rows.find(Boolean); if ("ok" !== row?.["status"]) return; return row.id; }
+function unknown() { const row = rows.find(Boolean); if (row?.status === maybe) return row.id; }
+function inverse() { const row = rows.find(Boolean); if (row?.status !== "ok") return row.id; }
+function absent() { const row = rows.find(Boolean); if (row?.status === undefined) return row.id; }
+function bracket() { const row = map["get"](key); return row.id; }
+function wrapped() { return (rows["find"])(Boolean).id; }
+function checked() { if (map["has"](key)) return map["get"](key).id; }
+function wrongKey() { if (map["has"]("other")) return map["get"](key).id; }
+function branch() { const row = rows.find(Boolean); if (row?.id === 0) return row.status; }
+function optional(settings?: typeof Status) { const row = rows.find(Boolean); if (row?.status === settings?.rejected) return row.id; }
+function unrelated() { const row = rows.find(Boolean); if (rows[0]?.status === "ok") return row.id; }
+function dynamic(method: "get") { return map[method](key).id; }
+function custom(records: { get(key: string): Row }) { return records["get"](key).id; }`
+	const file = "lookup.ts"
+	project := testprogram.New(t, map[string]string{file: source}, func(options *core.CompilerOptions) {
+		options.StrictNullChecks = core.TSFalse
+	})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "reliability")
+	got := map[int]int{}
+	for _, finding := range CheckBoundaryAccess(context, file) {
+		got[finding.Line()]++
+	}
+	if want := map[int]int{7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 13: 1, 15: 1, 16: 1}; !maps.Equal(got, want) {
+		t.Errorf("unguarded lookups by line = %v, want %v", got, want)
+	}
+}
+
+func TestBoundaryFastifyBodySchema(t *testing.T) {
+	const source = `import { z } from "zod";
+import { body } from "./schema";
+import type {FastifyInstance} from "fastify"; declare const server: FastifyInstance;
+server.route({schema:{body:z.object({items:z.object({}).array().min(1)})}, handler:(req:any)=>req.body.items.map(String)});
+server.route({schema:{body}, handler:(req:any)=>req.body.items.length});
+server.route({schema:{body}, handler:(req:any)=>req.body.other.length});
+server.route({schema:{body:z.object({items:z.array(z.string()).optional()})}, handler:(req:any)=>req.body.items.length});
+server.route({schema:{body}, attachValidation:true, handler:(req:any)=>req.body.items.length});
+server.route({schema:{body}, handler:(req:any)=>req.query.items.length});
+server.route({schema:{body}, handler:(user:any, req:any)=>req.body.items.length});
+server.route({schema:{body}, handler:(req:any)=>req.body.items.length, ...config});
+server.route({schema:{body}, handler:(req:any)=>{ req.body={}; return req.body.items.length; }});
+declare const fake: FastifyMock; fake.route({schema:{body}, handler:(req:any)=>req.body.items.length});
+type Provider = FastifyInstance; function register(app: Provider) { app.route({schema:{body}, handler:(req:any)=>req.body.items.length}); }
+import type { FastifyInstance as Other } from "not-fastify"; declare const other: Other; other.route({schema:{body}, handler:(req:any)=>req.body.items.length});`
+	const file = "routes.ts"
+	project := testprogram.New(t, map[string]string{file: source,
+		"schema.ts": `import { z } from "zod"; export const body = z.object({items:z.array(z.string())}).refine(Boolean);`,
+	})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "reliability")
+	got := map[int]int{}
+	for _, finding := range CheckBoundaryAccess(context, file) {
+		got[finding.Line()]++
+	}
+	if want := map[int]int{6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 15: 1}; !maps.Equal(got, want) {
+		t.Errorf("unguarded body reads by line = %v, want %v", got, want)
+	}
+}
+
 func TestDisplayText(t *testing.T) {
 	exact := "x['" + strings.Repeat("😀", 27) + "a']"
 	for source, want := range map[string]string{

@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { PILLARS } from '../../scripts/scorecard.js';
+import { fixRuleIds, PILLARS, registeredRules } from '../../scripts/scorecard.js';
+
+test('scorecard fix availability matches the Go registry across checkers', async () => {
+  const tables = JSON.parse(fs.readFileSync(packagePath('engine/internal/finish/data/finish-data.json'), 'utf8'));
+  const generated = new Set(['unused-export', ...tables.sitefix.javaScriptRules, ...tables.maint.fixRuleIds]);
+  const found = new Set<string>();
+  for (const [pillar, { ruleIds }] of Object.entries(registeredRules())) {
+    const fixes = await fixRuleIds(pillar);
+    for (const id of fixes) {
+      assert.ok(ruleIds.includes(id), `${pillar}/${id}`);
+      found.add(id);
+    }
+  }
+  assert.deepEqual(found, generated);
+});
 
 const statuses: readonly (string | undefined)[] = ['measured', 'provisional', 'thin', 'unmeasured', 'not-scanned'];
 const countLine = /^\d+ rules: /;

@@ -1,6 +1,7 @@
 package coresuspicious
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -220,6 +221,109 @@ func returnsEmptyAfter(tryStatement *ast.Node) bool {
 	return false
 }
 
+// A Next.js page loader can report a failed enrichment and return fewer props.
+// Both paths must render the page. Logging a failure and returning after a write alone still warns.
+func returnsReducedPageProps(tryStatement *ast.Node) bool {
+	fallback := returnedPageProps(coreresource2.NextStatement(tryStatement))
+	if fallback == nil {
+		return false
+	}
+	tryBlock, _, finallyBlock := tryParts(tryStatement)
+	if finallyBlock != nil {
+		return false
+	}
+	owner := tsx.Parent(tsx.Parent(tryStatement))
+	if isKind(owner, ast.KindArrowFunction) || isKind(owner, ast.KindFunctionExpression) {
+		owner = tsx.Parent(owner)
+	}
+	if !isKind(owner, ast.KindVariableDeclaration) && !isKind(owner, ast.KindFunctionDeclaration) {
+		return false
+	}
+	if !isIdentifierNamed(owner.Name(), "getServerSideProps") && !isIdentifierNamed(owner.Name(), "getStaticProps") {
+		return false
+	}
+	if ast.GetCombinedModifierFlags(owner)&ast.ModifierFlagsExport == 0 {
+		return false
+	}
+	statements := tsx.Statements(tryBlock)
+	success := returnedPageProps(last(statements))
+	if len(success) <= len(fallback) {
+		return false
+	}
+	// Allow local props preparation, but a standalone operation may have failed before rendering.
+	for _, statement := range statements[:len(statements)-1] {
+		if !isPagePropsPreparation(statement) {
+			return false
+		}
+	}
+	for name := range fallback {
+		if !success[name] {
+			return false
+		}
+	}
+	return true
+}
+
+func isPagePropsPreparation(statement *ast.Node) bool {
+	if ast.IsVariableStatement(statement) {
+		return true
+	}
+	if coreresource2.IsLoggingCall(statement) {
+		return !containsAwait(statement)
+	}
+	if !ast.IsIfStatement(statement) || statement.AsIfStatement().ElseStatement != nil || containsAwait(statement) {
+		return false
+	}
+	branch := statement.AsIfStatement().ThenStatement
+	if ast.IsBlock(branch) {
+		statements := tsx.Statements(branch)
+		if len(statements) != 1 {
+			return false
+		}
+		branch = statements[0]
+	}
+	if !ast.IsReturnStatement(branch) {
+		return false
+	}
+	result := sharedmisc.UnwrapExpression(branch.Expression())
+	if !isKind(result, ast.KindObjectLiteralExpression) || len(result.Properties()) != 1 {
+		return false
+	}
+	property := result.Properties()[0]
+	return ast.IsPropertyAssignment(property) && (isIdentifierNamed(property.Name(), "props") ||
+		(isIdentifierNamed(property.Name(), "notFound") && isKind(property.Initializer(), ast.KindTrueKeyword)))
+}
+
+func returnedPageProps(statement *ast.Node) map[string]bool {
+	if !isKind(statement, ast.KindReturnStatement) {
+		return nil
+	}
+	result := sharedmisc.UnwrapExpression(statement.Expression())
+	if !isKind(result, ast.KindObjectLiteralExpression) || len(result.Properties()) != 1 {
+		return nil
+	}
+	property := result.Properties()[0]
+	if !ast.IsPropertyAssignment(property) || !isIdentifierNamed(property.Name(), "props") {
+		return nil
+	}
+	props := sharedmisc.UnwrapExpression(property.Initializer())
+	if !isKind(props, ast.KindObjectLiteralExpression) {
+		return nil
+	}
+	names := make(map[string]bool, len(props.Properties()))
+	for _, entry := range props.Properties() {
+		if !ast.IsPropertyAssignment(entry) && !ast.IsShorthandPropertyAssignment(entry) {
+			return nil
+		}
+		name := entry.Name()
+		if !isKind(name, ast.KindIdentifier) || names[name.Text()] {
+			return nil
+		}
+		names[name.Text()] = true
+	}
+	return names
+}
+
 func returnsOnSuccess(tryBlock *ast.Node) bool {
 	owner := coresyntaxast.EnclosingFunction(tryBlock)
 	found := false
@@ -392,17 +496,66 @@ func namesMatchCache(names []string) bool {
 	return false
 }
 
+// A corrupt entry can be a cache miss. Only accept a parse of a local
+// cache read, so a separate payload or reviver still reports.
+func decodesCacheRead(context *rule.Context, call *ast.Node, awaited []*ast.Node) bool {
+	if context.Checker == nil || len(awaited) == 0 || !isJSONParser(context, call.Expression()) {
+		return false
+	}
+	args := tsx.Arguments(call)
+	if len(args) != 1 || !ast.IsIdentifier(args[0]) {
+		return false
+	}
+	value := sharedmisc.ConstInitializer(args[0], context.Checker)
+	if !isKind(value, ast.KindAwaitExpression) {
+		return false
+	}
+	read := coreresource2.WithoutWrappers(value.Expression())
+	if !ast.IsCallExpression(read) || !slices.Contains(awaited, read) {
+		return false
+	}
+	member, known := coresyntaxast.MemberAccess(read.Expression())
+	return known && member.Name == "get"
+}
+
 func onlyAwaitsCache(context *rule.Context, tryBlock *ast.Node) bool {
 	var awaited []*ast.Node
+	var refresh *ast.Node
+	otherCacheOperation := false
+	decoded := false
+	otherConstructor := false
 	otherCall := false
 	walkNodes(tryBlock, func(node *ast.Node) bool {
-		if node.Kind == ast.KindCallExpression && !namesMatchCache(coreresource2.CalleeNames(node)) {
+		if ast.IsNewExpression(node) && context.Checker != nil && !coresyntaxast.IsUnshadowedGlobal(node.Expression(), "Date", context.Checker) {
+			otherConstructor = true
+		}
+		if ast.IsCallExpression(node) && namesMatchCache(coreresource2.CalleeNames(node)) {
+			if len(awaited) == 0 || awaited[0] != node {
+				if !decoded || refresh != nil || !isKind(tsx.Parent(node), ast.KindExpressionStatement) {
+					otherCacheOperation = true
+				}
+				refresh = node
+			}
+		} else if ast.IsCallExpression(node) {
 			parent := tsx.Parent(node)
 			if projectsKeys(node) && isKind(parent, ast.KindCallExpression) && namesMatchCache(coreresource2.CalleeNames(parent)) {
 				return false
 			}
 			// Cache entries often carry an expiration timestamp.
 			callee := expressionOf(node)
+			if decodesCacheRead(context, node, awaited) {
+				decoded = true
+				return false
+			}
+			if decoded {
+				if coreresource2.IsLoggingCall(node) {
+					return false
+				}
+				binding := coresyntaxast.ImportedMember(callee, context.Checker)
+				if binding != nil && binding.Module == "date-fns" && binding.Exported != nil && *binding.Exported == "isPast" {
+					return false
+				}
+			}
 			if context.Checker == nil || callee.Kind != ast.KindPropertyAccessExpression || callee.Name().Text() != "now" ||
 				!coresyntaxast.IsUnshadowedGlobal(expressionOf(callee), "Date", context.Checker) {
 				otherCall = true
@@ -421,7 +574,26 @@ func onlyAwaitsCache(context *rule.Context, tryBlock *ast.Node) bool {
 			return false
 		}
 	}
-	return true
+	if !decoded {
+		return true
+	}
+	if otherCacheOperation || len(awaited) != 1 {
+		return false
+	}
+	// The fallback may follow an optional cache-enabled guard.
+	statement := tsx.Parent(tryBlock)
+	if block := tsx.Parent(statement); isKind(block, ast.KindBlock) && isKind(tsx.Parent(block), ast.KindIfStatement) &&
+		last(tsx.Statements(block)) == statement {
+		statement = tsx.Parent(block)
+	}
+	fallback := coreresource2.NextStatement(statement)
+	if otherConstructor || !isKind(fallback, ast.KindReturnStatement) || fallback.Expression() == nil || !returnsOnSuccess(tryBlock) {
+		return false
+	}
+	// A stale entry may trigger the same refresh used on a miss. A cache-like
+	// name alone does not make an additional operation safe to ignore.
+	return refresh == nil || (ast.IsCallExpression(fallback.Expression()) &&
+		context.NodeText(refresh.Expression()) == context.NodeText(fallback.Expression().Expression()))
 }
 
 // isLoggerReceiver is `loggerNames.has(names[0]) || (names[0] === 'this' && /^_?(?:logger|log)$/i.test(names[1] ?? ""))`.
@@ -484,27 +656,40 @@ func usesErrorFallback(statement *ast.Node) bool {
 	return previous != nil && declaresWithDefault(previous, targets[0])
 }
 
-var parserFunctions = map[string]bool{"JSON.parse": true, "atob": true, "decodeURI": true, "decodeURIComponent": true}
-
-func containsParser(tryBlock *ast.Node) bool {
+func containsParser(context *rule.Context, tryBlock *ast.Node) bool {
 	found := false
 	walkNodes(tryBlock, func(node *ast.Node) bool {
-		if node.Kind == ast.KindCallExpression && parserFunctions[strings.Join(coreresource2.CalleeNames(node), ".")] {
-			found = true
-		}
-		if node.Kind == ast.KindNewExpression && isIdentifierNamed(expressionOf(node), "URL") {
-			found = true
-		}
-		return false
+		found = isParserCall(context, node)
+		return found
 	})
 	return found
 }
 
-func isParserCall(node *ast.Node) bool {
-	if node.Kind == ast.KindCallExpression {
-		return parserFunctions[strings.Join(coreresource2.CalleeNames(node), ".")]
+func isJSONParser(context *rule.Context, callee *ast.Node) bool {
+	member, known := coresyntaxast.MemberAccess(callee)
+	if !known || member.Name != "parse" {
+		return false
 	}
-	return node.Kind == ast.KindNewExpression && isIdentifierNamed(expressionOf(node), "URL")
+	receiver := sharedmisc.UnwrapExpression(member.Receiver)
+	return ast.IsIdentifier(receiver) && coresyntaxast.IsGlobalNamed(receiver, "JSON", context.Checker)
+}
+
+func isParserCall(context *rule.Context, node *ast.Node) bool {
+	switch node.Kind {
+	case ast.KindNewExpression:
+		constructor := sharedmisc.UnwrapExpression(node.Expression())
+		return ast.IsIdentifier(constructor) && coresyntaxast.IsGlobalNamed(constructor, "URL", context.Checker)
+	case ast.KindCallExpression:
+		callee := sharedmisc.UnwrapExpression(node.Expression())
+		if !ast.IsIdentifier(callee) {
+			return isJSONParser(context, callee)
+		}
+		switch callee.Text() {
+		case "atob", "decodeURI", "decodeURIComponent":
+			return coresyntaxast.IsGlobalNamed(callee, callee.Text(), context.Checker)
+		}
+	}
+	return false
 }
 
 // `try { save(); return JSON.parse(raw); } catch {}`: a call that neither feeds the parser nor uses what it
@@ -555,14 +740,14 @@ func parseFallbackExemption(context *rule.Context, tryBlock *ast.Node) *corereso
 		if node.Kind != ast.KindCallExpression && node.Kind != ast.KindNewExpression {
 			return false
 		}
-		if isParserCall(node) {
+		if isParserCall(context, node) {
 			return false
 		}
 		feedsParser := ast.FindAncestorOrQuit(tsx.Parent(node), func(ancestor *ast.Node) ast.FindAncestorResult {
 			if ancestor == tryBlock {
 				return ast.FindAncestorQuit
 			}
-			return ast.ToFindAncestorResult(isParserCall(ancestor))
+			return ast.ToFindAncestorResult(isParserCall(context, ancestor))
 		})
 		if feedsParser != nil {
 			return false
@@ -594,7 +779,7 @@ func loggedFailureReason(context *rule.Context, clause *ast.Node) string {
 		return ""
 	}
 	tryBlock, _, _ := tryParts(tsx.Parent(clause))
-	if containsParser(tryBlock) {
+	if containsParser(context, tryBlock) {
 		if exemption := parseFallbackExemption(context, tryBlock); containsAwait(tryBlock) || exemption == nil || exemption.ContextualReason != "" {
 			return ""
 		}
@@ -615,13 +800,13 @@ func containsAwait(tryBlock *ast.Node) bool {
 }
 
 // The written value must come from the parser (`new URL(value).pathname`) or from a local the try declared for it.
-func receivesParseResult(value *ast.Node, parsedNames map[string]bool) bool {
+func receivesParseResult(context *rule.Context, value *ast.Node, parsedNames map[string]bool) bool {
 	found := false
 	walkNodes(value, func(node *ast.Node) bool {
-		if isParserCall(node) || (node.Kind == ast.KindIdentifier && parsedNames[node.Text()]) {
+		if isParserCall(context, node) || (node.Kind == ast.KindIdentifier && parsedNames[node.Text()]) {
 			found = true
 		}
-		return false
+		return found
 	})
 	return found
 }
@@ -653,12 +838,15 @@ func declaresMutableWithDefault(earlier []*ast.Node, target *ast.Node) bool {
 func parsesIntoDeclaredVariable(context *rule.Context, tryStatement *ast.Node) *coreresource2.Exemption {
 	parent := tsx.Parent(tryStatement)
 	tryBlock, _, _ := tryParts(tryStatement)
-	if !isKind(parent, ast.KindBlock) || containsAwait(tryBlock) || !containsParser(tryBlock) {
+	if !isKind(parent, ast.KindBlock) || containsAwait(tryBlock) || !containsParser(context, tryBlock) {
 		return nil
 	}
 	exemption := parseFallbackExemption(context, tryBlock)
 	if exemption == nil {
 		return nil
+	}
+	if optionalParseResult(context, tryStatement) {
+		return &coreresource2.Exemption{ContextualReason: "Every later read of the parsed value uses optional chaining. Check whether a missing value is the intended fallback."}
 	}
 	siblings := tsx.Statements(parent)
 	earlier := siblings[:indexOf(siblings, tryStatement)]
@@ -671,7 +859,7 @@ func parsesIntoDeclaredVariable(context *rule.Context, tryStatement *ast.Node) *
 		}
 		binary := node.AsBinaryExpression()
 		targets++
-		if !receivesParseResult(tsx.Unreparse(binary.Right), parsedNames) {
+		if !receivesParseResult(context, tsx.Unreparse(binary.Right), parsedNames) {
 			foreignWrite = true
 		}
 		if !declaresMutableWithDefault(earlier, tsx.Unreparse(binary.Left)) {
@@ -730,7 +918,7 @@ func hasCodeAfter(tryStatement *ast.Node) bool {
 // block does other work (a fetch, a read) whose failure the fallback would hide.
 func fallsBackAfterSuccessExit(context *rule.Context, tryStatement *ast.Node) *coreresource2.Exemption {
 	tryBlock, _, finallyBlock := tryParts(tryStatement)
-	if finallyBlock != nil || containsAwait(tryBlock) || !containsParser(tryBlock) {
+	if finallyBlock != nil || containsAwait(tryBlock) || !containsParser(context, tryBlock) {
 		return nil
 	}
 	if !exitsOnSuccess(tryBlock) || !hasCodeAfter(tryStatement) {
@@ -903,6 +1091,9 @@ func swallowKind(context *rule.Context, clause *ast.Node) (result swallow, ok bo
 		return swallow{kind: swallowEmpty, contextualReason: exemptionReason}, true
 	}
 	if everyStatement(statements, coreresource2.IsLoggingCall) && continuesAfter(tryStatement) && !coreresource2.LogExplainsFallback(statements) {
+		if returnsReducedPageProps(tryStatement) {
+			return swallow{}, false
+		}
 		if exemptionReason == "" {
 			exemptionReason = loggedFailureReason(context, clause)
 		}

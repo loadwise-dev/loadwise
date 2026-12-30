@@ -42,6 +42,19 @@ test('filterMinImpact keeps findings at or above the level', () => {
   assert.equal(filterMinImpact(findings, undefined), findings);
 });
 
+test('sorting a single large file preserves every finding without reordering the input', () => {
+  const findingCount = 150_000;
+  const low = finding('large.ts', 'a');
+  const critical = finding('large.ts', 'b');
+  const findings = Array<Finding>(findingCount).fill(low);
+  findings.push(critical);
+  const sorted = sortByImpactWithinFiles(annotateImpact(findings, impactByRule));
+  assert.equal(sorted.length, findings.length);
+  assert.equal(sorted[0], critical);
+  assert.equal(sorted.at(-1), low);
+  assert.equal(findings.at(-1), critical);
+});
+
 test('sorting puts the most severe first within each file and keeps file order and ties', () => {
   const findings = annotateImpact(
     [

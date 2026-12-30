@@ -34,20 +34,26 @@ function missedEvidence(unit: ScanUnit, label: Label, labelled: ReadonlySet<stri
 
 export function auditLabels(units: readonly ScanUnit[], labels: Record<string, Label[]>) {
   const { rules, labelResults } = scoreUnits(units, labels);
+  const ambiguousLabels = labelResults
+    .filter(({ ambiguous }) => ambiguous)
+    .map(({ key }) => key)
+    .sort();
   const byUnit = new Map(units.map((unit) => [unit.repo + '.' + unit.pillar, unit]));
   const labelled = new Set(labelResults.map(({ key }) => key));
   const positiveLines = new Map<string, number[]>();
   const group = (repo: string, label: Label) => JSON.stringify([repo, label.pillar, label.ruleId, label.file]);
-  for (const { repo, label, present } of labelResults) {
+  for (const { repo, label, present, findingLine } of labelResults) {
+    if (findingLine !== undefined) labelled.add(labelKey(repo, { ...label, line: findingLine }));
     if (!present || label.verdict === 'fp') continue;
     const key = group(repo, label);
     const lines = positiveLines.get(key) ?? [];
-    lines.push(label.line);
+    lines.push(findingLine ?? label.line);
     positiveLines.set(key, lines);
   }
   for (const lines of positiveLines.values()) lines.sort((a, b) => a - b);
   const discrepancies = [];
-  for (const { repo, label, present } of labelResults) {
+  for (const { repo, label, present, ambiguous, findingLine } of labelResults) {
+    if (ambiguous) continue;
     const expected = label.verdict !== 'fp';
     if (present === expected) continue;
     const unit = byUnit.get(repo + '.' + label.pillar);
@@ -55,6 +61,7 @@ export function auditLabels(units: readonly ScanUnit[], labels: Record<string, L
     discrepancies.push({
       repo,
       ...label,
+      ...(findingLine !== undefined && { findingLine }),
       outcome: present ? 'fp' : 'missed',
       ...(present && { preserveLines: positiveLines.get(group(repo, label)) ?? [] }),
       ...(!present && missedEvidence(unit, label, labelled)),
@@ -66,7 +73,8 @@ export function auditLabels(units: readonly ScanUnit[], labels: Record<string, L
     return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
   });
   return {
-    scoredLabels: labelResults.length,
+    scoredLabels: labelResults.length - ambiguousLabels.length,
+    ambiguousLabels,
     checkers: checkerTotals(rules, Object.keys(PILLARS)),
     discrepancies,
   };
@@ -80,14 +88,18 @@ export async function auditReports(argv: string[]) {
   const names = manifest.repos.map(({ name }) => name);
   const labels = readLabels(names, options.holdout);
   const source = producer(packageRoot, undefined, manifest, computeLabelDigest(labels, names));
-  const { units, skipped, evidence } = await collectUnits({
+  const { units, skipped, evidence, unverifiableHashes } = await collectUnits({
     options,
     repos: manifest.repos,
     source,
     pillars: Object.keys(PILLARS),
+    labelsByRepo: labels,
   });
   if (!units.length) throw new Error('No usable saved reports. ' + (skipped[0] ?? ''));
   const warnings = [];
+  for (const repo of unverifiableHashes)
+    if (units.some((unit) => unit.repo === repo))
+      warnings.push(`No pinned checkout for ${repo}. Shifted labels could not be matched by line content.`);
   if (!evidence) warnings.push('Missing corpus-run.json. The original checkout revisions cannot be verified.');
   else {
     if (source.manifestDigest !== evidence.manifestDigest) warnings.push('The corpus manifest changed.');

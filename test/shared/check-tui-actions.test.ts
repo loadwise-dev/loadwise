@@ -383,6 +383,19 @@ test('TUI exits alternate screen if raw-mode setup fails', async (context) => {
   assert.equal(view.frames.at(-1), '\x1b[?25h\x1b[?1049l');
 });
 
+test('TUI pauses single and bulk fixes after an incomplete initial scan', async (context) => {
+  const view = terminal(context);
+  const exit = view.start();
+  await view.respond({ performance: { findings: [finding('a', 'partial')] } }, 2);
+  for (const key of ['f', 'F']) {
+    view.key(key);
+    assert.equal(view.commands.length, 1);
+    assert.match(view.frames.at(-1) ?? '', /Fixes paused/);
+  }
+  view.key('q');
+  assert.equal(await exit, 2);
+});
+
 test('TUI treats an unsuccessful scan and rescan as incomplete even without coverage notes', async (context) => {
   const view = terminal(context);
   const exit = view.start();

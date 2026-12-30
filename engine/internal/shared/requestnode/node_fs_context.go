@@ -47,6 +47,7 @@ var startupHooks = []string{"onModuleInit", "onApplicationBootstrap"}
 
 // detachedWorkKey is the TypeScript's `detachedWork` WeakMap: owner -> offset of its first detached call.
 var detachedWorkKey = rule.NewKey[map[*ast.Node]int]("requestnode.detachedWork")
+var privateEntriesKey = rule.NewKey[*jskit.Map[string, *ast.Node]]("requestnode.privateProcessEntries")
 
 // RequiredModule is requiredModule; ok is false where TypeScript returns undefined.
 func RequiredModule(node *ast.Node, typeChecker *checker.Checker, identify func(argument *ast.Node) (string, bool)) (module string, ok bool) {
@@ -228,9 +229,18 @@ func functionsEndingInProcessExit(source *ast.SourceFile) map[string]bool {
 	return entries
 }
 
-// PrivateProcessEntries is privateProcessEntries (name -> Identifier node). The TypeScript caches the map per source
-// file; Go computes it for each call.
-func PrivateProcessEntries(source *ast.SourceFile) *jskit.Map[string, *ast.Node] {
+// PrivateProcessEntries returns a read-only index of process entry points. Review callers can follow a
+// reference into another file, whose entries must never populate the current file's cache.
+func PrivateProcessEntries(context *rule.Context, source *ast.SourceFile) *jskit.Map[string, *ast.Node] {
+	if source != context.File {
+		return collectPrivateProcessEntries(source)
+	}
+	return privateEntriesKey.InFile(context, func() *jskit.Map[string, *ast.Node] {
+		return collectPrivateProcessEntries(source)
+	})
+}
+
+func collectPrivateProcessEntries(source *ast.SourceFile) *jskit.Map[string, *ast.Node] {
 	entries := jskit.NewMap[string, *ast.Node]()
 	var exitsAtEnd map[string]bool
 	var inspect func(statement *ast.Node, guarded bool)
@@ -542,12 +552,12 @@ func configuresApplication(owner model.FunctionWithBody) bool {
 	return false
 }
 
-func isPrivateEntryDeclaration(owner *ast.Node) bool {
+func isPrivateEntryDeclaration(context *rule.Context, owner *ast.Node) bool {
 	return ast.IsFunctionDeclaration(owner) &&
 		owner.Name() != nil &&
 		ast.IsSourceFile(owner.Parent) &&
 		!ast.HasSyntacticModifier(owner, ast.ModifierFlagsExport) &&
-		PrivateProcessEntries(owner.Parent.AsSourceFile()).Has(owner.Name().Text())
+		PrivateProcessEntries(context, owner.Parent.AsSourceFile()).Has(owner.Name().Text())
 }
 
 func isUnitTestBody(owner *ast.Node, typeChecker *checker.Checker) bool {
@@ -600,7 +610,7 @@ func singleOperationReason(call *ast.Node, context *model.PerformanceRuleContext
 	if moduleName == "fs" && beforeDetachedWork && perfanalysis.RunsOnlyInSchemaTooling(context.Context, owner) {
 		return perfanalysis.SchemaToolingReason, true
 	}
-	if (isPrivateEntryDeclaration(owner) || isConstProcessEntry(owner)) && beforeDetachedWork {
+	if beforeDetachedWork && (isPrivateEntryDeclaration(context.Context, owner) || isConstProcessEntry(owner)) {
 		return entryPointReason, true
 	}
 	if beforeDetachedWork && isLambdaEntry(context.FS(), owner) && requestsources.EnclosingRequestHandler(call) == nil {

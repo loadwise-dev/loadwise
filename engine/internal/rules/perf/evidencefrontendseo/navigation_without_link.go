@@ -4,6 +4,7 @@ package evidencefrontendseo
 // path. The element has no href, so crawlers never discover the target and users cannot open it in
 // a new tab. Handlers that do anything besides navigating are actions and stay quiet.
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -224,12 +225,11 @@ func navigationTarget(expression *ast.Node, typeChecker *checker.Checker) *navig
 	return nil
 }
 
-func handlerNavigation(attribute *ast.Node, typeChecker *checker.Checker) *navigationTargetInfo {
-	initializer := attribute.Initializer()
-	if initializer == nil || !ast.IsJsxExpression(initializer) {
+func handlerNavigation(value *ast.Node, typeChecker *checker.Checker) *navigationTargetInfo {
+	if value == nil {
 		return nil
 	}
-	handler := sharedmisc.UnwrapExpression(tsx.Unreparse(initializer.Expression()))
+	handler := sharedmisc.UnwrapExpression(tsx.Unreparse(value))
 	if handler == nil || !(ast.IsArrowFunction(handler) || ast.IsFunctionExpression(handler)) {
 		return nil
 	}
@@ -252,28 +252,76 @@ func elementTag(element *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(tag), tag)
 }
 
+func navigationAttributeValue(attribute *ast.Node) *ast.Node {
+	value := attribute.Initializer()
+	if value != nil && ast.IsJsxExpression(value) {
+		return value.Expression()
+	}
+	return value
+}
+
+// Later JSX properties override earlier ones, including named entries in inline spreads.
+func lastNavigationProp(element *ast.Node, name string) (*ast.Node, *ast.Node) {
+	for _, attribute := range slices.Backward(element.Attributes().Properties()) {
+		if ast.IsJsxAttribute(attribute) {
+			if ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == name {
+				return attribute, navigationAttributeValue(attribute)
+			}
+			continue
+		}
+		spread := sharedmisc.UnwrapExpression(attribute.Expression())
+		if spread == nil || !ast.IsObjectLiteralExpression(spread) {
+			continue
+		}
+		property, _ := coresyntaxast.EffectiveProperty(spread, name, nil, 0)
+		if property == nil {
+			continue
+		}
+		if ast.IsPropertyAssignment(property) {
+			return property, property.Initializer()
+		}
+		return property, property.Name()
+	}
+	return nil, nil
+}
+
+// A component can forward href to an anchor. An href on a native button or span cannot.
+func componentHasHref(element *ast.Node, tag string, target *navigationTargetInfo, typeChecker *checker.Checker) bool {
+	if ast.IsIdentifier(element.TagName()) && (tag == "" || tag[0] < 'A' || tag[0] > 'Z') {
+		return false
+	}
+	_, value := lastNavigationProp(element, "href")
+	value = sharedmisc.UnwrapExpression(value)
+	if frontendlifecycle.OptionAbsent(value, typeChecker) || value.Kind == ast.KindFalseKeyword || value.Kind == ast.KindTrueKeyword {
+		return false
+	}
+	return !ast.IsStringLiteralLike(value) || value.Text() == target.path
+}
+
 // Called for each JSX opening or self-closing element from the frontend node walk.
 func CheckNavigationWithoutLink(element *ast.Node, context *rule.Context) {
-	for _, attribute := range element.Attributes().Properties() {
-		if !ast.IsJsxAttribute(attribute) || !ast.IsIdentifier(attribute.Name()) || attribute.Name().Text() != "onClick" {
-			continue
-		}
-		tag := elementTag(element)
-		// A is the @solidjs/router link (Router 0.x and 1.x).
-		switch tag {
-		case "a", "A", "Link", "NavLink":
-			return
-		}
-		fileName := ast.GetSourceFileOfNode(element).FileName()
-		if !jsxFile.Test(fileName) {
-			return
-		}
-		target := handlerNavigation(attribute, context.Checker)
-		if target == nil {
-			continue
-		}
-		context.Report(attribute, navigationWithoutLinkRuleID,
-			"This <"+tag+"> navigates to "+target.source+" only from onClick, so it has no href: crawlers never discover the target page and users cannot open it in a new tab. "+target.advice(target.source),
-			contextualReason(target, fileName, context), nil)
+	attribute, value := lastNavigationProp(element, "onClick")
+	if attribute == nil {
+		return
 	}
+	tag := elementTag(element)
+	// A is the @solidjs/router link (Router 0.x and 1.x).
+	switch tag {
+	case "a", "A", "Link", "NavLink":
+		return
+	}
+	fileName := ast.GetSourceFileOfNode(element).FileName()
+	if !jsxFile.Test(fileName) {
+		return
+	}
+	target := handlerNavigation(value, context.Checker)
+	if target == nil {
+		return
+	}
+	if componentHasHref(element, tag, target, context.Checker) {
+		return
+	}
+	context.Report(attribute, navigationWithoutLinkRuleID,
+		"This <"+tag+"> navigates to "+target.source+" only from onClick, so it has no href: crawlers never discover the target page and users cannot open it in a new tab. "+target.advice(target.source),
+		contextualReason(target, fileName, context), nil)
 }

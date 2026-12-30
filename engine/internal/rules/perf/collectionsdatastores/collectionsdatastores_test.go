@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -382,6 +383,38 @@ func TestFsModules(t *testing.T) {
 		if fsModules[text] != want {
 			t.Errorf("fsModules[%q] = %v, want %v", text, fsModules[text], want)
 		}
+	}
+}
+
+func TestConditionalFileTransforms(t *testing.T) {
+	const source = `
+	async function serve(req, res) {
+		const template = await readFile(req.path, 'utf-8');
+		res.send(req.preview ? render(template) : template);
+		const page = await readFile(req.path, 'UTF8');
+		res.send(req.raw ? page : decorate(page, req.title));
+		const raw = await readFile(req.path, 'utf8');
+		res.send(raw);
+		const stream = await readFile(req.path, 'utf8');
+		req.raw ? stream : res.end(stream);
+		const binary = await readFile(req.path);
+		res.send(req.preview ? render(binary) : binary);
+		const reused = await readFile(req.path, 'utf8');
+		cache.set(req.path, reused);
+		res.send(req.preview ? render(reused) : reused);
+	}
+	`
+	project := testprogram.New(t, map[string]string{"serve.ts": source})
+	scope := project.File(t, "serve.ts").Statements.Nodes[0].Body()
+	var transformed []string
+	tsx.ForEachDescendant(scope, func(node *ast.Node) {
+		if ast.IsCallExpression(node) && nodeText(expressionOf(node)) == "readFile" &&
+			conditionallyTransformsText(node, scope, project.Checker) {
+			transformed = append(transformed, tsx.Parent(skipByteWrappers(node)).Name().Text())
+		}
+	})
+	if strings.Join(transformed, ",") != "template,page" {
+		t.Errorf("conditional transforms = %v", transformed)
 	}
 }
 

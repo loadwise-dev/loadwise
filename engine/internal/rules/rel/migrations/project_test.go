@@ -48,6 +48,27 @@ func TestProjectMigrationsSkipReviewedAndBaselinedFindings(t *testing.T) {
 	}
 }
 
+func TestProjectColumnRewriteUsesPriorMigrationType(t *testing.T) {
+	if err := pgquery.Load(); err != nil {
+		t.Skip("libpg-query.wasm is not embedded: run node scripts/go-engine/build.mjs first")
+	}
+	const change = "SET lock_timeout = '5s'; ALTER TABLE orders ALTER COLUMN label TYPE "
+	files := map[string]string{
+		"/p/package.json":               `{"dependencies":{"pg":"^8.0.0"}}`,
+		"/p/db/migrations/1_create.sql": "CREATE TABLE orders (label varchar(20));",
+		"/p/db/migrations/2_widen.sql":  change + "varchar(80);",
+		"/p/db/migrations/3_reduce.sql": change + "varchar(40);",
+		"/p/db/migrations/4_using.sql":  change + "text USING lower(label);",
+	}
+	want := []string{
+		"db/migrations/3_reduce.sql migration-column-type-rewrite",
+		"db/migrations/4_using.sql migration-column-type-rewrite",
+	}
+	if got := projectFindings(t, files); !slices.Equal(got, want) {
+		t.Fatalf("column changes: got %q, want %q", got, want)
+	}
+}
+
 func TestProjectMigrationsWithoutADialectFail(t *testing.T) {
 	files := map[string]string{"/p/package.json": `{}`, "/p/migrations/001.sql": "SELECT 1;"}
 	_, err := checkProjectMigrations(vfstest.FromMap(files, false), "/p")

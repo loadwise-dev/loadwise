@@ -46,9 +46,13 @@ func IsCredentialName(name string) bool {
 	return false
 }
 
-// Top-level const [items, setItems] = useState(...): setter name to state name.
-func stateSetters(body *ast.Node, typeChecker *checker.Checker) map[string]string {
-	setters := make(map[string]string)
+type pageState struct {
+	name   *ast.Node
+	setter *ast.Symbol
+}
+
+func stateSetters(body *ast.Node, typeChecker *checker.Checker) map[string]pageState {
+	setters := make(map[string]pageState)
 	for _, statement := range tsx.Statements(body) {
 		if !ast.IsVariableStatement(statement) {
 			continue
@@ -62,8 +66,13 @@ func stateSetters(body *ast.Node, typeChecker *checker.Checker) map[string]strin
 			if imported != "useState" || !ast.IsArrayBindingPattern(declaration.Name()) {
 				continue
 			}
-			if state, setter, ok := stateSetterNames(declaration.Name()); ok && !IsCredentialName(state) {
-				setters[setter] = state
+			state, setter, ok := stateSetterNames(declaration.Name())
+			if !ok || IsCredentialName(state) {
+				continue
+			}
+			bindings := declaration.Name().Elements()
+			if symbol := typeChecker.GetSymbolAtLocation(bindings[1].Name()); symbol != nil {
+				setters[setter] = pageState{name: bindings[0].Name(), setter: symbol}
 			}
 		}
 	}
@@ -85,16 +94,19 @@ func usesPagesDataFunction(sourceFile *ast.SourceFile) bool {
 	return found
 }
 
-func renderedInJsx(component *ast.Node, name string) bool {
-	found := false
-	collections.WalkAll(component, func(node *ast.Node) {
-		if !found && ast.IsJsxExpression(node) {
-			collections.WalkAll(node, func(inner *ast.Node) {
-				found = found || ast.IsIdentifier(inner) && inner.Text() == name
-			})
+// Use the file's reference index. A property or callback parameter with the
+// same spelling does not render the state populated by a request.
+func renderedPageStates(body *ast.Node, setters map[string]pageState, typeChecker *checker.Checker) map[string]bool {
+	rendered := make(map[string]bool)
+	for _, state := range setters {
+		for _, reference := range coresyntaxast.ReferencesOf(state.name, body, typeChecker) {
+			if !sharedmisc.IsTypeOnlyReference(reference) && tsx.FindAncestor(reference, ast.IsJsxExpression) != nil {
+				rendered[state.name.Text()] = true
+				break
+			}
 		}
-	})
-	return found
+	}
+	return rendered
 }
 
 // -1 is a literal, but +response.total derives its value from the response.
@@ -114,7 +126,34 @@ func emptyRequestBody(property *ast.Node, typeChecker *checker.Checker) bool {
 	return value.Kind == ast.KindNullKeyword || coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker)
 }
 
-// A fetch(new Request(url, { method: 'POST' })) carries its method on the Request, so read both alike.
+// A Request carries its own method even when fetch supplies unrelated options.
+func inputIsRead(args []*ast.Node, typeChecker *checker.Checker) bool {
+	if len(args) == 0 {
+		return true
+	}
+	input := sharedmisc.UnwrapExpression(tsx.Unreparse(args[0]))
+	for typeChecker != nil && ast.IsIdentifier(input) {
+		initial := sharedmisc.ConstInitializer(input, typeChecker)
+		if initial == nil || initial.End() > input.Pos() || ast.GetSourceFileOfNode(initial) != ast.GetSourceFileOfNode(input) {
+			break
+		}
+		input = initial
+	}
+	if !ast.IsNewExpression(input) {
+		return true
+	}
+	constructor := sharedmisc.UnwrapExpression(input.Expression())
+	if ast.IsIdentifier(constructor) {
+		if constructor.Text() == "URL" {
+			return typeChecker == nil || coresyntaxast.IsUnshadowedGlobal(constructor, "URL", typeChecker)
+		}
+		if constructor.Text() == "Request" && typeChecker != nil && !coresyntaxast.IsUnshadowedGlobal(constructor, "Request", typeChecker) {
+			return false
+		}
+	}
+	return input.ArgumentList() == nil || IsGetRequest(tsx.Arguments(input), typeChecker)
+}
+
 // Options built elsewhere, spreads, shorthand method and computed keys may all hide a write.
 func IsGetRequest(args []*ast.Node, typeChecker *checker.Checker) bool {
 	var options *ast.Node
@@ -122,13 +161,7 @@ func IsGetRequest(args []*ast.Node, typeChecker *checker.Checker) bool {
 		options = sharedmisc.UnwrapExpression(tsx.Unreparse(args[1]))
 	}
 	if options == nil {
-		if len(args) > 0 {
-			input := sharedmisc.UnwrapExpression(tsx.Unreparse(args[0]))
-			if input != nil && ast.IsNewExpression(input) && input.ArgumentList() != nil {
-				return IsGetRequest(tsx.Arguments(input), typeChecker)
-			}
-		}
-		return true
+		return inputIsRead(args, typeChecker)
 	}
 	if !ast.IsObjectLiteralExpression(options) {
 		return false
@@ -156,7 +189,7 @@ func IsGetRequest(args []*ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	if method == nil {
-		return true
+		return inputIsRead(args, typeChecker)
 	}
 	value := sharedmisc.UnwrapExpression(tsx.Unreparse(method.Initializer()))
 	return ast.IsStringLiteralLike(value) && jskit.ToUpperCase(value.Text()) == "GET"
@@ -581,28 +614,43 @@ func CheckClientFetchedContent(sourceFile *ast.SourceFile, context *rule.Context
 	if len(setters) == 0 {
 		return
 	}
+	stateName := func(identifier *ast.Node) string {
+		if ast.IsIdentifier(identifier) {
+			state, ok := setters[identifier.Text()]
+			if ok && context.Checker.GetSymbolAtLocation(identifier) == state.setter {
+				return state.name.Text()
+			}
+		}
+		return ""
+	}
 	setterCall := func(node *ast.Node) *StateWriteResult {
 		if !ast.IsCallExpression(node) || len(tsx.Arguments(node)) == 0 {
 			return nil
 		}
 		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-		if ast.IsIdentifier(callee) && setters[callee.Text()] != "" {
-			return &StateWriteResult{State: setters[callee.Text()], Value: tsx.Unreparse(tsx.Arguments(node)[0])}
+		if state := stateName(callee); state != "" {
+			return &StateWriteResult{State: state, Value: tsx.Unreparse(tsx.Arguments(node)[0])}
 		}
 		// promise.then(setItems) stores whatever the promise resolves to.
 		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "then" {
 			return nil
 		}
 		callback := firstCallback(node)
-		if ast.IsIdentifier(callback) && setters[callback.Text()] != "" {
-			return &StateWriteResult{State: setters[callback.Text()], Value: tsx.Unreparse(callee.Expression())}
+		if state := stateName(callback); state != "" {
+			return &StateWriteResult{State: state, Value: tsx.Unreparse(callee.Expression())}
 		}
 		return nil
 	}
 	isFetch := func(callee *ast.Node) bool {
 		return coresyntaxast.IsUnshadowedGlobal(callee, "fetch", context.Checker)
 	}
-	isRendered := func(state string) bool { return renderedInJsx(component, state) }
+	var rendered map[string]bool
+	isRendered := func(state string) bool {
+		if rendered == nil {
+			rendered = renderedPageStates(body, setters, context.Checker)
+		}
+		return rendered[state]
+	}
 	collections.WalkAll(body, func(node *ast.Node) {
 		if !ast.IsCallExpression(node) {
 			return

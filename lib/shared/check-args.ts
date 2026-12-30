@@ -95,8 +95,8 @@ function resolveCheckFormat(values: ParsedCheckValues): OutputFormat {
     { format: values.format ?? (defaultHtml ? 'html' : undefined), json: values.json || defaultJson },
     true,
   );
-  if (values.open && format !== 'html') throw new Error('--open requires --format html.');
-  if (values.confidence && format !== 'json') throw new Error('--confidence requires JSON output.');
+  if (values.open && format !== 'html') throw new CliUsageError('--open requires --format html.');
+  if (values.confidence && format !== 'json') throw new CliUsageError('--confidence requires JSON output.');
   if (values.review && format === 'text')
     throw new Error('--review cannot be combined with --format text. Use JSON or a rendered format such as markdown.');
   return format;
@@ -145,7 +145,7 @@ function validateBaselineOptions(baselineOptions: BaselineFlagOptions, values: P
     throw new Error('Choose either --baseline or --write-baseline.');
   }
   if (baselineOptions.writeBaseline && (values.staged || values['changed-since'] !== undefined)) {
-    throw new Error(
+    throw new CliUsageError(
       '--write-baseline records every finding; it cannot be combined with --staged, --uncommitted, or --changed-since.',
     );
   }

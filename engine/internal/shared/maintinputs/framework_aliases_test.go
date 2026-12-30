@@ -21,6 +21,38 @@ func TestFrameworkAliases(t *testing.T) {
 		{"nuxt root layout", "@/a", "a.ts", map[string]string{"package.json": nuxt, "app/router.options.ts": "", "a.ts": ""}},
 		{"nuxt srcDir and root alias", "~~/a", "a.ts", map[string]string{"package.json": nuxt, "nuxt.config.ts": `export default defineNuxtConfig({srcDir: 'client/'})`, "a.ts": ""}},
 		{"nuxt srcDir", "~/a", "client/a.ts", map[string]string{"package.json": nuxt, "nuxt.config.ts": `export default defineNuxtConfig({srcDir: 'client/'})`, "client/a.ts": ""}},
+		{"typed config passed to wrapper", "~/a", "client/a.ts", map[string]string{
+			"package.json": nuxt, "client/a.ts": "", "a.ts": "",
+			"nuxt.config.ts": `const options = {srcDir: 'client/'} as const; export default defineNuxtConfig(options)`,
+		}},
+		{"typed kit alias", "$data/a", "data/a.ts", map[string]string{
+			"package.json": svelte, "data/a.ts": "",
+			"svelte.config.ts": `export default ({kit: {alias: {$data: './data' as const}}} satisfies Config)`,
+		}},
+		{"mutable wrapper argument", "~/a", "", map[string]string{
+			"package.json": nuxt, "stale/a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'stale/'}; options = readOptions(); export default defineNuxtConfig(options)`,
+		}},
+		{"unchanged let binding", "~/a", "client/a.ts", map[string]string{
+			"package.json": nuxt, "client/a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'client/'}; export default options`,
+		}},
+		{"unrelated parameter assignment", "~/a", "client/a.ts", map[string]string{
+			"package.json": nuxt, "client/a.ts": "", "a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'client/'}; function configure(options) { options = defaults() } export default options`,
+		}},
+		{"nested block binding", "~/a", "client/a.ts", map[string]string{
+			"package.json": nuxt, "client/a.ts": "", "a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'client/'}; if (debug) { let options; options = defaults() } export default defineNuxtConfig(options)`,
+		}},
+		{"reassigned direct export", "~/a", "", map[string]string{
+			"package.json": nuxt, "stale/a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'stale/'}; if (debug) options = readOptions(); export default options`,
+		}},
+		{"closure reassigns config", "~/a", "", map[string]string{
+			"package.json": nuxt, "stale/a.ts": "",
+			"nuxt.config.ts": `let options = {srcDir: 'stale/'}; function setup() { options = readOptions() } setup(); export default options`,
+		}},
 		{"nuxt shared", "#shared/a", "shared/a.ts", map[string]string{"package.json": nuxt, "shared/a.ts": ""}},
 		{"wxt", "~/a", "src/a.ts", map[string]string{"package.json": `{"devDependencies":{"wxt":"1"}}`, "wxt.config.ts": `export default defineConfig({srcDir: 'src'})`, "src/a.ts": ""}},
 		{"no framework", "$lib/a", "", map[string]string{"package.json": `{}`, "src/lib/a.ts": ""}},

@@ -127,7 +127,7 @@ interface KnownFailure {
 interface FixtureFailure {
   rule: string;
   fixture: string;
-  property: Property;
+  property: Property | 'runError';
   detail: string;
 }
 
@@ -147,13 +147,19 @@ function accountFailures(
   knownFailures: readonly KnownFailure[],
   ranFixtures: ReadonlySet<string>,
 ): FailureAccounting {
-  const isKnown = (failure: FixtureFailure) => knownFailures.some((known) => sameFailure(failure, known));
+  const incomplete = new Set(
+    failures.filter(({ property }) => property === 'runError').map(({ rule, fixture }) => `${rule}/${fixture}`),
+  );
+  const isKnown = (failure: FixtureFailure) =>
+    failure.property !== 'runError' && knownFailures.some((known) => sameFailure(failure, known));
   return {
     unexpected: failures.filter((failure) => !isKnown(failure)),
     known: failures.filter(isKnown),
     stale: knownFailures.filter(
       (known) =>
-        ranFixtures.has(`${known.rule}/${known.fixture}`) && !failures.some((failure) => sameFailure(failure, known)),
+        ranFixtures.has(`${known.rule}/${known.fixture}`) &&
+        !incomplete.has(`${known.rule}/${known.fixture}`) &&
+        !failures.some((failure) => sameFailure(failure, known)),
     ),
   };
 }

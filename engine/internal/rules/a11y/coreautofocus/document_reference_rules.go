@@ -124,7 +124,7 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 		return []*rule.Finding{}
 	}
 	for _, child := range element.Children {
-		if child.TagName == "title" && (child.StaticText == nil || jskit.Trim(*child.StaticText) != "") {
+		if child.TagName == "title" && !child.IsNativePropValue && (child.StaticText == nil || jskit.Trim(*child.StaticText) != "") {
 			return []*rule.Finding{}
 		}
 	}
@@ -242,7 +242,7 @@ func IndexCompleteDocumentIds(document *template.MarkupDocument, includesOtherTe
 		return nil
 	}
 	ids := DocumentIds{}
-	for _, element := range template.WalkElements(document.Roots) {
+	for element := range template.Elements(document.Roots) {
 		attribute := template.AttributeNamed(element, "id")
 		if isUncertainMarkup(element) || element.TagName == "script" || (attribute != nil && attribute.Value.Kind == template.MarkupValueDynamic) {
 			return nil

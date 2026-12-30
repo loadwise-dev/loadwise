@@ -84,12 +84,6 @@ func keyedFields(parent *template.MarkupElement, path []*template.MarkupElement,
 	}).([]keyedField)
 }
 
-func hasKeyHandler(element *template.MarkupElement) bool {
-	return slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
-		return template.KeyboardHandlerNames.Has(attribute.Name)
-	})
-}
-
 func isTextField(field *template.MarkupElement, path []*template.MarkupElement) bool {
 	if !field.IsIntrinsic || !canDelegateActivation(field, path) {
 		return false

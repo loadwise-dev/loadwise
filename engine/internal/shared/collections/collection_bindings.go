@@ -413,6 +413,12 @@ func MayChangeBefore(symbol *ast.Symbol, scope *ast.Node, usePosition int, typeC
 // A const declaration whose value nobody in this file or its declaring file changes before the use. Returns nil when
 // there is none.
 func UnchangedConstant(identifier *ast.Node, typeChecker *checker.Checker) *model.UnchangedConstant {
+	return UnchangedConstantBefore(identifier, identifier, typeChecker)
+}
+
+// UnchangedConstantBefore lets a known reader use the call's position, so
+// passing the constant to that call does not itself count as a prior escape.
+func UnchangedConstantBefore(identifier, use *ast.Node, typeChecker *checker.Checker) *model.UnchangedConstant {
 	symbol := typeChecker.GetSymbolAtLocation(identifier)
 	declarationSymbol := ResolvedSymbol(identifier, typeChecker)
 	if declarationSymbol == nil || declarationSymbol.ValueDeclaration == nil {
@@ -435,12 +441,12 @@ func UnchangedConstant(identifier *ast.Node, typeChecker *checker.Checker) *mode
 	}
 	usePosition := math.MaxInt
 	if ast.GetSourceFileOfNode(scope) == ast.GetSourceFileOfNode(identifier) {
-		usePosition = identifier.Pos()
+		usePosition = use.Pos()
 	}
 	if MayChangeBefore(declarationSymbol, scope, usePosition, typeChecker) {
 		return nil
 	}
-	if imported && MayChangeBefore(symbol, ast.GetSourceFileOfNode(identifier).AsNode(), identifier.Pos(), typeChecker) {
+	if imported && MayChangeBefore(symbol, ast.GetSourceFileOfNode(identifier).AsNode(), use.Pos(), typeChecker) {
 		return nil
 	}
 	return &model.UnchangedConstant{Binding: binding, Scope: scope, Imported: imported}

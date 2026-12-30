@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -120,31 +121,6 @@ func isRouteStrategyList(context *rule.Context, receiver *ast.Node) bool {
 	return ast.IsElementAccessExpression(configured) && isLocalStrategyRegistry(context, tsx.Unreparse(configured.Expression())) && ast.IsArrayLiteralExpression(fallback) && len(fallback.Elements()) == 0
 }
 
-// `const [rows, other] = await Promise.all([repo.find(), ...])`, the
-// member's own promise is the source.
-func isAwaitedAllMember(element *ast.Node, isKnown func(expression *ast.Node) bool) bool {
-	pattern := tsx.Parent(element)
-	declaration := tsx.Parent(pattern)
-	if pattern.Kind != ast.KindArrayBindingPattern || declaration.Kind != ast.KindVariableDeclaration || declaration.Initializer() == nil {
-		return false
-	}
-	initializer := tsx.Unreparse(declaration.Initializer())
-	if initializer.Kind == ast.KindAwaitExpression {
-		initializer = initializer.Expression()
-	}
-	all := callsyntax.SkipOuterExpressions(initializer)
-	if all.Kind != ast.KindCallExpression || len(tsx.Arguments(all)) == 0 {
-		return false
-	}
-	promises := callsyntax.SkipOuterExpressions(tsx.Arguments(all)[0])
-	if promises.Kind != ast.KindArrayLiteralExpression {
-		return false
-	}
-	index := slices.Index(pattern.AsBindingPattern().Elements.Nodes, element)
-	sources := promises.AsArrayLiteralExpression().Elements.Nodes
-	return index >= 0 && index < len(sources) && isKnown(sources[index])
-}
-
 // A database read, request payload array or parsed file is a source whose
 // size follows the data, not the code.
 func isKnownDataSource(context *rule.Context, expression *ast.Node, depth int) bool {
@@ -159,7 +135,8 @@ func isKnownDataSource(context *rule.Context, expression *ast.Node, depth int) b
 	case ast.KindIdentifier:
 		declaration := astkit.ValueDeclaration(value, context.Checker)
 		if declaration != nil && declaration.Kind == ast.KindBindingElement {
-			return isAwaitedAllMember(declaration, next)
+			source := ormprisma.PromiseAllBinding(declaration, context)
+			return source != nil && next(source)
 		}
 		return declaration != nil &&
 			declaration.Kind == ast.KindVariableDeclaration &&
@@ -527,31 +504,42 @@ func printableKeyType(keyType *checker.Type) bool {
 	return true
 }
 
-// What the site fix needs to index `receiver.find((item) => item.key === probe)` with a typed Map:
-// - keyType: the Map key type covering every probe used with this array and key path in the file, or `unknown`;
-// - inferKey: the stored key type already accepts every probe, so `new Map(entries)` can infer it;
-// - numericKey: a key can be NaN, so NaN keys must be filtered to match strict equality;
-// - eager: every element is non-nullish and the key is a plain property, so building the index
-// early cannot throw or run a getter.
-type probePaths map[*ast.Symbol]map[string][]*checker.Type
+type lookupKey struct {
+	receiver *ast.Symbol
+	path     string
+}
 
-var probeCache = rule.NewKey[probePaths]("R-perf-collections-collection.probeCache")
+type findProbe struct {
+	call, value *ast.Node
+}
 
-// Only share evidence from the file walk. Each use may narrow its receiver differently.
-func findProbes(call model.MethodCall, sides *model.FindKeySides, context *rule.Context, symbol *ast.Symbol) []*checker.Type {
-	receivers := probeCache.InFile(context, func() probePaths { return make(probePaths) })
-	paths := receivers[symbol]
-	if paths == nil {
-		paths = make(map[string][]*checker.Type)
-		receivers[symbol] = paths
+type lookupGroup struct {
+	pending []findProbe
+	types   []*checker.Type
+}
+
+type lookupGroups map[lookupKey]*lookupGroup
+
+var probeCache = rule.NewKey[lookupGroups]("R-perf-collections-collection.probeCache")
+
+// Group the file in one walk. Resolve types only for groups used by a finding.
+func indexFindProbes(context *rule.Context, knownKey lookupKey, known findProbe) lookupGroups {
+	groups := make(lookupGroups)
+	add := func(key lookupKey, probe findProbe) {
+		group := groups[key]
+		if group == nil {
+			group = &lookupGroup{}
+			groups[key] = group
+		}
+		group.pending = append(group.pending, probe)
 	}
-	if known, ok := paths[sides.Path]; ok {
-		return known
-	}
-	probeTypes := []*checker.Type{}
-	narrows := false
-	tsx.ForEachDescendant(ast.GetSourceFileOfNode(call).AsNode(), func(node *ast.Node) {
+	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
 		if !ast.IsCallExpression(node) {
+			return
+		}
+		// Reuse the triggering lookup at its source position to preserve probe order.
+		if node == known.call {
+			add(knownKey, known)
 			return
 		}
 		callee := tsx.Unreparse(node.Expression())
@@ -559,22 +547,41 @@ func findProbes(call model.MethodCall, sides *model.FindKeySides, context *rule.
 			return
 		}
 		receiver := tsx.Unreparse(callee.Expression())
-		if !ast.IsIdentifier(receiver) || context.Checker.GetSymbolAtLocation(receiver) != symbol {
+		if !ast.IsIdentifier(receiver) {
 			return
 		}
-		if other := findKeySides(node); other != nil && other.Path == sides.Path {
-			probeTypes = append(probeTypes, context.Checker.GetTypeAtLocation(other.Probe))
-			narrows = narrows || narrowsFindResult(node, context.Checker)
+		sides := findKeySides(node)
+		if sides == nil {
+			return
 		}
+		key := lookupKey{receiver: context.Checker.GetSymbolAtLocation(receiver), path: sides.Path}
+		add(key, findProbe{call: node, value: sides.Probe})
 	})
-	if narrows {
-		probeTypes = nil
-	}
-	paths[sides.Path] = probeTypes
-	return probeTypes
+	return groups
 }
 
-// Every find on the same array and key path gets the same facts, so their shared fix is identical.
+func (group *lookupGroup) probeTypes(typeChecker *checker.Checker) []*checker.Type {
+	if group == nil {
+		return nil
+	}
+	if group.pending == nil {
+		return group.types
+	}
+	group.types = make([]*checker.Type, 0, len(group.pending))
+	for _, probe := range group.pending {
+		if narrowsFindResult(probe.call, typeChecker) {
+			group.types = nil
+			break
+		}
+		group.types = append(group.types, typeChecker.GetTypeAtLocation(probe.value))
+	}
+	group.pending = nil
+	return group.types
+}
+
+// Only share probes. Each use may narrow its receiver differently.
+// The site fix needs a printable Map key covering all probes, whether the key type can be inferred,
+// whether NaN needs filtering for strict equality, and whether eager indexing can invoke a getter or throw.
 func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *rule.Context) *model.FindLookupFacts {
 	receiver := tsx.Unreparse(call.Expression().Expression())
 	if !ast.IsIdentifier(receiver) {
@@ -585,7 +592,11 @@ func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *
 		return nil
 	}
 	keyType := context.Checker.GetTypeAtLocation(sides.Item)
-	probeTypes := findProbes(call, sides, context, symbol)
+	key := lookupKey{receiver: symbol, path: sides.Path}
+	groups := probeCache.InFile(context, func() lookupGroups {
+		return indexFindProbes(context, key, findProbe{call: call, value: sides.Probe})
+	})
+	probeTypes := groups[key].probeTypes(context.Checker)
 	if probeTypes == nil {
 		return nil
 	}
@@ -598,12 +609,15 @@ func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *
 		return true
 	}
 	inferKey := allAssignable(probeTypes, keyType)
-	candidates := append([]*checker.Type{keyType}, probeTypes...)
 	var covering *checker.Type
-	for _, candidate := range candidates {
-		if printableKeyType(candidate) && allAssignable(candidates, candidate) {
-			covering = candidate
-			break
+	if inferKey && printableKeyType(keyType) {
+		covering = keyType
+	} else {
+		for _, candidate := range probeTypes {
+			if printableKeyType(candidate) && context.Checker.IsTypeAssignableTo(keyType, candidate) && allAssignable(probeTypes, candidate) {
+				covering = candidate
+				break
+			}
 		}
 	}
 	elementType := context.Checker.GetTypeAtLocation(sides.Parameter)
@@ -650,10 +664,61 @@ func findLookupObject(facts *model.FindLookupFacts) *rule.Object {
 	return rule.NewObject().Set("keyType", facts.KeyType).Set("inferKey", facts.InferKey).Set("numericKey", facts.NumericKey).Set("eager", facts.Eager)
 }
 
+// A lookup in the guard itself still runs on successful input.
+func findBuildsDiagnostic(owner model.RepeatOwner, typeChecker *checker.Checker) bool {
+	if !ast.IsFunctionLike(owner) {
+		return false
+	}
+	block := tsx.FindAncestor(tsx.Parent(owner), func(node *ast.Node) bool {
+		return ast.IsBlock(node) || ast.IsFunctionLike(node)
+	})
+	if block == nil || !ast.IsBlock(block) || !ast.IsIfStatement(tsx.Parent(block)) {
+		return false
+	}
+	statements := tsx.Statements(block)
+	if len(statements) == 1 {
+		return ast.IsThrowStatement(statements[0])
+	}
+	if len(statements) != 2 || !ast.IsVariableStatement(statements[0]) || !ast.IsThrowStatement(statements[1]) {
+		return false
+	}
+	declaration := tsx.Parent(tsx.Parent(owner))
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) ||
+		tsx.Parent(tsx.Parent(declaration)) != statements[0] {
+		return false
+	}
+	return len(coresyntaxast.ReferencesOf(declaration.Name(), statements[1], typeChecker)) > 0
+}
+
+func findReturnsFirstProbe(call model.MethodCall, owner model.RepeatOwner, context *rule.Context) bool {
+	if !ast.IsForOfStatement(owner) || !ast.IsVariableDeclarationList(owner.Initializer()) || call.Expression().Name().Text() != "find" {
+		return false
+	}
+	guard := tsx.Parent(sharedmisc.OutermostExpression(call))
+	if !ast.IsIfStatement(guard) || callsyntax.SkipOuterExpressions(guard.Expression()) != call {
+		return false
+	}
+	exit := guard.AsIfStatement().ThenStatement
+	if ast.IsBlock(exit) && len(tsx.Statements(exit)) == 1 {
+		exit = tsx.Statements(exit)[0]
+	}
+	if !ast.IsReturnStatement(exit) || exit.Expression() == nil || !ast.IsIdentifier(exit.Expression()) {
+		return false
+	}
+	probes := owner.Initializer().AsVariableDeclarationList().Declarations.Nodes
+	return len(probes) == 1 && ast.IsIdentifier(probes[0].Name()) && keyBinding(context, exit.Expression()) == probes[0]
+}
+
 func findReviewReason(call model.MethodCall, owner model.RepeatOwner, projections [2]*ast.Node, context *rule.Context) string {
 	receiver := tsx.Unreparse(call.Expression().Expression())
 	if projections[0] != nil || projections[1] != nil {
 		return "ObjectId string keys require review. Keep the same conversion and first-match behavior when indexing."
+	}
+	if findBuildsDiagnostic(owner, context.Checker) {
+		return "This lookup builds a diagnostic on a branch that throws. Check the size and frequency of failing batches before indexing."
+	}
+	if findReturnsFirstProbe(call, owner, context) {
+		return "The loop returns the first matching candidate. Measure how many candidates it typically tests before paying to index the entire lookup array."
 	}
 	if isChildListOfOneRecord(context, receiver) {
 		return childListReason
@@ -693,13 +758,30 @@ func findCollectionEvidence(reason string, domain ormprisma.LoopDomain, receiver
 	return reason, nil
 }
 
+// A direct return can run only once. Stop at callbacks and try statements,
+// where a return can leave the loop running.
+func findExitsLoop(call model.MethodCall, owner model.RepeatOwner) bool {
+	if !ast.IsForOfStatement(owner) {
+		return false
+	}
+	statement := tsx.Parent(sharedmisc.OutermostExpression(call))
+	if !ast.IsReturnStatement(statement) {
+		return false
+	}
+	parent := tsx.Parent(statement)
+	for ast.IsBlock(parent) || ast.IsIfStatement(parent) {
+		parent = tsx.Parent(parent)
+	}
+	return parent == owner
+}
+
 func CheckFind(call model.MethodCall, context *rule.Context) {
 	found := findComparison(call)
 	if found == nil {
 		return
 	}
 	owner := collections.ReusableArrayOwner(call, context.Checker)
-	if owner == nil {
+	if owner == nil || findExitsLoop(call, owner) {
 		return
 	}
 	comparison := found.Comparison.AsBinaryExpression()

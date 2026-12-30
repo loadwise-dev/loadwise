@@ -1095,26 +1095,7 @@
     "file": "jsdoc-typed-load/a.js",
     "line": 11,
     "column": 15,
-    "message": "",
-    "fix": {
-     "changes": [
-      {
-       "file": "jsdoc-typed-load/a.js",
-       "line": 7,
-       "before": "  /** @type {User | null} */",
-       "after": "  // Loadwise typeorm-load-then-save: update() changes only the given fields in\n  // one query, without loading the entity first.\n  /** @type {User | null} */"
-      },
-      {
-       "file": "jsdoc-typed-load/a.js",
-       "line": 8,
-       "before": "  const user = await users.findOneBy({ id });\n  if (!user) throw new Error('missing');\n  user.name = name;\n  await users.save(user);",
-       "after": "  const result = await users.update({ id }, { name });\n  if (!result.affected) throw new Error('missing');"
-      }
-     ],
-     "note": "update() skips entity hooks, subscribers and cascades that load-then-save ran. `affected` is not reported by every database driver; confirm yours returns it.",
-     "requiresReview": true,
-     "safety": "unsafe"
-    }
+    "message": ""
    }
   ]
  },

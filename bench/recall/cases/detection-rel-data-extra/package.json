@@ -1,0 +1,11 @@
+{
+  "name": "detection-rel-data-extra",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "mongoose": "^8.0.0",
+    "pg": "^8.0.0",
+    "typeorm": "^0.3.0"
+  }
+}

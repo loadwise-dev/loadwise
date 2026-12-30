@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { printFindings } from '../../../lib/shared/reporting/finding-text.js';
+import { findingDetailLines, printFindings } from '../../../lib/shared/reporting/finding-text.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const reason: Finding = {
@@ -15,6 +15,28 @@ function printed(findings: Finding[]) {
   printFindings(findings, 'npx loadwise perf', (line: string) => lines.push(line));
   return lines;
 }
+
+test('project, file and line findings print only the location and action details they have', () => {
+  const finding = { ruleId: 'example', message: 'Review.' };
+  assert.deepEqual(printed([finding]), ['Project [example]: Review.']);
+  const review = { changes: [], requiresReview: true };
+  assert.deepEqual(
+    printed([
+      { ...finding, file: 'one.ts', column: 2, fix: review },
+      { ...finding, file: 'two.ts', line: 5, id: 'abc', fix: review },
+      { ...finding, file: 'three.ts', line: 8, column: 4 },
+      { ...finding, id: 'def' },
+    ]),
+    [
+      '[example]: Review. (4 findings)',
+      '  one.ts',
+      '  two.ts:5 #abc',
+      '    After individual review: npx loadwise perf --fix --only abc',
+      '  three.ts:8:4',
+      '  Project #def',
+    ],
+  );
+});
 
 test('findings that share a reason print it once, above each location and its own details', () => {
   const lines = printed([
@@ -40,4 +62,24 @@ test('a different message or contextual reason keeps findings apart', () => {
   ]);
   assert.equal(lines.length, 3);
   assert.ok(lines.every((line) => line.startsWith('a.ts:')));
+});
+
+// A sub-megabyte edit can have more rows than V8 permits as arguments to a single call.
+const largeEditRows = 150_000;
+const largeEdit = '  a\n' + '  x\n'.repeat(largeEditRows) + '  z';
+
+test('large replacements retain context and remove only the shared indentation', () => {
+  const change = { file: 'one.ts', line: 3, before: '  a\n  b\n  z', after: largeEdit };
+  const lines = findingDetailLines({ ...reason, fix: { changes: [change] } });
+  assert.equal(lines.length, largeEditRows + 4);
+  assert.deepEqual(lines.slice(0, 4), ['  Fix (one.ts:3):', '      a', '    - b', '    + x']);
+  assert.equal(lines.at(-1), '      z');
+});
+
+test('large new-file previews preserve every row and the following note', () => {
+  const change = { file: 'new.ts', line: 1, before: '', after: largeEdit, create: true };
+  const lines = findingDetailLines({ ...reason, fix: { changes: [change], note: 'Review.' } });
+  assert.equal(lines.length, largeEditRows + 4);
+  assert.deepEqual(lines.slice(0, 2), ['  Fix (new.ts, new file):', '    +   a']);
+  assert.deepEqual(lines.slice(-2), ['    +   z', '  Note: Review.']);
 });

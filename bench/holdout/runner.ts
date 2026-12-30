@@ -316,6 +316,7 @@ async function main(args: string[]) {
   }
   const manifestBytes = await readFile(manifestPath);
   const manifest: Entry[] = JSON.parse(manifestBytes.toString('utf8'));
+  if (!Array.isArray(manifest) || !manifest.length) throw new Error('The holdout manifest has no entries.');
   const cacheDirectory = join(cacheRoot, createHash('sha256').update(manifestBytes).digest('hex'));
   const scanDirectory = await mkdtemp(join(tmpdir(), 'loadwise-holdout-scan-'));
   let json;

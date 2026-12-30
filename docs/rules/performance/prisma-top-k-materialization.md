@@ -17,7 +17,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Use database ordering and a limit with a stable tie-breaker.
+The suggested edit requires review. Confirm which rows should win a tie at the cutoff and include a stable tie-breaker in the database ordering before applying a limit.
 
 ## Configuration
 

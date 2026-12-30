@@ -100,6 +100,27 @@ test('a missing source config warns only when JavaScript or TypeScript went unch
   assert.deepEqual(warnings, [note]);
 });
 
+test('a markup report still warns about scripts skipped without a source config', async (context) => {
+  const note = 'The performance checker read only markup and left out index.js.';
+  const report = {
+    performance: { findings: [] },
+    _coverage: { performance: { status: 'incomplete', reason: 'no-source-config' } },
+  };
+  const directory = tempProject(context, {
+    'partial.cjs': `console.error(${JSON.stringify(note)}); console.log(JSON.stringify(${JSON.stringify(report)}));`,
+  });
+  const root = tempProject(context, {
+    'loadwise.config.json': JSON.stringify({ checkers: ['perf'] }),
+    'index.html': '<p>Hello</p>',
+    'index.js': 'export const count = 1;',
+  });
+  const { session, warnings } = coverageSession(root, path.join(directory, 'partial.cjs'), note);
+  context.after(() => session.dispose());
+  await session.scanNow();
+  assert.deepEqual(warnings, [note]);
+  assert.equal([...session.reports()].length, 1);
+});
+
 test('a second save lets the replacement scan publish and queues one follow-up', async (context) => {
   const directory = tempProject(context, { 'legacy.cjs': 'console.log(JSON.stringify({performance:{findings:[]}}));' });
   const root = tempProject(context, { ...plainJavaScript, 'loadwise.config.json': '{"checkers":["perf"]}' });

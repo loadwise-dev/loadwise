@@ -47,7 +47,7 @@ function sortByImpactWithinFiles(findings: Finding[]) {
       (left, right) =>
         impactRank(right.impactLevel) - impactRank(left.impactLevel) || hotPathOrder(left) - hotPathOrder(right),
     );
-    sorted.push(...run);
+    for (const finding of run) sorted.push(finding);
     start = end;
   }
   return sorted;

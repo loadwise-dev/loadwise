@@ -82,4 +82,26 @@ test('wordRangeAt preserves VS Code word boundaries across numbers, identifiers,
     start: { line: 0, character: 0 },
     end: { line: 0, character: 50_000 },
   });
+  assert.equal(wordRangeAt(longDigits, { line: 0, character: 50_001 }), undefined);
+});
+
+test('local word lookup matches full-line tokenization at every numeric and Unicode boundary', () => {
+  const fragments = ['12.3.4', '-.5f', 'x2', '_name', '😀', '0x23.5'];
+  const separators = ['', ' ', '.', '-', '/', '\t'];
+  const lines = fragments.flatMap((left) =>
+    fragments.flatMap((right) => separators.map((separator) => left + separator + right)),
+  );
+  for (const text of lines) {
+    const document = createEditorDocument('sample.ts', text);
+    // This alphabet uses only whitespace, dots, slashes and hyphens as word separators.
+    const words = [...text.matchAll(/-?\d*\.\d+\w*|[^\s./-]+/gu)];
+    for (let character = -1; character <= text.length + 1; character++) {
+      const match = words.find((word) => word.index <= character && character <= word.index + word[0].length);
+      const expected = match && {
+        start: { line: 0, character: match.index },
+        end: { line: 0, character: match.index + match[0].length },
+      };
+      assert.deepEqual(wordRangeAt(document, { line: 0, character }), expected, text + ' at ' + character);
+    }
+  }
 });

@@ -131,10 +131,14 @@ func pgOffsetValues(call, access *ast.Node, context *rule.Context) []*ast.Node {
 	if !isPackageType(tsx.Unreparse(access.Expression()), []string{"pg", "@types/pg", "pg-pool", "@types/pg-pool"}, []string{"Pool", "Client", "ClientBase", "PoolClient"}) {
 		return nil
 	}
-	return pgOffsetBindings(sql.Text(), list.Elements())
+	return PostgresOffsetBindings(sql.Text(), list.Elements())
 }
 
-func pgOffsetBindings(sql string, elements []*ast.Node) []*ast.Node {
+// PostgresOffsetBindings resolves direct numeric offsets in the outer query and its subqueries.
+func PostgresOffsetBindings(sql string, elements []*ast.Node) []*ast.Node {
+	if len(elements) == 0 || !offsetKeyword.Test(sql) {
+		return nil
+	}
 	// Only a spread up to the placeholder can change which argument is bound there.
 	spread := slices.IndexFunc(elements, ast.IsSpreadElement)
 	offsets := jskit.NewSet[*ast.Node]()

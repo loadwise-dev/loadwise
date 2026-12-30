@@ -238,7 +238,8 @@ function checkerOutcome(report: Record<string, unknown>, checker: Pillar): Check
   // No checker started when the source configuration was missing, so there is no exit code.
   if (entry === null && isRecord(coverage) && coverage.reason === noSourceConfigReason)
     return { checker, incomplete: true, missingSourceConfig: true };
-  const incomplete = isRecord(coverage) && typeof coverage.exitCode === 'number';
+  // A checker can return markup findings while skipping scripts, without an exit code.
+  const incomplete = isRecord(coverage) && (coverage.status === 'incomplete' || typeof coverage.exitCode === 'number');
   if (entry === null) return { checker, incomplete };
   if (!isRecord(entry) || !isFindingsList(entry.findings))
     throw new Error('Checker returned an invalid findings report.');

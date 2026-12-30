@@ -211,6 +211,13 @@ func (e *Env) AssignMaintIDs(findings []*jsv.Object, root string, sourceLines ma
 // normalizedLine, when set, gives a line's text in place of the file's.
 func (e *Env) FindingBaseIDs(findings []*jsv.Object, root string, normalizedLine func(file string, line jsv.Value) (string, bool)) []string {
 	raw := newLineReader(e, nil)
+	// The same minified line can supply many findings. A baseline fingerprints
+	// that line once per rule, whether it reads normalized tokens or raw text.
+	type baselineLocation struct {
+		ruleID, file string
+		line         float64
+	}
+	fingerprints := map[baselineLocation]string{}
 	ids := make([]string, len(findings))
 	for index, finding := range findings {
 		ruleID := JSString(finding.Get("ruleId"))
@@ -223,17 +230,28 @@ func (e *Env) FindingBaseIDs(findings []*jsv.Object, root string, normalizedLine
 			ids[index] = HashParts(ruleID, JSString(target))
 			continue
 		}
-		relative := e.RelativePosix(root, e.Resolve(file))
+		line := finding.Get("line")
+		lineNumber, numeric := line.(float64)
+		location := baselineLocation{ruleID, file, lineNumber}
+		if known, ok := fingerprints[location]; numeric && ok {
+			ids[index] = known
+			continue
+		}
+		absolute := e.Resolve(file)
+		relative := e.RelativePosix(root, absolute)
 		text, ok := "", false
 		if normalizedLine != nil {
-			text, ok = normalizedLine(file, finding.Get("line"))
+			text, ok = normalizedLine(file, line)
 		}
 		if !ok {
-			if line, valid := lineIndex(numberOr(finding.Get("line"), 0)); valid {
-				text = raw.text(e.Resolve(file), line)
+			if position, valid := lineIndex(numberOr(line, 0)); valid {
+				text = raw.text(absolute, position)
 			}
 		}
 		ids[index] = HashParts(ruleID, relative, text)
+		if numeric {
+			fingerprints[location] = ids[index]
+		}
 	}
 	return ids
 }

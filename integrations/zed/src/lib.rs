@@ -68,13 +68,18 @@ function executable(file) {
     }
 }
 function missingEngine(packageRoot, manifest) {
-    if (process.env.LOADWISE_ENGINE_BINARY !== undefined || !Object.keys(manifest.loadwiseEngine?.sha256 ?? {}).length)
-        return false;
+    if (process.env.LOADWISE_ENGINE_BINARY !== undefined) return false;
+    const pins = manifest.loadwiseEngine?.sha256 ?? {};
+    if (!manifest.scripts?.['build:engine'] && !Object.keys(pins).length) return false;
     const file = process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine';
     if (executable(path.join(packageRoot, 'engine', 'bin', file))) return false;
-    const name = `@loadwise/engine-${process.platform}-${process.arch}`;
+    const target = `${process.platform}-${process.arch}`;
+    if (!pins[target]) return true;
+    const name = '@loadwise/engine-' + target;
     try {
         const installed = require('node:module').createRequire(path.join(packageRoot, 'package.json')).resolve(name + '/package.json');
+        const engine = JSON.parse(fs.readFileSync(installed, 'utf8'));
+        if (engine.name !== name || engine.version !== manifest.version) return true;
         return !executable(path.join(path.dirname(installed), 'bin', file));
     } catch {
         return true;
@@ -530,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn pinned_engine_package_must_have_an_executable_binary() {
+    fn pinned_and_source_packages_must_have_an_executable_engine() {
         let root = std::env::temp_dir().join(format!("zed engine {}", std::process::id()));
         let package = root.join(LOCAL_PACKAGE);
         fs::create_dir_all(&package).unwrap();
@@ -539,14 +544,28 @@ mod tests {
             r#""bin""#,
             r#""loadwiseEngine":{"sha256":{"linux-x64":"deadbeef"}},"bin""#,
         );
-        fs::write(package.join("package.json"), &pinned).unwrap();
-        let missing = with_package(&package)
-            .env_remove("LOADWISE_ENGINE_BINARY")
-            .args(["node", "-e", "console.log('fallback')"])
-            .output()
-            .unwrap();
-        assert!(missing.status.success(), "{:?}", missing.stderr);
-        assert_eq!(String::from_utf8_lossy(&missing.stdout).trim(), "fallback");
+        let source = MANIFEST.replace("0.12.0", "0.13.0").replace(
+            r#""bin""#,
+            r#""scripts":{"build:engine":"node build.mjs"},"bin""#,
+        );
+        let run = |manifest: &str, override_engine: bool| {
+            fs::write(package.join("package.json"), manifest).unwrap();
+            let mut command = with_package(&package);
+            if override_engine {
+                command.env("LOADWISE_ENGINE_BINARY", root.join("custom-engine"));
+            } else {
+                command.env_remove("LOADWISE_ENGINE_BINARY");
+            }
+            let output = command
+                .args(["node", "-e", "console.log('fallback')"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        assert_eq!(run(&pinned, false), "fallback");
+        assert_eq!(run(&source, false), "fallback");
+        assert_eq!(run(&source, true), "local");
         let binary_name = if cfg!(windows) {
             "loadwise-engine.exe"
         } else {
@@ -564,13 +583,8 @@ mod tests {
             perms.set_mode(0o755);
             fs::set_permissions(engine_dir.join(binary_name), perms).unwrap();
         }
-        let present = with_package(&package)
-            .env_remove("LOADWISE_ENGINE_BINARY")
-            .args(["node", "-e", "console.log('fallback')"])
-            .output()
-            .unwrap();
-        assert!(present.status.success(), "{:?}", present.stderr);
-        assert_eq!(String::from_utf8_lossy(&present.stdout).trim(), "local");
+        assert_eq!(run(&pinned, false), "local");
+        assert_eq!(run(&source, false), "local");
         fs::remove_dir_all(root).unwrap();
     }
 

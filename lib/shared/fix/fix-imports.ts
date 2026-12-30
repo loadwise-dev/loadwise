@@ -78,7 +78,7 @@ function isPureImportChange(change: FixChange): boolean {
  */
 export function coalesceImportChanges(
   changes: readonly FixChange[],
-  readText: (file: string) => string | undefined,
+  readText: (file: string, imports: readonly FixChange[]) => string | undefined,
 ): FixChange[] {
   parseImportChanges(changes);
   const byFile = new Map<string, FixChange[]>();
@@ -98,7 +98,7 @@ export function coalesceImportChanges(
   const groups = Array.from(byFile.values(), (group) => ({
     group,
     file: group[0].file,
-    existingText: readText(group[0].file) ?? '',
+    existingText: readText(group[0].file, group) ?? '',
   }));
   // One request merges the imports of every file.
   const merges = syntaxBatch(

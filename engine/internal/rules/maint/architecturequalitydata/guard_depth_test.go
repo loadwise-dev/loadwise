@@ -45,10 +45,30 @@ func TestResultMapShadowing(t *testing.T) {
 	}
 }
 
+func assertDepthContext(t *testing.T, text string, configured, contextual bool) {
+	t.Helper()
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: tspath.Path("/p/a.ts")}, text, core.ScriptKindTS)
+	var limits *FunctionLimits
+	if configured {
+		maxDepth := 3
+		limits = &FunctionLimits{MaxDepth: &maxDepth}
+	}
+	findings := AnalyzeFunctions(source, "a.ts", limits)
+	if len(findings) != 1 || findings[0].RuleID() != "deep-control-flow" {
+		t.Fatalf("expected one depth finding, got %d", len(findings))
+	}
+	finding := findings[0]
+	if reason := finding.String("contextualReason"); (reason != "") != contextual {
+		t.Fatalf("unexpected context %q", reason)
+	}
+	if contextual && (strings.Contains(finding.String("message"), "Invert") || strings.Contains(finding.String("suggestion"), "Extract")) {
+		t.Fatal("trivial traversal still recommends guard inversion or extraction")
+	}
+}
+
 func TestDepthInTraversal(t *testing.T) {
 	const projection = "if (item.title) titles.set(item.id, item.title)"
 	const exit = "if (distance * distance > limit) break group"
-	maxDepth := 3
 	for _, test := range []struct {
 		name, leaf             string
 		configured, contextual bool
@@ -80,23 +100,37 @@ func TestDepthInTraversal(t *testing.T) {
 				}
 				return titles
 			}`
-			source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: tspath.Path("/p/a.ts")}, text, core.ScriptKindTS)
-			var limits *FunctionLimits
-			if test.configured {
-				limits = &FunctionLimits{MaxDepth: &maxDepth}
-			}
-			findings := AnalyzeFunctions(source, "a.ts", limits)
-			if len(findings) != 1 || findings[0].RuleID() != "deep-control-flow" {
-				t.Fatalf("expected one depth finding, got %d", len(findings))
-			}
-			finding := findings[0]
-			reason := finding.String("contextualReason")
-			if (reason != "") != test.contextual {
-				t.Fatalf("unexpected reason %q", reason)
-			}
-			if test.contextual && (strings.Contains(finding.String("message"), "Invert") || strings.Contains(finding.String("suggestion"), "Extract")) {
-				t.Fatal("trivial traversal still recommends guard inversion or extraction")
-			}
+			assertDepthContext(t, text, test.configured, test.contextual)
+		})
+	}
+}
+
+func TestDepthInGuardedCollection(t *testing.T) {
+	const project = "if (!matches(item)) continue; rows.push({ page, item });"
+	for _, test := range []struct {
+		name, leaf             string
+		configured, contextual bool
+	}{
+		{"guarded projection", project, false, true},
+		{"guarded element", "if (item.skip) { continue; } rows.push(item);", false, true},
+		{"configured limit", project, true, false},
+		{"other receiver", "if (item.skip) continue; external.push(item);", false, false},
+		{"transform", "if (item.skip) continue; rows.push(map(item));", false, false},
+		{"extra work", project + " log(item);", false, false},
+		{"shadowed", "const rows = sink; " + project, false, false},
+		{"labelled exit", "if (item.skip) continue pagesLoop; rows.push(item);", false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			text := `function collect(pages) {
+				const rows = [];
+				pagesLoop: for (const page of pages) {
+					for (const batch of page) {
+						for (const item of batch) { ` + test.leaf + ` }
+					}
+				}
+				return rows;
+			}`
+			assertDepthContext(t, text, test.configured, test.contextual)
 		})
 	}
 }

@@ -1,10 +1,7 @@
 package coresuspicious
 
 import (
-	"strings"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -65,18 +62,15 @@ func isOnlyDeclaredText(context *rule.Context, receiver *ast.Node) bool {
 	if declaration.Initializer() == nil {
 		return true
 	}
-	if !containsParser(tsx.Unreparse(declaration.Initializer())) {
-		return false
-	}
-	return parsesJson(tsx.Unreparse(declaration.Initializer())) &&
+	return parsesJson(context, tsx.Unreparse(declaration.Initializer())) &&
 		context.Checker.GetTypeAtLocation(symbol.ValueDeclaration.Name()).Flags()&(checker.TypeFlagsAny|checker.TypeFlagsUnknown) == 0
 }
 
-func parsesJson(value *ast.Node) bool {
+func parsesJson(context *rule.Context, value *ast.Node) bool {
 	found := false
 	walkNodes(value, func(node *ast.Node) bool {
-		found = found || node.Kind == ast.KindCallExpression && strings.Join(coreresource2.CalleeNames(node), ".") == "JSON.parse"
-		return false
+		found = node.Kind == ast.KindCallExpression && isJSONParser(context, sharedmisc.UnwrapExpression(node.Expression()))
+		return found
 	})
 	return found
 }

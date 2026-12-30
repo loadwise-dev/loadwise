@@ -2,7 +2,7 @@
 // docs/rules/.
 // Usage: npm run docs:rules rewrites each marker block in README.md and the docs site guide pages, and the
 // Rules tab and legacy rule redirects of docs/docs.json. It also refreshes selected editor examples in canonical
-// rule pages. --check exits 1 when any generated content is stale.
+// rule pages. npm run docs:rules -- --check exits 1 when any generated content is stale.
 // A README marker block looks like
 //   <!-- loadwise:rules:start checker=reliability group=migration-safety -->
 //   <!-- loadwise:rules:end -->
@@ -14,6 +14,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import prettier from 'prettier';
 import {
   impactByRule as accessibilityImpact,
@@ -53,7 +54,7 @@ import {
   shownWhenConfirmed,
 } from '../lib/shared/review-first-rules.js';
 import { packageRoot } from '../lib/shared/package-root.js';
-import { writeFileAtomic, writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
+import { writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
 
 const CHECKERS = ['performance', 'reliability', 'maintainability', 'security', 'accessibility'] as const;
@@ -181,7 +182,13 @@ interface RulePage {
   body: string;
 }
 
-interface GeneratedRuleExample {
+interface RulePageEntry {
+  file: string;
+  page: RulePage;
+  source: string;
+}
+
+interface GeneratedRuleDoc {
   source: string;
   text: string;
 }
@@ -258,7 +265,9 @@ function parsePage(file: string, text: string): RulePage {
   for (const line of match[1].split('\n')) {
     const separator = line.indexOf(': ');
     if (separator === -1) throw new Error(`${file}: cannot read frontmatter line "${line}"`);
-    fields.set(line.slice(0, separator), parseFrontmatterValue(line.slice(separator + 2)));
+    const key = line.slice(0, separator);
+    if (fields.has(key)) throw new Error(`${file}: duplicate frontmatter key "${key}"`);
+    fields.set(key, parseFrontmatterValue(line.slice(separator + 2)));
   }
   const related = fields.get('related') ?? [];
   if (typeof related === 'string') throw new Error(`${file}: "related" must be a list`);
@@ -284,24 +293,24 @@ function parsePage(file: string, text: string): RulePage {
   };
 }
 
-function readPages(rootDir: string): { file: string; page: RulePage }[] {
+function readPages(rootDir: string): RulePageEntry[] {
   const pagesDir = path.join(rootDir, RULE_DOCS_DIR);
   const files = fs
     .readdirSync(pagesDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
     .map((entry) => path.relative(pagesDir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .sort();
-  const pages = new Map<string, { file: string; page: RulePage }>();
+  const pages = new Map<string, RulePageEntry>();
   const aliases = new Map<string, string>();
   for (const file of files) {
-    const text = fs.readFileSync(path.join(pagesDir, file), 'utf8').replaceAll('\r\n', '\n');
-    if (text.startsWith(RULE_ALIAS_MARKER)) {
-      aliases.set(file, text);
+    const source = fs.readFileSync(path.join(pagesDir, file), 'utf8');
+    if (source.startsWith(RULE_ALIAS_MARKER)) {
+      aliases.set(file, source.replaceAll('\r\n', '\n'));
       continue;
     }
-    const page = parsePage(file, text);
+    const page = parsePage(file, source);
     if (pages.has(page.id)) throw new Error(`${RULE_DOCS_DIR}/${file}: duplicate rule page for ${page.id}`);
-    pages.set(page.id, { file, page });
+    pages.set(page.id, { file, page, source });
   }
   for (const [file, text] of aliases) {
     const id = file.slice(0, -3);
@@ -378,19 +387,17 @@ const escapeMdx = (text: string): string =>
 
 async function renderRuleExamples(
   rootDir: string,
-  entries: readonly { file: string; page: RulePage }[],
-): Promise<Map<string, GeneratedRuleExample>> {
+  entries: readonly RulePageEntry[],
+): Promise<Map<string, GeneratedRuleDoc>> {
   const pending = new Set(publishedExampleLanguages.keys());
-  const outputs = new Map<string, GeneratedRuleExample>();
-  for (const { file, page } of entries) {
+  const outputs = new Map<string, GeneratedRuleDoc>();
+  for (const { file, page, source } of entries) {
     const language = publishedExampleLanguages.get(page.id);
-    if (!language && !page.body.includes(EXAMPLE_HEADING)) continue;
     const relative = `${RULE_DOCS_DIR}/${file}`;
-    const filename = path.join(rootDir, relative);
-    const source = fs.readFileSync(filename, 'utf8');
-    const withoutExample = source.replace(EXAMPLE_SECTION_PATTERN, '');
-    let next = withoutExample;
+    const newline = source.includes('\r\n') ? '\r\n' : '\n';
+    let next = language || page.body.includes(EXAMPLE_HEADING) ? source.replace(EXAMPLE_SECTION_PATTERN, '') : source;
     if (language) {
+      const filename = path.join(rootDir, relative);
       const example = isChecker(page.checker) ? exampleByChecker[page.checker](page.id, language, '') : undefined;
       if (
         !example?.code.trim() ||
@@ -399,7 +406,7 @@ async function renderRuleExamples(
       ) {
         throw new Error(`${relative}: missing or unsupported editor example for ${language}`);
       }
-      if (!CONFIGURATION_HEADING.test(withoutExample))
+      if (!CONFIGURATION_HEADING.test(next))
         throw new Error(`${relative}: expected a Configuration heading for the editor example`);
       const fenced = (code: string): string =>
         [EXAMPLE_FENCE + example.language, code.trim(), EXAMPLE_FENCE].join('\n');
@@ -412,28 +419,17 @@ async function renderRuleExamples(
       // Format only generated Markdown so authored content retains its exact bytes.
       const options = (await prettier.resolveConfig(filename)) ?? {};
       const formatted = await prettier.format(section, { ...options, filepath: filename, endOfLine: 'lf' });
-      const newline = source.includes('\r\n') ? '\r\n' : '\n';
-      next = withoutExample.replace(
-        CONFIGURATION_HEADING,
-        (heading) => formatted.replaceAll('\n', newline) + newline + heading,
-      );
+      next = next.replace(CONFIGURATION_HEADING, (heading) => formatted.replaceAll('\n', newline) + newline + heading);
       pending.delete(page.id);
     }
-    outputs.set(relative, { source, text: next });
-  }
-  for (const { file, page } of entries) {
-    const relative = `${RULE_DOCS_DIR}/${file}`;
-    const generated = outputs.get(relative);
-    const source = generated?.source ?? fs.readFileSync(path.join(rootDir, relative), 'utf8');
-    const newline = source.includes('\r\n') ? '\r\n' : '\n';
-    const current = (generated?.text ?? source).replaceAll('\r\n', '\n');
+    const current = next.replaceAll('\r\n', '\n');
     outputs.set(relative, { source, text: withVisibility(current, page.id).replaceAll('\n', newline) });
   }
   if (pending.size) throw new Error(`Cannot find the rule pages for editor examples: ${[...pending].join(', ')}`);
   return outputs;
 }
 
-function writeRuleExample(filename: string, { source, text }: GeneratedRuleExample): void {
+function writeRuleDoc(filename: string, { source, text }: GeneratedRuleDoc): void {
   writeResolvedFileAtomic(filename, text, () => {
     if (fs.readFileSync(filename, 'utf8') !== source) {
       throw new Error(`Rule page changed during generation: ${filename}. Run npm run docs:rules again.`);
@@ -466,18 +462,22 @@ function siteGuideFiles(rootDir: string): string[] {
 }
 
 // Rewrites the rule link blocks of every guide page; each rule page must be linked from one block.
-async function renderSitePages(rootDir: string, pages: readonly RulePage[]): Promise<Map<string, string>> {
-  const rendered = new Map<string, string>();
+async function renderSitePages(rootDir: string, pages: readonly RulePage[]): Promise<Map<string, GeneratedRuleDoc>> {
+  const rendered = new Map<string, GeneratedRuleDoc>();
   const covered = new Set<string>();
   for (const name of siteGuideFiles(rootDir)) {
     const filePath = path.join(rootDir, SITE_DIR, name);
-    const text = fs.readFileSync(filePath, 'utf8').replaceAll('\r\n', '\n');
+    const source = fs.readFileSync(filePath, 'utf8');
+    const text = source.replaceAll('\r\n', '\n');
+    let hasMarkers = false;
     const withLinks = text.replaceAll(SITE_MARKER_PATTERN, (_block, checker: string, groupKey: string) => {
+      hasMarkers = true;
       covered.add(`${checker}/${groupKey}`);
       return siteBlock(checker, groupKey, pages);
     });
+    if (!hasMarkers) continue;
     const options = (await prettier.resolveConfig(filePath)) ?? {};
-    rendered.set(name, await prettier.format(withLinks, { ...options, filepath: filePath }));
+    rendered.set(name, { source, text: await prettier.format(withLinks, { ...options, filepath: filePath }) });
   }
   const uncovered = pages.filter((page) => !covered.has(`${page.checker}/${groupSlug(page.group)}`));
   if (uncovered.length > 0) {
@@ -547,36 +547,48 @@ async function renderSiteConfig(
   return prettier.format(JSON.stringify(config, null, 2), { ...options, filepath: configPath });
 }
 
+function ruleDocMode(argv: readonly string[]): 'help' | 'check' | 'write' {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { check: { type: 'boolean' }, help: { type: 'boolean' } },
+  });
+  if (values.help) return 'help';
+  return values.check ? 'check' : 'write';
+}
+
 async function main(argv: readonly string[]): Promise<number> {
+  const mode = ruleDocMode(argv);
+  if (mode === 'help') {
+    console.log(
+      'npm run docs:rules updates the generated rule docs. Use npm run docs:rules -- --check to check for stale files without writing.',
+    );
+    return 0;
+  }
   const rootDir = packageRoot;
   const readmePath = path.join(rootDir, 'README.md');
   const configPath = path.join(rootDir, SITE_CONFIG);
-  const readme = fs.readFileSync(readmePath, 'utf8').replaceAll('\r\n', '\n');
+  const readmeSource = fs.readFileSync(readmePath, 'utf8');
+  const readme = readmeSource.replaceAll('\r\n', '\n');
   const entries = readPages(rootDir);
   const pages = entries.map(({ page }) => page);
-  const outputs = new Map<string, string>([['README.md', await renderReadme(readmePath, readme, pages)]]);
+  const outputs = new Map<string, GeneratedRuleDoc>();
+  outputs.set('README.md', { source: readmeSource, text: await renderReadme(readmePath, readme, pages) });
   const configText = fs.readFileSync(configPath, 'utf8');
-  outputs.set(SITE_CONFIG, await renderSiteConfig(configPath, configText, readme, pages));
-  for (const [name, text] of await renderSitePages(rootDir, pages)) outputs.set(`${SITE_DIR}/${name}`, text);
+  outputs.set(SITE_CONFIG, { source: configText, text: await renderSiteConfig(configPath, configText, readme, pages) });
+  for (const [name, doc] of await renderSitePages(rootDir, pages)) outputs.set(`${SITE_DIR}/${name}`, doc);
   const examples = await renderRuleExamples(rootDir, entries);
-  for (const [file, { text }] of examples) outputs.set(file, text);
-  const stale = [...outputs].filter(([file, text]) => {
-    const current = fs.readFileSync(path.join(rootDir, file), 'utf8');
-    return (examples.has(file) ? current : current.replaceAll('\r\n', '\n')) !== text;
-  });
-  if (argv.includes('--check')) {
+  for (const [file, doc] of examples) outputs.set(file, doc);
+  const stale = [...outputs].filter(
+    ([file, { source, text }]) => (examples.has(file) ? source : source.replaceAll('\r\n', '\n')) !== text,
+  );
+  if (mode === 'check') {
     if (stale.length === 0) return 0;
     console.error(
       `Generated rule docs are stale in ${stale.map(([file]) => file).join(', ')}. Run: npm run docs:rules`,
     );
     return 1;
   }
-  for (const [file, text] of stale) {
-    const filename = path.join(rootDir, file);
-    const example = examples.get(file);
-    if (example) writeRuleExample(filename, example);
-    else writeFileAtomic(filename, text);
-  }
+  for (const [file, doc] of stale) writeRuleDoc(path.join(rootDir, file), doc);
   console.log(
     stale.length === 0
       ? 'The rule docs are up to date.'
@@ -610,7 +622,8 @@ export {
   readRegistry,
   renderReadme,
   renderRuleExamples,
-  writeRuleExample,
+  writeRuleDoc,
+  ruleDocMode,
   renderSiteConfig,
   renderSitePages,
   escapeMdx,

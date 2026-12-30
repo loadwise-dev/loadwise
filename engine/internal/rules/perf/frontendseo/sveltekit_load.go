@@ -23,6 +23,11 @@ var loadFile = jsre.MustCompile(`^src\/routes\/(?:.*\/)?\+(?:page|layout)(?:\.se
 // The event's `fetch`: destructured from the first parameter (`{ fetch }`) or read as `event.fetch`. A server
 // `load` may also call the global `fetch`.
 func isLoadFetch(callee, load *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsIdentifier(callee) {
+		if initializer := sharedmisc.ConstInitializer(callee, typeChecker); initializer != nil {
+			callee = initializer
+		}
+	}
 	if coresyntaxast.IsUnshadowedGlobal(callee, "fetch", typeChecker) {
 		return true
 	}
@@ -31,18 +36,25 @@ func isLoadFetch(callee, load *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	event := parameters[0]
-	if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
+	if ast.IsIdentifier(callee) {
 		symbol := typeChecker.GetSymbolAtLocation(callee)
 		if symbol == nil || len(symbol.Declarations) == 0 {
 			return false
 		}
 		declaration := symbol.Declarations[0]
-		return ast.IsBindingElement(declaration) && tsx.Parent(tsx.Parent(declaration)) == event
+		if !ast.IsBindingElement(declaration) || declaration.AsBindingElement().DotDotDotToken != nil ||
+			!ast.IsObjectBindingPattern(tsx.Parent(declaration)) || tsx.Parent(tsx.Parent(declaration)) != event {
+			return false
+		}
+		// The event key determines the API even when the local name is different.
+		key, known := coresyntaxast.StaticPropertyName(declaration.PropertyNameOrName(), typeChecker)
+		return known && key == "fetch"
 	}
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "fetch" {
+	member, ok := coresyntaxast.MemberAccess(callee)
+	if !ok || member.Name != "fetch" {
 		return false
 	}
-	receiver := sharedmisc.UnwrapExpression(tsx.Unreparse(callee.Expression()))
+	receiver := sharedmisc.UnwrapExpression(member.Receiver)
 	if !ast.IsIdentifier(receiver) {
 		return false
 	}

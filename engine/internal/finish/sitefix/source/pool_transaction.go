@@ -95,13 +95,13 @@ type transactionRegion struct {
 	statements []*ast.Node
 	start      int
 	receivers  []*ast.Node
-	rollsBack  bool
+	rollback   *ast.Node
 }
 
 type transactionRange struct {
 	first, last int
 	begin       *ast.Node
-	rollsBack   bool
+	rollback    *ast.Node
 }
 
 func poolQueryCalls(receivers []*ast.Node) []*ast.Node {
@@ -150,11 +150,41 @@ func topLevelIndex(body *ast.Node, inner *ast.Node) int {
 	return slices.Index(tsx.Statements(body), top)
 }
 
-// transactionRange: alternative COMMIT/ROLLBACK branches may end one transaction, but separate transactions are never
-// wrapped together with the unrelated work between them.
+func boundaryStatement(query *ast.Node) *ast.Node {
+	awaited := tsx.Parent(query)
+	if len(tsx.Arguments(query)) != 1 || query.QuestionDotToken() != nil || query.Expression().QuestionDotToken() != nil ||
+		awaited == nil || !ast.IsAwaitExpression(awaited) {
+		return nil
+	}
+	statement := tsx.Parent(awaited)
+	if statement == nil || !ast.IsExpressionStatement(statement) {
+		return nil
+	}
+	return statement
+}
+
+// A caught failure can bypass the generated rollback. Only preserve a handler
+// that unconditionally rolls back before doing any other work.
+func pairedTransactionHandler(body, begin, commit, rollback *ast.Node) bool {
+	block := tsx.Parent(begin)
+	if rollback == nil {
+		return block == body && tsx.Parent(commit) == body
+	}
+	handler := tsx.Parent(block)
+	if handler == nil || !ast.IsTryStatement(handler) || tsx.Parent(handler) != body {
+		return false
+	}
+	guard := handler.AsTryStatement()
+	if guard.TryBlock != block || tsx.Parent(commit) != block || guard.CatchClause == nil {
+		return false
+	}
+	catch := guard.CatchClause.AsCatchClause()
+	statements := tsx.Statements(catch.Block)
+	return len(statements) != 0 && statements[0] == rollback
+}
+
 func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
-	var begin, commit *ast.Node
-	rollsBack := false
+	var begin, commit, rollback *ast.Node
 	for _, query := range usage.queries {
 		arguments := tsx.Arguments(query)
 		if len(arguments) == 0 {
@@ -164,31 +194,33 @@ func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
 		if sql == nil || !ast.IsStringLiteralLike(sql) {
 			return transactionRange{}, false
 		}
-		switch coreresource.PoolTransactionBoundary(sql.Text()) {
-		case "ambiguous":
+		boundary := coreresource.PoolTransactionBoundary(sql.Text())
+		if boundary == "" {
+			continue
+		}
+		statement := boundaryStatement(query)
+		if statement == nil || boundary == "ambiguous" {
 			return transactionRange{}, false
+		}
+		switch boundary {
 		case "begin":
 			if begin != nil {
 				return transactionRange{}, false
 			}
-			begin = query
+			begin = statement
 		case "commit":
 			if begin == nil || commit != nil {
 				return transactionRange{}, false
 			}
-			commit = query
+			commit = statement
 		case "rollback":
-			var guarded *ast.Node
-			if catch := fixkit.Ancestor(query, ast.IsCatchClause); catch != nil {
-				guarded = tsx.Parent(catch).AsTryStatement().TryBlock
-			}
-			if commit == nil || rollsBack || guarded == nil || commit.Pos() < guarded.Pos() || commit.End() > guarded.End() {
+			if commit == nil || rollback != nil {
 				return transactionRange{}, false
 			}
-			rollsBack = true
+			rollback = statement
 		}
 	}
-	if begin == nil || commit == nil {
+	if begin == nil || commit == nil || !pairedTransactionHandler(usage.body, begin, commit, rollback) {
 		return transactionRange{}, false
 	}
 	first := topLevelIndex(usage.body, begin)
@@ -197,7 +229,7 @@ func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
 	if first < 0 || findingIndex < first || findingIndex > last {
 		return transactionRange{}, false
 	}
-	return transactionRange{first: first, last: last, begin: begin, rollsBack: rollsBack}, true
+	return transactionRange{first: first, last: last, begin: begin, rollback: rollback}, true
 }
 
 func mentionedByAny(statements []*ast.Node, name string) bool {
@@ -221,6 +253,15 @@ func declarationsUsedLater(region []*ast.Node, later []*ast.Node) bool {
 	return false
 }
 
+// Returning (including closing a suspended generator) runs finally without
+// passing through the generated catch that would roll back the transaction.
+func exitsBeforeCommit(node *ast.Node) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	return ast.IsReturnStatement(node) || ast.IsYieldExpression(node) || tsx.ForEachChildUntil(node, exitsBeforeCommit)
+}
+
 func transactionRegionOf(input sitefix.Input, usage *poolUsage) *transactionRegion {
 	span, ok := transactionRangeOf(usage)
 	if !ok {
@@ -242,7 +283,7 @@ func transactionRegionOf(input sitefix.Input, usage *poolUsage) *transactionRegi
 			queries = append(queries, query)
 		}
 	}
-	if len(receivers) != len(queries) || len(queries) == 0 || queries[0] != span.begin {
+	if len(receivers) != len(queries) || len(queries) == 0 || boundaryStatement(queries[0]) != span.begin {
 		return nil
 	}
 	// `finally` releases the client as soon as the block exits, so every query must have settled by then.
@@ -252,16 +293,16 @@ func transactionRegionOf(input sitefix.Input, usage *poolUsage) *transactionRegi
 			return nil
 		}
 	}
-	if declarationsUsedLater(statements, all[span.last+1:]) {
+	if slices.ContainsFunc(statements, exitsBeforeCommit) || declarationsUsedLater(statements, all[span.last+1:]) {
 		return nil
 	}
 	return &transactionRegion{statements: statements, start: regionStart, receivers: receivers,
-		rollsBack: span.rollsBack}
+		rollback: span.rollback}
 }
 
-func transactionFooter(client string, unit string, discard string) []string {
-	if discard == "" {
-		return []string{"} finally {", unit + client + ".release();", "}"}
+func transactionFooter(client, unit, discard string, explicitRollback bool) []string {
+	if explicitRollback {
+		return []string{unit + discard + " = false;", "} finally { " + client + ".release(" + discard + "); }"}
 	}
 	return []string{
 		"} catch (error) {",
@@ -373,16 +414,15 @@ func wrapStatements(input sitefix.Input, wrap statementWrap) (wrappedStatements,
 func wrapPoolTransaction(input sitefix.Input, region *transactionRegion, poolText string, client string,
 	taken map[string]bool) *sitefix.Result {
 	unit := unitFor(indentationAt(input.File.Text, region.start))
-	discard := ""
-	if !region.rollsBack {
-		name, ok := freshName(taken, "discardClient")
-		if !ok {
-			return nil
-		}
-		discard = name
+	discard, ok := freshName(taken, "discardClient")
+	if !ok {
+		return nil
 	}
 	header := []string{"const " + client + " = await " + poolText + ".connect();"}
-	if discard != "" {
+	explicitRollback := region.rollback != nil
+	if explicitRollback {
+		header = append(header, "let "+discard+" = true;")
+	} else {
 		header = append(header, "let "+discard+" = false;")
 	}
 	header = append(header, "try {")
@@ -390,15 +430,25 @@ func wrapPoolTransaction(input sitefix.Input, region *transactionRegion, poolTex
 	for index, receiver := range region.receivers {
 		replacements[index] = sitefix.Edit{Start: start(input, receiver), End: receiver.End(), NewText: client}
 	}
+	if explicitRollback {
+		// Preserve the user's catch and rethrow. Only a settled rollback makes
+		// the client reusable if the catch exits by throwing the original error.
+		end := region.rollback.End()
+		separator := " "
+		if input.File.Text[end-1] != ';' {
+			separator = "; "
+		}
+		replacements = append(replacements, sitefix.Edit{Start: end, End: end, NewText: separator + discard + " = false;"})
+	}
 	wrapped, ok := wrapStatements(input, statementWrap{
 		first: region.statements[0], last: region.statements[len(region.statements)-1],
-		header: header, footer: transactionFooter(client, unit, discard), replacements: replacements,
+		header: header, footer: transactionFooter(client, unit, discard, explicitRollback), replacements: replacements,
 	})
 	if !ok {
 		return nil
 	}
 	note := "BEGIN through COMMIT now run on one checked-out connection, released in `finally`."
-	if !region.rollsBack {
+	if !explicitRollback {
 		note += " A failed rollback discards the connection and preserves the original error."
 	}
 	if !wrapped.reindented {

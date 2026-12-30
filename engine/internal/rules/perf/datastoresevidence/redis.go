@@ -7,10 +7,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -172,15 +174,21 @@ func scanCommands(method string) bool {
 	return method == "scan" || method == "sscan" || method == "hscan" || method == "zscan"
 }
 
-// del(...keys) and exists([keys]) already send every key in one command.
-func isAlreadyBatched(callee, call *ast.Node) bool {
-	if !multiKeyCommands(jskit.ToLowerCase(callee.Name().Text())) {
-		return false
-	}
+// A literal [key] still costs one round trip per key, even when spread.
+func isAlreadyBatched(call *ast.Node) bool {
 	for _, argument := range tsx.Arguments(call) {
-		argument = tsx.Unreparse(argument)
-		if ast.IsSpreadElement(argument) || ast.IsArrayLiteralExpression(ast.SkipOuterExpressions(argument, ast.OEKAll)) {
-			return true
+		value := ast.SkipOuterExpressions(tsx.Unreparse(argument), ast.OEKAll)
+		if ast.IsSpreadElement(value) {
+			value = ast.SkipOuterExpressions(tsx.Unreparse(value.Expression()), ast.OEKAll)
+			if !ast.IsArrayLiteralExpression(value) {
+				return true
+			}
+		}
+		if ast.IsArrayLiteralExpression(value) {
+			elements := value.AsArrayLiteralExpression().Elements.Nodes
+			if len(elements) != 1 || ast.IsSpreadElement(elements[0]) {
+				return true
+			}
 		}
 	}
 	return false
@@ -195,7 +203,7 @@ func isBatchLengthCheck(condition *ast.Node, name string) bool {
 	switch binary.OperatorToken.Kind {
 	case ast.KindEqualsEqualsEqualsToken, ast.KindEqualsEqualsToken, ast.KindGreaterThanEqualsToken, ast.KindGreaterThanToken:
 		left := tsx.Unreparse(binary.Left)
-		if ast.IsPropertyAccessExpression(left) && left.Name().Text() == "length" {
+		if property, ok := coresyntaxast.StaticMemberName(left); ok && property == "length" {
 			receiver := tsx.Unreparse(left.Expression())
 			return ast.IsIdentifier(receiver) && receiver.Text() == name
 		}
@@ -209,7 +217,7 @@ func appendsTo(node *ast.Node, name string) bool {
 	}
 	if ast.IsCallExpression(node) {
 		callee := tsx.Unreparse(node.Expression())
-		if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "push" {
+		if method, ok := coresyntaxast.StaticMemberName(callee); ok && method == "push" {
 			receiver := tsx.Unreparse(callee.Expression())
 			if ast.IsIdentifier(receiver) && receiver.Text() == name {
 				return true
@@ -221,8 +229,8 @@ func appendsTo(node *ast.Node, name string) bool {
 
 // `if (keys.length === BATCH) await del(keys)` in a loop that fills `keys` sends one batch per
 // round, the advised pattern for deleting many keys.
-func isFlushedBatch(callee, call *ast.Node, owner model.RepeatOwner) bool {
-	if !multiKeyCommands(jskit.ToLowerCase(callee.Name().Text())) || owner == nil || ast.IsFunctionLike(owner) {
+func isFlushedBatch(call *ast.Node, owner model.RepeatOwner) bool {
+	if owner == nil || ast.IsFunctionLike(owner) {
 		return false
 	}
 	for _, argument := range tsx.Arguments(call) {
@@ -239,34 +247,59 @@ func isFlushedBatch(callee, call *ast.Node, owner model.RepeatOwner) bool {
 	return false
 }
 
-func callsScan(node *ast.Node) bool {
-	if ast.IsFunctionLike(node) {
-		return false
-	}
-	if ast.IsCallExpression(node) {
-		callee := tsx.Unreparse(node.Expression())
-		if ast.IsPropertyAccessExpression(callee) && scanCommands(jskit.ToLowerCase(callee.Name().Text())) {
-			return true
-		}
-	}
-	return tsx.ForEachChildUntil(node, callsScan)
+type scanClient struct {
+	binding *ast.Symbol
+	path    string
 }
 
-// Each round of a SCAN cursor drain needs the cursor returned by the previous round.
-var scanCursorLoops = rule.NewKey[map[*ast.Node]bool]("R-perf-datastores-evidence.scanCursorLoops")
+func scanClientOf(receiver *ast.Node, typeChecker *checker.Checker) scanClient {
+	value := ast.SkipOuterExpressions(tsx.Unreparse(receiver), ast.OEKAll)
+	if ast.IsIdentifier(value) && typeChecker != nil {
+		return scanClient{binding: typeChecker.GetSymbolAtLocation(value), path: value.Text()}
+	}
+	return scanClient{path: sourceText(value)}
+}
 
-func isScanCursorLoop(owner model.RepeatOwner, context *rule.Context) bool {
+func scanClients(statement *ast.Node, typeChecker *checker.Checker) map[scanClient]bool {
+	var clients map[scanClient]bool
+	var visit func(*ast.Node)
+	visit = func(node *ast.Node) {
+		if ast.IsFunctionLike(node) || coresyntaxast.IsLoopStatement(node) {
+			return
+		}
+		if ast.IsCallExpression(node) {
+			callee := tsx.Unreparse(node.Expression())
+			method := redisMethodName(callee)
+			if method != nil && scanCommands(jskit.ToLowerCase(method.Text())) {
+				if clients == nil {
+					clients = make(map[scanClient]bool)
+				}
+				clients[scanClientOf(callee.Expression(), typeChecker)] = true
+			}
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(statement)
+	return clients
+}
+
+// Cache even loops with no SCAN. Only the client draining the cursor gets the exemption.
+var scanCursorLoops = rule.NewKey[map[*ast.Node]map[scanClient]bool]("R-perf-datastores-evidence.scanCursorLoops")
+
+func isScanCursorLoop(owner model.RepeatOwner, receiver *ast.Node, context *rule.Context) bool {
 	if owner == nil || ast.IsFunctionLike(owner) {
 		return false
 	}
-	cache := scanCursorLoops.InFile(context, func() map[*ast.Node]bool { return make(map[*ast.Node]bool) })
+	cache := scanCursorLoops.InFile(context, func() map[*ast.Node]map[scanClient]bool {
+		return make(map[*ast.Node]map[scanClient]bool)
+	})
 	statement := owner.Statement()
 	result, known := cache[statement]
 	if !known {
-		result = callsScan(statement)
+		result = scanClients(statement, context.Checker)
 		cache[statement] = result
 	}
-	return result
+	return len(result) > 0 && result[scanClientOf(receiver, context.Checker)]
 }
 
 func counterCommands(method string) bool {
@@ -281,24 +314,58 @@ func sourceText(node *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(node), node)
 }
 
-func findExpireInSubtree(node *ast.Node, minPos int, receiverText, keyText string) *ast.Node {
+type redisCounter struct {
+	receiver, key *ast.Node
+	checker       *checker.Checker
+}
+
+// Identical source text can refer to a different binding in a nested block,
+// including inside a member access, computed key or template string.
+func (counter redisCounter) matches(operand, candidate *ast.Node) bool {
+	candidate = ast.SkipOuterExpressions(tsx.Unreparse(candidate), ast.OEKAll)
+	if operand.Kind != candidate.Kind || sourceText(operand) != sourceText(candidate) {
+		return false
+	}
+	if counter.checker == nil || ast.IsStringLiteralLike(operand) {
+		return true
+	}
+	if ast.IsIdentifier(operand) {
+		return counter.checker.GetSymbolAtLocation(operand) == counter.checker.GetSymbolAtLocation(candidate)
+	}
+	return slices.Equal(counter.bindings(operand), counter.bindings(candidate))
+}
+
+func (counter redisCounter) bindings(expression *ast.Node) []*ast.Symbol {
+	var bindings []*ast.Symbol
+	var visit func(*ast.Node)
+	visit = func(node *ast.Node) {
+		if ast.IsIdentifier(node) && !sharedmisc.IsPropertyNamePosition(node) {
+			bindings = append(bindings, sharedmisc.SymbolOf(node, counter.checker))
+		}
+		tsx.ForEachChild(node, visit)
+	}
+	visit(expression)
+	return bindings
+}
+
+func findExpireInSubtree(node *ast.Node, minPos int, counter redisCounter) *ast.Node {
 	if ast.IsFunctionLike(node) {
 		return nil
 	}
 	if node.Pos() >= minPos && ast.IsCallExpression(node) {
 		callee := tsx.Unreparse(node.Expression())
+		method := redisMethodName(callee)
 		arguments := tsx.Arguments(node)
-		if ast.IsPropertyAccessExpression(callee) && expireCommands(jskit.ToLowerCase(callee.Name().Text())) &&
+		if method != nil && expireCommands(jskit.ToLowerCase(method.Text())) &&
 			len(arguments) > 0 &&
-			sourceText(ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)) == receiverText &&
-			sourceText(ast.SkipOuterExpressions(tsx.Unreparse(arguments[0]), ast.OEKAll)) == keyText {
-			return callee
+			counter.matches(counter.receiver, callee.Expression()) && counter.matches(counter.key, arguments[0]) {
+			return method
 		}
 	}
 	if ast.IsBlock(node) || ast.IsCaseClause(node) || ast.IsDefaultClause(node) {
 		// Statements after an unconditional exit never run, so an expiry there is not a real match.
 		for _, statement := range tsx.Statements(node) {
-			if match := findExpireInSubtree(statement, minPos, receiverText, keyText); match != nil {
+			if match := findExpireInSubtree(statement, minPos, counter); match != nil {
 				return match
 			}
 			if unconditionalExit(statement) {
@@ -310,7 +377,7 @@ func findExpireInSubtree(node *ast.Node, minPos int, receiverText, keyText strin
 	var found *ast.Node
 	tsx.ForEachChild(node, func(child *ast.Node) {
 		if found == nil {
-			found = findExpireInSubtree(child, minPos, receiverText, keyText)
+			found = findExpireInSubtree(child, minPos, counter)
 		}
 	})
 	return found
@@ -337,12 +404,12 @@ func unconditionalExit(statement *ast.Node) bool {
 
 // What follows `statements[startIndex]` in one statement list: the first `expire`-family call, and
 // whether a statement always leaves the path before the list ends.
-func expireAfterStatement(statements []*ast.Node, startIndex, counterEnd int, receiverText, keyText string) (match *ast.Node, exited bool) {
+func expireAfterStatement(statements []*ast.Node, startIndex, counterEnd int, target redisCounter) (match *ast.Node, exited bool) {
 	if unconditionalExit(statements[startIndex]) {
 		return nil, true
 	}
 	for _, statement := range statements[startIndex+1:] {
-		if match := findExpireInSubtree(statement, counterEnd, receiverText, keyText); match != nil {
+		if match := findExpireInSubtree(statement, counterEnd, target); match != nil {
 			return match, false
 		}
 		if unconditionalExit(statement) {
@@ -354,7 +421,13 @@ func expireAfterStatement(statements []*ast.Node, startIndex, counterEnd int, re
 
 // The first `expire`-family call reachable after `counter` on the same execution path, on the same
 // client and key.
-func followingExpire(counter *ast.Node, receiverText, keyText string) *ast.Node {
+func followingExpire(counter *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	receiver := tsx.Unreparse(counter.Expression()).Expression()
+	target := redisCounter{
+		receiver: ast.SkipOuterExpressions(tsx.Unreparse(receiver), ast.OEKAll),
+		key:      ast.SkipOuterExpressions(tsx.Unreparse(tsx.Arguments(counter)[0]), ast.OEKAll),
+		checker:  typeChecker,
+	}
 	for child, parent := counter, tsx.Parent(counter); parent != nil; child, parent = parent, tsx.Parent(parent) {
 		if ast.IsFunctionLike(parent) {
 			break
@@ -368,7 +441,7 @@ func followingExpire(counter *ast.Node, receiverText, keyText string) *ast.Node 
 			if startIndex < 0 {
 				continue
 			}
-			match, exited := expireAfterStatement(statements, startIndex, counter.End(), receiverText, keyText)
+			match, exited := expireAfterStatement(statements, startIndex, counter.End(), target)
 			if match != nil {
 				return match
 			}
@@ -382,7 +455,7 @@ func followingExpire(counter *ast.Node, receiverText, keyText string) *ast.Node 
 		var found *ast.Node
 		tsx.ForEachChild(parent, func(sibling *ast.Node) {
 			if found == nil && sibling != child && sibling.Pos() >= child.End() {
-				found = findExpireInSubtree(sibling, counter.End(), receiverText, keyText)
+				found = findExpireInSubtree(sibling, counter.End(), target)
 			}
 		})
 		if found != nil {
@@ -399,31 +472,31 @@ func incrThenExpireMessage(label, counterMethod, expireMethod string) string {
 	return "`" + counter + "` and the later `" + expire + "` on the same key are two round trips and not atomic: if the process stops or the second command fails in between, the key keeps its count with no TTL and never resets. Send both in one `" + atomic + "` (`NX` needs Redis 7 and keeps the TTL of the first increment), or run both in one Lua script. Caveat: the counter value then comes from the `exec()` reply."
 }
 
-func checkIncrThenExpire(node, callee *ast.Node, context *rule.Context) {
-	if !counterCommands(jskit.ToLowerCase(callee.Name().Text())) {
-		return
-	}
+func checkIncrThenExpire(node, callee, name *ast.Node, context *rule.Context) {
 	arguments := tsx.Arguments(node)
 	if len(arguments) == 0 {
 		return
 	}
 	receiver := tsx.Unreparse(callee.Expression())
-	expire := followingExpire(node, sourceText(ast.SkipOuterExpressions(receiver, ast.OEKAll)), sourceText(ast.SkipOuterExpressions(tsx.Unreparse(arguments[0]), ast.OEKAll)))
+	expire := followingExpire(node, context.Checker)
 	if expire == nil || redisFlavour(context.FS(), receiver, context.Checker) == "" {
 		return
 	}
-	context.Report(callee.Name(), "redis-incr-then-expire",
-		incrThenExpireMessage(requestnode.ReceiverLabel(receiver), callee.Name().Text(), expire.Name().Text()), "", nil)
+	context.Report(name, "redis-incr-then-expire",
+		incrThenExpireMessage(requestnode.ReceiverLabel(receiver), name.Text(), expire.Text()), "", nil)
 }
 
 // CheckRedisCall is checkRedisCall.
 func CheckRedisCall(context *rule.Context, node *ast.Node) {
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) {
+	name := redisMethodName(callee)
+	if name == nil {
 		return
 	}
-	checkIncrThenExpire(node, callee, context)
-	method := jskit.ToLowerCase(callee.Name().Text())
+	method := jskit.ToLowerCase(name.Text())
+	if counterCommands(method) {
+		checkIncrThenExpire(node, callee, name, context)
+	}
 	if _, known := perKeyCommands(method); !known {
 		return
 	}
@@ -431,20 +504,23 @@ func CheckRedisCall(context *rule.Context, node *ast.Node) {
 		return
 	}
 	owner := collections.FindRepeatOwner(node, context.Checker)
-	if ormorm.IsSequentialByDesign(node, owner) || isScanCursorLoop(owner, context) ||
-		isAlreadyBatched(callee, node) || isFlushedBatch(callee, node, owner) {
+	receiver := tsx.Unreparse(callee.Expression())
+	if ormorm.IsSequentialByDesign(node, owner) || isScanCursorLoop(owner, receiver, context) {
 		return
 	}
-	receiver := tsx.Unreparse(callee.Expression())
+	multiKey := multiKeyCommands(method)
+	if multiKey && (isAlreadyBatched(node) || isFlushedBatch(node, owner)) {
+		return
+	}
 	flavour := redisFlavour(context.FS(), receiver, context.Checker)
 	if flavour == "" || owner == nil || !queryloopsquery.ShouldReportLoopQuery(node, context.Checker, model.LoopQueryOptions{Owner: owner}) {
 		return
 	}
 	arguments := tsx.Arguments(node)
-	if flavour != ioredis && multiKeyCommands(method) && len(arguments) == 1 &&
+	if flavour != ioredis && multiKey && len(arguments) == 1 &&
 		queryloopsquery.IsBatchCollection(tsx.Unreparse(arguments[0]), owner, context.Checker, 0) {
 		return
 	}
-	context.Report(callee.Name(), "redis-command-in-loop",
-		redisMessage(requestnode.ReceiverLabel(receiver), callee.Name().Text(), flavour, batchFits(node, callee.Name().Text(), owner, context.Checker)), "", nil)
+	context.Report(name, "redis-command-in-loop",
+		redisMessage(requestnode.ReceiverLabel(receiver), name.Text(), flavour, batchFits(node, name.Text(), owner, context.Checker)), "", nil)
 }

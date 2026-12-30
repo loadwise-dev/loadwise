@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverssql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -75,6 +76,8 @@ var idColumn = jsre.MustCompile(`^(?:\w+\.)?id$`, "i")
 var sqlSelect = jsre.MustCompile(`^\s*select\b`, "i")
 var sqlWith = jsre.MustCompile(`^\s*with\b`, "i")
 var sqlLimit = jsre.MustCompile(`\blimit\b|\bfetch\s+(?:first|next)\b`, "i")
+var postgresUnlimited = jsre.MustCompile(`\blimit\s+(?:all|null)(?=\s*(?:$|[;)]|(?:offset|for)\b))`, "i")
+var sqliteUnlimited = jsre.MustCompile(`\blimit\s+(?:(?:-?\d+|\?|[:@$]\w+)\s*,\s*)?-\s*0*[1-9]\d*(?=\s*(?:$|[;)]|offset\b))`, "i")
 
 // `SELECT 1` or `SELECT now()` reads no table and returns one row.
 var sqlFrom = jsre.MustCompile(`\bfrom\b`, "i")
@@ -84,9 +87,13 @@ var cteNameAs = jsre.MustCompile(`^\s*([\w$]+|"[\w$]+"|"")\s*(?:\([^()]*\)\s*)?a
 var soleCteSource = jsre.MustCompile(`\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)`, "i")
 var soleDerivedSource = jsre.MustCompile(`\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)`, "i")
 var sqlAggregate = jsre.MustCompile(`\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b`, "i")
-var sqlPinnedRow = jsre.MustCompile(`\bwhere\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)`, "i")
+var sqlWindow = jsre.MustCompile(`\bover\b`, "i")
+var sqlFilterStart = jsre.MustCompile(`^\s*filter\s*\(`, "i")
+var sqlWindowStart = jsre.MustCompile(`^\s*over\b`, "i")
+var sqlUnion = jsre.MustCompile(`\bunion(?:\s+(?:all|distinct))?(?=\s|\()`, "i")
 var sqlWhereClause = jsre.MustCompile(`\bwhere\b([\s\S]*?)(?=\bgroup\s+by\b|\bhaving\b|\border\s+by\b|\blimit\b|\bfetch\b|\bfor\s+(?:update|share)\b|\bunion\b|;|$)`, "i")
-var sqlAndPinnedRow = jsre.MustCompile(`\band\s+(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)`, "i")
+var sqlPinnedRow = jsre.MustCompile(`(?:^|\band\s+)(?:(?:[\w$]+|"[\w$]+")\.)?(?:id|"id")\s*=\s*(?:\$\d+|\?|[:@$]\w+)`, "i")
+var sqlAlternative = jsre.MustCompile(`\bor\b`, "i")
 
 // An `or`, or a `not (...)` around the conjuncts, can match rows the id conjunct does not.
 var sqlWidening = jsre.MustCompile(`\bor\b|\bnot\s*\(`, "i")
@@ -125,24 +132,40 @@ func isASCIIWordByte(character byte) bool {
 		character >= 'A' && character <= 'Z'
 }
 
-// A subquery's row bound is relevant only when it is the outer SELECT's sole source.
 func withoutInnerQueries(sql string, preserveDerivedSource bool) string {
-	depth, hiddenAt := 0, 0
+	outer, _ := sqlQueryScope(sql, preserveDerivedSource)
+	return outer
+}
+
+// Keep the original derived source available for separate analysis. Its
+// bound matters only when it is the outer SELECT's sole source.
+func sqlQueryScope(sql string, preserveDerivedSource bool) (string, string) {
+	depth, hiddenAt, sourceStart := 0, 0, 0
+	var source string
 	var output strings.Builder
 	input := jsre.NewInput(sql)
 	for index, character := range sql {
 		switch character {
 		case '(':
 			depth++
-			preserved := preserveDerivedSource && depth == 1 && endsWithFrom(output.String())
-			if hiddenAt == 0 && !preserved && subqueryStart.ExecTail(input, index+1) != nil {
-				hiddenAt = depth
-				output.WriteString("()")
+			if hiddenAt != 0 || subqueryStart.ExecTail(input, index+1) == nil {
+				break
 			}
+			if depth == 1 && endsWithFrom(output.String()) {
+				if preserveDerivedSource {
+					break
+				}
+				sourceStart = index + 1
+			}
+			hiddenAt = depth
+			output.WriteString("()")
 		case ')':
 			closesInnerQuery := hiddenAt == depth
 			depth--
 			if closesInnerQuery {
+				if sourceStart != 0 {
+					source, sourceStart = sql[sourceStart:index], 0
+				}
 				hiddenAt = 0
 				continue
 			}
@@ -151,7 +174,7 @@ func withoutInnerQueries(sql string, preserveDerivedSource bool) string {
 			output.WriteRune(character)
 		}
 	}
-	return output.String()
+	return output.String(), source
 }
 
 // Positions stay in bytes to slice the same SQL string as jsre's matches.
@@ -275,10 +298,122 @@ func isBoundedBySoleCte(outer string, ctes *cteMap, state *sqlAnalysisState) boo
 	return !unbounded
 }
 
-// `where org_id = $1 and id = $2`: a tenant-scoped primary-key lookup returns one row.
-func pinsRowInConjunction(scope string) bool {
+func unwrapSqlPredicate(predicate string) string {
+	predicate = jskit.Trim(predicate)
+	if strings.HasPrefix(predicate, "(") {
+		if end, balanced := balancedParenEnd(predicate, 0); balanced && end == len(predicate) {
+			return jskit.Trim(predicate[1 : end-1])
+		}
+	}
+	return predicate
+}
+
+func pinsEachAlternative(scope string) bool {
 	match := sqlWhereClause.Exec(scope)
-	return match != nil && !sqlWidening.Test(match.Groups[1]) && sqlAndPinnedRow.Test(match.Groups[1])
+	if match == nil {
+		return false
+	}
+	predicate := unwrapSqlPredicate(match.Groups[1])
+	if !sqlWidening.Test(predicate) {
+		return sqlPinnedRow.Test(predicate)
+	}
+	// An outer ID pin bounds the whole result even with an OR inside a sibling filter.
+	if strings.Contains(predicate, "(") {
+		outer, balanced := ormresolverssql.MainStatement(predicate, false)
+		if balanced && !sqlAlternative.Test(outer) && sqlPinnedRow.Test(outer) {
+			return true
+		}
+	}
+	for _, alternative := range sqlAlternative.Split(predicate) {
+		branch := unwrapSqlPredicate(alternative)
+		if sqlWidening.Test(branch) || !sqlPinnedRow.Test(branch) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasSqlLimit(scope string, dialect SqlDialect) bool {
+	if !sqlLimit.Test(scope) {
+		return false
+	}
+	// A sole derived source can carry a real cap even if the outer LIMIT is unlimited.
+	var unlimited *jsre.Regexp
+	switch dialect {
+	case SqlDialectPostgres:
+		unlimited = postgresUnlimited
+	case SqlDialectSqlite:
+		unlimited = sqliteUnlimited
+	default:
+		return true
+	}
+	remaining := unlimited.Replace(scope, func(*jsre.Match) string { return "" })
+	return len(remaining) == len(scope) || sqlLimit.Test(remaining)
+}
+
+// An aggregate with OVER retains an output row per input, including when
+// there is a FILTER. Its local WHERE does not restrict the outer rows.
+func withoutSqlWindowAggregates(scope string) string {
+	if !sqlWindow.Test(scope) {
+		return scope
+	}
+	input := jsre.NewInput(scope)
+	var output strings.Builder
+	cursor := 0
+	for cursor < len(scope) {
+		match := sqlAggregate.ExecInput(input, cursor)
+		if match == nil {
+			break
+		}
+		if scope[match.End()-1] != '(' {
+			return scope // GROUP BY or DISTINCT ON
+		}
+		end, balanced := balancedParenEnd(scope, match.End()-1)
+		if !balanced {
+			return scope
+		}
+		if filter := sqlFilterStart.ExecTail(input, end); filter != nil {
+			end, balanced = balancedParenEnd(scope, end+filter.End()-1)
+			if !balanced {
+				return scope
+			}
+		}
+		if sqlWindowStart.ExecTail(input, end) == nil {
+			return scope
+		}
+		output.WriteString(scope[cursor:match.Index])
+		output.WriteByte(' ')
+		cursor = end
+	}
+	if cursor == 0 {
+		return scope
+	}
+	output.WriteString(scope[cursor:])
+	return output.String()
+}
+
+// A pin or aggregate only bounds its own UNION arm. Split the original text
+// so an arm can still prove its bound from a subquery or a shared CTE.
+func isUnboundedUnion(main string, ctes *cteMap, state *sqlAnalysisState) bool {
+	input := jsre.NewInput(main)
+	start, cursor, depth := 0, 0, 0
+	for state.remaining > 0 {
+		separator := sqlUnion.ExecInput(input, cursor)
+		if separator == nil {
+			break
+		}
+		prefix := main[cursor:separator.Index]
+		depth += strings.Count(prefix, "(") - strings.Count(prefix, ")")
+		cursor = separator.End()
+		if depth != 0 {
+			continue
+		}
+		if isUnboundedSql(unwrapSqlPredicate(main[start:separator.Index]), ctes, state) {
+			return true
+		}
+		start = cursor
+	}
+	return start > 0 && isUnboundedSql(unwrapSqlPredicate(main[start:]), ctes, state)
 }
 
 func isUnboundedSql(code string, outerCtes *cteMap, state *sqlAnalysisState) bool {
@@ -287,22 +422,32 @@ func isUnboundedSql(code string, outerCtes *cteMap, state *sqlAnalysisState) boo
 	}
 	state.remaining--
 	ctes, main, ok := resolveCtesAndMain(code, outerCtes, state.dialect)
-	if !ok || !sqlSelect.Test(main) {
+	if !ok {
 		return false
 	}
-	outer := withoutInnerQueries(main, false)
-	if !sqlFrom.Test(outer) {
+	if !sqlSelect.Test(main) {
+		// A parenthesis may enclose the entire query or just the first UNION arm.
+		candidate := jskit.TrimEnd(strings.TrimSuffix(jskit.Trim(main), ";"))
+		if !strings.HasPrefix(candidate, "(") {
+			return false
+		}
+		if inner := unwrapSqlPredicate(candidate); len(inner) < len(candidate) {
+			return isUnboundedSql(inner, ctes, state)
+		}
+	}
+	outer, derived := sqlQueryScope(main, false)
+	if sqlUnion.Test(outer) {
+		return sqlFrom.Test(main) && !hasSqlLimit(outer, state.dialect) && isUnboundedUnion(main, ctes, state)
+	}
+	if !sqlFrom.Test(outer) || hasSqlLimit(outer, state.dialect) {
 		return false
 	}
-	boundScope := outer
-	if soleDerivedSource.Test(outer) {
-		boundScope = withoutInnerQueries(main, true)
-	}
-	if sqlLimit.Test(boundScope) || sqlAggregate.Test(boundScope) || sqlPinnedRow.Test(boundScope) {
+	outer = withoutSqlWindowAggregates(outer)
+	if sqlAggregate.Test(outer) || pinsEachAlternative(outer) || isBoundedByIdSubquery(main, outer, ctes, state) {
 		return false
 	}
-	if pinsRowInConjunction(boundScope) || isBoundedByIdSubquery(main, outer, ctes, state) {
-		return false
+	if derived != "" && soleDerivedSource.Test(outer) {
+		return isUnboundedSql(derived, ctes, state)
 	}
 	return !isBoundedBySoleCte(outer, ctes, state)
 }
@@ -672,7 +817,10 @@ func lacksMongoLimit(options *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsObjectLiteralExpression(literal) || slices.ContainsFunc(literal.Properties(), ast.IsSpreadAssignment) {
 		return false
 	}
-	limit := lastBuilderProperty(literal, "limit")
+	limit, unknown := coresyntaxast.EffectiveProperty(literal, "limit", &coresyntaxast.EffectivePropertyOptions{Checker: typeChecker}, 0)
+	if unknown {
+		return false
+	}
 	if limit == nil {
 		return true
 	}

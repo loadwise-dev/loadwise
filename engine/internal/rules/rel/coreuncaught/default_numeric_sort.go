@@ -39,8 +39,8 @@ func CheckDefaultNumericSorts(context *rule.Context) {
 		context.Emit(finding)
 	}
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
-		if coresyntaxast.IsMemberCall(node) {
-			method := tsx.Unreparse(node.Expression()).Name().Text()
+		if ast.IsCallExpression(node) {
+			method, _ := coresyntaxast.StaticMemberName(tsx.Unreparse(node.Expression()))
 			if method == "sort" || method == "toSorted" {
 				collectionsdatastores.CheckDefaultNumericSort(node, sortContext)
 			}

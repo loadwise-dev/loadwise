@@ -143,9 +143,19 @@ func CollectProjectChangedLines(opts SourceChangeOptions, project string, cwd st
 
 func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange, directory string, flavor nodepath.Flavor) []*jsv.Object {
 	kept := make([]*jsv.Object, 0, len(findings))
+	// Sorted findings often share a file. Reuse its resolved ranges, including a miss.
+	var previousFile string
+	var ranges []LineRange
 	for _, finding := range findings {
 		file, ok := finding.Get("file").(string)
 		if !ok || file == "" {
+			continue
+		}
+		if file != previousFile {
+			ranges = changed[system.FileKey(flavor.Resolve(directory, file))]
+			previousFile = file
+		}
+		if len(ranges) == 0 {
 			continue
 		}
 		lineNum, ok := finding.Get("line").(float64)
@@ -157,9 +167,7 @@ func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange,
 		if endNum, ok := finding.Get("endLine").(float64); ok {
 			lastLine = int(endNum)
 		}
-		resolved := flavor.Resolve(directory, file)
-		ranges, exists := changed[system.FileKey(resolved)]
-		if exists && OverlapsChangedRange(ranges, line, lastLine) {
+		if OverlapsChangedRange(ranges, line, lastLine) {
 			kept = append(kept, finding)
 		}
 	}

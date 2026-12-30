@@ -5,6 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -19,7 +20,7 @@ func isNullish(expression *ast.Node) bool {
 
 // The value a truthiness test reads: `x`, `!x`, `!!x`, `Boolean(x)`, `x != null`, `x !== null` or
 // `x !== undefined`. nil when the TS returns undefined.
-func testedValue(expression *ast.Node, allowBare bool) *ast.Node {
+func testedValue(expression *ast.Node, allowBare bool, typeChecker *checker.Checker) *ast.Node {
 	value := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	if ast.IsPrefixUnaryExpression(value) && value.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
 		value = ast.SkipOuterExpressions(value.AsPrefixUnaryExpression().Operand, ast.OEKAll)
@@ -28,8 +29,8 @@ func testedValue(expression *ast.Node, allowBare bool) *ast.Node {
 		}
 		return value
 	}
-	if ast.IsCallExpression(value) && ast.IsIdentifier(tsx.Unreparse(value.Expression())) &&
-		tsx.Unreparse(value.Expression()).Text() == "Boolean" && len(tsx.Arguments(value)) == 1 {
+	if ast.IsCallExpression(value) && len(tsx.Arguments(value)) == 1 &&
+		coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(value.Expression()), "Boolean", typeChecker) {
 		return ast.SkipOuterExpressions(tsx.Arguments(value)[0], ast.OEKAll)
 	}
 	if ast.IsBinaryExpression(value) {
@@ -46,7 +47,7 @@ func testedValue(expression *ast.Node, allowBare bool) *ast.Node {
 	return nil
 }
 
-func usedOnlyInNextCondition(declaration *ast.Node) bool {
+func usedOnlyInNextCondition(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) ||
 		tsx.DeclaredType(declaration) != nil || !coresyntaxast.HasBitFlag(declaration.Parent.Flags, ast.NodeFlagsConst) {
 		return false
@@ -71,7 +72,7 @@ func usedOnlyInNextCondition(declaration *ast.Node) bool {
 		return false
 	}
 	// `return row` hands the entity on; only a boolean form of it is an existence test.
-	condition := testedValue(guard.Expression(), ast.IsIfStatement(guard))
+	condition := testedValue(guard.Expression(), ast.IsIfStatement(guard), typeChecker)
 	if condition == nil || !ast.IsIdentifier(condition) || condition.Text() != declaration.Name().Text() {
 		return false
 	}
@@ -80,7 +81,7 @@ func usedOnlyInNextCondition(declaration *ast.Node) bool {
 
 // ExistenceUse reads how a result is used to test existence. call is a CallExpression, awaited an AwaitExpression (nil
 // when undefined). The result is "exists", "existsBy", or "" for undefined.
-func ExistenceUse(call *ast.Node, awaited *ast.Node, method string) string {
+func ExistenceUse(call *ast.Node, awaited *ast.Node, method string, typeChecker *checker.Checker) string {
 	if awaited == nil || (method != "findOne" && method != "findOneBy") || len(tsx.Arguments(call)) != 1 {
 		return ""
 	}
@@ -116,7 +117,7 @@ func ExistenceUse(call *ast.Node, awaited *ast.Node, method string) string {
 		}
 	}
 	use := tsx.Parent(value)
-	if usedOnlyInNextCondition(use) ||
+	if usedOnlyInNextCondition(use, typeChecker) ||
 		(ast.IsPrefixUnaryExpression(use) && use.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken) ||
 		(ast.IsIfStatement(use) && use.Expression() == value) ||
 		(ast.IsConditionalExpression(use) && use.AsConditionalExpression().Condition == value) {

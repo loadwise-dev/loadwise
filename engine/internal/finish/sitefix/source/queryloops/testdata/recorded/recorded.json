@@ -512,18 +512,7 @@
     },
     "id": "0910d6820535",
     "contextualReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
-    "impactLevel": "medium",
-    "fix": {
-     "changes": [
-      {
-       "file": "src/prisma-loops.ts",
-       "line": 34,
-       "before": "  return (await prisma.user.findMany())[0].name;",
-       "after": "  // Loadwise prisma-first-materialization: The query reads only the first row\n  // instead of loading every match.\n  return (await prisma.user.findFirst()).name;"
-      }
-     ],
-     "safety": "safe"
-    }
+    "impactLevel": "medium"
    },
    {
     "file": "src/prisma-loops.ts",
@@ -548,7 +537,9 @@
       }
      ],
      "note": "The database now compares the value: check case-insensitive collations, and Decimal, BigInt or DateTime fields that JavaScript `===` never matched.",
-     "safety": "safe"
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Database collation and null handling can select different rows from JavaScript equality."
     }
    }
   ]

@@ -100,24 +100,28 @@ func splitAroundRead(statements []*ast.Node, family string) *splitRead {
 			return nil
 		}
 	}
-	for _, statement := range after {
-		if contains(statement, ast.IsAwaitExpression) {
-			return nil
-		}
-	}
-	if len(after) > 0 {
-		hasReturn := false
-		for _, statement := range after {
-			if contains(statement, ast.IsReturnStatement) {
-				hasReturn = true
-				break
-			}
-		}
-		if !hasReturn {
-			return nil
-		}
-	}
 	return &splitRead{read: read, before: before, after: after}
+}
+
+// The batch returns map() directly, without the caller's Promise.all. A
+// post-query helper call or alias could therefore leak unresolved promises.
+func resolvedReadResult(query *statementQuery, after []*ast.Node) bool {
+	if query.isReturn {
+		return len(after) == 0
+	}
+	if len(after) != 1 || !ast.IsReturnStatement(after[0]) || after[0].Expression() == nil {
+		return false
+	}
+	result := unwrap(after[0].Expression())
+	if ast.IsIdentifier(result) {
+		return result.Text() == query.name
+	}
+	if singleReads.Has(query.call.Expression().Name().Text()) || !isMethodCall(result) ||
+		result.Expression().Name().Text() != "map" || contains(result, ast.IsAwaitExpression) {
+		return false
+	}
+	rows := unwrap(result.Expression().Expression())
+	return ast.IsIdentifier(rows) && rows.Text() == query.name
 }
 
 func queryStatement(statement *ast.Node) *statementQuery {
@@ -381,7 +385,7 @@ func planReadBatch(callee calleeHelper, family string, typed bool) *readPlan {
 		return nil
 	}
 	query := queryStatement(parts.read)
-	if query == nil {
+	if query == nil || !resolvedReadResult(query, parts.after) {
 		return nil
 	}
 	shape := planReadShape(source, query.call, family, jskit.NewSet(parameterNames...))

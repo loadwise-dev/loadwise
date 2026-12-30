@@ -9,9 +9,9 @@ import (
 )
 
 func IsLoopRule(ruleID string) bool {
-	// Service helpers can skip items or run multiple operations, so neither trip count is known.
-	return (strings.HasSuffix(ruleID, "-query-in-loop") && ruleID != "service-query-in-loop") ||
-		ruleID == "sequential-http-in-loop"
+	// Only model database round trips. Concurrent HTTP requests still make N trips,
+	// and service helpers can skip items or run multiple operations.
+	return strings.HasSuffix(ruleID, "-query-in-loop") && ruleID != "service-query-in-loop"
 }
 
 // LoopImpact returns the loop impact of the current snapshot.

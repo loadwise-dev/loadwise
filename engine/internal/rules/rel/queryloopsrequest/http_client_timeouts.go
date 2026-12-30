@@ -194,6 +194,24 @@ func isUrlArgument(argument *ast.Node, typeChecker *checker.Checker) bool {
 	return argumentType.Flags()&checker.TypeFlagsStringLike != 0 || argumentType.Symbol() != nil && argumentType.Symbol().Name == "URL"
 }
 
+// An explicit undefined uses the same defaults as an omitted optional argument.
+func optionalConfig(argument *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	value := sharedmisc.UnwrapExpression(argument)
+	if value == nil || ast.IsVoidExpression(value) || coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker) {
+		return nil
+	}
+	return value
+}
+
+func requestConfig(call *ast.Node, target *model.HttpCallDescription, typeChecker *checker.Checker) *ast.Node {
+	argument := astkit.Argument(call, target.OptionsIndex)
+	// At index zero the config itself must supply the URL.
+	if target.OptionsIndex == 0 {
+		return sharedmisc.UnwrapExpression(argument)
+	}
+	return optionalConfig(argument, typeChecker)
+}
+
 // True when the options are known to lack every limit key.
 func lacksLimit(options *ast.Node, limitKeys []string, typeChecker *checker.Checker) bool {
 	literal := sharedmisc.UnwrapExpression(options)
@@ -251,7 +269,7 @@ func optionsLackLimit(call *ast.Node, target *model.HttpCallDescription, context
 	if target.Library == model.HttpLibraryUndici && setsGlobalDispatcher(context.Program, ast.GetSourceFileOfNode(call)) {
 		return false
 	}
-	options := astkit.Argument(call, target.OptionsIndex)
+	options := requestConfig(call, target, context.Checker)
 	return options == nil || lacksLimit(options, target.LimitKeys, context.Checker)
 }
 
@@ -368,11 +386,11 @@ func requestSetsTimeout(call *ast.Node, typeChecker *checker.Checker) bool {
 // request(url[, options][, callback]) or request(options[, callback]).
 func nodeHttpLacksLimit(call *ast.Node, target *model.HttpCallDescription, typeChecker *checker.Checker) bool {
 	first, second := astkit.Argument(call, 0), astkit.Argument(call, 1)
-	secondValue := sharedmisc.UnwrapExpression(second)
+	secondValue := optionalConfig(second, typeChecker)
 	isCallback := secondValue != nil && (ast.IsArrowFunction(secondValue) || ast.IsFunctionExpression(secondValue))
 	options := first
 	if isUrlArgument(first, typeChecker) {
-		options = second
+		options = secondValue
 		if isCallback {
 			options = nil
 		}
@@ -392,10 +410,9 @@ func nodeHttpLacksLimit(call *ast.Node, target *model.HttpCallDescription, typeC
 // Report the factory once, only when a request actually relies on its defaults.
 // A defaults assignment, interceptor or escaped instance can change the limits.
 func axiosInstanceLacksLimit(factory *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
-	if options := astkit.Argument(factory, 0); options != nil {
-		config := sharedmisc.UnwrapExpression(options)
+	if config := optionalConfig(astkit.Argument(factory, 0), context.Checker); config != nil {
 		if !ast.IsObjectLiteralExpression(config) || slices.ContainsFunc(config.Properties(), ast.IsSpreadAssignment) ||
-			!literalLacksLimit(config, target.LimitKeys) {
+			!lacksLimit(config, target.LimitKeys, context.Checker) {
 			return false
 		}
 	}

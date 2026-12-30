@@ -316,11 +316,11 @@ func compareResponses(context comparison, oldPart operationPart, newPart operati
 		oldBody := schemaSource{document: oldPart.document, rawSchema: oldResponse.schema, segments: oldResponse.segments}
 		newBody := schemaSource{document: newPart.document, rawSchema: newSchema, segments: newSegments}
 		compareBodyType(context, "Response body ("+oldResponse.status+")", responseTypeBreaks, oldBody, newBody)
-		oldFlat, err := flattenSchema(oldBody)
+		oldFlat, err := flattenSchema(oldBody, "writeOnly")
 		if err != nil {
 			return err
 		}
-		newFlat, err := flattenSchema(newBody)
+		newFlat, err := flattenSchema(newBody, "writeOnly")
 		if err != nil {
 			return err
 		}
@@ -365,13 +365,17 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 	oldSource := schemaSource{document: oldPart.document, rawSchema: oldBody.schema, segments: oldBody.segments}
 	newSource := schemaSource{document: newPart.document, rawSchema: newSchema, segments: newSegments}
 	compareBodyType(context, "Request body", requestTypeBreaks, oldSource, newSource)
-	oldFlat, err := flattenSchema(oldSource)
+	oldFlat, err := flattenSchema(oldSource, "readOnly")
 	if err != nil {
 		return err
 	}
-	newFlat, err := flattenSchema(newSource)
+	newFlat, err := flattenSchema(newSource, "readOnly")
 	if err != nil {
 		return err
+	}
+	if removed := removedValues(memberOf(oldFlat.root.schema, "enum"), memberOf(newFlat.root.schema, "enum")); len(removed) > 0 {
+		context.report("api-enum-value-removed", "new", newFlat.root.segments,
+			"Request body of "+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
 	}
 	for _, fieldKey := range newFlat.fields.Keys() {
 		newField, _ := newFlat.fields.Get(fieldKey)
@@ -386,12 +390,7 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 		if !hasOld && newField.hasParent && oldParent == nil && !oldFlat.itemObjects[newField.parentKey] {
 			continue
 		}
-		// A descendant of an optional read-only object only inherits writability; the object itself decides
-		// whether it is sent.
-		if hasOld && oldField.readOnly && oldParent != nil && oldParent.readOnly {
-			continue
-		}
-		if newField.required && !newField.readOnly && !(hasOld && oldField.required && !oldField.readOnly) {
+		if newField.required && !(hasOld && oldField.required) {
 			context.report("api-required-input", "new", newField.segments,
 				`Request field "`+newField.label+`" of `+context.label+" is now required. Clients that do not send it get a 400 response.")
 		}

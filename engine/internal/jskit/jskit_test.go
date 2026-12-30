@@ -253,6 +253,34 @@ func TestSet(t *testing.T) {
 	}
 }
 
+func TestNodeExtname(t *testing.T) {
+	// Checked with Node's path.win32.extname, which accepts both separators.
+	for file, want := range map[string]string{
+		"": "", ".": "", "..": "", "...": ".", "....": ".", ".hidden": "", ".hidden.": ".",
+		"file.d.ts/": ".ts", "dir.name/": ".name", "dir.name/child": "", "C:.hidden": "",
+		`C:orders.java`: ".java", `C:\dir/.git/item.json\\`: ".json", "file..": ".",
+	} {
+		if got := NodeExtname(file); got != want {
+			t.Errorf("NodeExtname(%q) = %q, want %q", file, got, want)
+		}
+	}
+}
+
+func TestSubstringBounds(t *testing.T) {
+	const text = "a🍎b"
+	for _, test := range []struct {
+		start, end int
+		want       string
+	}{
+		{-2, 3, "a🍎"}, {3, -2, "a🍎"}, {12, 0, text}, {12, 10, ""},
+		{0, 0, ""}, {1, 3, "🍎"}, {3, 4, "b"},
+	} {
+		if got := Substring(text, test.start, test.end); got != test.want {
+			t.Errorf("Substring(%q, %d, %d) = %q, want %q", text, test.start, test.end, got, test.want)
+		}
+	}
+}
+
 func TestCompareStrings(t *testing.T) {
 	for row, left := range expected.Strings {
 		for column, right := range expected.Strings {

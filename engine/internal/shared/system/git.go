@@ -209,6 +209,10 @@ func gitEnvironment(directory string, probe bool) []string {
 	environment := []string{}
 	ownGitDirectory := hooksOwnGitDirectory(directory)
 	ChildEnvironment(nil).Each(func(name, value string) {
+		// GIT_DIFF_OPTS overrides -U0, which would count unchanged context as editable lines.
+		if strings.EqualFold(name, "GIT_DIFF_OPTS") {
+			return
+		}
 		if probe && strings.EqualFold(name, "LC_ALL") || ownGitDirectory && strings.EqualFold(name, "GIT_DIR") {
 			return
 		}

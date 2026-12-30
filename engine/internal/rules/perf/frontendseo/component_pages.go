@@ -1,6 +1,7 @@
 package frontendseo
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -111,11 +112,15 @@ func rawOpeningEnd(text string, from int) int {
 
 type markupOutcome struct{ status, markup string }
 
+// Keep JavaScript whitespace semantics while searching the original UTF-8
+// source. Building a rune index for the entire template dwarfs short scripts.
+const componentWhitespace = `[\s\v\p{Zs}\x{2028}\x{2029}\x{FEFF}]`
+
 var (
-	componentOpener = jsre.MustCompile(`<!--|<(script|style)(?=[\s/>])`, "gi")
-	scriptEnd       = jsre.MustCompile(`<\/script\s*>`, "gi")
-	styleEnd        = jsre.MustCompile(`<\/style\s*>`, "gi")
-	commentEnd      = jsre.MustCompile(`--!?>`, "g")
+	componentOpener = regexp.MustCompile(`<!--|<([sS](?i:cript|tyle))(?:` + componentWhitespace + `|[/>])`)
+	scriptEnd       = regexp.MustCompile(`</[sS](?i:cript)` + componentWhitespace + `*>`)
+	styleEnd        = regexp.MustCompile(`</[sS](?i:tyle)` + componentWhitespace + `*>`)
+	commentEnd      = regexp.MustCompile(`--!?>`)
 )
 
 func componentMarkupOutcome(fileSystem vfs.FS, fileName string) markupOutcome {
@@ -131,40 +136,57 @@ func componentMarkupOutcome(fileSystem vfs.FS, fileName string) markupOutcome {
 		return markupOutcome{status: "unreadable"}
 	}
 
-	start := componentOpener.Exec(text)
-	if start == nil {
-		return markupOutcome{status: "ok", markup: text}
-	}
-	input := jsre.NewInput(text)
 	var markup strings.Builder
 	cursor := 0
-	for ; start != nil; start = componentOpener.ExecInput(input, cursor) {
-		markup.WriteString(text[cursor:start.Index])
+	visitRawBlocks(text, func(start, _, _, end int, _ bool) {
+		markup.WriteString(text[cursor:start])
 		markup.WriteByte(' ')
-		cursor = start.End()
-		closingTag := commentEnd
-		if tag := start.Groups[1]; tag != "" {
-			openingEnd := rawOpeningEnd(text, cursor)
-			if openingEnd == -1 {
-				return markupOutcome{status: "ok", markup: markup.String()}
-			}
-			cursor = openingEnd + 1
-			if text[openingEnd-1] == '/' {
-				continue
-			}
-			closingTag = styleEnd
-			if jskit.ToLowerCase(tag) == "script" {
-				closingTag = scriptEnd
-			}
-		}
-		match := closingTag.ExecInput(input, cursor)
-		if match == nil {
-			return markupOutcome{status: "ok", markup: markup.String()}
-		}
-		cursor = match.End()
+		cursor = end
+	})
+	if cursor == 0 {
+		return markupOutcome{status: "ok", markup: text}
 	}
 	markup.WriteString(text[cursor:])
 	return markupOutcome{status: "ok", markup: markup.String()}
+}
+
+// Visit script, style and comment ranges in source order without parsing their bodies.
+func visitRawBlocks(text string, visit func(start, bodyStart, bodyEnd, end int, script bool)) {
+	cursor := 0
+	for cursor < len(text) {
+		match := componentOpener.FindStringSubmatchIndex(text[cursor:])
+		if match == nil {
+			return
+		}
+		start := cursor + match[0]
+		bodyStart := cursor + match[1]
+		closingTag := commentEnd
+		if match[2] >= 0 {
+			tagEnd := cursor + match[3]
+			openingEnd := rawOpeningEnd(text, tagEnd)
+			if openingEnd == -1 {
+				visit(start, len(text), len(text), len(text), false)
+				return
+			}
+			bodyStart = openingEnd + 1
+			if text[openingEnd-1] == '/' {
+				visit(start, bodyStart, bodyStart, bodyStart, false)
+				cursor = bodyStart
+				continue
+			}
+			closingTag = styleEnd
+			if strings.EqualFold(text[start+1:tagEnd], "script") {
+				closingTag = scriptEnd
+			}
+		}
+		close := closingTag.FindStringIndex(text[bodyStart:])
+		if close == nil {
+			visit(start, bodyStart, len(text), len(text), closingTag == scriptEnd)
+			return
+		}
+		visit(start, bodyStart, bodyStart+close[0], bodyStart+close[1], closingTag == scriptEnd)
+		cursor = bodyStart + close[1]
+	}
 }
 
 // A component's markup with its scripts, styles and comments removed, or undefined when it cannot be read.

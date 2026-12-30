@@ -38,7 +38,8 @@ func opensModal(attribute *template.MarkupAttribute) bool {
 	case "aria-modal", "data-show", "data-bs-show":
 		return true
 	case "role":
-		return attribute.Value.Text != "dialog" && attribute.Value.Text != "alertdialog"
+		role, _ := template.ResolveRole(attribute)
+		return role != "dialog" && role != "alertdialog"
 	}
 	return false
 }
@@ -134,7 +135,7 @@ func microModalDialog(modalPath []*template.MarkupElement) bool {
 	overlay, dialog := modalPath[1], modalPath[2]
 	overlayClass, _ := template.StaticAttributeText(overlay, "class")
 	if overlayClass != "modal__overlay" || !template.IsStaticValue(overlay, "tabindex", "-1") ||
-		!template.IsStaticValue(dialog, "role", "dialog") || !template.IsStaticValue(dialog, "aria-modal", "true") {
+		template.ExplicitRole(dialog) != "dialog" || !template.IsStaticValue(dialog, "aria-modal", "true") {
 		return false
 	}
 	return len(dialog.Children) != 0 && dialog.Children[0].TagName == "header" &&

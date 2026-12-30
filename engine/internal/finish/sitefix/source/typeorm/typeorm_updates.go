@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -35,6 +36,7 @@ type entityLoad struct {
 type loadThenSaveShape struct {
 	entityLoad
 	repositoryText string
+	entityClass    string
 	name           string
 	saveStatement  *ast.Node
 	saveIndex      int
@@ -300,6 +302,64 @@ func findLoadThenSaveShape(source *ast.SourceFile, call *ast.Node) *loadThenSave
 	return nil
 }
 
+// A binding read after the SELECT can be different if a closure changed it while awaiting.
+func stableUpdateBinding(site *ast.Node, name string) *ast.Node {
+	var binding *ast.Node
+	var ambiguous func(*ast.Node) bool
+	ambiguous = func(node *ast.Node) bool {
+		if !ast.IsIdentifier(node) {
+			return tsx.ForEachChildUntil(node, ambiguous)
+		}
+		if node.Text() != name || !architecture.IntroducesBinding(node) {
+			return false
+		}
+		scope := architecture.BindingScope(node)
+		if scope == nil || site.Pos() < scope.Pos() || site.End() > scope.End() {
+			return false
+		}
+		if binding != nil {
+			return true
+		}
+		binding = tsx.Parent(node)
+		return false
+	}
+	if ambiguous(ast.GetSourceFileOfNode(site).AsNode()) || binding == nil || binding.End() > site.Pos() {
+		return nil
+	}
+	if ast.IsVariableDeclaration(binding) && binding.Parent.Flags&ast.NodeFlagsConst != 0 {
+		return binding
+	}
+	if !ast.IsParameterDeclaration(binding) || binding.QuestionToken() != nil {
+		return nil
+	}
+	written := false
+	tsx.ForEachDescendant(binding.Parent, func(node *ast.Node) {
+		if ast.IsIdentifier(node) && node.Text() == name && ast.IsAssignmentTarget(node) {
+			written = true
+		}
+	})
+	if written {
+		return nil
+	}
+	return binding
+}
+
+func singleUpdateKey(value *ast.Node) bool {
+	if ast.IsIdentifier(value) {
+		binding := stableUpdateBinding(value, value.Text())
+		if binding == nil {
+			return false
+		}
+		if ast.IsParameterDeclaration(binding) || binding.Initializer() == nil {
+			keyType := tsx.DeclaredType(binding)
+			return keyType != nil && (keyType.Kind == ast.KindNumberKeyword ||
+				keyType.Kind == ast.KindStringKeyword || keyType.Kind == ast.KindBigIntKeyword)
+		}
+		value = binding.Initializer()
+	}
+	return ast.IsStringLiteralLike(value) || ast.IsNumericLiteral(value) || ast.IsBigIntLiteral(value)
+}
+
 func isSimpleWhere(source *ast.SourceFile, where *ast.Node) bool {
 	if !ast.IsObjectLiteralExpression(where) || strings.Contains(fixkit.TextOf(source, where), "\n") {
 		return false
@@ -307,14 +367,25 @@ func isSimpleWhere(source *ast.SourceFile, where *ast.Node) bool {
 	props := where.AsObjectLiteralExpression().Properties.Nodes
 	hasID := false
 	for _, prop := range props {
-		if prop.Name() != nil && fixkit.TextOf(source, prop.Name()) == uniqueKey {
+		if (!ast.IsPropertyAssignment(prop) && !ast.IsShorthandPropertyAssignment(prop)) || !ast.IsIdentifier(prop.Name()) {
+			return false
+		}
+		value := prop.Name()
+		if ast.IsPropertyAssignment(prop) {
+			value = prop.Initializer()
+		}
+		if prop.Name().Text() == uniqueKey {
+			// A FindOperator such as In(ids) may update every match, unlike findOneBy.
+			if hasID || !singleUpdateKey(value) {
+				return false
+			}
 			hasID = true
-		}
-		if ast.IsShorthandPropertyAssignment(prop) {
-			continue
-		}
-		if !ast.IsPropertyAssignment(prop) || !ast.IsIdentifier(prop.Name()) ||
-			ast.IsObjectLiteralExpression(prop.Initializer()) || ast.IsArrayLiteralExpression(prop.Initializer()) {
+		} else if ast.IsIdentifier(value) {
+			if stableUpdateBinding(value, value.Text()) == nil {
+				return false
+			}
+		} else if !ast.IsLiteralExpression(value) &&
+			value.Kind != ast.KindTrueKeyword && value.Kind != ast.KindFalseKeyword {
 			return false
 		}
 	}
@@ -358,7 +429,7 @@ func plannedStatements(source *ast.SourceFile, shape *loadThenSaveShape, whereTe
 func hasNewlineOrDuplicate(source *ast.SourceFile, shape *loadThenSaveShape) bool {
 	seen := jskit.NewSet[string]()
 	for _, step := range shape.steps {
-		if seen.Has(step.field) {
+		if step.field == uniqueKey || seen.Has(step.field) {
 			return true
 		}
 		seen.Add(step.field)
@@ -417,23 +488,37 @@ func declaredEntity(source *ast.SourceFile, declaration *ast.Node) string {
 	return ""
 }
 
-func repositoryEntity(repositoryText string, sourceFile *ast.SourceFile) string {
-	parts := strings.Split(repositoryText, ".")
-	name := parts[len(parts)-1]
-	entity := ""
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if node == nil {
-			return
+func repositoryEntity(shape *loadThenSaveShape, sourceFile *ast.SourceFile) string {
+	if !strings.HasPrefix(shape.repositoryText, "this.") {
+		declaration := stableUpdateBinding(shape.statement, shape.repositoryText)
+		if declaration == nil {
+			return ""
 		}
-		if (ast.IsPropertyDeclaration(node) || ast.IsParameterDeclaration(node) || ast.IsVariableDeclaration(node)) &&
-			node.Name() != nil && fixkit.TextOf(sourceFile, node.Name()) == name && entity == "" {
-			entity = declaredEntity(sourceFile, node)
-		}
-		tsx.ForEachChild(node, visit)
+		return declaredEntity(sourceFile, declaration)
 	}
-	visit(sourceFile.AsNode())
-	return entity
+	owner := tsx.FindAncestor(shape.statement, ast.IsClassLike)
+	if owner == nil {
+		return ""
+	}
+	name := strings.TrimPrefix(shape.repositoryText, "this.")
+	isReadonlyRepository := func(declaration *ast.Node) bool {
+		return ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == name &&
+			tsx.HasModifier(declaration, ast.KindReadonlyKeyword)
+	}
+	for _, member := range owner.Members() {
+		if ast.IsPropertyDeclaration(member) && isReadonlyRepository(member) {
+			return declaredEntity(sourceFile, member)
+		}
+		if !ast.IsConstructorDeclaration(member) {
+			continue
+		}
+		for _, parameter := range tsx.Parameters(member) {
+			if isReadonlyRepository(parameter) {
+				return declaredEntity(sourceFile, parameter)
+			}
+		}
+	}
+	return ""
 }
 
 func typeormImport(sourceFile *ast.SourceFile, name string) ([]sitefix.Edit, bool) {
@@ -470,20 +555,32 @@ func typeormImport(sourceFile *ast.SourceFile, name string) ([]sitefix.Edit, boo
 	return []sitefix.Edit{{Start: last.End(), End: last.End(), NewText: ", " + name}}, true
 }
 
-func decoratorCalled(member *ast.Node, name string) bool {
-	for _, mod := range member.ModifierNodes() {
-		if !ast.IsDecorator(mod) {
-			continue
+func columnDecorators(member *ast.Node, aliases map[string]string) (primary, deleted bool) {
+	for _, decorator := range member.Decorators() {
+		call := decorator.AsDecorator().Expression
+		callee := call
+		if ast.IsCallExpression(call) {
+			callee = call.Expression()
 		}
-		expr := mod.AsDecorator().Expression
-		if ast.IsCallExpression(expr) {
-			expr = expr.Expression()
+		name := ""
+		if ast.IsIdentifier(callee) {
+			name = callee.Text()
+			if original, ok := aliases[name]; ok {
+				name = original
+			}
+		} else if ast.IsPropertyAccessExpression(callee) {
+			name = callee.Name().Text()
 		}
-		if ast.IsIdentifier(expr) && expr.Text() == name {
-			return true
+		switch name {
+		case "PrimaryColumn", "PrimaryGeneratedColumn":
+			primary = true
+		case "Column":
+			primary = primary || !ast.IsCallExpression(call) || columnMayBePrimary(call)
+		case "DeleteDateColumn":
+			deleted = true
 		}
 	}
-	return false
+	return primary, deleted
 }
 
 type liveRowsWhere struct {
@@ -492,16 +589,7 @@ type liveRowsWhere struct {
 	column string
 }
 
-func computeLiveRowsWhere(shape *loadThenSaveShape, where *ast.Node, input sitefix.Input) *liveRowsWhere {
-	sourceFile := input.File.Source
-	entity := repositoryEntity(shape.repositoryText, sourceFile)
-	if entity == "" {
-		return nil
-	}
-	column, known := newEntityClasses(input.Load).softDeleteColumn(input.File, entity)
-	if !known {
-		return nil
-	}
+func computeLiveRowsWhere(sourceFile *ast.SourceFile, where *ast.Node, column string) *liveRowsWhere {
 	whereText := fixkit.TextOf(sourceFile, where)
 	if column == "" {
 		return &liveRowsWhere{text: whereText}
@@ -552,7 +640,7 @@ func computeAffectedGuard(shape *loadThenSaveShape, sourceFile *ast.SourceFile, 
 			failure: fixkit.TextOf(sourceFile, shape.guards[0].statement.AsIfStatement().ThenStatement),
 		}
 	}
-	entity := repositoryEntity(shape.repositoryText, sourceFile)
+	entity := shape.entityClass
 	importEdits, ok := typeormImport(sourceFile, notFoundErrorName)
 	if entity == "" || !ok {
 		return nil
@@ -578,6 +666,10 @@ func loadThenSaveFix(input sitefix.Input) *sitefix.Result {
 	if !isSimpleWhere(sourceFile, shape.where) {
 		return nil
 	}
+	shape.entityClass = repositoryEntity(shape, sourceFile)
+	if shape.entityClass == "" {
+		return nil
+	}
 	orFail := strings.HasSuffix(shape.method, "OrFail")
 	if (orFail && len(shape.guards) > 0) || hasNewlineOrDuplicate(sourceFile, shape) {
 		return nil
@@ -598,9 +690,13 @@ func loadThenSaveFix(input sitefix.Input) *sitefix.Result {
 	if len(shape.guards) > 0 && guard == nil {
 		rewriteFrom = firstStep
 	}
+	deleteColumn, ok := newEntityClasses(input.Load).updateByID(input.File, shape.entityClass)
+	if !ok {
+		return nil
+	}
 	var updateWhere *liveRowsWhere
 	if rewriteFrom == shape.statement {
-		updateWhere = computeLiveRowsWhere(shape, shape.where, input)
+		updateWhere = computeLiveRowsWhere(sourceFile, shape.where, deleteColumn)
 	} else {
 		updateWhere = &liveRowsWhere{text: whereText}
 	}

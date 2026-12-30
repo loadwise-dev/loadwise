@@ -1,10 +1,14 @@
 package requestnode2
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -15,31 +19,20 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-func hasOnceOrSignalOption(call *ast.Node) bool {
+func hasOnceOrSignalOption(call *ast.Node, typeChecker *checker.Checker) bool {
 	arguments := tsx.Arguments(call)
 	if len(arguments) < 3 {
 		return false
 	}
-	expr := ast.SkipOuterExpressions(arguments[2], ast.OEKAll)
-	if !ast.IsObjectLiteralExpression(expr) {
-		return false
-	}
-	for _, prop := range expr.Properties() {
-		name, _ := perfanalysis.PropertyName(prop)
-		if name == "signal" || name == "once" && ast.IsPropertyAssignment(prop) && tsx.Unreparse(prop.Initializer()).Kind == ast.KindTrueKeyword {
-			return true
-		}
-	}
-	return false
+	options := frontendlifecycle.ListenerOptions(arguments[2], typeChecker)
+	return ast.IsObjectLiteralExpression(options) && frontendlifecycle.ListenerMayRelease(options, typeChecker)
 }
 
 func isEventRemoveMethod(method string) bool {
 	return method == "off" || method == "removeListener" || method == "removeEventListener" || method == "removeAllListeners"
 }
 
-// Outside a lifecycle hook any removal by handler counts, but removeAllListeners must always clear the
-// registration's own emitter, since it takes no handler to match.
-func hasListenerCleanup(scope, registration *ast.Node, matchesHandler bool, typeChecker *checker.Checker) bool {
+func hasListenerCleanup(scope, registration *ast.Node, typeChecker *checker.Checker) bool {
 	return requestsql.ContainsMatchingNode(scope, func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) {
 			return false
@@ -52,7 +45,7 @@ func hasListenerCleanup(scope, registration *ast.Node, matchesHandler bool, type
 		if method == "removeAllListeners" {
 			return removesAllListeners(node, registration, typeChecker)
 		}
-		return isEventRemoveMethod(method) && (!matchesHandler || matchesCleanupTarget(node, registration, scope, typeChecker))
+		return isEventRemoveMethod(method) && matchesCleanupTarget(node, registration, scope, typeChecker)
 	}, false)
 }
 
@@ -60,9 +53,13 @@ func listenerText(node *ast.Node) string {
 	return tsx.Text(ast.GetSourceFileOfNode(node), node)
 }
 
-func isSameEvent(cleanEvent, regEvent *ast.Node) bool {
+func isSameEvent(cleanEvent, regEvent *ast.Node, typeChecker *checker.Checker) bool {
 	cleanupEvent := ast.SkipOuterExpressions(cleanEvent, ast.OEKAll)
 	registrationEvent := ast.SkipOuterExpressions(regEvent, ast.OEKAll)
+	if typeChecker != nil {
+		cleanupEvent = ResolveConstAlias(cleanupEvent, typeChecker)
+		registrationEvent = ResolveConstAlias(registrationEvent, typeChecker)
+	}
 	if ast.IsStringLiteralLike(cleanupEvent) && ast.IsStringLiteralLike(registrationEvent) {
 		return cleanupEvent.Text() == registrationEvent.Text()
 	}
@@ -100,10 +97,51 @@ func isSameEmitter(cleanup, registration *ast.Node, typeChecker *checker.Checker
 	if !ast.IsPropertyAccessExpression(cleanupCallee) || !ast.IsPropertyAccessExpression(registrationCallee) {
 		return false
 	}
-	cleanupReceiver := ast.SkipOuterExpressions(cleanupCallee.Expression(), ast.OEKAll)
-	registrationReceiver := ast.SkipOuterExpressions(registrationCallee.Expression(), ast.OEKAll)
-	return listenerText(cleanupReceiver) == listenerText(registrationReceiver) ||
-		listenerText(ResolveConstAlias(cleanupReceiver, typeChecker)) == listenerText(ResolveConstAlias(registrationReceiver, typeChecker))
+	cleanupTarget := tsx.Unreparse(cleanupCallee.Expression())
+	registrationTarget := tsx.Unreparse(registrationCallee.Expression())
+	if typeChecker == nil {
+		return listenerText(cleanupTarget) == listenerText(registrationTarget)
+	}
+	cleanupReceiver := ResolveConstAlias(cleanupTarget, typeChecker)
+	registrationReceiver := ResolveConstAlias(registrationTarget, typeChecker)
+	if cleanupReceiver == registrationReceiver {
+		return true
+	}
+	// Two "new Bus()" initializers have the same text. Only aliases share the same initializer node.
+	if ast.IsNewExpression(cleanupReceiver) || ast.IsObjectLiteralExpression(cleanupReceiver) {
+		return false
+	}
+	if ast.IsIdentifier(cleanupReceiver) && ast.IsIdentifier(registrationReceiver) {
+		cleanupSymbol := requestsql.ValueSymbol(cleanupReceiver, typeChecker)
+		registrationSymbol := requestsql.ValueSymbol(registrationReceiver, typeChecker)
+		if cleanupSymbol != nil && registrationSymbol != nil {
+			return cleanupSymbol == registrationSymbol
+		}
+	} else if cleanupTarget != cleanupReceiver || registrationTarget != registrationReceiver {
+		// A const holds a snapshot. Reading ref.value again at unmount can return a different element.
+		return false
+	}
+	return listenerText(cleanupReceiver) == listenerText(registrationReceiver)
+}
+
+// Separate methods such as init(events) and reset(events) have distinct parameter symbols.
+// Accept corresponding parameters only when the event and handler also match.
+func matchingEmitterParameters(cleanup, registration *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(cleanup) || !ast.IsIdentifier(registration) || cleanup.Text() != registration.Text() {
+		return false
+	}
+	removeParam := listenerValueDeclaration(cleanup, typeChecker)
+	addParam := listenerValueDeclaration(registration, typeChecker)
+	if removeParam == nil || addParam == nil || !ast.IsParameterDeclaration(removeParam) || !ast.IsParameterDeclaration(addParam) ||
+		removeParam.Initializer() != nil || addParam.Initializer() != nil {
+		return false
+	}
+	removeMethod, addMethod := tsx.Parent(removeParam), tsx.Parent(addParam)
+	if !ast.IsMethodDeclaration(removeMethod) || !ast.IsMethodDeclaration(addMethod) || removeMethod == addMethod ||
+		!ast.IsClassLike(addMethod.Parent) || removeMethod.Parent != addMethod.Parent || isStatic(removeMethod) != isStatic(addMethod) {
+		return false
+	}
+	return slices.Index(tsx.Parameters(removeMethod), removeParam) == slices.Index(tsx.Parameters(addMethod), addParam)
 }
 
 // emitter.removeAllListeners() clears every event, emitter.removeAllListeners(event) only that one.
@@ -118,8 +156,7 @@ func removesAllListeners(cleanupCall, registration *ast.Node, typeChecker *check
 	if len(regArgs) == 0 {
 		return false
 	}
-	cleanEvent, regEvent := cleanArgs[0], regArgs[0]
-	return isSameEvent(cleanEvent, regEvent) || isSameEvent(ResolveConstAlias(cleanEvent, typeChecker), ResolveConstAlias(regEvent, typeChecker))
+	return isSameEvent(cleanArgs[0], regArgs[0], typeChecker)
 }
 
 func matchesCleanupTarget(cleanupCall, registration, hook *ast.Node, typeChecker *checker.Checker) bool {
@@ -131,28 +168,39 @@ func matchesCleanupTarget(cleanupCall, registration, hook *ast.Node, typeChecker
 	if !ast.IsPropertyAccessExpression(regCallee) {
 		return false
 	}
-	cleanupReceiver := ast.SkipOuterExpressions(cleanCallee.Expression(), ast.OEKAll)
-	regReceiver := ast.SkipOuterExpressions(regCallee.Expression(), ast.OEKAll)
-	if listenerText(cleanupReceiver) != listenerText(regReceiver) {
-		if hook == nil || typeChecker == nil || !requestsql.IsStoredReceiverAlias(cleanupReceiver, regReceiver, registration, hook, typeChecker) {
+	cleanArgs, regArgs := tsx.Arguments(cleanupCall), tsx.Arguments(registration)
+	handlerIndex := 1
+	if len(cleanArgs) == 1 && len(regArgs) == 1 && cleanCallee.Name().Text() == "off" && regCallee.Name().Text() == "on" {
+		// Single-event hooks accept the callback as their only argument.
+		handlerIndex = 0
+	} else if len(cleanArgs) < 2 || len(regArgs) < 2 || !isSameEvent(cleanArgs[0], regArgs[0], typeChecker) {
+		return false
+	}
+	if regCallee.Name().Text() == "addEventListener" && (cleanCallee.Name().Text() != "removeEventListener" ||
+		!frontendlifecycle.SameListenerCapture(registration, cleanupCall, typeChecker)) {
+		return false
+	}
+	if !isSameEmitter(cleanupCall, registration, typeChecker) {
+		cleanupReceiver := ast.SkipOuterExpressions(cleanCallee.Expression(), ast.OEKAll)
+		regReceiver := ast.SkipOuterExpressions(regCallee.Expression(), ast.OEKAll)
+		if typeChecker == nil || !matchingEmitterParameters(cleanupReceiver, regReceiver, typeChecker) &&
+			(hook == nil || !requestsql.IsStoredReceiverAlias(cleanupReceiver, regReceiver, registration, hook, typeChecker)) {
 			return false
 		}
 	}
-	cleanArgs, regArgs := tsx.Arguments(cleanupCall), tsx.Arguments(registration)
-	if len(cleanArgs) == 0 || len(regArgs) == 0 || !isSameEvent(cleanArgs[0], regArgs[0]) {
-		return false
-	}
-	if len(cleanArgs) < 2 || len(regArgs) < 2 {
-		return false
-	}
-	cleanupHandler := ast.SkipOuterExpressions(cleanArgs[1], ast.OEKAll)
-	registrationHandler := ast.SkipOuterExpressions(regArgs[1], ast.OEKAll)
+	cleanupHandler := ast.SkipOuterExpressions(cleanArgs[handlerIndex], ast.OEKAll)
+	registrationHandler := ast.SkipOuterExpressions(regArgs[handlerIndex], ast.OEKAll)
 	if ast.IsArrowFunction(registrationHandler) || ast.IsFunctionExpression(registrationHandler) {
 		return false
 	}
 	// this.onData.bind(this) makes a new function on every call, so matching text removes nothing.
 	if isBindCall(registrationHandler) {
 		return false
+	}
+	if typeChecker != nil && ast.IsIdentifier(cleanupHandler) && ast.IsIdentifier(registrationHandler) {
+		if symbol := requestsql.ValueSymbol(registrationHandler, typeChecker); symbol != nil {
+			return symbol == requestsql.ValueSymbol(cleanupHandler, typeChecker)
+		}
 	}
 	return listenerText(cleanupHandler) == listenerText(registrationHandler)
 }
@@ -179,7 +227,7 @@ func hasUnmountCleanup(enclosingFn, registration, hook *ast.Node, typeChecker *c
 		return len(arguments) > 0 && requestsql.ContainsMatchingNode(tsx.Unreparse(arguments[0]), func(inner *ast.Node) bool {
 			return ast.IsCallExpression(inner) && matchesCleanupTarget(inner, registration, hook, typeChecker)
 		}, false)
-	}, false)
+	}, true)
 }
 
 func isLiteralList(node *ast.Node) bool {
@@ -512,21 +560,59 @@ func isRemovedByOtherClassMember(call *ast.Node, typeChecker *checker.Checker) b
 	}
 	for _, member := range owner.Members() {
 		if member != currentMember && ast.IsMethodDeclaration(member) && member.Body() != nil &&
-			hasListenerCleanup(member.Body(), call, true, typeChecker) {
+			hasListenerCleanup(member.Body(), call, typeChecker) {
 			return true
 		}
 	}
 	return false
 }
 
-func isRequestScopedEmitter(callee *ast.Node) bool {
-	receiver := tsx.Unreparse(callee.Expression())
-	if !ast.IsIdentifier(receiver) {
+// A direct file-to-response pipe creates a new emitter per request. Keep the warning for
+// retained streams, custom factories and explicit stream lifetime options.
+func pipesNewReadStream(site listenerSite, receiver *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(receiver) || len(tsx.Arguments(receiver)) != 1 ||
+		site.callee.Name().Text() == "addEventListener" {
 		return false
+	}
+	member := tsx.Parent(site.call)
+	if !ast.IsPropertyAccessExpression(member) || member.Name().Text() != "pipe" {
+		return false
+	}
+	pipe := tsx.Parent(member)
+	if !ast.IsCallExpression(pipe) || pipe.Expression() != member || !ast.IsExpressionStatement(tsx.Parent(pipe)) {
+		return false
+	}
+	parameters := tsx.Parameters(site.handler)
+	args := tsx.Arguments(pipe)
+	if len(parameters) < 2 || len(args) != 1 || !ast.IsIdentifier(args[0]) ||
+		listenerValueDeclaration(args[0], typeChecker) != parameters[1] {
+		return false
+	}
+	binding := coresyntaxast.ImportedMember(receiver.Expression(), typeChecker)
+	return binding != nil && binding.Exported != nil && *binding.Exported == "createReadStream" &&
+		(binding.Module == "fs" || binding.Module == "node:fs")
+}
+
+func isRequestScopedEmitter(site listenerSite, typeChecker *checker.Checker) bool {
+	receiver := tsx.Unreparse(site.callee.Expression())
+	if ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "raw" && requestsources.IsFastifyHandler(site.handler) {
+		// Fastify exposes the Node request and response as raw. Other objects can outlive this request.
+		owner := tsx.Unreparse(receiver.Expression())
+		if !ast.IsIdentifier(owner) {
+			return false
+		}
+		parameters := tsx.Parameters(site.handler)
+		declaration := listenerValueDeclaration(owner, typeChecker)
+		return (len(parameters) > 0 && declaration == parameters[0]) || (len(parameters) > 1 && declaration == parameters[1])
+	}
+	if !ast.IsIdentifier(receiver) {
+		return pipesNewReadStream(site, receiver, typeChecker)
 	}
 	switch receiver.Text() {
 	case "req", "_req", "request", "_request", "res", "_res", "response", "_response", "reply", "_reply", "socket", "stream":
-		return true
+		// A module-level stream or socket is shared, regardless of its name.
+		declaration := astkit.FirstDeclaration(receiver, typeChecker)
+		return declaration == nil || tsx.FindAncestor(declaration, ast.IsFunctionLike) == site.handler
 	}
 	return false
 }
@@ -587,12 +673,40 @@ func isSelfContainedTarget(site listenerSite, typeChecker *checker.Checker) bool
 	if isTerminalListenerOnLoopLocal(site.callee, site.call, site.loop, site.hook, typeChecker) {
 		return true
 	}
-	return site.handler != nil && site.loop == nil && site.hook == nil && isRequestScopedEmitter(site.callee)
+	return site.handler != nil && site.loop == nil && site.hook == nil && isRequestScopedEmitter(site, typeChecker)
+}
+
+// Motion values return an unsubscribe function from on(), even when the project lacks their types.
+func returnsMotionDisposer(site listenerSite, typeChecker *checker.Checker) bool {
+	if site.loop != nil || site.callee.Name().Text() != "on" || ast.HasSyntacticModifier(site.hook, ast.ModifierFlagsAsync) {
+		return false
+	}
+	body := site.hook.Body()
+	if body != site.call {
+		parent := tsx.Parent(site.call)
+		if !ast.IsReturnStatement(parent) || tsx.Parent(parent) != body {
+			return false
+		}
+	}
+	hookCall := tsx.Parent(site.hook)
+	effect, imported := collections.ImportedName(hookCall.Expression(), typeChecker, []string{"react"})
+	if !imported || (effect != "useEffect" && effect != "useLayoutEffect") {
+		return false
+	}
+	receiver := ResolveConstAlias(site.callee.Expression(), typeChecker)
+	if !ast.IsCallExpression(receiver) {
+		return false
+	}
+	factory, imported := collections.ImportedName(receiver.Expression(), typeChecker, []string{"motion/react", "framer-motion"})
+	return imported && (factory == "useSpring" || factory == "useMotionValue")
 }
 
 func hasHookCleanup(site listenerSite, typeChecker *checker.Checker) bool {
 	if site.hook == nil {
 		return false
+	}
+	if returnsMotionDisposer(site, typeChecker) {
+		return true
 	}
 	if requestframework.IsNonEscapingLocalTarget(site.callee, site.hook, typeChecker) {
 		return true
@@ -600,8 +714,16 @@ func hasHookCleanup(site listenerSite, typeChecker *checker.Checker) bool {
 	if requestsql.HasEffectDestroyedFreshNodeCleanup(site.hook, site.callee, site.loop, typeChecker) {
 		return true
 	}
-	enclosingFn := tsx.FindAncestor(tsx.Parent(site.hook), ast.IsFunctionLike)
-	return enclosingFn != nil && hasUnmountCleanup(enclosingFn, site.call, site.hook, typeChecker)
+	scope := tsx.FindAncestor(tsx.Parent(site.hook), ast.IsFunctionLike)
+	if scope == nil {
+		// Vue script setup places mounted and unmounted hooks at module scope.
+		mount := tsx.Unreparse(tsx.Parent(site.hook).Expression())
+		if !ast.IsIdentifier(mount) || (mount.Text() != "onMounted" && mount.Text() != "onBeforeMount") {
+			return false
+		}
+		scope = ast.GetSourceFileOfNode(site.hook).AsNode()
+	}
+	return hasUnmountCleanup(scope, site.call, site.hook, typeChecker)
 }
 
 func hasRegistrationCleanup(site listenerSite, typeChecker *checker.Checker) bool {
@@ -609,7 +731,7 @@ func hasRegistrationCleanup(site listenerSite, typeChecker *checker.Checker) boo
 	if cleanupScope == nil {
 		cleanupScope = tsx.FindAncestor(site.call, ast.IsFunctionLike)
 	}
-	if cleanupScope != nil && hasListenerCleanup(cleanupScope, site.call, site.hook != nil, typeChecker) {
+	if cleanupScope != nil && hasListenerCleanup(cleanupScope, site.call, typeChecker) {
 		return true
 	}
 	if site.hook == nil && isRemovedByOtherClassMember(site.call, typeChecker) {
@@ -650,10 +772,7 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 		return
 	}
 	method := callee.Name().Text()
-	if method != "on" && method != "addListener" && method != "addEventListener" {
-		return
-	}
-	if method == "addEventListener" && hasOnceOrSignalOption(call) {
+	if (method != "on" && method != "addListener" && method != "addEventListener") || len(tsx.Arguments(call)) == 0 {
 		return
 	}
 	site := listenerSite{
@@ -664,6 +783,9 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 		handler: requestsources.EnclosingRequestHandler(call),
 	}
 	if site.hook == nil && site.loop == nil && site.handler == nil {
+		return
+	}
+	if method == "addEventListener" && hasOnceOrSignalOption(call, context.Checker) {
 		return
 	}
 	if isSelfContainedTarget(site, context.Checker) || hasRegistrationCleanup(site, context.Checker) {

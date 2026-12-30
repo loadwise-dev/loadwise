@@ -41,8 +41,7 @@ export function recommendationMarkdown(row, languageId) {
     : [
         escapeProse(row.reason),
         ...(row.steps.length ? ['', ...row.steps.map((step) => '- ' + escapeProse(step))] : []),
-        '',
-        manualFixNote,
+        ...(row.status === 'Manual fix' ? ['', manualFixNote] : []),
       ];
   if (row.otherFindings > 0) lines.push('', otherFindingsNote(row.otherFindings));
   return lines.join('\n');

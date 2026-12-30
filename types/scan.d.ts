@@ -109,6 +109,7 @@ export interface CheckerResult {
   taintCoverage?: { status: 'incomplete'; callDepth: number; helperSize: number; callSiteCap: number };
   standaloneCoverage?: { checked: number; skipped: number; excluded: number };
   batchedConfigs?: readonly { config: string; batches: number }[];
+  packages?: readonly { name: string; directory: string }[];
   [detail: string]: unknown;
 }
 

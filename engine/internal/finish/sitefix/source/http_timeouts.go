@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
@@ -48,7 +49,11 @@ func spansLines(text string, from int, to int) bool {
 func addProperty(source *ast.SourceFile, literal *ast.Node, property string, text string) sitefix.Edit {
 	properties := literal.AsObjectLiteralExpression().Properties
 	if len(properties.Nodes) == 0 {
-		return sitefix.Edit{Start: nodeStart(source, literal), End: literal.End(), NewText: "{ " + property + " }"}
+		start := nodeStart(source, literal)
+		if fixkit.HasCommentBetween(text, start, literal.End()) {
+			return sitefix.Edit{Start: start + 1, End: start + 1, NewText: " " + property}
+		}
+		return sitefix.Edit{Start: start, End: literal.End(), NewText: "{ " + property + " }"}
 	}
 	last := properties.Nodes[len(properties.Nodes)-1]
 	trailingComma := properties.HasTrailingComma()

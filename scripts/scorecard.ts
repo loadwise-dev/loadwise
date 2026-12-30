@@ -1,22 +1,12 @@
 // Scorecard formatting and classification helpers for scripts/score-corpus.ts.
-import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { packagePath } from '../lib/shared/package-root.js';
+import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import { reportNames } from '../lib/shared/reporting/checker-names.js';
 import { rulesByPillar } from '../lib/shared/rule-registry.js';
 import { PRECISION_FLOOR } from './score-corpus-metrics.js';
 
 const MEASURED_LABEL_COUNT = 10;
 const STATUS_ORDER = ['not-scanned', 'unmeasured', 'thin', 'provisional', 'measured'] as const;
-const LIB_DIR = path.join(import.meta.dirname, '..', 'lib');
-const PILLAR_LIB_DIRS: Record<string, readonly string[]> = {
-  perf: [path.join(LIB_DIR, 'performance')],
-  // Reliability builders live in both reliability/site-fixes and performance/site-fixes.
-  rel: [path.join(LIB_DIR, 'reliability'), path.join(LIB_DIR, 'performance')],
-  maint: [path.join(LIB_DIR, 'maintainability')],
-  sec: [path.join(LIB_DIR, 'security')],
-  a11y: [path.join(LIB_DIR, 'accessibility')],
-};
 const PILLARS: Record<string, string> = reportNames;
 
 type RuleStatus = (typeof STATUS_ORDER)[number];
@@ -65,28 +55,25 @@ function registeredRules(): Record<string, RegisteredPillar> {
   );
 }
 
+let fixableByPillar: Record<string, string[]> | undefined;
+
 async function fixRuleIds(pillar: string): Promise<Set<string>> {
-  // The usage inventory supplies verified review edits for this rule.
-  const ruleIds = new Set<string>(pillar === 'maint' ? ['unused-export'] : []);
-  let moduleCount = 0;
-  for (const baseDir of PILLAR_LIB_DIRS[pillar] ?? []) {
-    const directory = path.join(baseDir, 'site-fixes');
-    if (!fs.existsSync(directory)) continue;
-    for (const name of fs.readdirSync(directory).filter((file) => file.endsWith('.js'))) {
-      moduleCount += 1;
-      const loaded: { default?: Record<string, unknown> } = await import(
-        pathToFileURL(path.join(directory, name)).href
-      );
-      const builders = loaded.default ?? loaded;
-      for (const [ruleId, build] of Object.entries(builders)) {
-        if (typeof build === 'function') ruleIds.add(ruleId);
-      }
-    }
+  if (!fixableByPillar) {
+    const { sitefix, maint } = parseJsonFile<{
+      sitefix: { javaScriptRules: string[] };
+      maint: { fixRuleIds: string[] };
+    }>(packagePath('engine/internal/finish/data/finish-data.json'));
+    // The usage inventory supplies the unused-export edit separately from the Go builder tables.
+    const fixable = new Set(['unused-export', ...sitefix.javaScriptRules, ...maint.fixRuleIds]);
+    fixableByPillar = Object.fromEntries(
+      Object.entries(registeredRules()).map(([checker, { ruleIds }]) => [
+        checker,
+        ruleIds.filter((id) => fixable.has(id)),
+      ]),
+    );
   }
-  if (moduleCount === 0) {
-    throw new Error(`No compiled site-fixes modules found for ${pillar}; run the build first.`);
-  }
-  return ruleIds;
+  if (!Object.hasOwn(fixableByPillar, pillar)) throw new Error(`Unknown checker: ${pillar}`);
+  return new Set(fixableByPillar[pillar]);
 }
 
 // A rule with enough labels stays provisional until its precision lower bound reaches the floor;

@@ -21,6 +21,7 @@ var (
 
 const filterNote = "The database now compares the value: check case-insensitive collations, and Decimal, BigInt or DateTime fields that JavaScript `===` never matched."
 
+// An empty replacement declines the edit when the old option cannot be preserved.
 type optionChange func(existing *ast.Node) string
 
 type orderedOptionChanges struct {
@@ -105,14 +106,45 @@ func booleanContext(expression *ast.Node) bool {
 	return false
 }
 
-func nullSafeUse(source *ast.SourceFile, identifier *ast.Node) bool {
+// A direct property read needs a preceding guard now that findFirst can return null.
+func missingRowExit(declaration *ast.Node) *ast.Node {
+	block := fixkit.Ancestor(declaration, func(node *ast.Node) bool {
+		return ast.IsBlock(node) || ast.IsSourceFile(node)
+	})
+	if block == nil {
+		return nil
+	}
+	for _, statement := range tsx.Statements(block) {
+		if statement.Pos() < declaration.End() || !ast.IsIfStatement(statement) {
+			continue
+		}
+		condition := skipParentheses(statement.AsIfStatement().Expression)
+		if !ast.IsPrefixUnaryExpression(condition) || condition.AsPrefixUnaryExpression().Operator != ast.KindExclamationToken {
+			continue
+		}
+		tested := skipParentheses(condition.AsPrefixUnaryExpression().Operand)
+		if !ast.IsIdentifier(tested) || tested.Text() != declaration.Name().Text() {
+			continue
+		}
+		exit := statement.AsIfStatement().ThenStatement
+		if ast.IsBlock(exit) && len(tsx.Statements(exit)) == 1 {
+			exit = tsx.Statements(exit)[0]
+		}
+		if ast.IsReturnStatement(exit) || ast.IsThrowStatement(exit) {
+			return statement
+		}
+	}
+	return nil
+}
+
+func nullSafeUse(source *ast.SourceFile, identifier, guard *ast.Node) bool {
 	value := outerParentheses(identifier)
 	parent := tsx.Parent(value)
 	if parent == nil {
 		return false
 	}
 	if (ast.IsPropertyAccessExpression(parent) || ast.IsElementAccessExpression(parent)) && parent.Expression() == value {
-		return true
+		return parent.QuestionDotToken() != nil || (guard != nil && identifier.Pos() >= guard.End())
 	}
 	if booleanContext(value) {
 		return true
@@ -130,7 +162,7 @@ func nullSafeUse(source *ast.SourceFile, identifier *ast.Node) bool {
 }
 
 func onlyNullSafeUses(source *ast.SourceFile, declaration *ast.Node) bool {
-	if !ast.IsIdentifier(declaration.Name()) || tsx.Parent(declaration).AsVariableDeclarationList().Flags&ast.NodeFlagsConst == 0 {
+	if declaration.Type() != nil || !ast.IsIdentifier(declaration.Name()) || tsx.Parent(declaration).AsVariableDeclarationList().Flags&ast.NodeFlagsConst == 0 {
 		return false
 	}
 	scope := fixkit.Ancestor(declaration, func(node *ast.Node) bool {
@@ -140,8 +172,9 @@ func onlyNullSafeUses(source *ast.SourceFile, declaration *ast.Node) bool {
 		return false
 	}
 	name := declaration.Name()
+	guard := missingRowExit(declaration)
 	return !someNode(scope, func(node *ast.Node) bool {
-		return ast.IsIdentifier(node) && node != name && node.Text() == name.Text() && isReference(node) && !nullSafeUse(source, node)
+		return ast.IsIdentifier(node) && node != name && node.Text() == name.Text() && isReference(node) && !nullSafeUse(source, node, guard)
 	})
 }
 
@@ -162,13 +195,19 @@ func prismaFirstMaterialization(input sitefix.Input) *sitefix.Result {
 	if access == nil || !ast.IsElementAccessExpression(access) || access.Expression() != result {
 		return nil
 	}
+	index := skipParentheses(access.AsElementAccessExpression().ArgumentExpression)
+	if index == nil || !ast.IsNumericLiteral(index) || index.Text() != "0" {
+		return nil
+	}
 	first := "await " + renamedCall(source, call, "findFirst")
 	outer := outerParentheses(access)
 	read := tsx.Parent(outer)
-	if read != nil && (ast.IsPropertyAccessExpression(read) || ast.IsElementAccessExpression(read)) && read.Expression() == outer {
+	if read != nil && (ast.IsPropertyAccessExpression(read) || ast.IsElementAccessExpression(read)) && read.Expression() == outer && read.QuestionDotToken() != nil {
 		return &sitefix.Result{Edits: []sitefix.Edit{fixkit.ReplaceNode(source, access, "("+first+")")}}
 	}
-	if read != nil && ast.IsVariableDeclaration(read) && tsx.Unreparse(read.Initializer()) == access && onlyNullSafeUses(source, read) {
+	// Keep JSDoc constraints on the initializer. A synthesized @satisfies
+	// wrapper can require an object even when all later uses are guarded.
+	if read != nil && ast.IsVariableDeclaration(read) && read.Initializer() == access && onlyNullSafeUses(source, read) {
 		return &sitefix.Result{Edits: []sitefix.Edit{fixkit.ReplaceNode(source, access, first)}}
 	}
 	return nil
@@ -181,7 +220,14 @@ func withOptions(source *ast.SourceFile, call *ast.Node, changes *orderedOptionC
 		for _, k := range changes.keys {
 			added = append(added, changes.byKey[k](nil))
 		}
-		return emptyParensRe.Replace(fixkit.TextOf(source, call), func(*jsre.Match) string { return "({ " + strings.Join(added, ", ") + " })" }), true
+		original := fixkit.TextOf(source, call)
+		rewritten := emptyParensRe.Replace(original, func(*jsre.Match) string { return "({ " + strings.Join(added, ", ") + " })" })
+		// A comment in the argument list can prevent insertion. Keep the client
+		// operation intact unless the query actually gained its replacement.
+		return rewritten, rewritten != original
+	}
+	if len(args) != 1 {
+		return "", false
 	}
 	options := args[0]
 	properties := plainProperties(options)
@@ -193,7 +239,11 @@ func withOptions(source *ast.SourceFile, call *ast.Node, changes *orderedOptionC
 	for _, name := range changes.keys {
 		fn := changes.byKey[name]
 		if existing := properties.get(name); existing != nil {
-			edits = append(edits, fixkit.ReplaceNode(source, existing, fn(existing)))
+			replacement := fn(existing)
+			if replacement == "" {
+				return "", false
+			}
+			edits = append(edits, fixkit.ReplaceNode(source, existing, replacement))
 		} else {
 			appended = append(appended, fn(nil))
 		}
@@ -307,6 +357,11 @@ func prismaFilterMaterialization(input sitefix.Input) *sitefix.Result {
 			return "where: " + condition
 		}
 		current := propertyValue(existing)
+		// An omitted where option cannot be used as an element of an AND list.
+		value := ast.SkipOuterExpressions(current, ast.OEKAll)
+		if value.Kind == ast.KindVoidExpression || (ast.IsIdentifier(value) && value.Text() == "undefined") {
+			return ""
+		}
 		return "where: { AND: [" + fixkit.TextOf(source, current) + ", " + condition + "] }"
 	})
 	rewritten, ok := withOptions(source, query.call, changes)
@@ -370,7 +425,12 @@ func prismaTopKMaterialization(input sitefix.Input) *sitefix.Result {
 		if existing == nil {
 			return "orderBy: " + order
 		}
-		current := propertyValue(existing)
+		current := skipParentheses(propertyValue(existing))
+		// An identifier or a call could supply an array. Wrapping that value
+		// as a single secondary ordering creates an invalid nested array.
+		if !ast.IsObjectLiteralExpression(current) && !ast.IsArrayLiteralExpression(current) {
+			return ""
+		}
 		rest := fixkit.TextOf(source, current)
 		if ast.IsArrayLiteralExpression(current) {
 			elems := current.AsArrayLiteralExpression().Elements.Nodes
@@ -440,6 +500,38 @@ func pgFirstMaterialization(input sitefix.Input) *sitefix.Result {
 	}
 }
 
+// The replacement introduces a call to Number. Only declarations whose scope
+// contains this query can change which function that identifier resolves to.
+func shadowsNumber(source *ast.SourceFile, query *ast.Node) bool {
+	if !fixkit.NameTaken(source, "Number") {
+		return false
+	}
+	return someNode(source.AsNode(), func(node *ast.Node) bool {
+		if !ast.IsIdentifier(node) || node.Text() != "Number" || !ast.IsDeclarationName(node) {
+			return false
+		}
+		declaration := ast.GetRootDeclaration(node.Parent)
+		scope := ast.GetEnclosingBlockScopeContainer(declaration)
+		switch declaration.Kind {
+		case ast.KindVariableDeclaration:
+			if ast.IsVariableDeclarationList(declaration.Parent) && ast.GetCombinedNodeFlags(declaration)&ast.NodeFlagsBlockScoped == 0 {
+				// A var can escape its enclosing block.
+				scope = ast.GetContainingFunction(declaration)
+				if scope == nil {
+					return true
+				}
+			}
+		case ast.KindClassExpression, ast.KindFunctionExpression:
+			scope = declaration
+		case ast.KindParameter, ast.KindClassDeclaration, ast.KindFunctionDeclaration, ast.KindEnumDeclaration,
+			ast.KindModuleDeclaration, ast.KindImportClause, ast.KindNamespaceImport, ast.KindImportSpecifier, ast.KindImportEqualsDeclaration:
+		default:
+			return false
+		}
+		return scope != nil && scope.Pos() <= query.Pos() && query.End() <= scope.End()
+	})
+}
+
 func pgCountMaterialization(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -454,7 +546,9 @@ func pgCountMaterialization(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	query := pgRowsQuery(source, rows)
-	if query == nil {
+	// A caller-supplied row type describes the old projection and may not
+	// expose the total column introduced by this rewrite.
+	if query == nil || query.Parent.AsCallExpression().TypeArguments != nil || shadowsNumber(source, query) {
 		return nil
 	}
 	selMatch := leadingSelectIRe.Exec(query.Text())

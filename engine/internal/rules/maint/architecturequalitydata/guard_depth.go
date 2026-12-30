@@ -18,12 +18,16 @@ func guardDepthContext(branch, body *ast.Node) string {
 		return ""
 	}
 	statements := tsx.Statements(parent)
-	if len(statements) == 0 || statements[len(statements)-1] != branch {
-		return ""
-	}
 	action := branch.AsIfStatement().ThenStatement
 	if ast.IsBlock(action) && len(tsx.Statements(action)) == 1 {
 		action = tsx.Statements(action)[0]
+	}
+	if len(statements) == 2 && statements[0] == branch && ast.IsContinueStatement(action) &&
+		action.AsContinueStatement().Label == nil && appendsToResult(statements[1], body) {
+		return "The loops skip unwanted items with a direct continue and append the rest to the returned array."
+	}
+	if len(statements) == 0 || statements[len(statements)-1] != branch {
+		return ""
 	}
 	condition := branch.AsIfStatement().Expression
 	if ast.IsBreakStatement(action) && loopCalculation(condition) && localCalculations(statements[:len(statements)-1]) {
@@ -119,10 +123,44 @@ func projectsToResultMap(condition, action, body *ast.Node) bool {
 	if call.Arguments.Nodes[1].Name().Text() != condition.Name().Text() || !ast.IsBlock(body) {
 		return false
 	}
-	return returnsLocalMap(body, call.Expression.Expression())
+	return returnsLocalCollection(body, call.Expression.Expression(), isMapConstructor)
 }
 
-func returnsLocalMap(body, receiver *ast.Node) bool {
+// A guard followed by one append is already flat. Require a returned local
+// array and unchanged values so we do not hide work done in the loop.
+func appendsToResult(statement, body *ast.Node) bool {
+	if !ast.IsExpressionStatement(statement) || !ast.IsCallExpression(statement.Expression()) {
+		return false
+	}
+	call := statement.Expression().AsCallExpression()
+	if !ast.IsPropertyAccessExpression(call.Expression) || call.Expression.Name().Text() != "push" ||
+		!ast.IsIdentifier(call.Expression.Expression()) || len(call.Arguments.Nodes) != 1 {
+		return false
+	}
+	value := call.Arguments.Nodes[0]
+	if !ast.IsIdentifier(value) {
+		if !ast.IsObjectLiteralExpression(value) || len(value.Properties()) == 0 {
+			return false
+		}
+		for _, field := range value.Properties() {
+			if !ast.IsShorthandPropertyAssignment(field) || field.AsShorthandPropertyAssignment().ObjectAssignmentInitializer != nil {
+				return false
+			}
+		}
+	}
+	return returnsLocalCollection(body, call.Expression.Expression(), func(initializer *ast.Node) bool {
+		return ast.IsArrayLiteralExpression(initializer) && len(initializer.Elements()) == 0
+	})
+}
+
+func isMapConstructor(value *ast.Node) bool {
+	return ast.IsNewExpression(value) && ast.IsIdentifier(value.Expression()) && value.Expression().Text() == "Map"
+}
+
+func returnsLocalCollection(body, receiver *ast.Node, matches func(*ast.Node) bool) bool {
+	if !ast.IsBlock(body) {
+		return false
+	}
 	statements := tsx.Statements(body)
 	if len(statements) == 0 {
 		return false
@@ -142,16 +180,16 @@ func returnsLocalMap(body, receiver *ast.Node) bool {
 		for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
 			value := declaration.Initializer()
 			if ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == receiver.Text() && value != nil &&
-				ast.IsNewExpression(value) && ast.IsIdentifier(value.Expression()) && value.Expression().Text() == "Map" {
-				return !resultMapShadowed(body, receiver, declaration.Name())
+				matches(value) {
+				return !resultShadowed(body, receiver, declaration.Name())
 			}
 		}
 	}
 	return false
 }
 
-// A loop binding can hide the returned map at the set call.
-func resultMapShadowed(body, receiver, binding *ast.Node) bool {
+// A loop binding can hide the returned collection at the set or push call.
+func resultShadowed(body, receiver, binding *ast.Node) bool {
 	scopes := jskit.NewSet[*ast.Node]()
 	tsx.ForEachDescendant(body, func(node *ast.Node) {
 		if node != binding && ast.IsIdentifier(node) && node.Text() == receiver.Text() && architecture.IntroducesBinding(node) {

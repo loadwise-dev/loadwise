@@ -28,6 +28,25 @@ function record(error: Error) { log(error) }
 	}
 }
 
+func TestUncaughtExitMustRunInTheRegisteredCallback(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"main.ts": `function record(task: unknown) { console.log(typeof task) }
+process.on("uncaughtException", () => { setTimeout(record, 5, () => process.exit(1)) });
+process.on("uncaughtException", () => { process.nextTick(record, (() => process.exit(1))) });
+process.on("uncaughtException", () => { setTimeout(() => process.exit(1), 5) });
+process.on("uncaughtException", () => { new Promise((() => { throw Error("failed") })) });
+process.on("uncaughtException", () => { setImmediate((() => process.exit(1)) as () => void) });
+`})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "main.ts"), "rel")
+	CheckUncaughtException(context)
+	var lines []int
+	for _, finding := range context.Findings() {
+		lines = append(lines, finding.Line())
+	}
+	if want := []int{2, 3, 5}; !slices.Equal(lines, want) {
+		t.Errorf("reported lines = %v, want %v", lines, want)
+	}
+}
+
 func TestUncaughtHelperThatExitsOnlySometimes(t *testing.T) {
 	project := testprogram.New(t, map[string]string{"main.ts": `declare const log: any, database: any, tracer: any;
 process.on("uncaughtException", (error: Error) => { exitsForOneCode(error) });

@@ -77,7 +77,7 @@ func testedIdentifierOf(expression *ast.Node, allowBare bool) *testedIdentifier 
 			value = ast.SkipOuterExpressions(value.AsPrefixUnaryExpression().Operand, ast.OEKAll)
 		}
 	case ast.IsCallExpression(value) && ast.IsIdentifier(value.Expression()) && value.Expression().Text() == "Boolean":
-		if len(value.Arguments()) != 1 {
+		if len(value.Arguments()) != 1 || fixkit.BindingConflict(value.Expression(), "Boolean", nil) {
 			return nil
 		}
 		value = ast.SkipOuterExpressions(value.Arguments()[0], ast.OEKAll)

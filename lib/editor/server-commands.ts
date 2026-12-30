@@ -5,7 +5,7 @@ import path from 'node:path';
 import { commands } from './actions.js';
 import { bulkFixesFor, fixAllEdit, fixEdit, missingFolders, targetError } from './fix-edits.js';
 import { isPathInside } from '../shared/system/path-inside.js';
-import { isRealPathInside, realPathChecker, samePathSpelling } from './workspace-paths.js';
+import { fileKey, isRealPathInside, realPathChecker, samePathSpelling } from './workspace-paths.js';
 import { editorSnapshotFileLimit, resolveSourceSnapshot } from '../shared/fix/fix-source-snapshot.js';
 import { errorCode, errorMessage } from '../shared/system/error-code.js';
 import { isRecord } from '../shared/system/is-record.js';
@@ -61,9 +61,22 @@ function fixArgument(context: ServerContext, value: unknown): WorkspaceFix | und
   }
   const sourceSnapshot = workspaceSnapshot(context, changes, value.sourceSnapshot);
   if (value.sourceSnapshot !== undefined && !sourceSnapshot) return;
+  let savedHashes: Record<string, string> | undefined;
+  if (value.savedHashes !== undefined) {
+    if (!isRecord(value.savedHashes)) return;
+    savedHashes = {};
+    for (const change of changes) {
+      if (change.create) continue;
+      const key = fileKey(change.filename);
+      const hash = value.savedHashes[key];
+      if (typeof hash !== 'string') return;
+      savedHashes[key] = hash;
+    }
+  }
   return {
     changes,
     ...(sourceSnapshot && { sourceSnapshot }),
+    ...(savedHashes && { savedHashes }),
     note: typeof value.note === 'string' ? value.note : undefined,
     requiresReview: value.requiresReview === true || value.requiresExplicitSelection === true,
     ...(value.requiresExplicitSelection === true && { requiresExplicitSelection: true }),

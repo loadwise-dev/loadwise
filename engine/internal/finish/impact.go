@@ -1,7 +1,7 @@
 package finish
 
 import (
-	"sort"
+	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 )
@@ -70,21 +70,20 @@ func HotPathOrder(finding *jsv.Object) int {
 // SortByImpactWithinFiles is sortByImpactWithinFiles: most severe first within each run of findings from one file,
 // then the hottest code; equal ranks and the files keep their order.
 func SortByImpactWithinFiles(findings []*jsv.Object) []*jsv.Object {
-	sorted := make([]*jsv.Object, 0, len(findings))
-	for start := 0; start < len(findings); {
-		end := start
-		for end < len(findings) && strictEquals(findings[end].Get("file"), findings[start].Get("file")) {
+	sorted := make([]*jsv.Object, len(findings))
+	copy(sorted, findings)
+	for start := 0; start < len(sorted); {
+		file := sorted[start].Get("file")
+		end := start + 1
+		for end < len(sorted) && strictEquals(sorted[end].Get("file"), file) {
 			end++
 		}
-		run := append([]*jsv.Object(nil), findings[start:end]...)
-		sort.SliceStable(run, func(i, j int) bool {
-			left, right := run[i], run[j]
+		slices.SortStableFunc(sorted[start:end], func(left, right *jsv.Object) int {
 			if difference := ImpactRank(right.Get("impactLevel")) - ImpactRank(left.Get("impactLevel")); difference != 0 {
-				return difference < 0
+				return difference
 			}
-			return HotPathOrder(left) < HotPathOrder(right)
+			return HotPathOrder(left) - HotPathOrder(right)
 		})
-		sorted = append(sorted, run...)
 		start = end
 	}
 	return sorted

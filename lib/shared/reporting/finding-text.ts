@@ -36,6 +36,10 @@ const exampleLanguages: Record<string, string> = {
   java: 'java',
   cs: 'csharp',
   rs: 'rust',
+  php: 'php',
+  rb: 'ruby',
+  kt: 'kotlin',
+  kts: 'kotlin',
 };
 
 function attachExample(finding: Finding): void {
@@ -52,20 +56,22 @@ function attachExample(finding: Finding): void {
 }
 
 function exampleLines(code: string): string[] {
-  const lines = code.split('\n');
+  const lines = code.split('\n', maxFixLines + 1);
   const shown = lines.length > maxFixLines ? [...lines.slice(0, maxFixLines - 1), '...'] : lines;
   return ['  Example (generic, adapt it to this code):', ...shown.map((line) => '    ' + line)];
 }
 
-function fixLines(fix: FindingFix): string[] {
-  const lines: string[] = [];
+function appendFixLines(lines: string[], fix: FindingFix): void {
   for (const change of fix.changes) {
-    if (change.create)
-      lines.push(`  Fix (${change.file}, new file):`, ...change.after.split('\n').map((line) => '    + ' + line));
-    else lines.push(`  Fix (${change.file}:${change.line}):`, ...diffLines(change.before, change.after));
+    if (change.create) {
+      lines.push(`  Fix (${change.file}, new file):`);
+      for (const line of change.after.split('\n')) lines.push('    + ' + line);
+    } else {
+      lines.push(`  Fix (${change.file}:${change.line}):`);
+      for (const line of diffLines(change.before, change.after)) lines.push(line);
+    }
   }
-  if (fix.note) lines.push(...labelledLines('Note', fix.note));
-  return lines;
+  if (fix.note) for (const line of labelledLines('Note', fix.note)) lines.push(line);
 }
 
 // The id lets a reader apply or discuss one finding: `--fix --only <id>`.
@@ -89,21 +95,27 @@ function findingDetailLines(finding: Finding, { example = true } = {}): string[]
   if (hotPath) lines.push(`  Hot path: ${hotPath} (${finding.hotPath?.reason})`);
   if (finding.confidence === 'confirmed' && finding.confidenceReason && !finding.contextualReason)
     lines.push(`  Confirmed: ${finding.confidenceReason}`);
-  if (finding.fix) lines.push(...fixLines(finding.fix));
+  if (finding.fix) appendFixLines(lines, finding.fix);
   else if (example && needsExample(finding)) lines.push(...exampleLines(finding.example.code));
   return lines;
 }
 
-const location = ({ file, line, column }: Pick<Finding, 'file' | 'line' | 'column'>) => `${file}:${line}:${column}`;
-const contextSuffix = ({ contextualReason }: Pick<Finding, 'contextualReason'>) =>
-  contextualReason ? ` (${contextualReason})` : '';
+function location({ file, line, column }: Finding): string {
+  if (!file) return 'Project';
+  if (!line) return file;
+  return column ? `${file}:${line}:${column}` : `${file}:${line}`;
+}
+
+function findingDescription({ impactLevel, message, contextualReason }: Finding): string {
+  const impact = impactLevel ? ' ' + impactLevel : '';
+  const context = contextualReason ? ` (${contextualReason})` : '';
+  return `${impact}: ${message}${context}`;
+}
 
 function printSingleFinding(finding: Finding, fixCommand: string | undefined, print: PrintLine): void {
-  print(
-    `${location(finding)} ${findingLabel(finding)} ${finding.impactLevel}: ${finding.message}${contextSuffix(finding)}`,
-  );
+  print(`${location(finding)} ${findingLabel(finding)}${findingDescription(finding)}`);
   for (const detail of findingDetailLines(finding)) print(detail);
-  if (finding.fix?.requiresReview && fixCommand) {
+  if (finding.fix?.requiresReview && fixCommand && finding.id) {
     print(`  After individual review: ${fixCommand} --fix --only ${finding.id}`);
   }
 }
@@ -112,11 +124,11 @@ function printSingleFinding(finding: Finding, fixCommand: string | undefined, pr
 // rule's generic example once.
 function printFindingGroup(group: Finding[], fixCommand: string | undefined, print: PrintLine): void {
   const [first] = group;
-  print(`[${first.ruleId}] ${first.impactLevel}: ${first.message}${contextSuffix(first)} (${group.length} findings)`);
+  print(`[${first.ruleId}]${findingDescription(first)} (${group.length} findings)`);
   for (const finding of group) {
     print(`  ${location(finding)}${finding.id ? ' #' + finding.id : ''}`);
     for (const detail of findingDetailLines(finding, { example: false })) print('  ' + detail);
-    if (finding.fix?.requiresReview && fixCommand) {
+    if (finding.fix?.requiresReview && fixCommand && finding.id) {
       print(`    After individual review: ${fixCommand} --fix --only ${finding.id}`);
     }
   }

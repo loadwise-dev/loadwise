@@ -6,6 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -24,7 +25,7 @@ const maxLiteralDomain = 10
 
 const literalFlags = checker.TypeFlagsStringLiteral | checker.TypeFlagsNumberLiteral | checker.TypeFlagsBooleanLiteral | checker.TypeFlagsEnumLiteral
 
-var growingMethods = map[string]bool{"push": true, "unshift": true, "splice": true, "fill": true, "copyWithin": true}
+var growingMethods = map[string]bool{"push": true, "unshift": true, "splice": true}
 var objectReaders = map[string]bool{"keys": true, "values": true, "entries": true}
 
 // constantNumber returns ok false where TypeScript returns undefined.
@@ -242,11 +243,12 @@ func IsGrownLater(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	}
 	var visit func(node *ast.Node) bool
 	visit = func(node *ast.Node) bool {
-		if ast.IsCallExpression(node) &&
-			ast.IsPropertyAccessExpression(expressionOf(node)) &&
-			growingMethods[expressionOf(node).Name().Text()] &&
-			collections.SameBinding(expressionOf(expressionOf(node)), declaration.Name(), typeChecker) {
-			return true
+		if ast.IsCallExpression(node) {
+			callee := skipOuterExpressions(expressionOf(node))
+			if method, ok := coresyntaxast.StaticMemberName(callee); ok && growingMethods[method] &&
+				collections.SameBinding(skipOuterExpressions(expressionOf(callee)), declaration.Name(), typeChecker) {
+				return true
+			}
 		}
 		if ast.IsBinaryExpression(node) &&
 			ast.IsElementAccessExpression(node.AsBinaryExpression().Left) &&

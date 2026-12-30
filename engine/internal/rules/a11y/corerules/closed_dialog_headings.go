@@ -37,7 +37,7 @@ func isClosedDialog(element *template.MarkupElement, context *RuleContext) bool 
 }
 
 func namesDialog(element *template.MarkupElement) bool {
-	if template.IsStaticValue(element, "role", "dialog") || template.IsStaticValue(element, "role", "alertdialog") {
+	if role := template.ExplicitRole(element); role == "dialog" || role == "alertdialog" {
 		return true
 	}
 	id, _ := template.StaticAttributeText(element, "id")
@@ -112,7 +112,7 @@ func (outline *dialogOutline) omit(element *template.MarkupElement) bool {
 var headingElement = regexp.MustCompile(`^h[1-6]$`)
 
 func isHeading(element *template.MarkupElement) bool {
-	return headingElement.MatchString(element.TagName) || template.IsStaticValue(element, "role", "heading")
+	return headingElement.MatchString(element.TagName) || template.ExplicitRole(element) == "heading"
 }
 
 // explainHeadingsBehindClosedDialogs marks a skipped level that only a closed dialog gives rise to: a gap between its

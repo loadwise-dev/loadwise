@@ -3,6 +3,7 @@ package corerules
 import (
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -89,7 +90,6 @@ var htmlScript = jsre.MustCompile(`<script(?=[\s/>])`, "i")
 
 var submitButtonId = jsre.MustCompile(`^submit[-_]?(?:button|btn)$`, "i")
 var whitespaceRun = jsre.MustCompile(`\s+`, "g")
-var whitespaceRunSplit = jsre.MustCompile(`\s+`, "")
 var viewportSeparator = jsre.MustCompile(`[,;]`, "")
 var positiveIntegerText = jsre.MustCompile(`^\+?\d+$`, "")
 var personalDataSeparators = jsre.MustCompile(`[_\s-]`, "g")
@@ -425,8 +425,11 @@ func invalidRoleFinding(element *template.MarkupElement, context *RuleContext, a
 		"a11y-invalid-aria",
 		"\""+role+"\" is not a WAI-ARIA role, so assistive technology ignores it."+hint,
 	)
-	// The workaround groups text that child elements would otherwise split.
-	if jskit.ToLowerCase(role) == "text" && (len(element.Children) > 0 || holdsComputedText(element, document)) {
+	// The workaround groups split text. A separate label indicates that the
+	// author also expects a named role, which "text" does not provide.
+	label := template.AttributeNamed(element, "aria-label")
+	named := label != nil && (label.Value.Kind == dynamicValueKind || jskit.Trim(label.Value.Text) != "")
+	if !named && jskit.ToLowerCase(role) == "text" && (len(element.Children) > 0 || holdsComputedText(element, document)) {
 		result.Set("contextualReason", "Safari and VoiceOver do read role=\"text\", which is used to keep split text read as one phrase.")
 	}
 	return result
@@ -435,24 +438,8 @@ func invalidRoleFinding(element *template.MarkupElement, context *RuleContext, a
 // A role attribute is a fallback list, so it only fails when no token in it is a real role. ok is false where the
 // TypeScript returns undefined.
 func invalidRoleToken(attribute *template.MarkupAttribute) (token string, ok bool) {
-	if attribute.Value.Kind != staticValueKind {
-		return "", false
-	}
-	var tokens []string
-	for _, candidate := range whitespaceRunSplit.Split(attribute.Value.Text) {
-		if candidate != "" {
-			tokens = append(tokens, candidate)
-		}
-	}
-	for _, candidate := range tokens {
-		if template.ValidRoleNames.Has(jskit.ToLowerCase(candidate)) {
-			return "", false
-		}
-	}
-	if len(tokens) == 0 {
-		return "", false
-	}
-	return tokens[0], true
+	_, invalid := template.ResolveRole(attribute)
+	return invalid, invalid != ""
 }
 
 func invalidAria(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
@@ -693,6 +680,9 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 				"The <html> element has no lang, so screen readers guess the language and may read the page with the wrong pronunciation. Add lang with the page language, such as lang=\"en\".",
 			)
 			markHtmlFixture(fileSystem, document, result)
+			if result.String("contextualReason") == "" && emptyAlternateLayout(document, element) {
+				result.Set("contextualReason", "This layout returns an empty body. Another document in the file specifies a language. Check whether this branch ever renders content.")
+			}
 			if result.String("contextualReason") == "" && document.StandaloneHtml {
 				if isWordExport(document) {
 					result.Set("contextualReason", "This looks like a Word export with a language on the body. Check whether the source document should be updated instead.")
@@ -1079,6 +1069,17 @@ func isPersonalDataInput(element *template.MarkupElement) bool {
 	return hasPersonalDataName(element)
 }
 
+func disabledByFieldset(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	branch := element
+	for _, ancestor := range slices.Backward(ancestors) {
+		if ancestor.IsIntrinsic && ancestor.TagName == "fieldset" && isAlwaysDisabled(ancestor) && template.BlocksFocusBranch(ancestor, branch) {
+			return true
+		}
+		branch = ancestor
+	}
+	return false
+}
+
 func inputMissingAutocomplete(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	if element.TagName != "input" || !element.IsIntrinsic || element.HasSpreadAttributes {
 		return nil
@@ -1096,7 +1097,7 @@ func inputMissingAutocomplete(element *template.MarkupElement, context *RuleCont
 		return nil
 	}
 	if !isPersonalDataInput(element) || template.FormMayDisableAutocomplete(element, context.FormContext) ||
-		isBoundToSetting(element, context.Document) {
+		disabledByFieldset(element, context.Ancestors) || isBoundToSetting(element, context.Document) {
 		return nil
 	}
 	result := finding(

@@ -9,10 +9,12 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/binder"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 // frameworkAliases are `paths` entries with absolute targets.
@@ -151,7 +153,7 @@ func addConfiguredAliases(aliases *frameworkAliases, folder string, configured *
 			continue
 		}
 		name := member.Name()
-		target := stringValue(member.Initializer())
+		target := stringValue(ast.SkipOuterExpressions(member.Initializer(), ast.OEKAll))
 		// A target that starts with another alias or `/` is not a folder we can place.
 		if (ast.IsIdentifier(name) || ast.IsStringLiteral(name)) && target != "" && !strings.ContainsAny(target[:1], "~@$#/") {
 			addAlias(aliases, folder, name.Text(), target)
@@ -186,29 +188,63 @@ func (project *projectResolver) readConfigObject(folder, stem string) *ast.Node 
 	return nil
 }
 
-// exportedConfig follows `export default`, a wrapper such as `defineNuxtConfig(...)` and a top-level constant.
+// exportedConfig follows `export default`, a wrapper such as `defineNuxtConfig(...)` and a stable top-level binding.
 func exportedConfig(source *ast.SourceFile) *ast.Node {
-	constants := map[string]*ast.Node{}
+	bindings := map[string]*ast.Node{}
+	mutable := map[string]bool{}
 	var exported *ast.Node
 	for _, statement := range source.Statements.Nodes {
 		switch {
 		case ast.IsVariableStatement(statement):
-			for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-				if ast.IsIdentifier(declaration.Name()) {
-					constants[declaration.Name().Text()] = declaration.Initializer()
+			list := statement.AsVariableStatement().DeclarationList
+			for _, declaration := range list.AsVariableDeclarationList().Declarations.Nodes {
+				if !ast.IsIdentifier(declaration.Name()) || declaration.Initializer() == nil {
+					continue
+				}
+				name := declaration.Name().Text()
+				bindings[name] = ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)
+				if list.LoadFlags()&ast.NodeFlagsConst == 0 {
+					mutable[name] = true
 				}
 			}
 		case ast.IsExportAssignment(statement):
 			exported = statement.AsExportAssignment().Expression
 		}
 	}
-	if exported != nil && ast.IsIdentifier(exported) {
-		exported = constants[exported.Text()]
+	if exported == nil {
+		return nil
 	}
+	if len(mutable) > 0 {
+		tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
+			if ast.IsIdentifier(node) && mutable[node.Text()] && ast.IsAssignmentTarget(node) && !shadowsConfigBinding(source, node) {
+				delete(bindings, node.Text())
+			}
+		})
+	}
+	resolve := func(expression *ast.Node) *ast.Node {
+		value := ast.SkipOuterExpressions(expression, ast.OEKAll)
+		if ast.IsIdentifier(value) {
+			return bindings[value.Text()]
+		}
+		return value
+	}
+	exported = resolve(exported)
 	if exported != nil && ast.IsCallExpression(exported) && len(exported.AsCallExpression().Arguments.Nodes) > 0 {
-		exported = exported.AsCallExpression().Arguments.Nodes[0]
+		return resolve(exported.AsCallExpression().Arguments.Nodes[0])
 	}
 	return exported
+}
+
+// Bind only when an assignment might replace a top-level config. A write to a
+// parameter or a nested local of the same name leaves that config intact.
+func shadowsConfigBinding(source *ast.SourceFile, target *ast.Node) bool {
+	binder.BindSourceFile(source)
+	for scope := target.Parent; scope != nil && !ast.IsSourceFile(scope); scope = scope.Parent {
+		if local := scope.Locals()[target.Text()]; local != nil && local.Flags&ast.SymbolFlagsValue != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func property(object *ast.Node, name string) *ast.Node {
@@ -217,7 +253,7 @@ func property(object *ast.Node, name string) *ast.Node {
 	}
 	for _, member := range object.AsObjectLiteralExpression().Properties.Nodes {
 		if ast.IsPropertyAssignment(member) && member.Name() != nil && (ast.IsIdentifier(member.Name()) || ast.IsStringLiteral(member.Name())) && member.Name().Text() == name {
-			return member.Initializer()
+			return ast.SkipOuterExpressions(member.Initializer(), ast.OEKAll)
 		}
 	}
 	return nil

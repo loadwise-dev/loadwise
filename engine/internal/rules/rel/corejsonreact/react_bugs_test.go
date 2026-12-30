@@ -252,7 +252,7 @@ func TestReactReturnedRoots(t *testing.T) {
 		t.Fatalf("got %d roots, want 3", len(roots))
 	}
 	for index, want := range []string{"<A key={id} />", "<><B /></>", "<C {...props}></C>"} {
-		if tsx.Text(file, roots[index]) != want || hasKeyOrSpread(roots[index]) != (index != 1) {
+		if tsx.Text(file, roots[index]) != want || hasKeyOrSpread(roots[index], nil) != (index != 1) {
 			t.Errorf("unexpected root or attributes at position %d", index)
 		}
 	}

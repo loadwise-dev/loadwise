@@ -29,6 +29,7 @@ var (
 		`^COMMIT(?:\s+TRAN(?:SACTION)?(?:\s+`+sqlServerTransactionName+`)?)?(?:\s+WITH\s*\(\s*DELAYED_DURABILITY\s*=\s*(?:ON|OFF)\s*\))?$`, "iu")
 
 	sqlServerHeader         = jsre.MustCompile(`^(?:BEGIN|COMMIT|END|ROLLBACK|SAVE|USE)$`, "i")
+	sqlServerDDLOrSetting   = jsre.MustCompile(`^(?:CREATE|DROP|SET)$`, "i")
 	sqlServerStatementStart = jsre.MustCompile(
 		`^(?:ALTER|BEGIN|COMMIT|CREATE|DECLARE|DELETE|DROP|END|EXEC(?:UTE)?|INSERT|ROLLBACK|SAVE|SELECT|SET|THROW|UPDATE|USE)$`, "i")
 	sqlServerBlockHeader = jsre.MustCompile(`^(?:BEGIN|END)$`, "i")
@@ -184,8 +185,8 @@ func indentLength(line string) int {
 	return len(line) - len(strings.TrimLeft(line, "\t "))
 }
 
-// SQLServerStatements is localStatements(text, true): statements end at `;`, at a `GO` batch separator, and after a
-// block or transaction header that has no `;`.
+// SQLServerStatements splits T-SQL at semicolons, GO batch separators and unambiguous boundaries in
+// semicolonless blocks, transactions and index migrations.
 func SQLServerStatements(text string) []SQLServerStatement {
 	results := []SQLServerStatement{}
 	start, codeStart, batch := -1, -1, 0
@@ -193,6 +194,8 @@ func SQLServerStatements(text string) []SQLServerStatement {
 	headerTokens := 0
 	var codeParts strings.Builder
 	pendingHeader := false
+	pendingDDL := false
+	depth := 0
 	codeUpTo := func(end int) string { return jskit.TrimEnd(codeParts.String() + text[codeStart:end]) }
 	finish := func(end int) {
 		if start != -1 {
@@ -201,6 +204,8 @@ func SQLServerStatements(text string) []SQLServerStatement {
 		start = -1
 		codeParts.Reset()
 		pendingHeader = false
+		pendingDDL = false
+		depth = 0
 	}
 	for cursor := 0; cursor < len(text); {
 		character, width := utf8.DecodeRuneInString(text[cursor:])
@@ -224,7 +229,9 @@ func SQLServerStatements(text string) []SQLServerStatement {
 			continue
 		}
 		headerTokens++
-		if pendingHeader && headerTokens <= longestControlStatement && sqlServerStatementStart.Test(token) {
+		if pendingDDL && depth == 0 && (sqlServerDDLOrSetting.Test(token) || sqlServerHeader.Test(token)) {
+			finish(cursor)
+		} else if pendingHeader && headerTokens <= longestControlStatement && sqlServerStatementStart.Test(token) {
 			header := codeUpTo(cursor)
 			_, isControl := SQLServerStatementControl(header)
 			if isControl || sqlServerBlockHeader.Test(header) {
@@ -240,7 +247,11 @@ func SQLServerStatements(text string) []SQLServerStatement {
 		} else if start == -1 {
 			start, codeStart = cursor, cursor
 			pendingHeader = sqlServerHeader.Test(token)
+			pendingDDL = sqlServerDDLOrSetting.Test(token)
 			headerTokens = 1
+		} else if pendingDDL && !strings.ContainsRune("\"'[`", character) {
+			// A computed column can contain CASE ... END. Only split at top level, ignoring quoted parentheses.
+			depth += strings.Count(token, "(") - strings.Count(token, ")")
 		}
 		cursor = next
 		if separator != nil {

@@ -3,13 +3,13 @@ package frontendseo
 import (
 	"strings"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -141,38 +141,44 @@ func dataCall(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 // Follow locals derived from a response, including in URL factories. A constant
 // locale or query value declared between requests leaves them independent.
 func readsEarlierResponse(call, previous *ast.Node, typeChecker *checker.Checker) bool {
-	matches := func(node *ast.Node) bool {
-		if !ast.IsIdentifier(node) {
-			return false
-		}
-		symbol := typeChecker.GetSymbolAtLocation(node)
-		if symbol == nil {
-			return false
-		}
-		for _, declaration := range symbol.Declarations {
-			if ast.GetSourceFileOfNode(declaration) == ast.GetSourceFileOfNode(call) && declaration.Pos() >= previous.Pos() && declaration.End() <= previous.End() {
-				return true
-			}
-		}
-		return false
-	}
+	file := ast.GetSourceFileOfNode(call)
 	visited := map[*ast.Node]bool{}
 	var derives func(*ast.Node) bool
 	derives = func(node *ast.Node) bool {
-		if matches(node) {
-			return true
-		}
 		if visited[node] {
 			return false
 		}
 		visited[node] = true
-		if ast.IsIdentifier(node) {
-			initializer := sharedmisc.ConstInitializer(node, typeChecker)
-			if initializer != nil && ast.GetSourceFileOfNode(initializer) == ast.GetSourceFileOfNode(node) && initializer.End() <= node.Pos() {
-				return derives(initializer)
+		if !ast.IsIdentifier(node) {
+			return tsx.ForEachChildUntil(node, derives)
+		}
+		symbol := sharedmisc.SymbolOf(node, typeChecker)
+		if symbol == nil {
+			return false
+		}
+		for _, declaration := range symbol.Declarations {
+			if ast.GetSourceFileOfNode(declaration) != file {
+				continue
+			}
+			if declaration.Pos() >= previous.Pos() && declaration.End() <= previous.End() {
+				return true
+			}
+			// URL factories can be hoisted or recursive. The visited set breaks cycles.
+			if ast.IsFunctionDeclaration(declaration) && derives(declaration) {
+				return true
+			}
+			for ast.IsBindingElement(declaration) {
+				declaration = tsx.Parent(tsx.Parent(declaration))
+			}
+			// A factory can close over a value initialized after its own body
+			// was declared but before the second request executes.
+			if ast.IsVariableDeclaration(declaration) && declaration.End() <= call.Pos() {
+				if initializer := declaration.Initializer(); initializer != nil && derives(initializer) {
+					return true
+				}
 			}
 		}
-		return tsx.ForEachChildUntil(node, derives)
+		return false
 	}
 	for _, argument := range tsx.Arguments(call) {
 		if derives(tsx.Unreparse(argument)) {
@@ -183,8 +189,6 @@ func readsEarlierResponse(call, previous *ast.Node, typeChecker *checker.Checker
 }
 
 var clientOnlyComponent = jsre.MustCompile(`(?:^|[\\/])components[\\/].*\.client\.vue$`, "i")
-var scriptOpening = jsre.MustCompile(`<script\b[^>]*>`, "gi")
-var setupAttribute = jsre.MustCompile(`\bsetup\b`, "i")
 
 // Only setup code runs per render. Compare the original component and the
 // virtual script in UTF-16 units since their byte offsets can differ.
@@ -194,19 +198,24 @@ func setupRanges(fileSystem vfs.FS, component string) [][2]int {
 		return nil
 	}
 	var ranges [][2]int
-	lower := jskit.ToLowerCase(outcome.text)
-	for _, tag := range scriptOpening.All(outcome.text) {
-		if !setupAttribute.Test(tag.Groups[0]) {
-			continue
+	lastByte, lastUnit := 0, 0
+	visitRawBlocks(outcome.text, func(start, bodyStart, bodyEnd, _ int, script bool) {
+		if !script {
+			return
 		}
-		start := tsx.UTF16Offset(outcome.text, tag.End())
-		closing := jskit.IndexOf(jskit.SliceFrom(lower, start), "</script")
-		end := start + closing
-		if closing < 0 {
-			end = jskit.Length(outcome.text)
+		// Only parse the opening tag. A large template can dwarf its scripts.
+		opening := template.TemplateDocument(component, outcome.text[start:bodyStart], template.DialectHTML, nil)
+		if len(opening.Roots) == 0 {
+			return
 		}
-		ranges = append(ranges, [2]int{start, end})
-	}
+		attribute := template.AttributeNamed(opening.Roots[0], "setup")
+		if attribute == nil || attribute.Value.Kind != template.MarkupValueStatic {
+			return
+		}
+		first := lastUnit + tsx.UTF16Len(outcome.text[lastByte:bodyStart])
+		lastByte, lastUnit = bodyEnd, first+tsx.UTF16Len(outcome.text[bodyStart:bodyEnd])
+		ranges = append(ranges, [2]int{first, lastUnit})
+	})
 	return ranges
 }
 
@@ -256,9 +265,22 @@ func writesInInitializer(statement *ast.Node) bool {
 	return false
 }
 
+func hasAwaitedPair(sourceFile *ast.SourceFile) bool {
+	found := false
+	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
+		if call := awaitedExpression(statement); call != nil && ast.IsCallExpression(call) {
+			if found {
+				return true
+			}
+			found = true
+		}
+	}
+	return false
+}
+
 func CheckNuxtFetchWaterfall(sourceFile *ast.SourceFile, context *rule.Context) {
 	component := scriptComponent(context.FS(), sourceFile, ".vue")
-	if component == nil || !packageDependsOn(context.FS(), component.component, "nuxt") {
+	if component == nil || !hasAwaitedPair(sourceFile) || !packageDependsOn(context.FS(), component.component, "nuxt") {
 		return
 	}
 	if autoImportedClientOnly(component.component, context.Program.TS) {
@@ -267,15 +289,6 @@ func CheckNuxtFetchWaterfall(sourceFile *ast.SourceFile, context *rule.Context) 
 	setup := setupRanges(context.FS(), component.component)
 	if len(setup) == 0 {
 		return
-	}
-	inSetup := func(statement *ast.Node) bool {
-		position := tsx.UTF16Offset(sourceFile.Text(), tsx.Start(sourceFile, statement))
-		for _, span := range setup {
-			if position >= span[0] && position < span[1] {
-				return true
-			}
-		}
-		return false
 	}
 	page := nuxtPage(context, sourceFile)
 	var root string
@@ -289,15 +302,27 @@ func CheckNuxtFetchWaterfall(sourceFile *ast.SourceFile, context *rule.Context) 
 		return
 	}
 	var previous *ast.Node
+	// Statements and setup spans are ordered, so each byte is counted at most once.
+	lastByte, position := 0, 0
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
-		if !inSetup(statement) {
+		start := tsx.Start(sourceFile, statement)
+		position += tsx.UTF16Len(sourceFile.Text()[lastByte:start])
+		lastByte = start
+		for len(setup) != 0 && position >= setup[0][1] {
+			setup = setup[1:]
+			previous = nil
+		}
+		if len(setup) == 0 {
+			break
+		}
+		if position < setup[0][0] {
 			continue
 		}
 		awaited := awaitedExpression(statement)
 		if awaited == nil {
 			// Declarations are covered by the dependency check unless an initializer writes
 			// what the next request reads. Any other statement may write it too.
-			if !ast.IsVariableStatement(statement) || writesInInitializer(statement) {
+			if previous != nil && (!ast.IsVariableStatement(statement) || writesInInitializer(statement)) {
 				previous = nil
 			}
 			continue

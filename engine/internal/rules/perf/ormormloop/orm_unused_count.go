@@ -5,6 +5,7 @@ package ormormloop
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -53,27 +54,23 @@ var countingMethods = map[string]countingMethod{
 	},
 }
 
-// True when the pattern names only the rows: `[rows]`, `[rows, ,]` or `{ rows }`, never a rest
-// element or a default that could hide a later use of the total.
+// A named count or a rest element keeps the total accessible even when the local name is different.
 func keepsOnlyRows(name *ast.Node, slot rowsSlot) bool {
 	if ast.IsArrayBindingPattern(name) {
 		if !slot.isIndex {
 			return false
 		}
-		// Array binding holes are nameless binding elements in typescript-go; TypeScript has an omitted
-		// expression there, which `isBindingElement` rejects.
-		var named []*ast.Node
-		elements := name.Elements()
-		for _, element := range elements {
-			if ast.IsBindingElement(element) && element.Name() != nil {
-				named = append(named, element)
+		hasRows := false
+		for index, element := range name.Elements() {
+			if !ast.IsBindingElement(element) || element.Name() == nil {
+				continue
 			}
+			if index != slot.index || element.AsBindingElement().DotDotDotToken != nil {
+				return false
+			}
+			hasRows = true
 		}
-		if len(named) != 1 || slot.index >= len(elements) {
-			return false
-		}
-		rows := elements[slot.index]
-		return named[0] == rows && rows.AsBindingElement().DotDotDotToken == nil
+		return hasRows
 	}
 	if !ast.IsObjectBindingPattern(name) || slot.isIndex {
 		return false
@@ -90,7 +87,8 @@ func keepsOnlyRows(name *ast.Node, slot rowsSlot) bool {
 	if key == nil {
 		key = rows.Name()
 	}
-	return ast.IsIdentifier(key) && key.Text() == slot.property
+	property, known := coresyntaxast.StaticPropertyName(key, nil)
+	return known && property == slot.property
 }
 
 func Check(call *ast.Node, context *rule.Context) {

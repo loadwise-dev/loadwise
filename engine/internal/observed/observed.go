@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"io/fs"
+	"maps"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -134,14 +135,19 @@ func Stop() *Record {
 	if recorder == nil {
 		return nil
 	}
-	record := &Record{Paths: map[string]Kind{}}
+	// Detach before copying. Late writers see nil and the final size is known before merging.
+	var paths [shardCount]map[string]Kind
+	pathCount := 0
 	for index := range recorder.shards {
-		recorder.shards[index].mutex.Lock()
-		for path, kind := range recorder.shards[index].paths {
-			record.Paths[path] = kind
-		}
-		recorder.shards[index].paths = nil
-		recorder.shards[index].mutex.Unlock()
+		current := &recorder.shards[index]
+		current.mutex.Lock()
+		paths[index], current.paths = current.paths, nil
+		current.mutex.Unlock()
+		pathCount += len(paths[index])
+	}
+	record := &Record{Paths: make(map[string]Kind, pathCount)}
+	for _, entries := range paths {
+		maps.Copy(record.Paths, entries)
 	}
 	recorder.mutex.Lock()
 	defer recorder.mutex.Unlock()

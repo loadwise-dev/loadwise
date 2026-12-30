@@ -25,6 +25,8 @@ declare const client: {query(): Promise<number>, release(): void};
 async function guarded() { try { return rebuild() } finally { await lease.release() } }
 async function scoped() { await using handle = await acquire(); if (handle) return rebuild() }
 async function database() { try { return client.query() } finally { client.release() } }
+async function indexed() { try { return client.query() } finally { client["release"]() } }
+async function dynamic(method: "release" | "log") { try { return client.query() } finally { lease[method]() } }
 async function ambiguous() { try { return rebuild() } finally { await lease.close() } }
 async function awaited() { try { return await rebuild() } finally { await lease.release() } }
 async function scopedAwaited() { await using handle = await acquire(); return await rebuild() }
@@ -40,6 +42,23 @@ async function pastScope() { { await using handle = await acquire(); } return re
 async function fulfilled() { try { return Promise.resolve(1) } finally { await lease.release() } }
 async function settled() { const work = rebuild(); await work; try { return work } finally { await lease.release() } }
 async function syncValue() { try { return 42 } finally { await lease.release() } }
+async function passthrough() { try { return rebuild() } catch (error) { throw error } }
+async function rewrap() { try { return rebuild() } catch (error) { throw new Error("failed", { cause: error }) } }
+async function diagnostic() { try { return rebuild() } catch (error) { lease.log(); throw error } }
+async function outerHandler() { try { try { return rebuild() } catch (error) { throw error } } catch { return 0 } }
+async function stillCloses() { try { return rebuild() } catch (error) { throw error } finally { await lease.close() } }
+async function guardedRead() {
+  const fallback = () => 0;
+  try { return await rebuild() } catch { return fallback() }
+}
+async function riskyRead() { try { return rebuild() } catch { return 0 } }
+async function rethrowRead() { try { return await rebuild() } catch (error) { throw error } }
+async function handled() { try { return guardedRead() } catch { return 0 } }
+async function earlyRelease() { try { return guardedRead() } catch { return 0 } finally { lease.release() } }
+async function nestedRisk() { try { return riskyRead() } catch { return 0 } }
+async function rethrown() { try { return rethrowRead() } catch { return 0 } }
+async function badDefault(value: any = JSON.parse("{")) { try { return await rebuild() } catch { return 0 } }
+async function defaults() { try { return badDefault() } catch { return 0 } }
 `
 	project := testprogram.New(t, map[string]string{"locks.ts": source})
 	file := project.File(t, "locks.ts")
@@ -58,7 +77,11 @@ async function syncValue() { try { return 42 } finally { await lease.release() }
 			CheckPromiseReturnEscapesCatch(node, context)
 		}
 	}
-	want := []string{"guarded", "scoped (contextual)", "database", "ambiguous (contextual)"}
+	want := []string{
+		"guarded", "scoped (contextual)", "database", "indexed", "ambiguous (contextual)",
+		"rewrap", "diagnostic", "outerHandler", "stillCloses (contextual)",
+		"riskyRead", "handled (contextual)", "earlyRelease", "nestedRisk", "rethrown", "defaults",
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -78,6 +101,13 @@ async function run(pick: string) {
       case "await": return await new Promise(resolve => resolve(Promise.reject("handled")));
       case "literal": return new Promise(resolve => resolve(1));
       case "fulfilled": return new Promise(resolve => resolve(Promise.resolve(1)));
+      case "bracket": return Promise["resolve"](1);
+      case "wrapped": return (Promise.resolve)(true as const);
+      case "bracketAdopts": return Promise["resolve"](load());
+      case "customResolve": {
+        const Promise = customPromise;
+        return Promise["resolve"](1);
+      }
       case "timer": return new Promise<void>(resolve => schedule(() => resolve()));
       case "shadow": return new Promise(resolve => {
         { const resolve = (value: Promise<number>) => value; resolve(load()); }
@@ -85,6 +115,14 @@ async function run(pick: string) {
       });
       case "other": return new Promise(resolve => { void load(); resolve(1); });
       case "settled": return new Promise(resolve => { resolve(1); resolve(load()); });
+      case "after": return new Promise(resolve => { resolve(1); throw Error(); });
+      case "adopted": return new Promise(resolve => { resolve(load()); resolve(1); });
+      case "branch": return new Promise(resolve => {
+        if (pick.length) resolve(1); else resolve(load());
+      });
+      case "either": return new Promise(resolve => {
+        if (pick.length) resolve(1); else resolve(2);
+      });
       case "custom": return new Promise(resolve => {
         const Promise = { reject: () => 1 };
         resolve(Promise.reject());
@@ -123,7 +161,7 @@ async function run(pick: string) {
 			CheckPromiseReturnEscapesCatch(node, context)
 		}
 	}
-	if want := []string{"reject", "forward", "throw", "explicit"}; !slices.Equal(got, want) {
+	if want := []string{"reject", "forward", "bracketAdopts", "customResolve", "adopted", "branch", "throw", "explicit"}; !slices.Equal(got, want) {
 		t.Fatalf("reported %q, want %q", got, want)
 	}
 }

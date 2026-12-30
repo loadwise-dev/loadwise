@@ -55,7 +55,12 @@ func TestGetRequestRespectsLastAssignmentAndUnknownOptions(t *testing.T) {
 		{"url, {body: 'value', body: null}", true}, {"url, {body: null, body: 1}", false},
 		{"new Request(url, {method: 'POST'})", false},
 		{"new Other(url, {method: 'POST'})", false},
-		{"new Request(url, {method: 'POST'}), {}", true},
+		{"new Request(url, {method: 'POST'}), {}", false},
+		{"new Request(url, {method: 'POST'}), {cache: 'no-store'}", false},
+		{"new Request(new Request(url, {method: 'PATCH'}), {cache: 'reload'}), {}", false},
+		{"new Request(url, {method: 'POST'}), {method:'gEt'}", true},
+		{"new Request(url, {method: 'GET'}), {method:'POST'}", false},
+		{"new Request(url, {method: 'GET'}), {cache:'reload'}", true},
 	} {
 		call := contentExpression("fetch(" + example.args + ")")
 		if got := IsGetRequest(tsx.Arguments(call), nil); got != example.want {

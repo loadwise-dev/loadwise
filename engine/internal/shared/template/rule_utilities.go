@@ -170,8 +170,8 @@ func IsPresentationalRole(element *MarkupElement) bool {
 	if role.Value.Kind == MarkupValueDynamic {
 		return true
 	}
-	text := jskit.ToLowerCase(jskit.Trim(role.Value.Text))
-	return text == "presentation" || text == "none"
+	name, _ := ResolveRole(role)
+	return name == "presentation" || name == "none"
 }
 
 func firstChildOrLabel(parent *MarkupElement, tagName string) *MarkupElement {

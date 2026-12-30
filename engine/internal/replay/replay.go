@@ -60,6 +60,8 @@ const (
 // a result that is not stored only costs the next check its scan. The tests shorten it.
 var storeBudget = 5 * time.Second
 
+var errEntryTooLarge = fmt.Errorf("a result larger than %d bytes", maxEntryBytes)
+
 // overBudget opens the note of a store that was given up; its work goes on and may still finish.
 const overBudget = "storing took longer than"
 
@@ -283,6 +285,10 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 	if len(record.Paths) > maxObservedPaths {
 		return fmt.Errorf("%d observed paths", len(record.Paths))
 	}
+	// Skip the directory reads when even the report alone fills the entry.
+	if len(outcome.Stdout) >= maxEntryBytes-len(outcome.Stderr) {
+		return errEntryTooLarge
+	}
 	finished := time.Now()
 	if drift := finished.Sub(attempt.started) - time.Duration(finished.UnixNano()-attempt.started.UnixNano()); drift.Abs() > clockTolerance {
 		return errors.New("the system clock was set during the check")
@@ -303,8 +309,8 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 	defer func() { *steps += fmt.Sprintf("written %v, ", time.Since(writing).Round(time.Microsecond)) }()
 	// The result is as old as the check's start: what it read may have changed any time since.
 	content := (&entry{key: attempt.key, created: attempt.started, outcome: outcome, manifest: *built}).encode()
-	if len(content) > maxEntryBytes {
-		return fmt.Errorf("a result of %d bytes", len(content))
+	if content == nil {
+		return errEntryTooLarge
 	}
 	directory, err := prepare(attempt.check.Directory)
 	if err != nil {

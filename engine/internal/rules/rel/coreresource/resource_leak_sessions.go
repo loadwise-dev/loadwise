@@ -377,7 +377,7 @@ func checkedOutConnection(call *ast.Node) (connection *ast.Node, body *ast.Node)
 	if len(arguments) == 0 {
 		return nil, nil
 	}
-	callback := arguments[len(arguments)-1]
+	callback := sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[len(arguments)-1]))
 	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
 		return nil, nil
 	}
@@ -403,7 +403,12 @@ func CheckCallbackCheckouts(context *rule.Context) {
 		if !ast.IsCallExpression(node) {
 			return false
 		}
-		if name, _ := coresyntaxast.CalleeName(node, nil); name != "getConnection" {
+		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
+		method, _ := coresyntaxast.StaticMemberName(callee)
+		if ast.IsIdentifier(callee) {
+			method = callee.Text()
+		}
+		if method != "getConnection" {
 			return false
 		}
 		connection, body := checkedOutConnection(node)

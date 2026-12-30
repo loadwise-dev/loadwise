@@ -1,7 +1,5 @@
 import { changedRows, lineHunks } from './fix-presentation-rows.js';
 import * as readline from 'node:readline/promises';
-// A line of a diff: its marker and the line's text.
-type DiffRow = [marker: string, line: string];
 
 function openChoicePrompt() {
   const reader = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -48,31 +46,33 @@ async function askChoice(needsReview: boolean): Promise<string | undefined> {
   }
 }
 
-function indentationWidth(line: string): number {
-  return /^[ \t]*/.exec(line)?.[0].length ?? 0;
+function commonIndentation(removed: string[], added: string[]): number {
+  let width = Infinity;
+  for (const lines of [removed, added]) {
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      width = Math.min(width, /^[ \t]*/.exec(line)?.[0].length ?? 0);
+      if (!width) return 0;
+    }
+  }
+  return width;
 }
 
 // Unchanged lines at either end print as context, so the reader sees exactly which lines change.
 function diffLines(before: string, after: string): string[] {
   const removed = before.split('\n');
   const added = after.split('\n');
-  let prefix = 0;
-  while (prefix < removed.length && prefix < added.length && removed[prefix] === added[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < removed.length - prefix &&
-    suffix < added.length - prefix &&
-    removed.at(-1 - suffix) === added.at(-1 - suffix)
-  )
-    suffix++;
-  const rows: DiffRow[] = [
-    ...removed.slice(0, prefix).map((line: string): DiffRow => ['  ', line]),
-    ...removed.slice(prefix, removed.length - suffix).map((line: string): DiffRow => ['- ', line]),
-    ...added.slice(prefix, added.length - suffix).map((line: string): DiffRow => ['+ ', line]),
-    ...removed.slice(removed.length - suffix).map((line: string): DiffRow => ['  ', line]),
-  ];
-  const indentation = Math.min(...rows.filter(([, line]) => line.trim()).map(([, line]) => indentationWidth(line)));
-  return rows.map(([marker, line]) => '    ' + marker + line.slice(indentation));
+  const { first, beforeEnd, afterEnd } = changedRows(removed, added);
+  const indentation = commonIndentation(removed, added);
+  const rows: string[] = [];
+  function append(lines: string[], start: number, end: number, marker: string) {
+    for (let index = start; index < end; index++) rows.push('    ' + marker + lines[index].slice(indentation));
+  }
+  append(removed, 0, first, '  ');
+  append(removed, first, beforeEnd, '- ');
+  append(added, first, afterEnd, '+ ');
+  append(removed, beforeEnd, removed.length, '  ');
+  return rows;
 }
 
 // Breaks text into lines of at most `width` characters at spaces; a word longer than `width` keeps

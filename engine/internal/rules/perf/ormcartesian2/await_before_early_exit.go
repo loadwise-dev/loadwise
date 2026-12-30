@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/evidencefrontendseo"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -113,7 +114,9 @@ func isHttpRead(call *ast.Node, context *rule.Context) bool {
 			return false
 		}
 		arguments := tsx.Arguments(call)
-		return len(arguments) < 2 || hasNoMethodOption(tsx.Unreparse(arguments[1]))
+		// A Request can carry a write even when fetch itself supplies no method.
+		return (len(arguments) < 2 || hasNoMethodOption(tsx.Unreparse(arguments[1]))) &&
+			evidencefrontendseo.IsGetRequest(arguments, context.Checker)
 	}
 	if !ast.IsPropertyAccessExpression(callee) {
 		return false

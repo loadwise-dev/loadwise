@@ -10,11 +10,11 @@ import {
   sourceSnapshotMatches,
   staleSourceSnapshot,
 } from '../shared/fix/fix-source-snapshot.js';
-import { resolvedPathInside } from './workspace-paths.js';
+import { fileKey, resolvedPathInside } from './workspace-paths.js';
 import { errorMessage } from '../shared/system/error-code.js';
 import { combineNamedImportAdditions, isChangeApplied, locateChange } from './apply-fix.js';
 import type { CreateFile, Range, TextDocumentEdit, TextEdit, WorkspaceEdit } from 'vscode-languageserver';
-import type { EditorDocument } from './editor-document.js';
+import { alignEditorLines, documentHash, readDiskDocument, type EditorDocument } from './editor-document.js';
 import type { PublishedFinding, WorkspaceFix } from './diagnostics.js';
 
 /** How the server reads files and names them for the editor. */
@@ -109,51 +109,38 @@ function planCreate(
   return 'applied';
 }
 
-const maxFixTextBytes = 4 * 1024 * 1024;
 const byteOrderMark = /^\uFEFF/;
 
-function mappedDirtyLine(savedText: string, liveLines: readonly string[], line: number): number | undefined {
-  const savedLines = savedText.replace(byteOrderMark, '').split(/\r?\n/);
-  let prefix = 0;
-  let savedEnd = savedLines.length;
-  let liveEnd = liveLines.length;
-  while (prefix < savedEnd && prefix < liveEnd && savedLines[prefix] === liveLines[prefix]) prefix++;
-  while (savedEnd > 0 && liveEnd > 0 && savedLines[savedEnd - 1] === liveLines[liveEnd - 1]) {
-    savedEnd--;
-    liveEnd--;
-  }
-  const overlap = savedLines.length === liveLines.length ? 0 : Math.max(0, prefix - Math.min(savedEnd, liveEnd));
-  const mappedPrefix = prefix - overlap;
-  const mappedSavedEnd = savedEnd + overlap;
-  const mappedLiveEnd = liveEnd + overlap;
-  const targetText = savedLines[line - 1];
-  if (targetText === undefined) return;
-  if (line <= mappedPrefix) {
-    for (let i = mappedPrefix; i < mappedLiveEnd; i++) {
-      if (liveLines[i] === targetText) return;
-    }
-    return line;
-  }
-  if (line > mappedSavedEnd) {
-    for (let i = mappedPrefix; i < mappedSavedEnd; i++) {
-      if (savedLines[i] === targetText) return;
-    }
-    return line + mappedLiveEnd - mappedSavedEnd;
-  }
-  return undefined;
+function replacementSource(workspace: FixWorkspace, filename: string, diskFile: string) {
+  const document = workspace.documentFor(filename, diskFile);
+  if (!document) return;
+  const text = document.getText();
+  // Some clients expose the signature. Match scanner text without it but leave it outside the edit.
+  const visibleMark = byteOrderMark.test(text);
+  const lines = text.replace(byteOrderMark, '').split(/\r?\n/);
+  const source = { lines, visibleMark, version: document.version, eol: document.eol };
+  if (!document.isDirty) return { ...source, mapLine: undefined, savedHash: documentHash(document) };
+  const saved = readDiskDocument(diskFile);
+  if (!saved) return;
+  return { ...source, mapLine: alignEditorLines(saved, document).unchangedLine, savedHash: documentHash(saved) };
 }
+
+// All edits in one plan use the same version and line mapping. A later request must read fresh text.
+type ReplacementSources = Map<string, ReturnType<typeof replacementSource>>;
 
 function planReplace(
   change: WorkspaceFix['changes'][number],
   workspace: FixWorkspace,
   diskFile: string,
+  sources: ReplacementSources,
+  expectedHash: string | undefined,
 ): FixPlan | 'applied' {
-  const document = workspace.documentFor(change.filename, diskFile);
-  if (!document) return { error: staleFixMessage };
-  const text = document.getText();
-  // Some clients expose the signature. Match scanner text without it but leave it outside the edit.
-  const visibleMark = byteOrderMark.test(text);
-  const lines = text.replace(byteOrderMark, '').split(/\r?\n/);
+  const key = workspace.keyOf(change.filename);
+  if (!sources.has(key)) sources.set(key, replacementSource(workspace, change.filename, diskFile));
+  const source = sources.get(key);
+  if (!source) return { error: staleFixMessage };
+  if (expectedHash !== undefined && source.savedHash !== expectedHash) return { error: staleFixMessage };
+  const { lines, visibleMark, mapLine } = source;
   if (change.line === 1) {
     change = {
       ...change,
@@ -161,37 +148,33 @@ function planReplace(
       after: change.after.replace(byteOrderMark, ''),
     };
   }
-  let targetLine = change.line;
-  if (document.isDirty) {
-    let savedText: string | undefined;
-    try {
-      savedText = readBoundedFixText(diskFile, maxFixTextBytes);
-    } catch {
-      return { error: staleFixMessage };
+  const lineCount = change.before.split(/\r?\n/).length;
+  const targetLine = mapLine ? mapLine(change.line) : change.line;
+  if (targetLine === undefined) return { error: staleFixMessage };
+  if (mapLine) {
+    // A repeated line at either edge of a multi-line replacement can belong to the user's insertion.
+    for (let offset = 1; offset < lineCount; offset++) {
+      if (mapLine(change.line + offset) !== targetLine + offset) return { error: staleFixMessage };
     }
-    if (savedText === undefined) return { error: staleFixMessage };
-    const mapped = mappedDirtyLine(savedText, lines, change.line);
-    if (mapped === undefined) return { error: staleFixMessage };
-    targetLine = mapped;
   }
   const row = locateChange(lines, { ...change, line: targetLine }, true);
   // The code moved or changed since the scan; applying the stored rewrite could clobber the new
   // code.
   if (row === -1) return { error: staleFixMessage };
   if (isChangeApplied(lines, row, change)) return 'applied';
-  const lastRow = row + change.before.split(/\r?\n/).length - 1;
+  const lastRow = row + lineCount - 1;
   const range = {
     start: { line: row, character: visibleMark && row === 0 ? 1 : 0 },
     end: { line: lastRow, character: lines[lastRow].length + (visibleMark && lastRow === 0 ? 1 : 0) },
   };
   const operation: ReplaceOperation = {
     filename: change.filename,
-    key: workspace.keyOf(change.filename),
-    version: document.version,
+    key,
+    version: source.version,
     firstRow: row,
     lastRow,
     range,
-    text: change.after.split(/\r?\n/).join(document.eol),
+    text: change.after.split(/\r?\n/).join(source.eol),
     before: change.before,
   };
   return { operations: [operation] };
@@ -200,7 +183,12 @@ function planReplace(
 // Resolves every change of one fix against the current files. Any stale change, existing file to
 // create or pair of changes to the same lines rejects the whole fix, so a multi-file fix applies
 // all-or-nothing.
-function planFix(fix: WorkspaceFix, workspace: FixWorkspace, targets: ReadonlyMap<string, string>): FixPlan {
+function planFix(
+  fix: WorkspaceFix,
+  workspace: FixWorkspace,
+  targets: ReadonlyMap<string, string>,
+  sources: ReplacementSources = new Map(),
+): FixPlan {
   function snapshotPath(filename: string) {
     const root = workspace.rootFor(filename);
     return root && resolvedPathInside(root, filename);
@@ -220,7 +208,9 @@ function planFix(fix: WorkspaceFix, workspace: FixWorkspace, targets: ReadonlyMa
   for (const change of fix.changes) {
     const diskFile = targets.get(change.filename);
     if (!diskFile) return { error: staleFixMessage };
-    const plan = change.create ? planCreate(change, workspace, diskFile) : planReplace(change, workspace, diskFile);
+    const plan = change.create
+      ? planCreate(change, workspace, diskFile)
+      : planReplace(change, workspace, diskFile, sources, fix.savedHashes?.[fileKey(change.filename)]);
     if (plan === 'applied') {
       alreadyApplied++;
       continue;
@@ -393,9 +383,10 @@ function fixAllEdit(
   if (typeof targets === 'string') return rejected(targets);
   const claimed = new Map<string, ClaimedFile>();
   const operations: FixOperation[] = [];
+  const sources: ReplacementSources = new Map();
   let applied = 0;
   for (const fix of fixes) {
-    const plan = planFix(fix, workspace, targets);
+    const plan = planFix(fix, workspace, targets, sources);
     if (plan.operations === undefined) continue;
     const additions: FixOperation[] = [];
     const merged = new Map<ReplaceOperation, string>();

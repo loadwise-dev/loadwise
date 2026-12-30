@@ -67,12 +67,20 @@ func TestPackageInFileOfItsName(t *testing.T) {
 		{"const esbuild = require('esbuild');\nesbuild.build();", 0},
 		{"require('esbuild').build();", 0},
 		{"import * as esbuild from 'esbuild';\nesbuild.build();", 0},
+		{"// Rebuild the package exports\nimport * as esbuild from 'esbuild';\nesbuild.build();", 0},
+		{"const esbuild = require('esbuild');\nconst exportOptions = { banner: 'export ready' };\nesbuild.build(exportOptions);", 0},
 		{"require('./esbuild').build();", 1},
 		{"import build from '@/esbuild';\nbuild();", 1},
 		{"import 'esbuild';", 1},
 		{"require('esbuild');", 1},
 		{"import esbuild from 'esbuild';\nesbuild.build();\nexport default 1;", 1},
+		{"import esbuild from 'esbuild';\nexport const build = esbuild.build;", 1},
+		{"import esbuild from 'esbuild';\nexport { esbuild };", 1},
 		{"const esbuild = require('esbuild');\nmodule.exports = () => esbuild.build();", 1},
+		{"const esbuild = require('esbuild');\nmodule['exports'] = () => esbuild.build();", 1},
+		{"const esbuild = require('esbuild');\nObject.defineProperty(module, 'exports', { value: esbuild.build });", 1},
+		{"const esbuild = require('esbuild');\nObject.defineProperty(options, 'exports', { value: esbuild.build });", 0},
+		{"const esbuild = require('esbuild');\nexports.build = esbuild.build;", 1},
 	}
 	for _, test := range cases {
 		if edges := edgesTo(t, "esbuild.js", "esbuild.js", test.source, nil); len(edges) != test.want {

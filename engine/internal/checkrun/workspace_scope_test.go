@@ -27,6 +27,33 @@ func TestCallerRelativeWorkspaceInMaintainabilityAndBaseline(t *testing.T) {
 	}
 }
 
+func TestMaintFixCommandKeepsWorkspaceFromCheck(t *testing.T) {
+	project := twoPackages(t)
+	const nested = `export function label(values: number[], loud: boolean) {
+  if (!values.length) {
+    return 'none';
+  } else {
+    let text = '';
+    for (const value of values) {
+      if (loud) {
+        text += '?';
+        if (value > 0) text += '!';
+      }
+      text += '.';
+    }
+    return text;
+  }
+}`
+	if err := os.WriteFile(filepath.Join(project, "b", "src", "labels.ts"), []byte(nested), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A filtered run prints each checker's fix command instead of the shared preview.
+	result := runMode(t, project, []string{"--only", "maint", "--workspace", "b", "--include-contextual"})
+	if result.Code != 0 || !strings.Contains(result.Stdout, "npx loadwise maint --workspace b --fix --only ") {
+		t.Errorf("maint fix command lost its workspace: code %d, %s%s", result.Code, result.Stderr, result.Stdout)
+	}
+}
+
 func TestEmptyStagedScanValidatesExplicitScope(t *testing.T) {
 	project := twoPackages(t)
 	t.Chdir(project)

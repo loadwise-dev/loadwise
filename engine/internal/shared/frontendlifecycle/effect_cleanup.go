@@ -368,6 +368,18 @@ func abortsListener(acquisition, receiver *ast.Node, typeChecker *checker.Checke
 		SameValue(controller, AliasTarget(signal.Expression(), typeChecker), typeChecker)
 }
 
+// SameListenerCapture checks the one DOM listener option that affects removal.
+func SameListenerCapture(acquisition, release *ast.Node, checkerAdapter *checker.Checker) bool {
+	acquisitionOptions := ListenerOptions(argumentAt(acquisition, 2), checkerAdapter)
+	releaseOptions := ListenerOptions(argumentAt(release, 2), checkerAdapter)
+	capture, captureKnown := ListenerCapture(acquisitionOptions)
+	if !captureKnown {
+		return sameCaptureVariable(acquisitionOptions, releaseOptions, checkerAdapter)
+	}
+	releaseCapture, releaseKnown := ListenerCapture(releaseOptions)
+	return releaseKnown && capture == releaseCapture
+}
+
 // Releases ports releases; release is the TS Expression.
 func Releases(acquisition *ast.Node, method string, release *ast.Node, checkerAdapter *checker.Checker) bool {
 	if !ast.IsCallExpression(release) {
@@ -385,17 +397,7 @@ func Releases(acquisition *ast.Node, method string, release *ast.Node, checkerAd
 		if release.Expression().Name().Text() != method {
 			return false
 		}
-		acquisitionOptions := ListenerOptions(argumentAt(acquisition, 2), checkerAdapter)
-		releaseOptions := ListenerOptions(argumentAt(release, 2), checkerAdapter)
-		capture, captureKnown := ListenerCapture(acquisitionOptions)
-		var sameCapture bool
-		if !captureKnown {
-			sameCapture = sameCaptureVariable(acquisitionOptions, releaseOptions, checkerAdapter)
-		} else {
-			releaseCapture, releaseKnown := ListenerCapture(releaseOptions)
-			sameCapture = releaseKnown && capture == releaseCapture
-		}
-		return sameCapture &&
+		return SameListenerCapture(acquisition, release, checkerAdapter) &&
 			SameValue(acquisition.Expression().Expression(), release.Expression().Expression(), checkerAdapter) &&
 			SameValue(argumentAt(acquisition, 0), argumentAt(release, 0), checkerAdapter) &&
 			SameSnapshot(argumentAt(acquisition, 1), argumentAt(release, 1), checkerAdapter)

@@ -140,6 +140,10 @@ func checkPositions(t *testing.T, pattern *Regexp, text string) {
 	if len(every) > 0 && len(every[0].groups) > 1 {
 		return
 	}
+	if text == "" && first != nil {
+		equal("Split", pattern.Split(text), []string{})
+		return
+	}
 	var parts []string
 	position = 0
 	for _, match := range every {

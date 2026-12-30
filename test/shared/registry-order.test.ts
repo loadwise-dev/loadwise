@@ -45,7 +45,7 @@ const sortedLists: Readonly<Record<string, readonly string[]>> = {
   'lib/shared/rules/security/examples/moved.ts': ['examples'],
   'lib/shared/rules/security/examples/request-forgery.ts': ['examples'],
   'lib/editor/accessibility-examples.ts': ['examples'],
-  'lib/editor/reliability-examples.ts': ['examples'],
+  'lib/editor/reliability-examples.ts': ['examples', 'polyglot'],
   'lib/editor/security-examples.ts': ['phase5Examples'],
   'lib/editor/performance-examples.ts': ['examples', 'polyglot', 'mongooseIndexExamples'],
   'lib/editor/standalone-performance-examples.ts': ['standaloneExamples'],

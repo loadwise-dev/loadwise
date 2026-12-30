@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { packageRoot } from '../lib/shared/package-root.js';
-import { isRecord } from '../lib/shared/system/is-record.js';
+import { readReviewedLabels } from './score-corpus-inputs.js';
 import { wilsonInterval } from './score-corpus-intervals.js';
 
 export const ADMISSION_POOL_FILE = 'bench/corpus/admission-pool.json';
@@ -49,22 +49,7 @@ export interface RuleAdmissionReport {
   rules: RuleEvidence[];
 }
 
-interface Label {
-  pillar: string;
-  ruleId: string;
-  verdict: string;
-}
-
 const round = (value: number) => Number(value.toFixed(DECIMALS));
-
-function isLabel(value: unknown): value is Label {
-  return (
-    isRecord(value) &&
-    typeof value.pillar === 'string' &&
-    typeof value.ruleId === 'string' &&
-    typeof value.verdict === 'string'
-  );
-}
 
 export function readPool(root: string): AdmissionPool {
   return JSON.parse(fs.readFileSync(path.join(root, ADMISSION_POOL_FILE), 'utf8'));
@@ -88,12 +73,6 @@ function poolLabelFiles(root: string, pool: AdmissionPool): Map<string, string> 
   return files;
 }
 
-function readLabels(file: string): Label[] {
-  const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!Array.isArray(parsed)) throw new Error(`${file}: expected an array of labels`);
-  return parsed.filter(isLabel);
-}
-
 export function isAdmitted(evidence: Omit<RuleEvidence, 'admitted'>, criteria: AdmissionCriteria): boolean {
   return (
     evidence.n >= criteria.minLabelledSites &&
@@ -109,7 +88,7 @@ export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionR
   const pillars = new Set(pool.pillars);
   const reposByRule = new Map<string, Map<string, { tp: number; fp: number }>>();
   for (const [repo, file] of poolLabelFiles(root, pool))
-    for (const { pillar, ruleId, verdict } of readLabels(file)) {
+    for (const { pillar, ruleId, verdict } of readReviewedLabels(file)) {
       if (!pillars.has(pillar) || (verdict !== 'tp' && verdict !== 'fp')) continue;
       const key = `${pillar}/${ruleId}`;
       let byRepo = reposByRule.get(key);
@@ -149,6 +128,7 @@ export function admittedRuleIds(report: RuleAdmissionReport): string[] {
 export const formatReport = (report: RuleAdmissionReport): string => JSON.stringify(report, null, 2) + '\n';
 
 export function main(argv: readonly string[]): number {
+  if (argv.some((option) => option !== '--check')) throw new Error('Usage: rule-admission [--check]');
   const target = path.join(packageRoot, RULE_ADMISSION_FILE);
   const fresh = formatReport(computeRuleAdmission());
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replaceAll('\r\n', '\n') : '';

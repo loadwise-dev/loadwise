@@ -107,6 +107,53 @@ func TestPlanFindingHypotheticalImpact(t *testing.T) {
 	}
 }
 
+func TestUnusedMongoIndexRequiresZeroAcrossAllReadings(t *testing.T) {
+	specs := []any{parse(t, `{"name":"status_1","key":{"status":1}}`)}
+	const now = 30 * millisecondsPerDay // January 31, 1970.
+	old := parse(t, `{"name":"status_1","accesses":{"ops":"0","since":0}}`)
+	for _, invalid := range []string{`null`, `false`, `""`, `"  "`, `[]`, `1`} {
+		other := parse(t, `{"name":"status_1","accesses":{"ops":`+invalid+`,"since":0}}`)
+		for _, readings := range [][]any{{other}, {old, other}, {other, old}} {
+			if got := unusedIndexFindings("shop.orders", "orders", readings, specs, now); len(got) != 0 {
+				t.Fatalf("unexpected unused index for ops=%s: %s", invalid, findingsJSON(t, got))
+			}
+		}
+	}
+	for _, test := range []struct {
+		since      string
+		contextual bool
+	}{{"0", false}, {"null", true}, {`"1970-01-30"`, true}} {
+		second := parse(t, `{"name":"status_1","accesses":{"ops":0,"since":`+test.since+`}}`)
+		got := unusedIndexFindings("shop.orders", "orders", []any{old, second}, specs, now)
+		if len(got) != 1 {
+			t.Fatalf("expected one finding, got %s", findingsJSON(t, got))
+		}
+		if _, contextual := got[0].Get("contextualReason"); contextual != test.contextual {
+			t.Fatalf("wrong coverage for since=%s: %s", test.since, findingsJSON(t, got))
+		}
+	}
+}
+
+func TestMongoTranscriptKeepsRequestOrderAndMethod(t *testing.T) {
+	gateway, err := newMongoGateway(parse(t, `{"transcript":[
+		{"method":"command","args":[{"ping":1}],"response":null},
+		{"method":"cursor","args":[{"ping":1}],"response":"cursor"},
+		{"method":"command","args":[{"ping":1}],"response":"second"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		method string
+		want   any
+		found  bool
+	}{{"cursor", "cursor", true}, {"command", nil, true}, {"command", "second", true}, {"command", nil, false}} {
+		got, ok := gateway.take(test.method, `{"ping":1}`)
+		if ok != test.found || got != test.want {
+			t.Fatalf("%s got (%v, %v), want (%v, %v)", test.method, got, ok, test.want, test.found)
+		}
+	}
+}
+
 func TestInspectMongoReplaysTranscript(t *testing.T) {
 	gateway, err := newMongoGateway(parse(t, `{"databaseName":"shop","transcript":[
 		{"method":"command","args":[{"buildInfo":1}],"response":{"version":"8.0.4"}},

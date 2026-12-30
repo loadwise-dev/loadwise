@@ -38,6 +38,41 @@ test('import merging uses canonical file keys but retains the original spelling'
   assert.equal(changes[0].after, "import { existing, first, second } from 'pkg';");
 });
 
+test('merging imports cannot restore a binding removed since the scan', (context) => {
+  const file = 'source.ts';
+  const original = "\uFEFFimport { retained } from 'pkg';\r\nexport const value = retained();\r\n";
+  const root = tempProject(context, { [file]: original });
+  const addImport = (id: string, binding: string): Finding => ({
+    id,
+    ruleId: 'fixture',
+    message: 'Add an import.',
+    fix: {
+      changes: [
+        {
+          file,
+          line: 1,
+          before: `import { ${binding} } from 'pkg';`,
+          after: `import { ${binding}, ${id} } from 'pkg';`,
+        },
+      ],
+    },
+  });
+  const stale = addImport('first', 'removed');
+  const current = addImport('second', 'retained');
+  const options = { verifyTypes: false };
+  const preview = applyBulkFixes([stale], root, { ...options, dryRun: true });
+  assert.equal(preview.changedFiles, 0);
+  assert.match(preview.refused[0].reason, /changed since the scan/);
+  assert.throws(() => applyBulkFixes([stale, current], root, { ...options, requireAll: true }), /changed since/);
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), original);
+  const result = applyBulkFixes([stale, current], root, options);
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['second'],
+  );
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), original.replace('retained }', 'retained, second }'));
+});
+
 test('the binding gate permits existing errors but refuses new ones even when another error remains', (context) => {
   const file = 'source.ts';
   const before = 'const value = 1;';
@@ -152,6 +187,37 @@ test('an explicit automatic fix cannot consume an unselected review edit', (cont
     /individual approval/,
   );
   assert.equal(fs.readFileSync(path.join(root, 'file.ts'), 'utf8'), change.before);
+});
+
+test('bulk approval cannot apply a reserved explicit edit through another finding', (context) => {
+  const file = 'file.txt';
+  const original = 'one\ntwo\nthree\n';
+  const root = tempProject(context, { [file]: original });
+  const shared = { file, line: 1, before: 'one', after: 'replaced' };
+  const automatic = { id: 'auto', ruleId: 'fixture', message: 'Automatic', fix: { changes: [shared] } };
+  const explicit = { ...automatic, id: 'explicit', fix: { changes: [shared], requiresExplicitSelection: true } };
+  const unsafe = {
+    ...automatic,
+    id: 'review',
+    fix: { requiresReview: true, changes: [{ file, line: 1, before: 'one\ntwo', after: 'replaced\nupdated' }] },
+  };
+  const adjacent = {
+    ...automatic,
+    id: 'adjacent',
+    fix: { changes: [{ file, line: 3, before: 'three', after: 'last' }] },
+  };
+  const findings = [automatic, explicit, unsafe, adjacent];
+  const preview = applyBulkFixes([automatic], root, { reviewReservations: findings, dryRun: true });
+  assert.equal(preview.pendingReview[0].fix.requiresExplicitSelection, true);
+  const result = applyBulkFixes(findings, root, { includeReview: true });
+  assert.deepEqual(result.applied, [adjacent]);
+  assert.deepEqual(
+    result.pendingReview.map(({ id }) => id),
+    ['auto', 'explicit', 'review'],
+  );
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), 'one\ntwo\nlast\n');
+  applyBulkFixes([explicit], root, { includeReview: true, selectedById: true, reviewReservations: findings });
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), 'replaced\ntwo\nlast\n');
 });
 
 test('standalone fixes reject new duplicate bindings before writing', (context) => {

@@ -1,0 +1,57 @@
+{
+  "failures": [],
+  "inventory": {
+    "mongoose-aggregate-uncast-id": {
+      "expect": ["detection-rel-data-extra/documents.ts:6"],
+      "clean": ["detection-rel-data-extra/documents.ts:10"]
+    },
+    "nan-comparison": {
+      "expect": ["detection-rel-data-extra/values.ts:2"],
+      "clean": ["detection-rel-data-extra/values.ts:6"]
+    },
+    "next-server-env-in-client": {
+      "expect": ["detection-rel-data-extra/client.ts:4"],
+      "clean": ["detection-rel-data-extra/client.ts:8"]
+    },
+    "numeric-array-default-sort": {
+      "expect": ["detection-rel-data-extra/values.ts:10"],
+      "clean": ["detection-rel-data-extra/values.ts:14"]
+    },
+    "pg-advisory-lock-session": {
+      "expect": ["detection-rel-data-extra/connections.ts:22"],
+      "clean": ["detection-rel-data-extra/connections.ts:26"]
+    },
+    "pg-listen-session": {
+      "expect": ["detection-rel-data-extra/connections.ts:35"],
+      "clean": ["detection-rel-data-extra/connections.ts:39"]
+    },
+    "pg-transaction-on-pool": {
+      "expect": ["detection-rel-data-extra/connections.ts:5", "detection-rel-data-extra/connections.ts:7"],
+      "clean": [
+        "detection-rel-data-extra/connections.ts:11",
+        "detection-rel-data-extra/connections.ts:14",
+        "detection-rel-data-extra/connections.ts:16"
+      ]
+    },
+    "prisma-dependent-writes": {
+      "expect": ["detection-rel-data-extra/ledger.ts:7"],
+      "clean": ["detection-rel-data-extra/ledger.ts:13"]
+    },
+    "prisma-read-modify-write": {
+      "expect": ["detection-rel-data-extra/ledger.ts:19"],
+      "clean": ["detection-rel-data-extra/ledger.ts:23"]
+    },
+    "prisma-transaction-client-escape": {
+      "expect": ["detection-rel-data-extra/ledger.ts:29"],
+      "clean": ["detection-rel-data-extra/ledger.ts:36"]
+    },
+    "promise-return-escapes-catch": {
+      "expect": ["detection-rel-data-extra/values.ts:19"],
+      "clean": ["detection-rel-data-extra/values.ts:27"]
+    },
+    "query-runner-not-released": {
+      "expect": ["detection-rel-data-extra/connections.ts:43"],
+      "clean": ["detection-rel-data-extra/connections.ts:49"]
+    }
+  }
+}

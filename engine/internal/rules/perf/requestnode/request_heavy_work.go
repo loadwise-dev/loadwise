@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -21,7 +21,10 @@ import (
 const compressionRule = "express-missing-compression"
 const heavyMediaRule = "heavy-media-in-request-handler"
 
-var compressionPattern = jsre.MustCompile(`['"](?:compression|shrink-ray-current|@fastify\/compress|koa-compress|hono\/compress)['"]`, "")
+var compressionPackages = map[string]bool{
+	"compression": true, "shrink-ray-current": true, "@fastify/compress": true,
+	"koa-compress": true, "hono/compress": true,
+}
 
 const payloadSaving = "to reduce JSON and HTML payload sizes"
 const expressCompression = "This Express server has no response compression middleware (`compression`). Enable `app.use(compression())` (or handle gzip/brotli at your reverse proxy) " + payloadSaving + "."
@@ -51,13 +54,58 @@ const heavyMediaReason = "Offloading changes the API: a client that needs the re
 
 var compressionByProgram = rule.NewKey[bool](unitID + ".compression")
 
-func compressionSource(file *ast.SourceFile) bool {
+func runtimeCompressionImport(statement *ast.Node) bool {
+	clause := statement.AsImportDeclaration().ImportClause
+	if clause == nil {
+		return true
+	}
+	if clause.IsTypeOnly() {
+		return false
+	}
+	bindings := clause.AsImportClause().NamedBindings
+	if clause.Name() != nil || bindings == nil || ast.IsNamespaceImport(bindings) {
+		return true
+	}
+	for _, element := range bindings.Elements() {
+		if !element.IsTypeOnly() {
+			return true
+		}
+	}
+	return len(bindings.Elements()) == 0
+}
+
+func compressionSource(file *ast.SourceFile, typeChecker *checker.Checker) bool {
 	text := file.Text()
 	// Every accepted package except shrink-ray-current contains the literal "compress".
 	if !strings.Contains(text, "compress") && !strings.Contains(text, "shrink-ray-current") {
 		return false
 	}
-	return isProjectSourceCandidate(file) && compressionPattern.Test(text)
+	if !isProjectSourceCandidate(file) {
+		return false
+	}
+	return requestsql.ContainsMatchingNode(file.AsNode(), func(node *ast.Node) bool {
+		if !ast.IsStringLiteralLike(node) || !compressionPackages[node.Text()] {
+			return false
+		}
+		specifier := sharedmisc.OutermostExpression(node)
+		parent := tsx.Parent(specifier)
+		switch parent.Kind {
+		case ast.KindImportDeclaration:
+			return parent.AsImportDeclaration().ModuleSpecifier == node && runtimeCompressionImport(parent)
+		case ast.KindExternalModuleReference:
+			declaration := tsx.Parent(parent)
+			return ast.IsImportEqualsDeclaration(declaration) && !declaration.IsTypeOnly()
+		case ast.KindCallExpression:
+			args := tsx.Arguments(parent)
+			if len(args) == 0 || tsx.Unreparse(args[0]) != specifier {
+				return false
+			}
+			callee := sharedmisc.UnwrapExpression(parent.Expression())
+			return callee.Kind == ast.KindImportKeyword ||
+				(len(args) == 1 && coresyntaxast.IsUnshadowedGlobal(callee, "require", typeChecker))
+		}
+		return false
+	}, false)
 }
 
 func programUsesCompression(context *rule.Context) bool {
@@ -66,7 +114,7 @@ func programUsesCompression(context *rule.Context) bool {
 	}
 	return compressionByProgram.InProgram(context.Program, func() bool {
 		for _, file := range context.Program.TS.SourceFiles() {
-			if compressionSource(file) {
+			if compressionSource(file, context.Checker) {
 				return true
 			}
 		}
@@ -82,39 +130,26 @@ func isServerStart(call *ast.Node, context *rule.Context) *requestsql.ServerFram
 	return requestsql.StartedServerFramework(fileSystem, call, context.Checker)
 }
 
-// `import sharp from 'sharp'` or `const sharp = require('sharp')` when sharp has no types; a
-// project function that happens to be named sharp is not the library.
+// With or without package types, only the default export or CommonJS factory can render images.
 func boundToSharpModule(identifier *ast.Node, typeChecker *checker.Checker) bool {
-	symbol := typeChecker.GetSymbolAtLocation(identifier)
-	if symbol == nil || len(symbol.Declarations) == 0 {
+	binding := coresyntaxast.ResolveImportedBinding(identifier, typeChecker, nil)
+	if binding == nil || binding.Module != "sharp" || binding.Exported == nil {
 		return false
 	}
-	declaration := symbol.Declarations[0]
-	if imported := tsx.FindAncestor(declaration, ast.IsImportDeclaration); imported != nil {
-		specifier := imported.AsImportDeclaration().ModuleSpecifier
-		return ast.IsStringLiteral(specifier) && specifier.Text() == "sharp"
-	}
-	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
-		return false
-	}
-	call := ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)
-	if !ast.IsCallExpression(call) {
-		return false
-	}
-	callee := tsx.Unreparse(call.Expression())
-	arguments := tsx.Arguments(call)
-	if !ast.IsIdentifier(callee) || callee.Text() != "require" || len(arguments) == 0 {
-		return false
-	}
-	specifier := tsx.Unreparse(arguments[0])
-	return ast.IsStringLiteral(specifier) && specifier.Text() == "sharp"
+	return *binding.Exported == "default" || *binding.Exported == "*"
 }
 
+var fileMayUseSharp = rule.NewKey[bool](unitID + ".fileMayUseSharp")
+
 func isSharpCall(callee *ast.Node, context *rule.Context) bool {
-	if !ast.IsIdentifier(callee) || callee.Text() != "sharp" {
+	if !ast.IsIdentifier(callee) {
 		return false
 	}
-	return perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, sharpPackages) || boundToSharpModule(callee, context.Checker)
+	if callee.Text() != "sharp" && !fileMayUseSharp.InFile(context, func() bool { return strings.Contains(context.File.Text(), "sharp") }) {
+		return false
+	}
+	return boundToSharpModule(callee, context.Checker) ||
+		(callee.Text() == "sharp" && perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, sharpPackages))
 }
 
 func importsAnyModule(source *ast.SourceFile, names []string) bool {

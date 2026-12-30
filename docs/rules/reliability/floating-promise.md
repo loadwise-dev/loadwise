@@ -10,7 +10,9 @@ fixable: inline
 
 ## What it flags
 
-A promise-returning call is a bare statement in an async function or request handler, or `array.forEach(async ...)` runs awaits nobody waits for. Returning, awaiting, using `void`, or attaching a rejection callback suppresses the bare-call warning. Omitted or nullish callbacks do not handle rejections.
+A promise-returning call is a bare statement in an async function or request handler, or `array.forEach(async ...)` runs awaits nobody waits for. Returning, awaiting, using `void`, or handling the rejection suppresses the bare-call warning. Omitted, nullish and non-callable callbacks leave the rejection unhandled.
+
+A handler can create a new rejection. For example, `read().then(save, report)` lets `report` handle a failed read, but a rejected promise returned by `save` still needs a handler. A `.catch()` that rethrows or forwards a rejecting promise also needs a consumer. A final `.catch(report)` can handle both stages.
 
 When `@types/fs-extra` or `@types/node` is missing, promise-returning `fs-extra` and `fs/promises` methods still count even though their calls type as `any`. This covers imported and required modules including `fs-extra/esm`, `fs.promises`, inline `require(...)` receivers and `.then()` or `.finally()` chains without a rejection callback. An `fs-extra` call whose last argument after the path is a function, an untyped value or a spread may be in callback mode and is not reported.
 
@@ -22,7 +24,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 Calls to helpers that appear to catch their own failures are marked contextual. A literal option can skip an unguarded branch at one call site while another call still needs a handler. Check whether logging or cleanup can throw, whether recovery returns a promise that can reject, and whether the caller must wait for completion.
 
-Inside an async callback given to `.on`, `.once`, `.addListener`, `.addEventListener`, `.prependListener` or `.prependOnceListener`, no `await` fix is offered: the emitter ignores the callback's promise, so awaiting would still leave the rejection unhandled. Attach `.catch(handler)` to the call instead.
+Loadwise withholds an `await` fix when the caller ignores the callback's promise. This includes event listeners such as `.on` and `.addEventListener`, timers, `process.nextTick`, `cron.schedule`, `forEach` callbacks and async Promise executors. Adding `await` alone would move the rejection to another ignored promise. Handle the failure inside the callback, or restructure the caller to wait for the work.
 
 Test files and helpers listed under `fireAndForget` in the policy are skipped.
 

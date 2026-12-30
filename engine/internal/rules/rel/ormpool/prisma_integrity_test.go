@@ -108,10 +108,16 @@ func TestPrismaIntegrityAndPools(t *testing.T) {
 		want         []string
 	}{
 		{"outside", `db.transaction(async tx=>{ await tx.orm.public.Post.create({}); await db.orm.public.Post.create({}); })`, []string{escape + "/8"}},
+		{"outer client alias", `const outside = db; db.transaction(async tx => { await outside.orm.public.Post.create({}) })`, []string{escape + "/8"}},
+		{"callback client alias", `db.transaction(async tx => { const inside = tx; await inside.orm.public.Post.create({}) })`, nil},
 		{"sqlite outside", `lite.transaction(async tx=>{ await lite.orm.Post.create({}); })`, []string{escape + "/8"}},
 		{"nested", `db.transaction(async tx=> tx.transaction(async inner=>{await tx.orm.public.Post.create({})}))`, []string{escape + "/8"}},
 		{"inside", `db.transaction(async tx=>{ await tx.orm.public.Post.create({}); return () => db.orm.public.Post.create({}) })`, nil},
 		{"unlocked", `db.transaction(async tx=>{ const post=await tx.orm.public.Post.first({id}); if(!post) return; await tx.orm.public.Post.where({id}).updateFirst({views:post.views+1}) })`, []string{stale + "/8"}},
+		{"bracket read", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post['views'] + 1}})}`, []string{stale}},
+		{"quoted field", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{"views": post['views'] + 1}})}`, []string{stale}},
+		{"dynamic read", `async function count(key: string){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post[key] + 1}})}`, nil},
+		{"other field", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post['other'] + 1}})}`, nil},
 		{"sqlite unlocked", `async function save(){ const post=await lite.orm.Post.where({id}).first(); await lite.orm.Post.where({id}).updateFirst({views:post.views+1}) }`, []string{stale + "/8"}},
 		{"locked", `db.transaction(async tx=>{ const post=await tx.orm.public.Post.where({id}).forUpdate().first(); await tx.orm.public.Post.where({id}).updateFirst({views:post.views+1}) })`, nil},
 		{"no key lock", `db.transaction(async tx=>{ const post=await tx.orm.public.Post.where({id}).forNoKeyUpdate().first(); await tx.orm.public.Post.where({id}).updateFirst({views:post.views+1}) })`, nil},
@@ -138,6 +144,11 @@ func TestPrismaIntegrityAndPools(t *testing.T) {
 		{"version check", `async function save(){const post=await db.orm.public.Post.first({id});await db.orm.public.Post.where({id}).where({views:post.views}).updateFirst({views:post.views+1})}`, nil},
 		{"plain method", `class Local { transaction(cb:Function){} } const local=new Local();local.transaction(async tx=>{await db.orm.public.Post.create({})})`, nil},
 		{"v7 direct", `prisma.$transaction(async tx=>{await prisma.post.create({})})`, []string{escape}},
+		{"v7 outer alias", `const outside = prisma; prisma.$transaction(async tx => { await outside.post.create({}) })`, []string{escape}},
+		{"v7 transaction alias", `const alias = prisma; alias.$transaction(async tx => { await prisma.post.create({}) })`, []string{escape}},
+		{"v7 callback alias", `prisma.$transaction(async tx => { const inside = tx; await inside.post.create({}) })`, nil},
+		{"v7 distinct clients", `const other = new PrismaClient(); prisma.$transaction(async tx => { await other.post.create({}) })`, nil},
+		{"v7 reassigned alias", `let client = prisma; prisma.$transaction(async tx => { client = tx; await client.post.create({}) })`, nil},
 		{"v7 stale", `async function save(){const row=await prisma.post.findUnique({where:{id}});await prisma.post.update({where:{id},data:{views:row.views+1}})}`, []string{stale}},
 		{"local", `function GET(){ return connect({}) } class Service {get(){ return new PrismaClient() }}`, nil},
 	} {

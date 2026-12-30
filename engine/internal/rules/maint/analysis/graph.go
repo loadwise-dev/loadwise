@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -75,18 +76,21 @@ type componentFrame struct {
 }
 
 // Kosaraju's two passes use explicit stacks so long import chains never consume the JS call stack.
-func components(adjacency [][]*graphEdge, reverse [][]int) ([]int, []int) {
+func components(adjacency [][]*graphEdge) ([]int, []int) {
 	count := len(adjacency)
 	visited := make([]bool, count)
-	finished := []int{}
+	incoming := make([]int, count)
+	edgeCount := 0
+	finished := make([]int, 0, count)
+	var stack []componentFrame
 	for start := 0; start < count; start++ {
 		if visited[start] {
 			continue
 		}
-		stack := []*componentFrame{{id: start}}
+		stack = append(stack, componentFrame{id: start})
 		visited[start] = true
 		for len(stack) > 0 {
-			current := stack[len(stack)-1]
+			current := &stack[len(stack)-1]
 			if current.next == len(adjacency[current.id]) {
 				finished = append(finished, current.id)
 				stack = stack[:len(stack)-1]
@@ -94,18 +98,21 @@ func components(adjacency [][]*graphEdge, reverse [][]int) ([]int, []int) {
 			}
 			target := adjacency[current.id][current.next].to
 			current.next++
+			incoming[target]++
+			edgeCount++
 			if !visited[target] {
 				visited[target] = true
-				stack = append(stack, &componentFrame{id: target})
+				stack = append(stack, componentFrame{id: target})
 			}
 		}
 	}
 
-	component := make([]int, count)
+	reverse := importersOf(adjacency, incoming, edgeCount)
+	component := incoming // The reverse lists have consumed the counts, so reuse their storage.
 	for index := range component {
 		component[index] = -1
 	}
-	sizes := []int{}
+	sizes := make([]int, 0, count)
 	for len(finished) > 0 {
 		root := finished[len(finished)-1]
 		finished = finished[:len(finished)-1]
@@ -178,11 +185,10 @@ func shortestCycle(start int, singleton bool, adjacency [][]*graphEdge, componen
 // cycleDiagnostics reports one cycle per component of adjacency, and which files are in one. It leaves out the components
 // with a file in known. every also has the imports that adjacency leaves out.
 func cycleDiagnostics(names []string, adjacency, every [][]*graphEdge, known []bool, isBarrel func(string) bool) ([]model.LocatedFinding, []bool) {
-	reverse := importersOf(adjacency)
-	component, sizes := components(adjacency, reverse)
-	mixed := map[int]bool{}
+	component, sizes := components(adjacency)
+	mixed := make([]bool, len(sizes))
 	markComponentsWithEagerEdges(every, component, mixed)
-	reported := map[int]bool{}
+	reported := make([]bool, len(sizes))
 	for node, isKnown := range known {
 		if isKnown {
 			reported[component[node]] = true
@@ -240,7 +246,7 @@ func hasSelfEdge(edges []*graphEdge, node int) bool {
 	return false
 }
 
-func markComponentsWithEagerEdges(adjacency [][]*graphEdge, component []int, mixed map[int]bool) {
+func markComponentsWithEagerEdges(adjacency [][]*graphEdge, component []int, mixed []bool) {
 	for _, neighbors := range adjacency {
 		for _, edge := range neighbors {
 			if !edge.nestForwardRef && component[edge.from] == component[edge.to] {
@@ -308,9 +314,13 @@ func writtenTwin(ids map[string]int, selfImporting map[string]bool, file string)
 
 // CheckGraph reports dependency cycles and folder-boundary violations.
 func CheckGraph(input GraphInput) []model.LocatedFinding {
-	names := jskit.NewSet(input.Files...).Values()
+	if len(input.Files) == 0 || len(input.Edges) == 0 {
+		return []model.LocatedFinding{}
+	}
+	names := slices.Clone(input.Files)
 	jskit.SortStrings(names)
-	ids := map[string]int{}
+	names = slices.Compact(names)
+	ids := make(map[string]int, len(names))
 	for index, name := range names {
 		ids[name] = index
 	}

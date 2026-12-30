@@ -4,12 +4,50 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+// SWR catches fetcher rejections and exposes them as the hook's error. A callback
+// passed elsewhere too can still reject outside that boundary.
+func isSWRFetcher(callback *ast.Node, typeChecker *checker.Checker) bool {
+	if callback == nil || !isAsync(callback) || !ast.IsArrowFunction(callback) {
+		return false
+	}
+	value := sharedmisc.OutermostExpression(callback)
+	parent := tsx.Parent(value)
+	if ast.IsCallExpression(parent) && len(tsx.Arguments(parent)) > 0 && tsx.Unreparse(tsx.Arguments(parent)[0]) == value {
+		if name, ok := collections.ImportedName(parent.Expression(), typeChecker, collections.REACT_MODULES); !ok || name != "useCallback" {
+			return false
+		}
+		value = sharedmisc.OutermostExpression(parent)
+		parent = tsx.Parent(value)
+	}
+	if ast.IsVariableDeclaration(parent) && parent.Initializer() == value && ast.IsIdentifier(parent.Name()) &&
+		coresyntaxast.IsImmutableVariable(parent) && ast.GetCombinedModifierFlags(parent)&ast.ModifierFlagsExport == 0 {
+		references := coresyntaxast.ReferencesOf(parent.Name(), ast.GetSourceFileOfNode(callback).AsNode(), typeChecker)
+		if len(references) != 1 {
+			return false
+		}
+		value = sharedmisc.OutermostExpression(references[0])
+		parent = tsx.Parent(value)
+	}
+	if !ast.IsCallExpression(parent) {
+		return false
+	}
+	arguments := tsx.Arguments(parent)
+	if len(arguments) < 2 || ast.IsSpreadElement(arguments[0]) || tsx.Unreparse(arguments[1]) != value {
+		return false
+	}
+	name, ok := collections.ImportedName(parent.Expression(), typeChecker, []string{"swr"})
+	return ok && name == "default"
+}
 
 // The helpers the stream errors rule shares with this module.
 type jsonParseHelpers struct {
@@ -31,8 +69,54 @@ type jsonParseContext struct {
 }
 
 var projectManifestFile = jsre.MustCompile(`^package\.json$`, "")
+var checksEntryFile = rule.NewKey[bool]("coreresource.checksEntryFile")
 var commandRegistrationMethods = map[string]bool{"action": true, "command": true}
 var pathSeparator = jsre.MustCompile(`[/\\]`, "")
+
+// Node CLI modules compare their own filename with argv[1], occasionally resolving a relative path first.
+func checksModuleEntry(context *rule.Context) bool {
+	if context.Checker == nil || !strings.Contains(context.Text, "argv") || !strings.Contains(context.Text, "import.meta") {
+		return false
+	}
+	return checksEntryFile.InFile(context, func() bool {
+		var visit func(*ast.Node) bool
+		visit = func(node *ast.Node) bool {
+			if ast.IsFunctionLike(node) {
+				return false
+			}
+			if ast.IsBinaryExpression(node) && node.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsEqualsEqualsToken {
+				comparison := node.AsBinaryExpression()
+				if comparesEntryFile(comparison.Left, comparison.Right, context) || comparesEntryFile(comparison.Right, comparison.Left, context) {
+					return true
+				}
+			}
+			return tsx.ForEachChildUntil(node, visit)
+		}
+		return visit(context.File.AsNode())
+	})
+}
+
+func comparesEntryFile(script, file *ast.Node, context *rule.Context) bool {
+	unwrapCall := func(value *ast.Node, module, method string) *ast.Node {
+		value = sharedmisc.UnwrapExpression(tsx.Unreparse(value))
+		if ast.IsCallExpression(value) && len(tsx.Arguments(value)) == 1 {
+			origin := importedReference(tsx.Unreparse(value.Expression()), context.Checker)
+			if origin != nil && origin.moduleName == module && sameMembers(origin.members, []string{method}) {
+				return sharedmisc.UnwrapExpression(tsx.Unreparse(tsx.Arguments(value)[0]))
+			}
+		}
+		return value
+	}
+	argument := unwrapCall(script, "path", "resolve")
+	if !ast.IsElementAccessExpression(argument) {
+		return false
+	}
+	index := argument.AsElementAccessExpression().ArgumentExpression
+	args := sharedmisc.UnwrapExpression(tsx.Unreparse(argument.Expression()))
+	return ast.IsNumericLiteral(index) && index.Text() == "1" && ast.IsPropertyAccessExpression(args) && args.Name().Text() == "argv" &&
+		coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(args.Expression()), "process", context.Checker) &&
+		perfmisc.IsImportMetaMember(unwrapCall(file, "url", "fileURLToPath"), "url")
+}
 
 // lastPathPart is `text.split(/[/\\]/).pop()`.
 func lastPathPart(text string) string {

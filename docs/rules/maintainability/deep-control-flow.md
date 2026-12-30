@@ -12,6 +12,8 @@ fixable: inline
 
 Four nested control structures. JS/TS reports the deepest site in each function. The other parsers report threshold crossings in supported conditional and loop bodies. Independent function scopes start fresh.
 
+At the default JavaScript and TypeScript depth limit, a nested loop can already use a guard effectively. For example, if its only branch skips an item with `continue` and the next statement appends unchanged values to a local array the function returns, the finding is contextual. Use `--all-findings` to see it. An explicit depth limit still applies.
+
 ## Inline fix
 
 Lifts the deepest branch one level with a guard clause, a merged nested `if`, or by dropping an `else` after a branch that exits.

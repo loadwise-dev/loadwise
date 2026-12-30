@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -25,11 +26,7 @@ type LocalDeclaration struct {
 }
 
 func isModuleExports(node *ast.Node) bool {
-	if !ast.IsPropertyAccessExpression(node) || node.Name().Text() != "exports" {
-		return false
-	}
-	receiver := node.Expression()
-	return ast.IsIdentifier(receiver) && receiver.Text() == "module" && !architecture.IsLoaderShadowed(receiver)
+	return ast.IsModuleExportsAccessExpression(node) && !architecture.IsLoaderShadowed(node.Expression())
 }
 
 // CommonJsExportNames is commonJsExportNames: identifiers or string literals.
@@ -44,7 +41,7 @@ func CommonJsExportNames(statement *ast.Node) []*ast.Node {
 	}
 	binary := expression.AsBinaryExpression()
 	left, right, operatorToken := tsx.Unreparse(binary.Left), tsx.Unreparse(binary.Right), binary.OperatorToken
-	if operatorToken.Kind != ast.KindEqualsToken || !ast.IsPropertyAccessExpression(left) {
+	if operatorToken.Kind != ast.KindEqualsToken || !ast.IsAccessExpression(left) {
 		return []*ast.Node{}
 	}
 	if isModuleExports(left) && ast.IsObjectLiteralExpression(right) {
@@ -59,10 +56,46 @@ func CommonJsExportNames(statement *ast.Node) []*ast.Node {
 	}
 	receiver := tsx.Unreparse(left.Expression())
 	namedExports := ast.IsIdentifier(receiver) && receiver.Text() == "exports" && !architecture.IsLoaderShadowed(receiver)
-	if (namedExports || isModuleExports(receiver)) && ast.IsIdentifier(left.Name()) {
-		return []*ast.Node{left.Name()}
+	if namedExports || isModuleExports(receiver) {
+		if name := ast.GetElementOrPropertyAccessName(left); name != nil && (ast.IsIdentifier(name) || ast.IsStringLiteralLike(name)) {
+			return []*ast.Node{name}
+		}
 	}
 	return []*ast.Node{}
+}
+
+// LocalCommonJSHelpers finds helpers called by another function in a module.exports shorthand list.
+// A call to a shadowing parameter or a recursive call does not keep the helper alive.
+func LocalCommonJSHelpers(statements []*ast.Node) map[string]bool {
+	exported := map[string]bool{}
+	for _, statement := range statements {
+		for _, name := range CommonJsExportNames(statement) {
+			if ast.IsShorthandPropertyAssignment(tsx.Parent(name)) {
+				exported[name.Text()] = true
+			}
+		}
+	}
+	if len(exported) == 0 {
+		return nil
+	}
+	facts := &fileFacts{hoistedVarsByBody: map[*ast.Node]map[string]bool{}}
+	helpers := map[string]bool{}
+	for _, statement := range statements {
+		if !ast.IsFunctionDeclaration(statement) || statement.Name() == nil || statement.Body() == nil || !exported[statement.Name().Text()] {
+			continue
+		}
+		caller := statement.Name().Text()
+		maintanalysis.WalkNodes(statement.Body(), func(node *ast.Node) {
+			if !ast.IsCallExpression(node) {
+				return
+			}
+			target := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+			if ast.IsIdentifier(target) && target.Text() != caller && exported[target.Text()] && !shadowedLocally(facts, target) {
+				helpers[target.Text()] = true
+			}
+		})
+	}
+	return helpers
 }
 
 func isLocalNamedExportList(statement *ast.Node) bool {

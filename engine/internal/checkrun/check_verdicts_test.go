@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -158,6 +160,28 @@ func TestVerdictStoreReplaysVerdictsAcrossSuffixesAndAncestors(t *testing.T) {
 				if ann := guard.Announcement(); ann != wantAnnounce {
 					t.Fatalf("announcement = %q, want %q", ann, wantAnnounce)
 				}
+				if onAncestor {
+					return
+				}
+				// A repository-wide store appeared after the older package-local receipt was written.
+				realRoot, _ := realpath(project)
+				ancestor := makeHistoryStore(t, stateBase, realRoot, "")
+				replay := func() string {
+					lookup := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(pkg)
+					return lookup(findingObj("no-console", "src/index.ts", 1))
+				}
+				if replay() != got {
+					t.Error("opening the repository-wide store lost the package verdict")
+				}
+				writeReviewFile(t, ancestor, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{
+					{
+						ID: "f1", RuleID: "no-console", RootFile: "packages/app/src/index.ts",
+						LineHash: hashVerdictLine(codeLine), Status: "verified",
+					},
+				})
+				if replay() != "" {
+					t.Error("a newer repository-wide decision did not lift the package verdict")
+				}
 			})
 		}
 	}
@@ -190,6 +214,176 @@ func TestVerdictStoreLaterVerifiedLiftsFalsePositive(t *testing.T) {
 	}
 	if guard.HiddenCount() != 0 {
 		t.Fatalf("expected HiddenCount=0, got %d", guard.HiddenCount())
+	}
+}
+
+func TestVerdictStoreReplacesSameIDAfterFunctionRename(t *testing.T) {
+	project := t.TempDir()
+	store := makeHistoryStore(t, t.TempDir(), project, "")
+	original, renamed, sibling := "load", "reload", "other"
+	reviewed := reviewOutcome{
+		ID: "e6cba8a94d09", Checker: "perf", RuleID: "array-repeated-find", RootFile: "a.ts",
+		LineHash: hashVerdictLine("return rows.find(match);"), ContextHash: &original, Status: "false-positive",
+	}
+	other := reviewed
+	other.ID, other.ContextHash = "cbbf5253faf2", &sibling
+	writeReviewFile(t, store, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{reviewed, other})
+	reviewed.ContextHash, reviewed.Status = &renamed, "verified"
+	writeReviewFile(t, store, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{reviewed})
+	stores := loadVerdictStores([]historyStorage{{root: project, directory: store}})
+	if len(stores) != 1 {
+		t.Fatal("expected the unrelated verdict to remain")
+	}
+	active := stores[0].byFile[reviewed.RuleID+"\x00"+reviewed.RootFile]
+	if len(active) != 1 || active[0].ID != other.ID {
+		t.Fatalf("only the other declaration should keep its verdict, got %d verdicts", len(active))
+	}
+}
+
+func TestVerdictStoreMatchesTheReviewedOccurrenceBeforeClaiming(t *testing.T) {
+	stateBase, project := t.TempDir(), t.TempDir()
+	const source = "const pair = [rows.find(left), rows.find(right)];"
+	file := filepath.Join(project, "a.ts")
+	if err := os.WriteFile(filepath.Join(project, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realProject, _ := realpath(project)
+	store := makeHistoryStore(t, stateBase, realProject, "")
+	firstColumn := strings.Index(source, "rows.find") + 1
+	secondColumn := strings.LastIndex(source, "rows.find") + 1
+	const firstID = "fc30fc18aea7"
+	const secondID = firstID + "-2"
+	writeReviewFile(t, store, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+		{
+			ID: secondID, RuleID: "array-repeated-find", RootFile: "a.ts", Column: &secondColumn,
+			LineHash: hashVerdictLine(source), Status: "intentional", Evidence: "second call",
+		},
+	})
+	occurrence := func(id string, column int) *jsv.Object {
+		finding := findingObj("array-repeated-find", "a.ts", 1)
+		finding.Set("id", id)
+		finding.Set("column", float64(column))
+		return finding
+	}
+	for _, indent := range []string{"", strings.Repeat(" ", secondColumn-firstColumn)} {
+		if err := os.WriteFile(file, []byte(indent+source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		remembered := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project)
+		if got := remembered(occurrence(firstID, firstColumn+len(indent))); got != "" {
+			t.Fatalf("the first occurrence claimed its sibling's verdict: %q", got)
+		}
+		if got := remembered(occurrence(secondID, secondColumn+len(indent))); got != verdictReasonPrefix+"second call" {
+			t.Fatalf("the reviewed occurrence lost its verdict: %q", got)
+		}
+	}
+	writeReviewFile(t, store, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{
+		{
+			ID: firstID, RuleID: "array-repeated-find", RootFile: "a.ts", Column: &firstColumn,
+			LineHash: hashVerdictLine(source), Status: "intentional", Evidence: "left",
+		},
+		{
+			ID: secondID, RuleID: "array-repeated-find", RootFile: "a.ts", Column: &secondColumn,
+			LineHash: hashVerdictLine(source), Status: "false-positive", Evidence: "right",
+		},
+	})
+	guard := newVerdictGuard(testStateEnv(stateBase), testFlavor())
+	remembered := guard.remembered(project)
+	indent := secondColumn - firstColumn
+	if remembered(occurrence(secondID, secondColumn+indent)) != verdictReasonPrefix+"right" ||
+		remembered(occurrence(firstID, firstColumn+indent)) != verdictReasonPrefix+"left" || guard.HiddenCount() != 2 {
+		t.Fatal("separate decisions on one line must each hide and count their own occurrence")
+	}
+	writeReviewFile(t, store, "1700000000003-00000000000000000001-00000000-0000-0000-0000-000000000003.review.json", []reviewOutcome{
+		{
+			ID: firstID, RuleID: "array-repeated-find", RootFile: "a.ts", Column: &firstColumn,
+			LineHash: hashVerdictLine(source), Status: "verified",
+		},
+	})
+	remembered = newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project)
+	if remembered(occurrence(firstID, firstColumn+indent)) != "" ||
+		remembered(occurrence(secondID, secondColumn+indent)) != verdictReasonPrefix+"right" {
+		t.Fatal("updating the first call changed the second verdict")
+	}
+}
+
+func TestVerdictStorePartialStatementUpdate(t *testing.T) {
+	var index orderedVerdicts
+	const context = "shared statement"
+	left := reviewOutcome{ID: "e6cba8a94d09", LineHash: "left", Status: "intentional", receipt: "first"}
+	right := reviewOutcome{ID: "cbbf5253faf2", LineHash: "right", Status: "false-positive", receipt: "first"}
+	index.set(context, &left)
+	index.set(context, &right)
+	update := left
+	update.Status = "verified"
+	update.receipt = "second"
+	index.set(context, &update)
+	group := index.latest[context]
+	if len(group) != 2 || !slices.Contains(group, &right) || !slices.Contains(group, &update) {
+		t.Fatalf("reviewing the left call erased its sibling: %v", group)
+	}
+}
+
+func TestVerdictStoreRewrappedOccurrences(t *testing.T) {
+	stateBase, project := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	realProject, _ := realpath(project)
+	store := makeHistoryStore(t, stateBase, realProject, "")
+	file := filepath.Join(project, "a.ts")
+	writeBody := func(body string) {
+		if err := os.WriteFile(file, []byte("function load() {\n"+body+"\n}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const original = "  return [rows.find(left), rows.find(right)];"
+	writeBody(original)
+	column := strings.LastIndex(original, "rows.find") + 1
+	context := contextHashOf(file, 2, column, true)
+	if context == "" {
+		t.Fatal("missing original context")
+	}
+	writeReviewFile(t, store, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+		{
+			ID: "fc30fc18aea7-2", RuleID: "array-repeated-find", RootFile: "a.ts", Column: &column,
+			LineHash: hashVerdictLine(original), ContextHash: &context, Status: "intentional", Evidence: "second",
+		},
+	})
+	occurrence := func(id string, line, column int) *jsv.Object {
+		finding := findingObj("array-repeated-find", "a.ts", float64(line))
+		finding.Set("id", id)
+		finding.Set("column", float64(column))
+		return finding
+	}
+	const pair = "    rows.find(left), rows.find(right)"
+	writeBody("  return [\n" + pair + "\n  ];")
+	first := occurrence("48a372c0e32a", 3, 5)
+	second := occurrence("48a372c0e32a-2", 3, strings.LastIndex(pair, "rows.find")+1)
+	for _, order := range [][]*jsv.Object{{first, second}, {second, first}} {
+		remembered := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project, order...)
+		for _, item := range order {
+			if got := remembered(item); (got == verdictReasonPrefix+"second") != (item == second) {
+				t.Errorf("wrong call claimed the verdict for %s: %q", item.Str("id"), got)
+			}
+		}
+	}
+	writeBody("  return [\n    rows.find(left),\n    rows.find(right)\n  ];")
+	first = occurrence("e6cba8a94d09", 3, 5)
+	second = occurrence("cbbf5253faf2", 4, 5)
+	for _, id := range []string{"fc30fc18aea7-2", "fc30fc18aea7"} {
+		writeReviewFile(t, store, "1700000000001-00000000000000000001-00000000-0000-0000-0000-000000000001.review.json", []reviewOutcome{
+			{
+				ID: id, RuleID: "array-repeated-find", RootFile: "a.ts", LineHash: hashVerdictLine(original),
+				ContextHash: &context, Status: "intentional", Evidence: "one call",
+			},
+		})
+		for _, order := range [][]*jsv.Object{{first, second}, {second, first}} {
+			remembered := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project, order...)
+			if remembered(order[0]) != "" || remembered(order[1]) != "" {
+				t.Errorf("an ambiguous split call claimed %s", id)
+			}
+		}
 	}
 }
 
@@ -236,6 +430,35 @@ func TestVerdictStoreContextHashFallback(t *testing.T) {
 	f.Set("column", float64(10))
 	if got := fn(f); got != "Reviewed by an agent: reformatted line" {
 		t.Fatalf("expected contextHash fallback match, got %q", got)
+	}
+
+	// Removing a declaration may leave a previously duplicated line unique at its old coordinates.
+	if err := os.WriteFile(file, []byte(strings.Replace(original, "function f", "function g", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.Set("id", "other-declaration")
+	if got := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project)(f); got != "" {
+		t.Fatalf("verdict transferred to a different declaration: %q", got)
+	}
+	if err := os.WriteFile(file, []byte(reformatted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// An explicit re-review of the reformatted line must also retire the original line fingerprint.
+	writeReviewFile(t, storeDir, "1700000000002-00000000000000000001-00000000-0000-0000-0000-000000000002.review.json", []reviewOutcome{
+		{
+			ID:          "reformatted",
+			Checker:     "perf",
+			RuleID:      "r1",
+			RootFile:    "a.ts",
+			Line:        &line,
+			LineHash:    hashVerdictLine("return a + b"),
+			ContextHash: &ctx,
+			Status:      "verified",
+		},
+	})
+	if got := newVerdictGuard(testStateEnv(stateBase), testFlavor()).remembered(project)(f); got != "" {
+		t.Fatalf("expected re-review to lift the verdict, got %q", got)
 	}
 }
 
@@ -354,16 +577,21 @@ func TestProjectRootOfFoldersWithOnlyACompilerConfig(t *testing.T) {
 func TestMovedVerdictNeedsTheSameContextAndAGoneLine(t *testing.T) {
 	context := "context"
 	outcome := &reviewOutcome{LineHash: "line", ContextHash: &context}
-	always := func(*reviewOutcome, string) bool { return true }
+	always := func(*reviewOutcome) bool { return true }
 	candidates := []*reviewOutcome{outcome}
+	readContext := func() string { return context }
 
-	if got := movedVerdict(candidates, map[string]int{}, context, "asker", always); got != outcome {
+	if got := movedVerdict(candidates, map[string]int{}, readContext, "", always); got != outcome {
 		t.Errorf("a gone line with the same context gave %v", got)
 	}
-	if got := movedVerdict(candidates, map[string]int{"line": 1}, context, "asker", always); got != nil {
+	shouldNotParse := func() string {
+		t.Fatal("parsed a source when the original verdict line is still present")
+		return ""
+	}
+	if got := movedVerdict(candidates, map[string]int{"line": 1}, shouldNotParse, "", always); got != nil {
 		t.Errorf("a line still in the file gave %v", got)
 	}
-	if got := movedVerdict(candidates, map[string]int{}, "other", "asker", always); got != nil {
+	if got := movedVerdict(candidates, map[string]int{}, func() string { return "other" }, "", always); got != nil {
 		t.Errorf("another context gave %v", got)
 	}
 }

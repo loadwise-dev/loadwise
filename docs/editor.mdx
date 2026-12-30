@@ -54,6 +54,8 @@ The extension requires a desktop host compatible with the VS Code 1.101 extensio
 
 Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1` and a prerelease that exactly matches the bundled server version. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
 
+For Loadwise 0.13, the project CLI also needs an executable scan engine. Keep the matching optional platform package installed. For a linked source checkout, run `npm run build:engine` in that checkout. VS Code and Zed both honor an explicit `LOADWISE_ENGINE_BINARY` override.
+
 If the language server fails to start, choose **Go to output** in the language client's message to check the log. After fixing the problem, run **Loadwise: Rescan Workspace** to retry. When a scan of a folder fails, the server shows one warning for that folder per session with a **Show Output** action that opens the Loadwise output; later failures go only to the log.
 
 Reload the editor window after adding or removing the project dependency. To select a particular CLI, set `loadwise.cli` to its absolute script path in your user settings. Workspace settings cannot override this path.
@@ -147,7 +149,7 @@ For Neovim 0.11+ (`init.lua`), use the built-in client. It looks for a project m
 ```lua
 vim.lsp.config('loadwise', {
   cmd = { 'node', '/absolute/path/to/loadwise.js', 'lsp', '--stdio' },
-  filetypes = { 'javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp' },
+  filetypes = { 'javascript', 'javascriptreact', 'typescript', 'typescriptreact', 'html', 'vue', 'svelte', 'astro', 'sql', 'prisma', 'yaml', 'dockerfile', 'python', 'go', 'java', 'cs', 'rust', 'ruby', 'php', 'kotlin', 'c', 'cpp' },
   root_dir = function(bufnr, on_dir)
     local file = vim.api.nvim_buf_get_name(bufnr)
     if file == '' then return end
@@ -186,7 +188,7 @@ Run `diagnostics: deploy` from the command palette to open the project diagnosti
 The extension chooses the server when Zed starts it, in this order:
 
 1. `lsp.loadwise.binary.path` and `lsp.loadwise.binary.arguments` from Zed settings. List every argument, ending with `lsp` and `--stdio`; `npx loadwise editor setup --editor stdio` prints both values.
-2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use. Automatic discovery skips prereleases except `0.9.0-rc.1`. To use a 0.13 release candidate, set the binary path and arguments as in step 1.
+2. The project's own `node_modules/loadwise` only if you explicitly set `"LOADWISE_USE_PROJECT_CLI": "1"` in `lsp.loadwise.binary.env` and the root manifest declares Loadwise. Enable this only for trusted projects. The launcher checks the package name, version, Node engine and executable path before use. It accepts stable versions from 0.6.0 through the registered server’s minor release line when that version is known. It also accepts `0.9.0-rc.1` and a prerelease that exactly matches the registered server. To choose another prerelease, set the binary path and arguments as in step 1.
 3. The user-level server recorded by the last `editor setup --editor zed`. If you set only `lsp.loadwise.binary.arguments`, Zed passes those arguments to the registered CLI and keeps its Node executable and script path.
 4. `loadwise` on your `PATH` if there is no registered server. On Windows, the launcher uses Node.js to locate the installed CLI behind `loadwise.cmd` or `loadwise.ps1`. An unreadable or invalid `server.json` stops automatic selection, including project CLI lookup. Rerun setup to repair it.
 
@@ -268,7 +270,9 @@ Set `loadwise.recommendationBoxes` to `false` to use inlay hints instead. Set `l
 
 The extension sets the default of `comments.openView` to `never` so the Comments panel does not open by itself. This also applies to other extensions that show comments. To have the panel open automatically, set `"comments.openView": "firstFile"` in your settings.
 
-**Accept a fix with Tab.** In the Loadwise desktop extension for VS Code and VSCodium, place the cursor on a flagged line and press **Tab** when the line says **Tab to fix**. **Tab to review** runs the same confirmation that the Quick Fix already requires. When several fixes share a line or Tab is off, use **Quick Fix** to choose an action. **Review fix** flags an edit for individual review. **Manual** means Loadwise has guidance and no automatic edit. When the open buffer matches the exact fix, the warning and inline hint clear immediately. Undo restores them. Other edits are confirmed on the next scan. Tab keeps its usual behavior in completion widgets, snippets, and other lines. The `loadwise.tabAutofix` setting controls the shortcut. Generic LSP clients may offer the fix as an inline completion or a suggestion item.
+**Accept a fix with Tab.** In the Loadwise desktop extension for VS Code and VSCodium, place the cursor on a flagged line in a saved file and press **Tab** when the line says **Tab to fix**. **Tab to review** runs the same confirmation that the Quick Fix already requires. When the file has unsaved edits, several fixes share a line or Tab is off, use **Quick Fix** to see available actions. **Review fix** flags an edit for individual review. **Manual fix** means Loadwise has guidance and no automatic edit. The `loadwise.tabAutofix` setting controls the shortcut.
+
+The extension rechecks edits to other files when you press Tab. If you move away while it checks, it drops the pending fix. Tab keeps its usual behavior during indentation, in completion widgets and in snippets. When the open buffer matches the exact fix, the warning and inline hint clear immediately. Undo restores them. Other edits are confirmed on the next scan. Generic LSP clients may offer the fix as an inline completion or a suggestion item.
 
 ## What gets scanned
 

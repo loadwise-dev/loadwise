@@ -859,7 +859,11 @@ func serialLiteralFix(fileSystem vfs.FS, input sitefix.Input) *sitefix.Result {
 			literal, _ = literalAwaiting(current)
 		}
 	}
-	if literal == nil {
+	if literal == nil || fixkit.BindingConflict(literal, "Promise", nil) {
+		return nil
+	}
+	// Rebuilding arrays or hoisting values can discard trivia between awaits.
+	if fixkit.HasCommentBetween(source.Text(), nodeStart(source, literal), literal.End()) {
 		return nil
 	}
 	for _, awaited := range awaitsWithin(literal, nil) {

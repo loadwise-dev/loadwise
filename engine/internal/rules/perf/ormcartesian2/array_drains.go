@@ -71,9 +71,28 @@ func drainedLength(condition *ast.Node) *ast.Node {
 	return nil
 }
 
-func shiftStatement(call model.MethodCall) *ast.Node {
+// Optional calls, branch expressions and callbacks can leave the queue untouched.
+func consumesShift(parent, value *ast.Node, receiverName string) bool {
+	switch {
+	case ast.IsAwaitExpression(parent):
+		return true
+	case ast.IsCallExpression(parent):
+		return !ast.IsOptionalChain(parent) && tsx.Unreparse(parent.Expression()) != value
+	case ast.IsBinaryExpression(parent):
+		assignment := parent.AsBinaryExpression()
+		return assignment.OperatorToken.Kind == ast.KindEqualsToken && tsx.Unreparse(assignment.Right) == value &&
+			ast.IsIdentifier(assignment.Left) && assignment.Left.Text() != receiverName
+	}
+	return false
+}
+
+func shiftStatement(call model.MethodCall, receiverName string) *ast.Node {
 	value := sharedmisc.OutermostExpression(call)
 	parent := tsx.Parent(value)
+	for consumesShift(parent, value, receiverName) {
+		value = sharedmisc.OutermostExpression(parent)
+		parent = tsx.Parent(value)
+	}
 	if ast.IsExpressionStatement(parent) {
 		return parent
 	}
@@ -467,7 +486,12 @@ func CheckArrayDrain(context *rule.Context, call model.MethodCall) {
 	if owner == nil || !ast.IsWhileStatement(owner) {
 		return
 	}
-	statement := shiftStatement(call)
+	method := tsx.Unreparse(call.Expression())
+	receiver := ast.SkipOuterExpressions(method.Expression(), ast.OEKAll)
+	if !ast.IsIdentifier(receiver) {
+		return
+	}
+	statement := shiftStatement(call, receiver.Text())
 	if statement == nil {
 		return
 	}
@@ -476,10 +500,8 @@ func CheckArrayDrain(context *rule.Context, call model.MethodCall) {
 	if !found || body.hasExit {
 		return
 	}
-	method := tsx.Unreparse(call.Expression())
-	receiver := ast.SkipOuterExpressions(method.Expression(), ast.OEKAll)
 	length := drainedLength(owner.Expression())
-	if !ast.IsIdentifier(receiver) || length == nil || !ast.IsPropertyAccessExpression(length) || length.Name().Text() != "length" {
+	if length == nil || !ast.IsPropertyAccessExpression(length) || length.Name().Text() != "length" {
 		return
 	}
 	conditionReceiver := ast.SkipOuterExpressions(length.Expression(), ast.OEKAll)

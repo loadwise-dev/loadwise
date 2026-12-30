@@ -172,7 +172,7 @@ func (s *attributeScanner) readSvelteTagBrace(index int, parsed *parsedAttribute
 	}
 	inner := jskit.Trim(sliceText(s.source.Text, index+1, close-1))
 	if strings.HasPrefix(inner, "...") {
-		parsed.hasSpreadAttributes = true
+		s.record(parsed, index, spread)
 		if s.onAttribute != nil {
 			s.onAttribute("...", index, close, tagName)
 		}
@@ -266,6 +266,11 @@ func (s *attributeScanner) record(parsed *parsedAttributes, nameOffset int, norm
 	switch normalized.kind {
 	case normalizedSpreadKind:
 		parsed.hasSpreadAttributes = true
+		// A later attribute spread can replace the written tab order. An event map cannot.
+		if parsed.tabindex != nil && normalized.name != "v-on" {
+			parsed.tabindex.Value = MarkupAttributeValue{Kind: MarkupValueDynamic}
+			parsed.tabindex = nil
+		}
 	case normalizedConditionalKind:
 		parsed.isConditional = true
 		if normalized.externalThen {
@@ -298,6 +303,9 @@ func (s *attributeScanner) record(parsed *parsedAttributes, nameOffset int, norm
 			attribute = &MarkupAttribute{Name: "onclick", Value: MarkupAttributeValue{Kind: MarkupValueDynamic}, Line: position.Line, Column: position.Column}
 		}
 		parsed.attributes = append(parsed.attributes, attribute)
+		if attribute.Name == "tabindex" {
+			parsed.tabindex = attribute
+		}
 		if normalized.kind == normalizedSvelteUndefinedKind && s.onSvelteUndefinedClick != nil {
 			s.onSvelteUndefinedClick(attribute)
 		}

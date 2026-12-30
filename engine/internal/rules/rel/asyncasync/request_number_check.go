@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -149,70 +150,54 @@ func reachesSink(use *ast.Node) bool {
 	return false
 }
 
-func isGuardOf(node *ast.Node, name string) bool {
-	mentions := func(expression *ast.Node) bool {
-		found := false
-		perfmisc.ForEachInScope(expression, func(child *ast.Node) {
-			if child.Kind == ast.KindIdentifier && child.Text() == name {
-				found = true
+func isNumberGuard(reference *ast.Node) bool {
+	for value := sharedmisc.OutermostExpression(reference); ; {
+		parent := tsx.Parent(value)
+		switch parent.Kind {
+		case ast.KindCallExpression:
+			if expressionOf(parent) == value {
+				return false
 			}
-		})
-		return found
-	}
-	switch node.Kind {
-	case ast.KindCallExpression:
-		text := tsx.Text(ast.GetSourceFileOfNode(node), skipOuterExpressions(expressionOf(node)))
-		if !(numberChecks[text] || clampCall.Test(text)) {
-			return false
-		}
-		for _, argument := range astkit.Arguments(node) {
-			if mentions(argument) {
-				return true
+			text := tsx.Text(ast.GetSourceFileOfNode(parent), skipOuterExpressions(expressionOf(parent)))
+			return numberChecks[text] || clampCall.Test(text)
+		case ast.KindBinaryExpression:
+			binary := parent.AsBinaryExpression()
+			kind := binary.OperatorToken.Kind
+			if isArithmeticOperator(kind) {
+				value = sharedmisc.OutermostExpression(parent)
+				continue
 			}
+			return isComparisonOperator(kind) || (kind == ast.KindEqualsToken && tsx.Unreparse(binary.Left) == value)
+		case ast.KindPrefixUnaryExpression:
+			// `if (!page) ...` rejects NaN as well as 0.
+			return parent.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken
 		}
 		return false
-	case ast.KindBinaryExpression:
-		binary := node.AsBinaryExpression()
-		kind := binary.OperatorToken.Kind
-		left := tsx.Unreparse(binary.Left)
-		isAssignment := kind == ast.KindEqualsToken && left.Kind == ast.KindIdentifier && left.Text() == name
-		return isAssignment ||
-			(isComparisonOperator(kind) && (mentions(binary.Left) || mentions(binary.Right)))
 	}
-	// `if (!page) ...` rejects NaN as well as 0.
-	if node.Kind == ast.KindPrefixUnaryExpression {
-		prefix := node.AsPrefixUnaryExpression()
-		operand := tsx.Unreparse(prefix.Operand)
-		return prefix.Operator == ast.KindExclamationToken && operand.Kind == ast.KindIdentifier && operand.Text() == name
-	}
-	return false
 }
 
-func namedResultReachesSink(declaration *ast.Node) bool {
-	declaredName := declaration.Name()
-	if declaredName.Kind != ast.KindIdentifier {
-		return false
-	}
-	name := declaredName.Text()
+func namedResultReachesSink(declaration *ast.Node, context *rule.Context) bool {
 	scope := perfmisc.FunctionBody(declaration)
-	var firstSink *ast.Node
-	perfmisc.ForEachInScope(scope, func(node *ast.Node) {
-		isUse := node.Kind == ast.KindIdentifier && node.Text() == name && node != declaredName
-		if isUse && node.Pos() > declaration.End() && reachesSink(node) && (firstSink == nil || node.Pos() < firstSink.Pos()) {
-			firstSink = node
+	// ReferencesOf uses the file's name index, resolves shadowing and returns
+	// shorthand property values and ordinary reads in source order.
+	references := coresyntaxast.ReferencesOf(declaration.Name(), scope, context.Checker)
+	for i, use := range references {
+		if use.Pos() <= declaration.End() || !reachesSink(use) {
+			continue
 		}
-	})
-	if firstSink == nil {
-		return false
+		for _, candidate := range references[:i+1] {
+			if candidate.Pos() <= declaration.End() || !isNumberGuard(candidate) {
+				continue
+			}
+			// Checks in a separate callback cannot validate this use.
+			body := perfmisc.FunctionBody(candidate)
+			if use.Pos() >= body.Pos() && use.End() <= body.End() {
+				return false
+			}
+		}
+		return true
 	}
-	sinkPosition := firstSink.Pos()
-	guarded := false
-	perfmisc.ForEachInScope(scope, func(node *ast.Node) {
-		if !guarded && node.Pos() > declaration.End() && node.Pos() < sinkPosition && isGuardOf(node, name) {
-			guarded = true
-		}
-	})
-	return !guarded
+	return false
 }
 
 // CheckRequestNumber is checkRequestNumber (node: CallExpression | PrefixUnaryExpression).
@@ -238,7 +223,7 @@ func CheckRequestNumber(node *ast.Node, context *rule.Context) {
 		parent.Name().Kind == ast.KindIdentifier
 	var unchecked bool
 	if declared {
-		unchecked = namedResultReachesSink(parent)
+		unchecked = namedResultReachesSink(parent, context)
 	} else {
 		unchecked = reachesSink(outer)
 	}

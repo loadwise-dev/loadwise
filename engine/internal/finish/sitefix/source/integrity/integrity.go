@@ -95,7 +95,8 @@ func unreleasedCheckout(input sitefix.Input) *sitefix.Result {
 	}
 	source := input.File.Source
 	connect := fixkit.CalleeCall(node)
-	if connect == nil || !ast.IsPropertyAccessExpression(connect.Expression()) || connect.Expression().Name().Text() != "connect" {
+	if connect == nil || len(connect.Arguments()) != 0 ||
+		!ast.IsPropertyAccessExpression(connect.Expression()) || connect.Expression().Name().Text() != "connect" {
 		return nil
 	}
 	pool := connect.Expression().Expression()
@@ -122,9 +123,14 @@ func unreleasedCheckout(input sitefix.Input) *sitefix.Result {
 	if len(args) == 0 || !ast.IsStringLiteralLike(args[0]) || !independentSelectRe.Test(jskit.Trim(args[0].Text())) {
 		return nil
 	}
+	start := fixkit.Start(source, receiver)
+	if fixkit.HasCommentBetween(input.File.Text, start, fixkit.Start(source, pool)) ||
+		fixkit.HasCommentBetween(input.File.Text, pool.End(), receiver.End()) {
+		return nil
+	}
 	return &sitefix.Result{
 		Edits: []sitefix.Edit{{
-			Start:   fixkit.Start(source, receiver),
+			Start:   start,
 			End:     receiver.End(),
 			NewText: fixkit.TextOf(source, pool),
 		}},
@@ -257,6 +263,9 @@ func closingStatement(reference *ast.Node) (*ast.Node, bool) {
 	if call == nil || !ast.IsCallExpression(call) || call.Expression() != access {
 		return nil, true
 	}
+	if len(call.Arguments()) != 0 {
+		return nil, false
+	}
 	holder := tsx.Parent(call)
 	if holder != nil && ast.IsAwaitExpression(holder) {
 		holder = tsx.Parent(holder)
@@ -370,6 +379,9 @@ func poolPerRequest(input sitefix.Input) *sitefix.Result {
 	toRemove := append([]*ast.Node{stmt}, closing...)
 	removals := make([]lineRange, len(toRemove))
 	for i, rem := range toRemove {
+		if rem != stmt && fixkit.HasCommentBetween(text, fixkit.Start(source, rem), rem.End()) {
+			return nil
+		}
 		r, ok := wholeLines(text, source, rem)
 		if !ok {
 			return nil

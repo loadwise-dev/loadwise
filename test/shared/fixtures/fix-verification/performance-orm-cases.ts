@@ -1,4 +1,4 @@
-// Performance fix samples for ORM builders.
+// Performance fix samples for ORM queries.
 import { drizzle } from './package-stubs.js';
 import type { FixVerificationCase } from '../../fix-verification-cases.js';
 import type { FileMap } from '../../../types/project-files.js';

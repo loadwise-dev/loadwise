@@ -3,6 +3,7 @@ package servicecallsservice
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -37,21 +38,33 @@ func chainRoot(expression *ast.Node) *ast.Node {
 	return current
 }
 
+func isStaticServiceMember(expression *ast.Node) bool {
+	if ast.IsPropertyAccessExpression(expression) {
+		return true
+	}
+	_, known := coresyntaxast.StaticMemberName(expression)
+	return known
+}
+
 // `this.dependency.stores`: the first property read from `this` is a constructor-injected
 // dependency.
 func isInjectedDependencyMember(collection *ast.Node, typeChecker *checker.Checker, reducer bool) bool {
 	input := withoutFallback(collection)
 	current := input
 	var field *ast.Node
-	for ast.IsPropertyAccessExpression(current) {
+	for isStaticServiceMember(current) {
 		field = current
 		current = ast.SkipOuterExpressions(current.Expression(), ast.OEKAll)
 	}
 	if field == nil || current.Kind != ast.KindThisKeyword {
 		return false
 	}
+	name := field
+	if ast.IsElementAccessExpression(field) {
+		name = sharedmisc.UnwrapExpression(field.AsElementAccessExpression().ArgumentExpression)
+	}
 	var declaration *ast.Node
-	if symbol := perfanalysis.ResolvedSymbol(field.Name(), typeChecker); symbol != nil {
+	if symbol := perfanalysis.ResolvedSymbol(name, typeChecker); symbol != nil {
 		declaration = symbol.ValueDeclaration
 	}
 	if declaration == nil || !ast.IsParameterDeclaration(declaration) || !ast.IsConstructorDeclaration(tsx.Parent(declaration)) {
@@ -97,7 +110,7 @@ func CallsInjectedInstance(node *ast.Node, owner model.RepeatOwner, checker *che
 		element = collections.ElementBinding(owner)
 	}
 	callee := tsx.Unreparse(node.Expression())
-	if collection == nil || element == nil || !ast.IsIdentifier(element) || !ast.IsPropertyAccessExpression(callee) {
+	if collection == nil || element == nil || !ast.IsIdentifier(element) || !isStaticServiceMember(callee) {
 		return false
 	}
 	var receiver *ast.Node

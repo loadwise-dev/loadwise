@@ -50,6 +50,9 @@ var omittableProps = map[string]bool{
 	"autoplay": true, "controls": true, "disabled": true, "hidden": true, "inert": true, "muted": true, "open": true,
 	"readonly": true,
 	"alt":      true, "title": true, "onchange": true, "oninput": true, "aria-label": true, "aria-labelledby": true,
+	"lang": true, "type": true, "autocomplete": true, "aria-checked": true,
+	"href": true, "form": true, "children": true,
+	"aria-hidden": true, "tabindex": true, "role": true,
 }
 
 // React omits a native boolean set to numeric zero or an empty string, but not the string "0".
@@ -304,12 +307,15 @@ func isOmittedJsxAttribute(attribute *ast.Node, name string, typeChecker *checke
 		return !nativeBoolean && !aria
 	}
 	if ast.IsStringLiteral(initializer) {
-		return nativeBoolean && initializer.Text() == ""
+		return nativeBoolean && initializer.Text() == "" || name == "children" && jskit.Trim(initializer.Text()) == ""
 	}
 	if !ast.IsJsxExpression(initializer) || initializer.AsJsxExpression().Expression == nil {
 		return false
 	}
 	value := skipOuterExpressions(initializer.AsJsxExpression().Expression)
+	if name == "children" && ast.IsStringLiteralLike(value) && jskit.Trim(value.Text()) == "" {
+		return true
+	}
 	// React serializes ARIA booleans as tokens. Only nullish values remove these attributes.
 	if value.Kind == ast.KindTrueKeyword {
 		return !nativeBoolean && !aria
@@ -331,9 +337,78 @@ func position(sourceFile *ast.SourceFile, node *ast.Node) (line int, column int)
 	return zeroBasedLine + 1, character + 1
 }
 
+// Only these rules inspect explicit attributes on spread elements. Keep the last
+// property assignment, or nil where a later spread could change a value.
+func spreadWrites(nodes []*ast.Node, typeChecker *checker.Checker) map[string]*ast.Node {
+	writes := map[string]*ast.Node{}
+	unknown := func() {
+		// A written role typo is still worth reporting unless a later role replaces it.
+		writes["tabindex"], writes["name"], writes["content"] = nil, nil, nil
+	}
+	for _, node := range nodes {
+		if ast.IsJsxAttribute(node) {
+			if ast.IsIdentifier(node.Name()) {
+				delete(writes, htmlAttributeName(node.Name().Text()))
+			}
+			continue
+		}
+		if !ast.IsJsxSpreadAttribute(node) {
+			continue
+		}
+		spread := skipOuterExpressions(node.Expression())
+		if !ast.IsObjectLiteralExpression(spread) {
+			if !isInertValue(spread, typeChecker) && !ast.IsVoidExpression(spread) {
+				unknown()
+			}
+			continue
+		}
+		for _, property := range spread.Properties() {
+			key, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+			if !known {
+				unknown()
+				continue
+			}
+			switch name := htmlAttributeName(key); name {
+			case "role", "tabindex", "name", "content":
+				writes[name] = property
+			}
+		}
+	}
+	return writes
+}
+
+func applySpreadOverrides(sourceFile *ast.SourceFile, attributes []*template.MarkupAttribute, writes map[string]*ast.Node) []*template.MarkupAttribute {
+	explicit := &template.MarkupElement{Attributes: attributes}
+	for _, name := range []string{"role", "tabindex", "name", "content"} {
+		property, replaced := writes[name]
+		if !replaced {
+			continue
+		}
+		attribute := template.AttributeNamed(explicit, name)
+		if attribute != nil {
+			attribute.Value = template.MarkupAttributeValue{Kind: template.MarkupValueDynamic}
+		}
+		if property == nil || !ast.IsPropertyAssignment(property) {
+			continue
+		}
+		text, literal := staticExpressionText(skipOuterExpressions(property.Initializer()))
+		if !literal {
+			continue
+		}
+		if attribute == nil {
+			attribute = &template.MarkupAttribute{Name: name}
+			attributes = append(attributes, attribute)
+		}
+		attribute.Value = template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: text}
+		attribute.Line, attribute.Column = position(sourceFile, property.Name())
+	}
+	return attributes
+}
+
 func translateAttributes(
 	sourceFile *ast.SourceFile,
 	attributeNodes []*ast.Node,
+	children []*ast.Node,
 	typeChecker *checker.Checker,
 ) (attributes []*template.MarkupAttribute, hasSpreadAttributes bool) {
 	attributes = []*template.MarkupAttribute{}
@@ -343,6 +418,9 @@ func translateAttributes(
 			continue
 		}
 		writtenName := tsx.Text(sourceFile, attribute.Name())
+		if writtenName == "children" && hasWrittenChildren(children) {
+			continue
+		}
 		name := htmlAttributeName(writtenName)
 		activationHandler := name == "onclick" || template.KeyboardHandlerNames.Has(name)
 		if (activationHandler || omittableProps[name]) && isOmittedJsxAttribute(attribute, name, typeChecker) {
@@ -381,6 +459,9 @@ func translateAttributes(
 			Column:              column,
 		})
 	}
+	if hasSpreadAttributes {
+		attributes = applySpreadOverrides(sourceFile, attributes, spreadWrites(attributeNodes, typeChecker))
+	}
 	return attributes, hasSpreadAttributes
 }
 
@@ -392,38 +473,50 @@ func handlerText(sourceFile *ast.SourceFile, attribute *ast.Node, name string) s
 	return tsx.Text(sourceFile, unwrapExpression(initializer.Expression()))
 }
 
-// Join the literal expressions and plain JSX text directly inside an element. The second result is false where the TS
-// returns undefined.
-func staticChildText(children []*ast.Node) (string, bool) {
-	text := ""
-	for _, child := range children {
-		if ast.IsJsxText(child) {
-			text += jsxTextValue(child)
-		} else if ast.IsJsxExpression(child) && child.AsJsxExpression().Expression == nil {
-			continue
-		} else if ast.IsJsxExpression(child) && child.AsJsxExpression().Expression != nil {
-			literal, isStatic := staticExpressionText(child.AsJsxExpression().Expression)
-			if !isStatic {
-				return "", false
-			}
-			text += literal
-		} else {
-			return "", false
-		}
+// Nullish values and booleans render no text as JSX children. Zero is a rendered number.
+func renderedChildText(child *ast.Node, typeChecker *checker.Checker) (string, bool) {
+	if ast.IsJsxText(child) {
+		return jsxTextValue(child), true
 	}
-	return text, true
+	if !ast.IsJsxExpression(child) {
+		return "", false
+	}
+	expression := child.AsJsxExpression().Expression
+	if expression == nil {
+		return "", true
+	}
+	value := skipOuterExpressions(expression)
+	switch value.Kind {
+	case ast.KindNullKeyword, ast.KindTrueKeyword, ast.KindFalseKeyword, ast.KindVoidExpression:
+		return "", true
+	}
+	if typeChecker != nil && coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker) {
+		return "", true
+	}
+	return staticExpressionText(value)
 }
 
-func childMaySupplyText(child *ast.Node) bool {
-	if ast.IsJsxText(child) {
-		return jskit.Trim(jsxTextValue(child)) != ""
+// Join the literal expressions and plain JSX text directly inside an element. The second result is false where the TS
+// returns undefined.
+func staticChildText(children []*ast.Node, typeChecker *checker.Checker) (string, bool) {
+	if len(children) == 1 {
+		return renderedChildText(children[0], typeChecker)
 	}
-	if ast.IsJsxExpression(child) {
-		if child.AsJsxExpression().Expression == nil {
-			return false
+	var text strings.Builder
+	for _, child := range children {
+		literal, isStatic := renderedChildText(child, typeChecker)
+		if !isStatic {
+			return "", false
 		}
-		literal, isStatic := staticExpressionText(child.AsJsxExpression().Expression)
-		return !isStatic || jskit.Trim(literal) != ""
+		text.WriteString(literal)
+	}
+	return text.String(), true
+}
+
+func childMaySupplyText(child *ast.Node, typeChecker *checker.Checker) bool {
+	literal, isStatic := renderedChildText(child, typeChecker)
+	if isStatic {
+		return jskit.Trim(literal) != ""
 	}
 	return !isElementNode(child)
 }
@@ -537,6 +630,24 @@ func returnedJSXElement(function *ast.Node) *ast.Node {
 	return element
 }
 
+// React ignores a children prop when JSX supplies children, including an explicit null.
+func hasWrittenChildren(children []*ast.Node) bool {
+	for _, child := range children {
+		if ast.IsJsxExpression(child) && child.AsJsxExpression().Expression == nil {
+			continue
+		}
+		if ast.IsJsxText(child) {
+			// Multiline indentation disappears, but a single inline space is a real child.
+			text := jsxTextValue(child)
+			if text == "" || strings.ContainsAny(text, "\r\n") && strings.Trim(text, " \t\r\n") == "" {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func translateElement(
 	sink *elementSink,
 	node *ast.Node,
@@ -555,7 +666,7 @@ func translateElement(
 	if mapped, isMapped := sink.componentElements[writtenName]; isMapped {
 		tagName = mapped
 	}
-	attributes, hasSpreadAttributes := translateAttributes(sourceFile, jsxProperties(opening), typeChecker)
+	attributes, hasSpreadAttributes := translateAttributes(sourceFile, jsxProperties(opening), children, typeChecker)
 	nested := []*template.MarkupElement{}
 	nestedSink := &elementSink{
 		sourceFile: sourceFile, into: &nested, checker: typeChecker, componentElements: sink.componentElements,
@@ -568,7 +679,7 @@ func translateElement(
 		if start == len(nested) || !template.IntrinsicTagPattern.Test(writtenName) {
 			continue
 		}
-		if ast.IsJsxAttribute(prop) && tsx.Text(sourceFile, prop.Name()) == "children" {
+		if ast.IsJsxAttribute(prop) && tsx.Text(sourceFile, prop.Name()) == "children" && !hasWrittenChildren(children) {
 			continue
 		}
 		for index := start; index < len(nested); index++ {
@@ -581,7 +692,7 @@ func translateElement(
 	}
 	var staticText *string
 	if tagName == "a" || tagName == "title" {
-		if text, isStatic := staticChildText(children); isStatic {
+		if text, isStatic := staticChildText(children, typeChecker); isStatic {
 			staticText = &text
 		}
 	}
@@ -597,13 +708,12 @@ func translateElement(
 		ast.IsJsxElement(node) &&
 		hasClickAttribute &&
 		inputRepeatsClick(node, typeChecker)
-	hasChildMaySupplyText := writtenName == "button" && ast.IsJsxSelfClosingElement(node) &&
-		wordpressButtonText(node, typeChecker)
-	for _, child := range children {
-		if childMaySupplyText(child) {
-			hasChildMaySupplyText = true
-			break
-		}
+	onlyElements := textTrackedTags[tagName] && !(writtenName == "button" && ast.IsJsxSelfClosingElement(node) &&
+		wordpressButtonText(node, typeChecker))
+	if onlyElements {
+		onlyElements = !slices.ContainsFunc(children, func(child *ast.Node) bool {
+			return childMaySupplyText(child, typeChecker)
+		})
 	}
 	line, column := position(sourceFile, opening)
 	element := &template.MarkupElement{
@@ -614,12 +724,15 @@ func translateElement(
 		Attributes:             attributes,
 		HasSpreadAttributes:    hasSpreadAttributes,
 		StaticText:             staticText,
-		HasOnlyElementChildren: textTrackedTags[tagName] && !hasChildMaySupplyText,
+		HasOnlyElementChildren: onlyElements,
 		IsConditional:          isConditional,
 		RendersAsWritten:       isConditional && !isTemplate,
 		Children:               nested,
 		Line:                   line,
 		Column:                 column,
+	}
+	if tagName == "title" && template.MaySupplyName(element, "children") {
+		element.StaticText = nil
 	}
 	if sink.inClickWrapper && !element.IsIntrinsic {
 		element.RendersNativeButton = !hasSpreadAttributes && rendersNativeButton(opening.TagName(), typeChecker) ||
@@ -741,13 +854,13 @@ func forwardedRenderButton(binding *ast.Node) bool {
 
 func renderSlotContent(child *ast.Node) bool {
 	if ast.IsJsxText(child) {
-		return childMaySupplyText(child)
+		return childMaySupplyText(child, nil)
 	}
 	if !ast.IsJsxElement(child) || !visibleRenderComponent(child) {
 		return false
 	}
 	return slices.ContainsFunc(child.Children().Nodes, func(nested *ast.Node) bool {
-		return ast.IsJsxText(nested) && childMaySupplyText(nested) || isElementNode(nested) && visibleRenderComponent(nested)
+		return ast.IsJsxText(nested) && childMaySupplyText(nested, nil) || isElementNode(nested) && visibleRenderComponent(nested)
 	})
 }
 

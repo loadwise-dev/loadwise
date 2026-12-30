@@ -6,11 +6,14 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import { setTimeout } from 'node:timers/promises';
+import { eventDeadlineMilliseconds } from '../shared/event-deadline.js';
 import { tempDirectory, tempProject } from '../shared/temp-project.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
 // Most tests edit the same file several times within seconds; the repeat guard has its own test.
 process.env.LOADWISE_HOOK_DEDUPE_MS = '0';
+// Functional cases start several checker processes. Timeout tests set their own explicit budgets.
+process.env.LOADWISE_HOOK_TIMEOUT_MS = String(eventDeadlineMilliseconds());
 
 const repositoryRoot = packageRoot;
 const hookScript = path.join(repositoryRoot, 'agent', 'hooks', 'check-edited-file.mjs');
@@ -194,12 +197,10 @@ test('the edit hook reports missing image text in Angular inline templates from 
   const component = (template: string) =>
     "import { Component } from '@angular/core';\n@Component({template: '" + template + "'})\nexport class Icon {}\n";
   const file = path.join(root, 'src/a.ts');
-  // A real scan starts here; on a busy runner it can take longer than the hook's default budget.
-  const environment = { LOADWISE_HOOK_TIMEOUT_MS: '120000' };
   fs.writeFileSync(file, component('<img src="icon">'));
-  assert.match(runHook(root, 'src/a.ts', environment).stdout, /a11y-img-missing-alt/);
+  assert.match(runHook(root, 'src/a.ts').stdout, /a11y-img-missing-alt/);
   fs.writeFileSync(file, component('<img src="icon" alt="Icon">'));
-  assert.equal(runHook(root, 'src/a.ts', environment).stdout, '');
+  assert.equal(runHook(root, 'src/a.ts').stdout, '');
 });
 
 test('a non-TS/JS file is skipped silently', (context) => {
@@ -258,7 +259,8 @@ test('edit-hook debug is opt-in and distinguishes missing launchers from a clean
   const missing = diagnosticProject(context);
   const clean = diagnosticProject(context, 'console.log(JSON.stringify({ scannedFiles: 1, findings: [] }));');
   const quiet = { LOADWISE_HOOK_DEBUG: undefined };
-  const debug = { LOADWISE_HOOK_DEBUG: '1' };
+  const markers = path.join(missing, 'markers');
+  const debug = { LOADWISE_HOOK_DEBUG: '1', LOADWISE_HOOK_DEDUPE_MS: '10000' };
   for (const fixture of [missing, clean]) {
     const result = runHook(fixture, editedFile, quiet);
     assert.equal(result.status, 0);
@@ -270,11 +272,12 @@ test('edit-hook debug is opt-in and distinguishes missing launchers from a clean
     [missing, 'Loadwise edit hook: no local launcher.\n'],
     [clean, 'Loadwise edit hook: a11y completed clean scan.\n'],
   ]) {
-    const result = runHook(fixture, editedFile, debug);
+    const result = runHook(fixture, editedFile, { ...debug, LOADWISE_HOOK_MARKER_DIR: path.join(fixture, 'markers') });
     assert.equal(result.status, 0);
     assert.equal(result.stdout, '');
     assert.equal(result.stderr, expected);
   }
+  assert.equal(fs.existsSync(markers), false, 'a missing launcher must not suppress a later retry');
 });
 
 test('edit-hook debug only calls an observed single-file scan clean', (context) => {
@@ -653,6 +656,10 @@ console.log(JSON.stringify({ findings }));
     assert.doesNotMatch(result.stdout, /#other|--fix --only/);
     assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n').sort(), commands);
   }
+  fs.writeFileSync(log, '');
+  const nested = runHook(path.join(root, 'db/migrations'), '001-edit.sql');
+  assert.match(nested.stdout, /#scoped scoped-rule/);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'rel migrations\n');
   for (const file of ['src/Dockerfile.js', 'src/dockerfile.test.ts']) {
     fs.writeFileSync(path.join(root, file), 'export const edited = 1;\n');
     fs.writeFileSync(log, '');
@@ -676,6 +683,7 @@ console.log(JSON.stringify({ findings }));
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
   }
+  assert.equal(runHook(path.join(root, 'tests'), 'migrations/001.sql').stdout, '');
   assert.equal(fs.readFileSync(log, 'utf8'), '');
 });
 
@@ -1335,9 +1343,12 @@ test('the Claude adapter also reads path and filePath keys and a string tool_inp
 test('a second hook run for the same edit within the window is silent, a changed file is not', (context) => {
   const root = makeProject(context, FAKE_WITH_FINDINGS);
   const markers = path.join(root, 'markers');
-  const environment = { LOADWISE_HOOK_DEDUPE_MS: '60000', LOADWISE_HOOK_MARKER_DIR: markers };
+  const environment = { LOADWISE_HOOK_DEDUPE_MS: '600000', LOADWISE_HOOK_MARKER_DIR: markers };
   const first = runHook(root, 'src/a.ts', environment);
   assert.match(first.stdout, /abc123/);
+  // The configured window exceeds the ordinary one-minute cleanup interval.
+  const earlier = new Date(Date.now() - 90_000);
+  fs.utimesSync(path.join(markers, fs.readdirSync(markers)[0]), earlier, earlier);
   const repeated = spawnSync(process.execPath, [hookScript, 'copilot'], {
     input: JSON.stringify({ cwd: root, toolName: 'edit', toolArgs: { path: 'src/a.ts' } }),
     encoding: 'utf8',
@@ -1506,6 +1517,9 @@ test('the repeat guard ignores unchecked files, uses a private per-user folder a
 
   run({ cwd: root, tool_name: 'Edit', tool_input: { file_path: 'src/notes.md' } }, 'claude');
   assert.equal(fs.existsSync(markerFolder), false, 'a markdown edit is not checked, so it claims nothing');
+  fs.writeFileSync(path.join(root, 'src/query.sql'), 'SELECT 1;');
+  run({ cwd: root, tool_name: 'Edit', tool_input: { file_path: 'src/query.sql' } }, 'claude');
+  assert.equal(fs.existsSync(markerFolder), false, 'SQL outside a migration must stay eligible for a later retry');
 
   // The first patch entry does not exist; the second still gets its feedback, and its marker is claimed.
   const patch = '*** Begin Patch\n*** Add File: src/missing.ts\n*** Update File: src/a.ts\n*** End Patch\n';

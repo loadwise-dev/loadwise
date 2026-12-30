@@ -265,6 +265,32 @@ func TestChildEnvironment(t *testing.T) {
 	}
 }
 
+func TestInventoryExclusionsHonorFilesystemCase(t *testing.T) {
+	root := testRoot + "/proj"
+	entries := []string{"Api.ts", "packages/Web/app.ts", "packages/WebKit/keep.ts"}
+	files := map[string]string{}
+	for _, entry := range entries {
+		files[root+"/"+entry] = ""
+	}
+	git := func(string) *model.GitEntries {
+		return &model.GitEntries{Entries: entries, Links: jskit.NewSet[string]()}
+	}
+	for _, sensitive := range []bool{true, false} {
+		fileSystem := vfstest.FromMap(files, sensitive)
+		want := entries
+		if !sensitive {
+			want = []string{"packages/WebKit/keep.ts"}
+		}
+		for _, source := range []model.GitEntrySource{nil, git} {
+			options := InventoryOptions{Exclude: []string{"./packages/web/", "api.ts"}, GitEntries: source}
+			got, err := ListFilesWithoutGit(fileSystem, root, options)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("case-sensitive %v, Git %v: listed %q (%v), want %q", sensitive, source != nil, got, err, want)
+			}
+		}
+	}
+}
+
 func TestListFiles(t *testing.T) {
 	fileSystem := vfstest.FromMap(map[string]any{
 		testRoot + "/proj/package.json":            &fstest.MapFile{Data: []byte("{}")},

@@ -59,10 +59,18 @@ func TestGuardUncachedEntry(t *testing.T) {
 		{"class G extends Base {canActivate(){db.find()}}", "canActivate"},
 		{"class G extends Base {intercept(){db.find()}}", ""},
 		{"class G implements NestMiddleware {use(){const hit=redis.getItem(key); if(hit) return hit; db.find()}}", ""},
+		{"class G implements NestMiddleware {use(){const hit=redis.get(key); if(response.hit) return response; db.find()}}", "use"},
+		{"class G implements NestMiddleware {use(){const hit=redis.get(key); if(hit.value) return hit; db.find()}}", ""},
+		{"class G implements NestMiddleware {use(){const hit=()=>redis.get(key); if(hit) return; db.find()}}", "use"},
+		{"class G implements NestMiddleware {use(){function other(){const hit=redis.get(key)} if(hit) return; db.find()}}", "use"},
+		{"class G implements NestMiddleware {use(){if(ready(()=>redis.get(key))) return; db.find()}}", "use"},
 		{"class G implements NestMiddleware {use(){const hit=redis.get(key); db.find(); if(hit) return hit}}", "use"},
 		{"class G implements NestInterceptor {intercept(){return cache.get(key) ?? db.find()}}", ""},
+		{"class G implements NestInterceptor {intercept(){return cache['get'](key) ?? db.find()}}", ""},
+		{"class G implements NestInterceptor {intercept(){return cache[method](key) ?? db.find()}}", "intercept"},
 		{"class G implements NestInterceptor {intercept(){if(memo.peek(key)){()=>{return 1}} db.find()}}", "intercept"},
 		{"class G implements CanActivate {canActivate(){return cache.getOrLoad(key,()=>this.fetch())} fetch(){db.find()}}", ""},
+		{"class G implements CanActivate {canActivate(){return cache['getOrLoad'](key,()=>this.fetch())} fetch(){db.find()}}", ""},
 		{"class G implements CanActivate, NestInterceptor {canActivate(){if(!cache.get(key))this.fetch()} intercept(){this.fetch()} fetch(){db.find()}}", "intercept"},
 	} {
 		source := guardSource(test.declaration)

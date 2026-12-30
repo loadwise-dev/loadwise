@@ -165,6 +165,31 @@ func TestCheckModernSyntax(t *testing.T) {
 		checkModernSyntax(parseSource(t, "modern", "/p/src/a.test.ts"), "src/a.test.ts", nil))
 }
 
+func TestCheckDataAccessWrappedLoads(test *testing.T) {
+	const file = "/p/src/service.ts"
+	const text = `(require)('pg');
+require(('pg/lib/client' as const));
+import('pg' satisfies string);
+(module!).require(('pg'));
+function shadowed(require, module) {
+  (require)('pg');
+  (module).require('pg');
+}
+require(prefix + 'pg');
+import(loadName as string);
+import type { Client } from 'pg';
+require('pg-extra');`
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, text, core.ScriptKindTS)
+	policy := &model.DataAccessPolicy{Modules: jskit.NewSet("pg")}
+	var reported []int
+	for _, finding := range CheckDataAccess(source, "src/service.ts", nil, policy, nil) {
+		reported = append(reported, finding.Line())
+	}
+	if expected := []int{1, 2, 3, 4}; !slices.Equal(reported, expected) {
+		test.Fatalf("reported loads on lines %v, want %v", reported, expected)
+	}
+}
+
 func TestCheckDataAccess(t *testing.T) {
 	expected := expectedFindings(t, "expected-data-access.json")
 	source := parseSource(t, "dataAccess", "/p/src/service/a.ts")

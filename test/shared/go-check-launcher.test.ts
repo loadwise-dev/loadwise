@@ -251,6 +251,17 @@ test("under Yarn Plug'n'Play the engine gets the folder of the ast-grep binary N
   assert.equal(astGrepFolder(packageWithAstGrep(context, false), true), undefined);
 });
 
+test("Plug'n'Play skips a directory where the ast-grep executable should be", (context) => {
+  const [preferred, fallback] = platformPackages(process.platform, process.arch);
+  if (!preferred) return context.skip('No ast-grep package for this platform');
+  const installed = packageWithAstGrep(context, true);
+  const packages = path.join(installed, 'node_modules');
+  const binary = path.join(packages, preferred, process.platform === 'win32' ? 'ast-grep.exe' : 'ast-grep');
+  fs.unlinkSync(binary);
+  fs.mkdirSync(binary);
+  assert.equal(astGrepFolder(installed, true), fallback ? path.join(packages, fallback) : undefined);
+});
+
 test("each platform names its ast-grep package, and Linux its own C library's first", () => {
   const musl = () => true;
   const glibc = () => false;

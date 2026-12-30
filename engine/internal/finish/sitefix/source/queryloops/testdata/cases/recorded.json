@@ -385,7 +385,9 @@
       }
      ],
      "note": "The database now compares the value: check case-insensitive collations, and Decimal, BigInt or DateTime fields that JavaScript `===` never matched.",
-     "safety": "safe"
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Database collation and null handling can select different rows from JavaScript equality."
     }
    }
   ]
@@ -749,7 +751,9 @@
       }
      ],
      "note": "Check NULL placement: the database orders NULLs itself, while the JavaScript comparator treated them as 0.",
-     "safety": "safe"
+     "requiresReview": true,
+     "safety": "unsafe",
+     "safetyReason": "Moving the sort and limit to the database can change which tied rows are returned. Confirm a stable tie-breaker."
     }
    }
   ]
@@ -805,24 +809,7 @@
     "file": "jsdoc-satisfies-first/a.js",
     "line": 3,
     "column": 35,
-    "message": "",
-    "fix": {
-     "changes": [
-      {
-       "file": "jsdoc-satisfies-first/a.js",
-       "line": 2,
-       "before": "  /** @satisfies {object} */",
-       "after": "  // Loadwise prisma-first-materialization: The query reads only the first row\n  // instead of loading every match.\n  /** @satisfies {object} */"
-      },
-      {
-       "file": "jsdoc-satisfies-first/a.js",
-       "line": 3,
-       "before": "  const post = (await prisma.post.findMany())[0];",
-       "after": "  const post = await prisma.post.findFirst();"
-      }
-     ],
-     "safety": "safe"
-    }
+    "message": ""
    }
   ]
  },

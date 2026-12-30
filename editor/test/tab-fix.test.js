@@ -19,7 +19,7 @@ function fixture() {
     selections: [{ isEmpty: true, active: position }],
   };
   const problem = { source: 'loadwise perf', code: { value: 'sample' }, range: { start: position, end: position } };
-  const edit = { changes: 'exact edit' };
+  const edit = { changes: 'exact edit', entries: () => [[editor.document.uri, []]] };
   const action = { title: 'Apply fix: sample', isPreferred: true, edit };
   const vscode = {
     CodeActionKind: { QuickFix: { value: 'quickfix' } },
@@ -104,9 +104,76 @@ test('one Tab applies the preferred Loadwise edit and preserves normal Tab when 
   assert.equal(context.get(ready), true);
   await handlers.get('loadwise.acceptTabAutofix')();
   assert.deepEqual(requests.at(-1), ['edit', edit]);
+  assert.equal(requests.filter(([name]) => name === 'vscode.executeCodeActionProvider').length, 1);
   editor.document.version++;
   await handlers.get('loadwise.acceptTabAutofix')();
   assert.deepEqual(requests.at(-1), ['tab']);
+});
+
+function multiFileAction(action, { file = 'file:other.ts', line = 0, newText = 'batch()' } = {}) {
+  const other = { toString: () => file };
+  const range = { start: { line, character: 0 }, end: { line, character: 3 } };
+  return { ...action, edit: { entries: () => [...action.edit.entries(), [other, [{ range, newText }]]] } };
+}
+
+test('Tab rechecks edits to other files and leaves withdrawn fixes alone', async () => {
+  const { vscode, handlers, action, requests } = fixture();
+  const original = multiFileAction(action);
+  vscode.actions = [original];
+  await handlers.get('selection')();
+  vscode.actions = [{ ...original, disabled: 'The other file changed.' }];
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+  assert.ok(!requests.some(([name]) => name === 'edit'));
+
+  vscode.actions = [original];
+  await handlers.get('selection')();
+  const refreshed = multiFileAction(action);
+  vscode.actions = [refreshed];
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.equal(requests.at(-1)[1], refreshed.edit);
+});
+
+test('a multi-file Tab refresh cannot apply after the user moves away', async () => {
+  const { vscode, handlers, action, requests, editor } = fixture();
+  const refresh = Promise.withResolvers();
+  vscode.actions = [multiFileAction(action)];
+  await handlers.get('selection')();
+  vscode.actions = refresh.promise;
+  const acceptance = handlers.get('loadwise.acceptTabAutofix')();
+  editor.selections[0].active.line++;
+  refresh.resolve([multiFileAction(action)]);
+  await acceptance;
+  assert.ok(!requests.some(([name]) => name === 'edit' || name === 'tab'));
+});
+
+test('a refreshed Tab action cannot switch to another edit with the same rule title', async () => {
+  const { vscode, handlers, action, requests } = fixture();
+  for (const change of [{ file: 'file:different.ts' }, { line: 1 }, { newText: 'different()' }]) {
+    const original = multiFileAction(action);
+    const other = multiFileAction(action, change);
+    vscode.actions = [original, { ...other, disabled: 'Unavailable' }];
+    await handlers.get('selection')();
+    vscode.actions = [{ ...original, disabled: 'Unavailable' }, other];
+    await handlers.get('loadwise.acceptTabAutofix')();
+    assert.deepEqual(requests.at(-1), ['tab']);
+  }
+  assert.ok(!requests.some(([name]) => name === 'edit'));
+});
+
+test('a rejected edit cannot insert a delayed Tab after the user moves away and back', async () => {
+  const { vscode, handlers, requests, editor } = fixture();
+  const applied = Promise.withResolvers();
+  vscode.workspace.applyEdit = () => applied.promise;
+  await handlers.get('selection')();
+  const acceptance = handlers.get('loadwise.acceptTabAutofix')();
+  editor.selections[0].active.line++;
+  handlers.get('selection')();
+  editor.selections[0].active.line--;
+  const returned = handlers.get('selection')();
+  applied.resolve(false);
+  await Promise.all([acceptance, returned]);
+  assert.ok(!requests.some(([name]) => name === 'tab'));
 });
 
 test('Tab applies a review-marked Quick Fix without an extra prompt', async () => {

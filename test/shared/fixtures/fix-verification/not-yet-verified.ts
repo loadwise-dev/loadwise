@@ -29,8 +29,8 @@ const reasonsByRule = {
   'db-slow-query-plan': liveDatabaseReason,
   'db-unused-index': liveDatabaseReason,
   'db-duplicate-index': liveDatabaseReason,
-  'upload-client-filename': reviewVerificationReason,
   'weak-hash': reviewVerificationReason,
+  'upload-client-filename': reviewVerificationReason,
   'path-traversal': reviewVerificationReason,
   'open-redirect': reviewVerificationReason,
   'regex-from-input': reviewVerificationReason,
@@ -46,7 +46,6 @@ const reasonsByRule = {
   'dockerfile-runs-as-root': reviewVerificationReason,
   'dockerfile-add-remote-url': reviewVerificationReason,
   'react-fetch-in-effect-no-abort': reviewVerificationReason,
-  'dom-listener-without-cleanup': reviewVerificationReason,
   'frontend-barrel-heavy-import': reviewVerificationReason,
   'express-missing-compression': reviewVerificationReason,
   'error-rethrown-without-cause':

@@ -352,24 +352,6 @@ func reportLayoutThrashing(loopNode *ast.Node, body []*ast.Node, context *rule.C
 	context.Report(layoutRead, "dom-layout-thrashing", message, reason, nil)
 }
 
-// optionsOf returns nil where the TS returns undefined.
-func optionsOf(call *ast.Node) *ast.Node {
-	callArguments := tsx.Arguments(call)
-	if len(callArguments) < 3 {
-		return nil
-	}
-	options := ast.SkipOuterExpressions(callArguments[2], ast.OEKAll)
-	if ast.IsObjectLiteralExpression(options) {
-		return options
-	}
-	return nil
-}
-
-func isPassive(call *ast.Node) bool {
-	passive := perfanalysis.ObjectProperty(optionsOf(call), "passive")
-	return passive != nil && passive.Kind == ast.KindTrueKeyword
-}
-
 // handlerKind says what resolveHandler found: nothing, a handler already wrapped in a debounce/throttle call, or a
 // function.
 type handlerKind int
@@ -497,11 +479,12 @@ func unthrottledHandlerReason(call *ast.Node, eventName string, passive bool, ty
 	return "", true
 }
 
-func checkUnthrottledListener(call *ast.Node, eventName string, context *rule.Context) {
+func checkUnthrottledListener(call, options *ast.Node, eventName string, context *rule.Context) {
 	if !highFreqEvents.Has(eventName) {
 		return
 	}
-	passive := isPassive(call)
+	flag, _ := frontendlifecycle.ObjectOption(options, "passive", context.Checker)
+	passive := flag != nil && flag.Kind == ast.KindTrueKeyword
 	if blockingTouchEvents.Has(eventName) && passive {
 		return
 	}
@@ -513,7 +496,9 @@ func checkUnthrottledListener(call *ast.Node, eventName string, context *rule.Co
 		return
 	}
 	advice := "Throttle or debounce the `" + eventName + "` handler (or schedule DOM work inside `requestAnimationFrame`) to avoid jank."
-	if blockingTouchEvents.Has(eventName) {
+	if reason == preventDefaultReason {
+		advice = "Keep the listener non-passive so it can cancel the event. If it does layout work, schedule that work separately."
+	} else if blockingTouchEvents.Has(eventName) {
 		advice = "Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`."
 	}
 	context.Report(
@@ -548,30 +533,7 @@ func insideComponentLifecycle(node *ast.Node, typeChecker *checker.Checker) bool
 	return false
 }
 
-func optionReleasesListener(call *ast.Node) bool {
-	options := optionsOf(call)
-	if options == nil {
-		return false
-	}
-	// `{ signal }` is as common as `{ signal: controller.signal }`.
-	passesSignal := slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool {
-		if ast.IsSpreadAssignment(property) {
-			return true
-		}
-		if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
-			return false
-		}
-		name, hasName := perfanalysis.PropertyName(property)
-		return hasName && name == "signal"
-	})
-	if passesSignal {
-		return true
-	}
-	once := perfanalysis.ObjectProperty(options, "once")
-	return once != nil && once.Kind == ast.KindTrueKeyword
-}
-
-func checkListenerCleanup(call *ast.Node, callee *ast.Node, eventName string, context *rule.Context) {
+func checkListenerCleanup(call, callee, options *ast.Node, eventName string, context *rule.Context) {
 	handler := ast.SkipOuterExpressions(tsx.Arguments(call)[1], ast.OEKAll)
 	if !ast.IsArrowFunction(handler) && !ast.IsFunctionExpression(handler) {
 		return
@@ -579,10 +541,7 @@ func checkListenerCleanup(call *ast.Node, callee *ast.Node, eventName string, co
 	if !collections.IsGlobalEventTarget(callee.Expression(), context.Checker) || coresyntaxast.EnclosingFunction(call) == nil {
 		return
 	}
-	if len(tsx.Arguments(call)) > 2 && optionsOf(call) == nil {
-		return
-	}
-	if optionReleasesListener(call) || insideComponentLifecycle(call, context.Checker) {
+	if frontendlifecycle.ListenerMayRelease(options, context.Checker) || insideComponentLifecycle(call, context.Checker) {
 		return
 	}
 	context.Report(
@@ -610,8 +569,12 @@ func CheckAddEventListener(call *ast.Node, context *rule.Context) {
 	if !ast.IsStringLiteralLike(eventArgument) || len(callArguments) < 2 {
 		return
 	}
-	checkUnthrottledListener(call, eventArgument.Text(), context)
-	checkListenerCleanup(call, callee, eventArgument.Text(), context)
+	var options *ast.Node
+	if len(callArguments) > 2 {
+		options = frontendlifecycle.ListenerOptions(callArguments[2], context.Checker)
+	}
+	checkUnthrottledListener(call, options, eventArgument.Text(), context)
+	checkListenerCleanup(call, callee, options, eventArgument.Text(), context)
 }
 
 // --- Bundle size
@@ -630,8 +593,10 @@ func isClientModule(context *rule.Context, sourceFile *ast.SourceFile) bool {
 		if !ast.IsImportDeclaration(statement) {
 			return false
 		}
-		moduleSpecifier := statement.AsImportDeclaration().ModuleSpecifier
-		return ast.IsStringLiteralLike(moduleSpecifier) && clientFrameworkModules.Has(moduleSpecifier.Text())
+		declaration := statement.AsImportDeclaration()
+		moduleSpecifier := declaration.ModuleSpecifier
+		return ast.IsStringLiteralLike(moduleSpecifier) && clientFrameworkModules.Has(moduleSpecifier.Text()) &&
+			!onlyTypeImports(declaration.ImportClause)
 	})
 }
 
@@ -668,17 +633,24 @@ func heavyBarrelOf(moduleName string, clause *ast.Node) *heavyBarrel {
 	return barrel
 }
 
+func onlyTypeImports(clause *ast.Node) bool {
+	if clause == nil {
+		return false // A side-effect import still loads the module.
+	}
+	if clause.IsTypeOnly() {
+		return true
+	}
+	namedBindings := clause.AsImportClause().NamedBindings
+	return namedBindings != nil && ast.IsNamedImports(namedBindings) &&
+		len(namedBindings.Elements()) > 0 &&
+		clause.Name() == nil &&
+		!slices.ContainsFunc(namedBindings.Elements(), func(specifier *ast.Node) bool { return !specifier.IsTypeOnly() })
+}
+
 func CheckHeavyBarrelImport(node *ast.Node, context *rule.Context) {
 	importDeclaration := node.AsImportDeclaration()
 	clause := importDeclaration.ImportClause
-	if clause == nil || clause.IsTypeOnly() || !ast.IsStringLiteralLike(importDeclaration.ModuleSpecifier) {
-		return
-	}
-	namedBindings := clause.AsImportClause().NamedBindings
-	if namedBindings != nil && ast.IsNamedImports(namedBindings) &&
-		len(namedBindings.Elements()) > 0 &&
-		clause.Name() == nil &&
-		!slices.ContainsFunc(namedBindings.Elements(), func(specifier *ast.Node) bool { return !specifier.IsTypeOnly() }) {
+	if clause == nil || onlyTypeImports(clause) || !ast.IsStringLiteralLike(importDeclaration.ModuleSpecifier) {
 		return
 	}
 	moduleName := importDeclaration.ModuleSpecifier.Text()

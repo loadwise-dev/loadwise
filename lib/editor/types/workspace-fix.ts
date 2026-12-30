@@ -9,6 +9,8 @@ export interface WorkspaceChange extends FixChange {
 export interface WorkspaceFix {
   changes: WorkspaceChange[];
   sourceSnapshot?: FixSourceSnapshot;
+  /** Hashes of each replacement target's saved text at first publication, keyed by fileKey. */
+  savedHashes?: Readonly<Record<string, string>>;
   note: string | undefined;
   requiresReview: boolean;
   requiresExplicitSelection?: boolean;

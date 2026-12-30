@@ -783,13 +783,13 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 		recordStatement(statement)
 	}
 	usage.ThenReadsModule = thenReadsModule(statements, usage.Exports)
-	signatureExposure(statements).Each(func(name string, owners *jskit.Set[string]) {
-		for index := range usage.Exports {
-			if usage.Exports[index].Name == name {
-				usage.Exports[index].ExposedBy = append([]string{}, owners.Values()...)
-			}
+	exposures := signatureExposure(statements)
+	for index := range usage.Exports {
+		exported := &usage.Exports[index]
+		if owners, found := exposures.Get(exported.Name); found {
+			exported.ExposedBy = owners.Values()
 		}
-	})
+	}
 	declarationByLocal := jskit.NewMap[string, rootunused.LocalDeclaration]()
 	for _, statement := range statements {
 		for _, declared := range declaredExports(statement) {

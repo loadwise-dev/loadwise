@@ -11,7 +11,7 @@ import { realTarget } from './system/real-target.js';
 import type { Finding, FixChange } from './types.js';
 import { needsFixReview } from './fix/fix-safety.js';
 import type { FixableFinding } from './types/fix-run.js';
-import { withoutWhyComment } from './fix/fix-presentation.js';
+import { withoutComments } from './fix/fix-presentation.js';
 import { formatHandoff, fixInstructions } from './fix/fix-handoff.js';
 import { attachRecipeFixes } from './fix/fix-recipes.js';
 import { readReversalReceipt, recordBulk } from './fix/fix-history.js';
@@ -258,6 +258,7 @@ function classifyFixes(
   }: Pick<BulkFixOptions, 'guard' | 'reviewReservations' | 'selectedById' | 'held'>,
 ) {
   const reviewedRanges = new Map<string, [number, number][]>();
+  const explicitRanges = new Map<string, [number, number][]>();
   // Selecting an automatic edit does not approve a different, overlapping review edit.
   const selection = selectedById && reviewReservations !== findings ? new Set(findings) : undefined;
   const target = (change: FixChange) => {
@@ -267,32 +268,45 @@ function classifyFixes(
   for (const finding of reviewReservations) {
     if (!finding.fix || !needsFixReview(finding.fix) || held?.has(finding)) continue;
     if (selection?.has(finding)) continue;
+    const reservations = finding.fix.requiresExplicitSelection ? explicitRanges : reviewedRanges;
     for (const change of finding.fix.changes) {
       const file = target(change);
-      const ranges = reviewedRanges.get(file) ?? [];
-      reviewedRanges.set(file, ranges);
+      const ranges = reservations.get(file) ?? [];
+      reservations.set(file, ranges);
       ranges.push(hunkRange(change));
     }
   }
   const automatic: FixableFinding[] = [];
   const manual: Finding[] = [];
   const review: FixableFinding[] = [];
-  function touchesReviewedLines(change: FixChange): boolean {
-    if (!reviewedRanges.size) return false;
-    const [first, last] = hunkRange(change);
-    return reviewedRanges.get(target(change))?.some(([start, end]) => first <= end && start <= last) ?? false;
+  function touchesReservedLines(changes: readonly FixChange[], reservations: typeof reviewedRanges): boolean {
+    if (!reservations.size) return false;
+    return changes.some((change) => {
+      const [first, last] = hunkRange(change);
+      return reservations.get(target(change))?.some(([start, end]) => first <= end && start <= last);
+    });
   }
   const outsideScope: { finding: Finding; reason: string }[] = [];
   for (const finding of findings) {
-    if (!hasFix(finding)) manual.push(finding);
-    else if (guard && !finding.fix.changes.every((change) => guard.allowsChange(change)))
+    if (!hasFix(finding)) {
+      manual.push(finding);
+      continue;
+    }
+    if (guard && !finding.fix.changes.every((change) => guard.allowsChange(change))) {
       outsideScope.push({
         finding,
         reason:
           'The complete fix extends outside the selected workspace or changed lines, or the staged file has unstaged edits. Review the diff and rescan the selected scope.',
       });
+      continue;
+    }
+    const { changes, requiresExplicitSelection } = finding.fix;
+    const overlapsExplicit = !requiresExplicitSelection && touchesReservedLines(changes, explicitRanges);
+    // --all may approve ordinary review edits, but cannot consume an explicit edit through another finding.
+    if (overlapsExplicit && !selectedById)
+      review.push({ ...finding, fix: { ...finding.fix, requiresExplicitSelection: true } });
     else if (needsFixReview(finding.fix)) review.push(finding);
-    else if (!finding.fix.changes.some(touchesReviewedLines)) automatic.push(finding);
+    else if (!overlapsExplicit && !touchesReservedLines(changes, reviewedRanges)) automatic.push(finding);
     else if (selection)
       outsideScope.push({
         finding,
@@ -375,16 +389,13 @@ async function attachRecipe(scanned: Finding[], recipe: string | undefined, dire
   return scanned;
 }
 
-function withoutFixComment(finding: Finding): Finding {
-  return finding.fix ? { ...finding, fix: withoutWhyComment(finding.fix, finding.ruleId) } : finding;
-}
-
 async function prepareFixes(
   scanned: Finding[],
   { recipe, scope, comments, ids }: ReturnType<typeof fixOptions>,
 ): Promise<Finding[]> {
-  const withRecipe = await attachRecipe(scanned, recipe, scope.directory);
-  const findings = comments ? withRecipe : withRecipe.map(withoutFixComment);
+  const findings = await attachRecipe(scanned, recipe, scope.directory);
+  // Named approvals are matched to the scan by finding identity, even when removing comments.
+  withoutComments(findings, comments);
   const missingFix = ids && findings.find((finding) => !finding.fix);
   if (missingFix) throw new Error(`Invalid --id: #${missingFix.id} has no generated fix.`);
   return findings;
@@ -483,7 +494,7 @@ async function runFix(args: string[]): Promise<number> {
   // Named ids are explicit, so only a bulk selection holds doubtful findings back.
   const { findings, held } = holdDoubtfulFixes(prepared, scope.directory);
   const approved = ids ? prepared : findings;
-  const reservations = ids || (rules && !includeReview) ? holdDoubtfulFixes(scannedAll, scope.directory) : undefined;
+  const reservations = ids || rules ? holdDoubtfulFixes(scannedAll, scope.directory) : undefined;
   const bulkOptions: BulkFixOptions = {
     // Reserve unselected review edits even when --id approves the selected fixes.
     reviewReservations: reservations?.findings ?? findings,

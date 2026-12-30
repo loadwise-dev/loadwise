@@ -228,7 +228,7 @@ func TestExposureCipherAndDockerfileFixes(t *testing.T) {
 }
 
 func TestEffectCleanupFixes(t *testing.T) {
-	const abort, listener = "react-fetch-in-effect-no-abort", "dom-listener-without-cleanup"
+	const abort, listener = "react-fetch-in-effect-no-abort", "react-missing-cleanup"
 	fetch := func(code string, holds ...string) fixCase {
 		return fixCase{rule: abort, code: code, needle: "fetch(", holds: holds}
 	}
@@ -246,6 +246,8 @@ func TestEffectCleanupFixes(t *testing.T) {
 	for _, call := range [][2]string{
 		{"fetch(url /* keep, retry */,).then(render)", "fetch(url /* keep, retry */, { signal: controller2.signal },).then(render)"},
 		{"fetch(url, { method: 'GET' /* keep, retry */, })", "fetch(url, { method: 'GET' /* keep, retry */, signal: controller2.signal, })"},
+		{"fetch(url, { /* use default method */ })", "fetch(url, { /* use default method */ signal: controller2.signal })"},
+		{"fetch(url, {\n  // use default method\n})", "fetch(url, {\n  // use default method\n  signal: controller2.signal\n})"},
 	} {
 		test := reviewed("function Panel(controller) { useEffect(() => { controller.abort(); " + call[0] + "; }, [url]); }")
 		test.holds = []string{"const controller2 = new AbortController();", "controller.abort();", call[1], "return () => controller2.abort();"}
@@ -273,7 +275,7 @@ func TestEffectCleanupFixes(t *testing.T) {
 		reviewed("useEffect(() => {\n  void (async () => {\n    try {\n      try {\n        await fetch('/api');\n      } catch (err) {\n        throw new Error('request failed', { cause: err });\n      }\n    } catch (err) {\n      if (err.name !== 'AbortError') throw err;\n    }\n  })();\n}, []);\n"),
 	)
 	listen := func(site, rest string) fixCase {
-		return fixCase{rule: listener, code: "useEffect(() => { " + site + "; " + rest + " }, []);", needle: "addEventListener"}
+		return fixCase{rule: listener, code: "useEffect(() => { const handler = () => draw(); " + site + "; " + rest + " }, []);", needle: "addEventListener"}
 	}
 	for _, options := range []string{"true", "{ capture: true, passive: false }"} {
 		test := listen("window.addEventListener('click', handler, "+options+")", "")
@@ -288,7 +290,7 @@ func TestEffectCleanupFixes(t *testing.T) {
 		test.refused = true
 		cases = append(cases, test)
 	}
-	cases = append(cases, fixCase{rule: listener, code: "useEffect(() => {\n  window.addEventListener('resize', onResize);\n}, []);\n",
+	cases = append(cases, fixCase{rule: listener, code: "useEffect(() => {\n  const onResize = () => draw();\n  window.addEventListener('resize', onResize);\n}, []);\n",
 		needle: "addEventListener", holds: []string{"window.removeEventListener('resize', onResize)"}})
 	checkFixes(t, cases)
 }

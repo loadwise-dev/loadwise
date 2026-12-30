@@ -169,6 +169,11 @@ func (r *run) removeImportBindings(declaration *ast.Node, unused map[*ast.Node]b
 		if !ok {
 			return &sitefix.Result{Edits: []sitefix.Edit{}, Note: sharedLineNote}
 		}
+		if clause.IsTypeOnly() && !canDropTypeImport(sourceOf(declaration)) {
+			// Preserve module scope for private bindings and global augmentations, even if
+			// other type imports are removed in the same batch.
+			removal = sitefix.Edit{Start: start(declaration), End: declaration.End(), NewText: "export {};"}
+		}
 		// Dropping a whole import also drops whatever running the module did, unless it only held types.
 		result := &sitefix.Result{Edits: []sitefix.Edit{removal}, OmitWhyComment: true}
 		if !clause.IsTypeOnly() {
@@ -295,7 +300,11 @@ func (r *run) unusedLocalVariable(input sitefix.Input) *sitefix.Result {
 	}
 	// `const unused = register;` can be the only reference that keeps a value import from being elided.
 	if initializer != nil {
-		if mayElide, _ := functionRemovalRisks(initializer, input.File.Source); mayElide {
+		mayElide, mayTurnModuleIntoScript := functionRemovalRisks(initializer, input.File.Source)
+		if mayTurnModuleIntoScript {
+			return nil
+		}
+		if mayElide {
 			return &sitefix.Result{
 				Edits:          []sitefix.Edit{removal},
 				RequiresReview: true,
@@ -395,6 +404,28 @@ func hasDurableModuleMarker(source *ast.SourceFile) bool {
 		}
 	}
 	return false
+}
+
+func canDropTypeImport(source *ast.SourceFile) bool {
+	if hasDurableModuleMarker(source) {
+		return true
+	}
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if ast.IsExportAssignment(statement) || tsx.HasModifier(statement, ast.KindExportKeyword) {
+			return true
+		}
+	}
+	// Variable and function removal both keep import.meta in a file without a durable marker.
+	if source.AsNode().LoadFlags()&ast.NodeFlagsPossiblyContainsImportMeta == 0 {
+		return false
+	}
+	containsImportMeta := false
+	maintanalysis.WalkNodes(source.AsNode(), func(node *ast.Node) {
+		if ast.IsImportMeta(node) {
+			containsImportMeta = true
+		}
+	})
+	return containsImportMeta
 }
 
 // functionRemovalRisks: removed is the code a fix deletes, a function declaration or a variable's initializer.

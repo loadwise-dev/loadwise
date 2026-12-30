@@ -114,6 +114,9 @@ func isDebuggerSwitchedOn(lines []string, call int) bool {
 	if call >= len(lines) {
 		return false
 	}
+	if debuggerSwitch.MatchString(strings.TrimSpace(lines[call])) {
+		return true
+	}
 	indentation := func(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
 	depth := indentation(lines[call])
 	for index := call - 1; index >= 0 && depth > 0; index-- {

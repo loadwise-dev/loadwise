@@ -38,7 +38,10 @@ func redisTestCall(t *testing.T, source, method string) (*ast.Node, *ast.Node) {
 	t.Helper()
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/redis.ts", Path: "/redis.ts"}, source, core.ScriptKindTS)
 	for _, node := range tsx.Preorder(file) {
-		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) && node.Expression().Name().Text() == method {
+		if !ast.IsCallExpression(node) {
+			continue
+		}
+		if name := redisMethodName(node.Expression()); name != nil && name.Text() == method {
 			return node, file.Statements.Nodes[0]
 		}
 	}
@@ -50,6 +53,8 @@ func TestFollowingExpire(t *testing.T) {
 	for _, test := range []struct{ source, want string }{
 		{"db.incr(名); other.expire(名); db.expire(other); db.pExpireAt(/* 🕰 */ (名 as string), 1); db.expire(名);", "pExpireAt"},
 		{"db.incr(名); if (ok) return; (db!).EXPIRE(名);", "EXPIRE"},
+		{"db['incr'](名); db['expire'](名, 30);", "expire"},
+		{"db.incr(名); db[expire](名, 30);", ""},
 		{"db.incr(名); if (ok) return; else throw err; db.expire(名);", ""},
 		{"db.incr(名); const fn = () => db.expire(名);", ""},
 		{"if (flag) db.incr(名); else db.expire(名);", ""},
@@ -59,8 +64,8 @@ func TestFollowingExpire(t *testing.T) {
 	} {
 		call, _ := redisTestCall(t, "function count() {"+test.source+"}", "incr")
 		var got string
-		if match := followingExpire(call, "db", "名"); match != nil {
-			got = match.Name().Text()
+		if match := followingExpire(call, nil); match != nil {
+			got = match.Text()
 		}
 		if got != test.want {
 			t.Errorf("%s: got %q, want %q", test.source, got, test.want)
@@ -74,16 +79,25 @@ func TestRedisBatches(t *testing.T) {
 		batched, flushed, scan bool
 	}{
 		{"db.del(...keys)", true, false, false},
-		{"db.del(([key] as string[]))", true, false, false},
+		{"db.del(([key] as string[]))", false, false, false},
+		{"db.del(...[key])", false, false, false},
+		{"db.del([key, other])", true, false, false},
+		{"db.del([...keys])", true, false, false},
+		{"scanner.scan(row); db.del(key)", false, false, false},
+		{"this.db.scan(cursor); this.db.del(key)", false, false, true},
+		{"this.scanner.scan(row); this.db.del(key)", false, false, false},
 		{"keys.push(item); if (keys.length >= 3) db.del(keys)", false, true, false},
+		{"keys['push'](item); if (keys['length'] >= 3) db['del'](keys)", false, true, false},
 		{"keys.push(item); if (keys.length < 3) db.del(keys)", false, false, false},
 		{"items.map(x => keys.push(x)); if (keys.length === 3) db.del(keys)", false, false, false},
 		{"db.hScan(cursor); db.del(key)", false, false, true},
+		{"db['hScan'](cursor); db['del'](key)", false, false, true},
 		{"items.map(x => db.scan(x)); db.del(key)", false, false, false},
+		{"while (nested) { db.scan(cursor); } db.del(key)", false, false, false},
 	} {
 		call, owner := redisTestCall(t, "while (more) {"+test.body+"}", "del")
-		callee := call.Expression()
-		if isAlreadyBatched(callee, call) != test.batched || isFlushedBatch(callee, call, owner) != test.flushed || isScanCursorLoop(owner, &rule.Context{}) != test.scan {
+		receiver := call.Expression().Expression()
+		if isAlreadyBatched(call) != test.batched || isFlushedBatch(call, owner) != test.flushed || isScanCursorLoop(owner, receiver, &rule.Context{}) != test.scan {
 			t.Errorf("unexpected loop classification for %s", test.body)
 		}
 	}

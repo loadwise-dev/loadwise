@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -80,14 +81,15 @@ func runtimeLoaders(sourceFile *ast.SourceFile) func(callee *ast.Node) bool {
 		return !found || !isShadowed(scopes, node)
 	}
 	return func(callee *ast.Node) bool {
+		callee = sharedmisc.UnwrapExpression(callee)
 		if ast.IsIdentifier(callee) {
 			return loaders.Has(callee.Text()) && available(callee.Text(), callee)
 		}
-		return ast.IsPropertyAccessExpression(callee) &&
-			callee.Name().Text() == "require" &&
-			ast.IsIdentifier(callee.Expression()) &&
-			callee.Expression().Text() == "module" &&
-			available("module", callee)
+		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "require" {
+			return false
+		}
+		receiver := sharedmisc.UnwrapExpression(callee.Expression())
+		return ast.IsIdentifier(receiver) && receiver.Text() == "module" && available("module", callee)
 	}
 }
 
@@ -168,8 +170,9 @@ func runtimeLiterals(sourceFile *ast.SourceFile, preserveImports bool) []*ast.No
 			}
 		}
 	}
-	kept := []*ast.Node{}
-	for _, literal := range literals {
+	kept := literals[:0]
+	for _, expression := range literals {
+		literal := sharedmisc.UnwrapExpression(expression)
 		if literal != nil && ast.IsStringLiteralLike(literal) {
 			kept = append(kept, literal)
 		}

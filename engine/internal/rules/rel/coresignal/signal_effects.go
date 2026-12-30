@@ -90,7 +90,7 @@ func solidEffectName(call *ast.Node, typeChecker *checker.Checker) string {
 // An inline callback, or one passed by name: `createEffect(sync)` with `function sync() {}` or `const sync = () => {}`.
 func effectCallback(argument *ast.Node, typeChecker *checker.Checker) *effectCallbackNode {
 	value := ast.SkipOuterExpressions(argument, ast.OEKAll)
-	if ast.IsIdentifier(value) {
+	for depth := 0; ast.IsIdentifier(value) && depth < coreresource.MAX_ALIAS_DEPTH; depth++ {
 		declaration := coreboundary.DeclarationOf(value, typeChecker)
 		switch {
 		case declaration != nil && ast.IsFunctionDeclaration(declaration):
@@ -101,13 +101,14 @@ func effectCallback(argument *ast.Node, typeChecker *checker.Checker) *effectCal
 			return nil
 		}
 	}
-	if !(ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) || ast.IsFunctionDeclaration(value)) || !hasBody(value) {
+	if !(ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) || ast.IsFunctionDeclaration(value)) {
+		return nil
+	}
+	if value.Body() == nil || coreboundary.IsGeneratorCallable(value) {
 		return nil
 	}
 	return value
 }
-
-func hasBody(callback *effectCallbackNode) bool { return callback.Body() != nil }
 
 func effectOf(call *ast.Node, typeChecker *checker.Checker, runes bool) *effect {
 	arguments := tsx.Arguments(call)

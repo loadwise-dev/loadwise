@@ -1,12 +1,14 @@
 package ormdrizzle
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormcartesian2"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestwebhook"
@@ -18,17 +20,24 @@ import (
 
 var chunkOrBatchName = jsre.MustCompile(`(?:chunk|batch)`, "i")
 
-func isChunkingLoop(loopNode *ast.Node) bool {
+func isChunkingLoop(loopNode, input *ast.Node, typeChecker *checker.Checker) bool {
 	if !coresyntaxast.IsLoopStatement(loopNode) {
 		return false
 	}
+	// A batch label or slice elsewhere in the loop cannot bound a map over the entire request field.
+	if collection, _ := mappedCollection(input); collection != nil &&
+		(ast.IsPropertyAccessExpression(collection) || ast.IsElementAccessExpression(collection)) &&
+		requestwebhook.IsUnboundedCollection(collection, typeChecker, 0, true) {
+		return false
+	}
+	// Slicing a value inside an item callback does not batch the enclosing loop.
 	return requestsql.ContainsMatchingNode(
 		loopNode,
 		func(node *ast.Node) bool {
 			return (ast.IsPropertyAccessExpression(node) && node.Name().Text() == "slice") ||
 				(ast.IsIdentifier(node) && chunkOrBatchName.Test(node.Text()))
 		},
-		false,
+		true,
 	)
 }
 
@@ -45,18 +54,21 @@ var dbQueryMethods = map[string]bool{
 }
 
 func isDbQueryInMap(arg *ast.Node) bool {
-	if !ast.IsCallExpression(arg) || !ast.IsPropertyAccessExpression(tsx.Unreparse(arg.Expression())) {
+	if !ast.IsCallExpression(arg) || len(tsx.Arguments(arg)) == 0 {
 		return false
 	}
-	if tsx.Unreparse(arg.Expression()).Name().Text() != "map" {
+	if method, _ := coresyntaxast.StaticMemberName(sharedmisc.UnwrapExpression(arg.Expression())); method != "map" {
 		return false
 	}
+	// Only queries run per element belong to the query-in-loop rule. Loading the input once is separate.
 	return requestsql.ContainsMatchingNode(
-		arg,
+		tsx.Arguments(arg)[0],
 		func(node *ast.Node) bool {
-			return ast.IsCallExpression(node) &&
-				ast.IsPropertyAccessExpression(tsx.Unreparse(node.Expression())) &&
-				dbQueryMethods[tsx.Unreparse(node.Expression()).Name().Text()]
+			if !ast.IsCallExpression(node) {
+				return false
+			}
+			method, known := coresyntaxast.StaticMemberName(sharedmisc.UnwrapExpression(node.Expression()))
+			return known && dbQueryMethods[method]
 		},
 		false,
 	)
@@ -208,12 +220,125 @@ func transformChainRoot(collection *ast.Node) *ast.Node {
 	return value
 }
 
+func workerCountSource(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	value := sharedmisc.UnwrapExpression(expression)
+	if ast.IsIdentifier(value) {
+		if source := requestsql.ConstSource(value, typeChecker); source != nil {
+			return source
+		}
+	}
+	return value
+}
+
+func smallWorkerCount(value *ast.Node) bool {
+	if !ast.IsNumericLiteral(value) {
+		return false
+	}
+	count, valid := jskit.ToNumber(value.Text())
+	return valid && count <= collections.SmallLiteralLimit
+}
+
+// A spread, getter or iterator could change how Array.from obtains the item count.
+func arrayFromLength(source *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if source == nil || !ast.IsCallExpression(source) || !requestsql.IsGlobalMethodCall(source, "Array", "from", typeChecker) {
+		return nil
+	}
+	input := sharedmisc.UnwrapExpression(astkit.RawArgument(source, 0))
+	if input == nil || !ast.IsObjectLiteralExpression(input) || len(input.Properties()) != 1 {
+		return nil
+	}
+	property := input.Properties()[0]
+	if (!ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property)) ||
+		(!ast.IsIdentifier(property.Name()) && !ast.IsStringLiteral(property.Name())) ||
+		property.Name().Text() != "length" {
+		return nil
+	}
+	if ast.IsPropertyAssignment(property) {
+		return property.Initializer()
+	}
+	return property.Name()
+}
+
+// A small fixed length bounds the number of promises. A worker pool can instead
+// clamp the length to a configurable limit, whose runtime value still needs review.
+func workerPoolBound(source *ast.Node, typeChecker *checker.Checker) (fixed, configured bool) {
+	lengthValue := arrayFromLength(source, typeChecker)
+	if lengthValue == nil {
+		return false, false
+	}
+	count := workerCountSource(lengthValue, typeChecker)
+	// Math.max(1, limit) supplies a floor. It only preserves a cap when the
+	// other operand is bounded too.
+	if ast.IsCallExpression(count) && requestsql.IsGlobalMethodCall(count, "Math", "max", typeChecker) &&
+		len(tsx.Arguments(count)) == 2 {
+		left := workerCountSource(tsx.Arguments(count)[0], typeChecker)
+		right := workerCountSource(tsx.Arguments(count)[1], typeChecker)
+		if smallWorkerCount(left) {
+			count = right
+		} else if smallWorkerCount(right) {
+			count = left
+		}
+	}
+	if smallWorkerCount(count) {
+		return true, false
+	}
+	if !ast.IsCallExpression(count) || !requestsql.IsGlobalMethodCall(count, "Math", "min", typeChecker) ||
+		len(tsx.Arguments(count)) != 2 {
+		return false, false
+	}
+	parameter, length := false, false
+	for _, operand := range tsx.Arguments(count) {
+		value := workerCountSource(operand, typeChecker)
+		if smallWorkerCount(value) {
+			return true, false
+		}
+		if ast.IsIdentifier(value) {
+			symbol := requestsql.ValueSymbol(value, typeChecker)
+			parameter = symbol != nil && symbol.ValueDeclaration != nil && ast.IsParameterDeclaration(symbol.ValueDeclaration)
+		} else if ast.IsPropertyAccessExpression(value) && value.Name().Text() == "length" {
+			length = true
+		}
+	}
+	mapper := sharedmisc.UnwrapExpression(astkit.RawArgument(source, 1))
+	if !parameter || !length || mapper == nil || (!ast.IsArrowFunction(mapper) && !ast.IsFunctionExpression(mapper)) {
+		return false, false
+	}
+	return false, requestsql.ContainsMatchingNode(mapper.Body(), func(node *ast.Node) bool {
+		return ast.IsIterationStatement(node, false)
+	}, true)
+}
+
+// A small end index bounds the map calls only when slicing precedes the work.
+func mapsSmallSlice(call *ast.Node, typeChecker *checker.Checker) bool {
+	mapper, ok := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(call.Expression()))
+	if !ok || mapper.Name != "map" {
+		return false
+	}
+	slice := sharedmisc.UnwrapExpression(mapper.Receiver)
+	if !ast.IsCallExpression(slice) || len(tsx.Arguments(slice)) != 2 {
+		return false
+	}
+	method, ok := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(slice.Expression()))
+	if !ok || method.Name != "slice" {
+		return false
+	}
+	args := tsx.Arguments(slice)
+	if ast.IsSpreadElement(args[0]) || !smallWorkerCount(workerCountSource(args[1], typeChecker)) {
+		return false
+	}
+	receiver := sharedmisc.UnwrapExpression(method.Receiver)
+	return !ast.IsCallExpression(receiver) && typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(receiver))
+}
+
 // transformsSmallCollection: a single-use const can hold any helper's result, so the alias stays reported unless its
 // transforms start from a provably small collection, as the inline spelling of a literal does.
 func transformsSmallCollection(source *ast.Node, typeChecker *checker.Checker) bool {
 	value := sharedmisc.UnwrapExpression(source)
 	if !ast.IsCallExpression(value) {
 		return false
+	}
+	if mapsSmallSlice(value, typeChecker) {
+		return true
 	}
 	root := transformChainRoot(value)
 	if ast.IsArrayLiteralExpression(root) {
@@ -547,7 +672,15 @@ func CheckUnboundedPromiseAll(call *ast.Node, context *rule.Context, cliReason *
 		return
 	}
 	arg := requestwebhook.PromiseAllInput(tsx.Arguments(call)[0])
-	if ast.IsArrayLiteralExpression(arg) || requestwebhook.HasDeclaredReadonlyTupleBound(arg, typeChecker, 0) {
+	// Copying the entire input into a fresh array preserves its cardinality.
+	for ast.IsArrayLiteralExpression(arg) {
+		elements := arg.Elements()
+		if len(elements) != 1 || !ast.IsSpreadElement(elements[0]) {
+			return
+		}
+		arg = sharedmisc.UnwrapExpression(elements[0].Expression())
+	}
+	if requestwebhook.HasDeclaredReadonlyTupleBound(arg, typeChecker, 0) {
 		return
 	}
 	var singleUseSource *ast.Node
@@ -564,15 +697,19 @@ func CheckUnboundedPromiseAll(call *ast.Node, context *rule.Context, cliReason *
 			requestwebhook.IsLoopBoundedBatch(arg, typeChecker)) {
 		return
 	}
-	if loop := requestsql.EnclosingLoop(call); loop != nil && isChunkingLoop(loop) {
-		return
-	}
 	schedulerInput := arg
-	if !settled && singleUseSource != nil {
+	if singleUseSource != nil {
 		schedulerInput = singleUseSource
 	}
+	if loop := requestsql.EnclosingLoop(call); loop != nil && isChunkingLoop(loop, schedulerInput, typeChecker) {
+		return
+	}
 	task := requestwebhook.MappedTask(schedulerInput, typeChecker)
+	collectionInput := arg
 	if settled {
+		// Moving a mapped batch into an unchanged local should preserve the
+		// stricter source and task checks used for an inline allSettled call.
+		collectionInput = schedulerInput
 		if task == nil || !ormcartesian2.HasPromiseType(typeChecker.GetTypeAtLocation(task), typeChecker) {
 			return
 		}
@@ -585,13 +722,17 @@ func CheckUnboundedPromiseAll(call *ast.Node, context *rule.Context, cliReason *
 	if task != nil && requestwebhook.SchedulesLimitedWork(task, schedulerInput, typeChecker) {
 		return
 	}
-	if isDbQueryInMap(arg) {
+	if isDbQueryInMap(collectionInput) {
 		return
 	}
-	if ast.IsCallExpression(arg) && !requestwebhook.IsUnboundedCollection(arg, typeChecker, 0, true) {
+	if ast.IsCallExpression(collectionInput) && !requestwebhook.IsUnboundedCollection(collectionInput, typeChecker, 0, true) {
 		return
 	}
 	if singleUseSource != nil && transformsSmallCollection(singleUseSource, typeChecker) {
+		return
+	}
+	fixedWorkers, configuredWorkers := workerPoolBound(singleUseSource, typeChecker)
+	if fixedWorkers {
 		return
 	}
 	if ast.IsIdentifier(arg) {
@@ -603,6 +744,8 @@ func CheckUnboundedPromiseAll(call *ast.Node, context *rule.Context, cliReason *
 	reason := ""
 	if cliReason != nil {
 		reason = *cliReason
+	} else if configuredWorkers {
+		reason = "The worker count is capped by a parameter. Verify that callers pass a safe concurrency limit."
 	} else if configured, ok := requestwebhook.ConfiguredBatchReason(schedulerInput, typeChecker); ok {
 		reason = configured
 	} else if waitsForExistingBatch(call, arg, context) {

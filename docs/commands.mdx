@@ -149,24 +149,25 @@ mark it `not-applicable`, such as accessibility without frontend sources or main
 
 The package declares an `exports` map: `loadwise`, `loadwise/schema/*`, `loadwise/examples/*` and `loadwise/package.json`. Deep imports of any other path no longer resolve.
 
-The `loadwise` package exports a typed `scan()` function for read-only checks from Node.js code:
+The `loadwise` package exports a typed `scan()` function for read-only checks. The example prints available findings and uses exit code 2 for invalid input or incomplete coverage, even when the underlying CLI exits 0.
 
 ```js
 import { scan } from 'loadwise';
 
 const result = await scan({ directory: './app', checkers: ['performance'] });
+process.exitCode = result.status === 'complete' ? result.exitCode : 2;
 if (result.status === 'invalid-input') {
-  throw new Error(result.notes);
-}
-if (result.status === 'incomplete') {
-  console.error('Incomplete scan', result.notes);
-  process.exitCode = 2;
+  console.error(result.notes);
 } else {
-  console.log('Scan complete', result.exitCode);
-  process.exitCode = result.exitCode;
-}
-for (const finding of result.report?.performance?.findings ?? []) {
-  console.log(finding.ruleId, finding.file, finding.line);
+  if (result.status === 'incomplete') {
+    console.error('Incomplete scan', result.notes);
+    for (const missing of result.incompleteCheckers ?? []) {
+      console.error(missing.checker, missing.reason);
+    }
+  }
+  for (const finding of result.report?.performance?.findings ?? []) {
+    console.log(finding.ruleId, finding.file, finding.line);
+  }
 }
 ```
 
@@ -186,11 +187,13 @@ for (const finding of result.report?.performance?.findings ?? []) {
 - `includeContextual`: set to `true` to include lower-priority findings. They never affect the exit code.
 - One Git scope: `staged`, `uncommitted` (booleans), or `changedSince` (a ref). Combining them returns `invalid-input`, as the CLI rejects the combination.
 
-The function has no options for fixes, writing baselines or reviews. `report` holds the checker results and `_coverage` in the same format as `loadwise check --json`, and `notes` holds the CLI's stderr. `incompleteCheckers` lists each checker that did not complete as `{ checker, reason }`, where `reason` is the `_coverage` reason, `exit-code-<n>` or `no-report`. Check `status` before relying on the findings:
+The function has no options for fixes, writing baselines or reviews. Read `status` before using the findings.
 
-- `complete`: every selected checker returned a report, or `_coverage` marks it `not-applicable`. `exitCode` is `0`, or `1` when a checker met its exit threshold.
-- `incomplete`: the CLI exited with code 2, or a selected checker has no report and is not marked `not-applicable`. For example, a source checker with no project configuration can leave its report `null` while `exitCode` is `0`. The result keeps the exit code, any report the CLI printed and the notes. When the CLI printed no JSON or unreadable JSON, `report` is `null` and `exitCode` is `2`.
-- `invalid-input`: the options have the wrong types, `directory` is not an existing directory, or the CLI printed no report and rejects the arguments or configuration. `exitCode` is `2` and `notes` explains the problem.
+- **`complete`** means each selected checker finished or was `not-applicable`. The exit code is `0`, or `1` when a checker met its exit threshold.
+- **`incomplete`** means a checker reported partial coverage, a required checker result is missing, or the scan failed or was cancelled. A project without source configuration can still produce findings and exit `0` while `_coverage` reports `no-source-config`. If no usable JSON arrived, `report` is `null` and `exitCode` is `2`.
+- **`invalid-input`** means the options, project directory or configuration were rejected. The result has `exitCode` `2` and explanatory `notes`. It has no `report` property.
+
+A non-null `report` has the same format as `loadwise check --json`. The accompanying `incompleteCheckers` array lists affected checkers as `{ checker, reason }`. The reason comes from `_coverage`, `exit-code-<n>` or `no-report`. The array may be absent when there is no report.
 
 ## Shell completion
 

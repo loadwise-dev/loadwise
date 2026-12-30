@@ -448,25 +448,26 @@ func unusedIndexes(model schemaModel, statsAgeDays *float64) ([]*rule.Finding, e
 	return findings, nil
 }
 
-func keySignature(key indexKey) string {
-	nullable := func(value *string, fallback any) any {
+func sameIndexKey(left, right indexKey) bool {
+	equal := func(first, second *string) bool {
+		return first == second || first != nil && second != nil && *first == *second
+	}
+	direction := func(value *string) string {
 		if value == nil {
-			return fallback
+			return "asc"
 		}
 		return *value
 	}
-	return jskit.JSONStringify([]any{
-		nullable(key.column, nil),
-		nullable(key.expression, nil),
-		nullable(key.opclass, nil),
-		nullable(key.direction, "asc"),
-		nullable(key.semantics, nil),
-	})
+	return equal(left.column, right.column) &&
+		equal(left.expression, right.expression) &&
+		equal(left.opclass, right.opclass) &&
+		direction(left.direction) == direction(right.direction) &&
+		equal(left.semantics, right.semantics)
 }
 
 func isPrefix(shorter *indexModel, longer *indexModel) bool {
 	for position, key := range shorter.keys {
-		if position >= len(longer.keys) || keySignature(key) != keySignature(longer.keys[position]) {
+		if position >= len(longer.keys) || !sameIndexKey(key, longer.keys[position]) {
 			return false
 		}
 	}
@@ -754,6 +755,17 @@ func planFinding(input record) (*rule.Finding, error) {
 	hypothetical, hasHypothetical := input.Get("hypothetical")
 	hasHypothetical = hasHypothetical && truthy(hypothetical)
 	used := hasHypothetical && truthy(memberOf(hypothetical, "used"))
+	finding := rule.EmptyFinding()
+	if location, ok := asRecord(memberOf(input, "location")); ok {
+		location.Each(func(key string, value any) { finding.Set(key, jsonValue(value)) })
+	} else {
+		finding.Set("target", tableKey)
+	}
+	if hasMeasured && toNumber(member(measured, "after")) >= toNumber(member(measured, "before")) {
+		return finding.Set("ruleId", "db-slow-query-plan").
+			Set("message", scan+" Building the index in a rolled-back transaction did not reduce the median execution time.").
+			Set("impact", jsonValue(measured)), nil
+	}
 	var advice string
 	switch {
 	case hasMeasured:
@@ -765,12 +777,6 @@ func planFinding(input record) (*rule.Finding, error) {
 		advice = " A hypothetical `" + fix + "` did not change the plan (HypoPG), so the filter is not selective enough for it; narrow the query or index a more selective column."
 	default:
 		advice = " Add `" + fix + "`, then confirm the plan change with HypoPG or `--measure` on staging."
-	}
-	finding := rule.EmptyFinding()
-	if location, ok := asRecord(memberOf(input, "location")); ok {
-		location.Each(func(key string, value any) { finding.Set(key, jsonValue(value)) })
-	} else {
-		finding.Set("target", tableKey)
 	}
 	ruleID := "db-slow-query-plan"
 	if hasMeasured || used {

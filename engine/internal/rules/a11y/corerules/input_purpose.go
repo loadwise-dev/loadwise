@@ -11,6 +11,25 @@ import (
 // the whole shell so even a plain fallback message keeps the warning.
 var emptyDocument = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html>\s*)?<html>\s*<head>\s*(?:<meta\s+[^<>]+>\s*)+</head>\s*(?:<body>\s*</body>\s*)?</html>\s*$`)
 
+var emptyJSXLayout = regexp.MustCompile(`^<html\s*>\s*<body\s*(?:/>|>\s*</body>)\s*</html>`)
+
+// A disabled layout may return an empty shell alongside the real document.
+// Expressions, attributes and scripts can all populate an apparently empty body.
+func emptyAlternateLayout(document *template.MarkupDocument, root *template.MarkupElement) bool {
+	if len(document.Roots) < 2 || !(strings.HasSuffix(document.File, ".tsx") || strings.HasSuffix(document.File, ".jsx")) ||
+		!emptyJSXLayout.MatchString(template.TextFrom(document, root.Line, root.Column)) {
+		return false
+	}
+	for _, alternate := range document.Roots {
+		if alternate != root && alternate.TagName == "html" && alternate.IsIntrinsic {
+			if language, ok := template.StaticAttributeText(alternate, "lang"); ok && template.WellFormedLanguageTag(language) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func emptyRedirectPage(document *template.MarkupDocument, root *template.MarkupElement) bool {
 	if !emptyDocument.MatchString(document.Text) {
 		return false

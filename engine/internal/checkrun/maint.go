@@ -56,6 +56,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		Cwd:       c.Env.Cwd,
 		Directory: scan.Directory,
 		Values: text.MaintValues{
+			Workspace:         values.Workspace,
 			Ignore:            scan.Ignore,
 			IncludeContextual: values.IncludeContextual,
 			Staged:            values.Staged,

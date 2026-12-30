@@ -40,6 +40,31 @@ test('accepts valid per-rule options in rules and overrides and merges them in r
   assert.equal(settings.ruleOptions('floating-promise'), undefined);
 });
 
+test('only matching rule settings need a file path to resolve overrides', (context) => {
+  const directory = writeConfig(context, {
+    rules: { 'large-class': { level: 'off', options: { maxMethods: 4 } } },
+    overrides: [
+      { files: ['src/**'], rules: { 'floating-promise': 'off' } },
+      { files: ['src/**'], rules: { 'large-class': { level: 'error', options: { maxLines: 60 } } } },
+      { files: ['src/worker.ts'], rules: { 'large-class': 'warn' } },
+    ],
+  });
+  const settings = loadSettings({ directory });
+  const relative = context.mock.method(path, 'relative');
+  const file = 'src/worker.ts';
+  const enabled = settings.isRuleEnabled('large-module', directory, file);
+  const optionless = settings.ruleOptions('floating-promise', file);
+  const skippedPaths = relative.mock.callCount();
+  const reenabled = settings.isRuleEnabled('large-class', directory, file);
+  const options = settings.ruleOptions('large-class', file);
+  relative.mock.restore();
+  assert.equal(skippedPaths, 0);
+  assert.equal(enabled, true);
+  assert.equal(optionless, undefined);
+  assert.equal(reenabled, true);
+  assert.deepEqual(options, { maxMethods: 4, maxLines: 60 });
+});
+
 test('file overrides and ignores do not silence findings on the project itself', (context) => {
   const directory = writeConfig(context, {
     rules: { 'large-module': 'warn', 'large-class': 'off' },

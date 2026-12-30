@@ -6,7 +6,6 @@ package orm
 import (
 	"slices"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -87,7 +86,6 @@ var aggregates = map[string]bool{"count": true, "sum": true, "avg": true, "min":
 const serviceQueryReason = "The query is in a service method a handler returns, so how large the table is and whether paging is applied upstream could not be checked."
 const idListReason = "The id list comes from request input and no size cap on it was found; a cap applied by the caller or a validation layer could not be ruled out."
 
-var sqlIdAny = jsre.MustCompile(`\b(?:\w+\.)?_?id\s*=\s*any\s*\(\s*\$(\d+)\s*\)`, "i")
 var builderPinnedRow = jsre.MustCompile(`(?:^|\.)id\s*=\s*:`, "i")
 
 // A spread or dynamic key can supply a cap that is invisible at this site.
@@ -524,15 +522,10 @@ func pgList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQuery 
 	if text == nil || !ast.IsStringLiteralLike(text) || !ormtypeorm.IsUnboundedSelect(text.Text(), "") {
 		return nil
 	}
-	idParameter := sqlIdAny.Exec(text.Text())
 	values := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
 	var idList *ast.Node
-	if idParameter != nil && values != nil && ast.IsArrayLiteralExpression(values) {
-		position, _ := jskit.ToNumber(idParameter.Groups[1])
-		elements := values.Elements()
-		if position >= 1 && position <= float64(len(elements)) {
-			idList = elements[int(position)-1]
-		}
+	if values != nil && ast.IsArrayLiteralExpression(values) {
+		idList = ormtypeorm.PostgresIDList(text.Text(), values.Elements())
 	}
 	return &ListQuery{Label: "SELECT without LIMIT", Top: call, ReportNode: access.Name(), IdList: idList}
 }

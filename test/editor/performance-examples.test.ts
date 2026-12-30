@@ -6,7 +6,12 @@ import ts from 'typescript';
 import { exampleFor } from '../../lib/editor/performance-examples.js';
 import { exampleFor as reliabilityExampleFor } from '../../lib/editor/reliability-examples.js';
 import type { FixExample } from '../../lib/editor/types/fix-example.js';
+import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
+import { attachExample } from '../../lib/shared/reporting/finding-text.js';
+import { polyglotRules as performanceRules } from '../../lib/shared/rules/performance/rule-ids.js';
+import { polyglotRules as reliabilityRules } from '../../lib/shared/rules/reliability/rule-ids.js';
+import type { Finding } from '../../lib/shared/types.js';
 
 const root = packageRoot;
 
@@ -108,15 +113,43 @@ test('plan, trace, index and migration examples show a before and an after that 
   }
 });
 
-test('each polyglot match gets an example for its language', () => {
-  const dir = path.join(root, 'polyglot', 'performance', 'rules');
-  for (const name of fs.readdirSync(dir).filter((name) => name.endsWith('.yml') && name !== 'input.yml')) {
-    const idMatch = fs.readFileSync(path.join(dir, name), 'utf8').match(/^id: (.+)$/m);
-    assert.ok(idMatch?.[1]);
-    const id = idMatch[1].trim();
-    const language = path.basename(name, '.yml');
-    assert.equal(exampleOf(id, language).language, language);
-    assert.equal(exampleFor(id, 'javascript'), undefined);
+for (const [checker, rules, lookup] of [
+  ['performance', performanceRules, exampleFor],
+  ['reliability', reliabilityRules, reliabilityExampleFor],
+] as const) {
+  test(`each ${checker} polyglot match gets an example for its language`, () => {
+    const ids: string[] = [];
+    const directory = path.join(root, 'polyglot', checker, 'rules');
+    for (const name of fs.readdirSync(directory)) {
+      if (!name.endsWith('.yml') || name === 'input.yml') continue;
+      const language = path.basename(name, '.yml');
+      const source = fs.readFileSync(path.join(directory, name), 'utf8');
+      for (const match of source.matchAll(/^id: (.+)$/gm)) {
+        const ruleId = match[1].trim();
+        if (ruleId === rubyModelEvidenceRule) continue;
+        ids.push(ruleId);
+        const example = lookup(ruleId, language);
+        assert.equal(example?.language, language, ruleId);
+        assert.ok(example?.code.trim() && example.note?.trim(), ruleId);
+        assert.equal(lookup(ruleId, 'javascript'), undefined, ruleId);
+      }
+    }
+    assert.deepEqual(ids.sort(), [...rules].sort());
+  });
+}
+
+test('polyglot reports include examples for PHP, Ruby and both Kotlin extensions', () => {
+  for (const [file, ruleId, language] of [
+    ['orders.php', 'php-eloquent-query-in-loop', 'php'],
+    ['orders.rb', 'ruby-active-record-query-in-loop', 'ruby'],
+    ['worker.kt', 'kotlin-run-blocking-in-suspend', 'kotlin'],
+    ['worker.kts', 'kotlin-run-blocking-in-suspend', 'kotlin'],
+  ]) {
+    const finding: Finding = { file, ruleId, message: '' };
+    attachExample(finding);
+    const expected = reliabilityExampleFor(ruleId, language);
+    assert.ok(expected, file);
+    assert.deepEqual(finding.example, { language, code: expected.code, note: expected.note }, file);
   }
 });
 

@@ -13,7 +13,7 @@ import {
   readRegistry,
   renderReadme,
   renderRuleExamples,
-  writeRuleExample,
+  writeRuleDoc,
 } from '../../scripts/rule-docs.js';
 import { runNpm } from '../../scripts/pack-smoke.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
@@ -325,18 +325,20 @@ test('rule example writes retain authored formatting and refuse edits saved afte
     .replace('## Example from the editor', authored + '## Example from the editor')
     .replace('new Set(allowedIds)', 'stale example');
   const project = tempProject(context, files);
-  const rendered = await renderRuleExamples(project, readPages(project));
+  const snapshot = readPages(project);
+  const filename = path.join(project, rulePath);
+  const concurrent = files[rulePath].replace('Deliberate formatting.', 'An edit saved during generation.');
+  fs.writeFileSync(filename, concurrent);
+  const rendered = await renderRuleExamples(project, snapshot);
   const selected = rendered.get(rulePath);
   assert.ok(selected);
+  assert.equal(selected.source, files[rulePath]);
   assert.equal(selected.text, selected.source.replace('stale example', 'new Set(allowedIds)'));
-  const filename = path.join(project, rulePath);
-  const concurrent = selected.source.replace('Deliberate formatting.', 'An edit saved during generation.');
-  fs.writeFileSync(filename, concurrent);
-  assert.throws(() => writeRuleExample(filename, selected), /Rule page changed during generation/);
+  assert.throws(() => writeRuleDoc(filename, selected), /Rule page changed during generation/);
   assert.equal(fs.readFileSync(filename, 'utf8'), concurrent);
   const retry = (await renderRuleExamples(project, readPages(project))).get(rulePath);
   assert.ok(retry);
-  writeRuleExample(filename, retry);
+  writeRuleDoc(filename, retry);
   assert.equal(fs.readFileSync(filename, 'utf8'), concurrent.replace('stale example', 'new Set(allowedIds)'));
 });
 

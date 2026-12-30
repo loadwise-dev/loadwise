@@ -38,7 +38,7 @@ func repeatsInnerCustomButton(element *template.MarkupElement, context *RuleCont
 }
 
 func isUnclickedTabStopButton(part *template.MarkupElement) bool {
-	return part.IsIntrinsic && !part.HasSpreadAttributes && template.IsStaticValue(part, "role", "button") &&
+	return part.IsIntrinsic && !part.HasSpreadAttributes && template.ExplicitRole(part) == "button" &&
 		template.IsStaticValue(part, "tabindex", "0") && !template.HasAttribute(part, "onclick")
 }
 

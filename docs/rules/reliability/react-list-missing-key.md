@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-An element or `<>...</>` fragment returned from `.map()` on an array has no `key` prop, so React cannot track items when the list changes. Not reported for `Children.map`, Solid, Vue or Qwik files, or elements with a spread attribute.
+An element or `<>...</>` fragment returned from `.map()` on an array has no `key` prop, so React cannot track items when the list changes. An explicitly undefined key or a spread such as `{...{name: row.name}}` still leaves the item without a key. The check skips `Children.map`, Solid, Vue and Qwik files, and spreads that may supply a key.
 
 For classic JSX, Loadwise skips this check when it can trace the configured `jsxFactory` to an imported function that directly returns a call to `jsx` from `snabbdom`. An unresolved factory or a React import in the same file prevents this exemption.
 

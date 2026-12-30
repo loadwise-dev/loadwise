@@ -43,10 +43,6 @@ func CombineImportRemovals(before string, afters []string) (string, bool) {
 	if combined == nil || len(combined.Edits) == 0 || combined.RequiresReview {
 		return "", false
 	}
-	edits := combined.Edits
-	// The preview omits adjacent statements, so a whole type import must keep a boundary for ASI.
-	if len(removed) == len(bindings) {
-		edits = []sitefix.Edit{{Start: start(declaration), End: declaration.End(), NewText: ";"}}
-	}
-	return sitefix.ApplyEdits(before, edits), true
+	// A whole type import becomes an empty export, retaining both module scope and the ASI boundary.
+	return sitefix.ApplyEdits(before, combined.Edits), true
 }

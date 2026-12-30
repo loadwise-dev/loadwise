@@ -8,10 +8,10 @@ function isConnectionVariable(name: string): boolean {
 }
 
 /** The parent's environment for a child process, without connection strings, with `overrides` applied. */
-export function childEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+export function childEnvironment(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = {};
   for (const name of Object.keys(process.env)) {
     if (!isConnectionVariable(name)) environment[name] = process.env[name];
   }
-  return { ...environment, ...overrides };
+  return overrides === undefined ? environment : { ...environment, ...overrides };
 }

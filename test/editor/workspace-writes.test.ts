@@ -6,11 +6,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { tempDirectory } from '../shared/temp-project.js';
-import { codeActions, fixAllKind } from '../../lib/editor/actions.js';
+import { codeActions, codeLenses, fixAllKind } from '../../lib/editor/actions.js';
 import { buildDiagnostics, hoverFor } from '../../lib/editor/diagnostics.js';
 import { createDismissals, dismissalsPath } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument } from '../../lib/editor/editor-document.js';
 import { fixAllEdit, fixEdit, missingFolders, targetError } from '../../lib/editor/fix-edits.js';
+import { inlineFix } from '../../lib/editor/inline-fix.js';
 import { classifyChange, watchedGlobs, watchPatternsFor } from '../../lib/editor/workspace-files.js';
 import { filenameOf, readEditorSnapshotText, samePathSpelling } from '../../lib/editor/workspace-paths.js';
 import type { FixWorkspace } from '../../lib/editor/fix-edits.js';
@@ -667,6 +668,113 @@ test('a fix whose own changes touch the same lines is refused', (context) => {
   assert.equal(fixAllEdit([fix], diskWorkspace(root)).applied, 0);
 });
 
+test('fix all plans repeated edits against one document version and refreshes it on the next request', (context) => {
+  const root = tempDirectory(context, 'loadwise-fix-plan-');
+  const file = 'orders.ts';
+  const filename = path.join(root, file);
+  const lines = ['one();', 'two();', 'three();'];
+  const saved = lines.join('\r\n');
+  fs.writeFileSync(filename, saved);
+  const fixes = lines.map((before, index) => ({
+    changes: [{ file, filename, line: index + 1, before, after: before.toUpperCase() }],
+    requiresReview: false,
+    note: undefined,
+  }));
+  let reads = 0;
+  let document = createEditorDocument(filename, '// header\r\n' + saved, { version: 2, isDirty: true });
+  const workspace = {
+    ...diskWorkspace(root),
+    documentFor: () => {
+      reads++;
+      return document;
+    },
+  };
+  const first = fixAllEdit(fixes, workspace);
+  assert.equal(first.applied, 3);
+  assert.equal(reads, 1);
+  const [change] = first.edit.documentChanges ?? [];
+  assert.ok(change && 'edits' in change);
+  assert.equal(change.textDocument.version, 2);
+  assert.deepEqual(
+    change.edits.map(({ range }) => range.start.line),
+    [1, 2, 3],
+  );
+
+  document = createEditorDocument(filename, saved.replace('one();', 'different();'), { version: 3, isDirty: true });
+  const refreshed = fixAllEdit(fixes, workspace);
+  assert.equal(refreshed.applied, 2);
+  assert.equal(refreshed.skipped, 1);
+  assert.equal(reads, 2);
+});
+
+test('dirty editor fixes reject ambiguous copies on either side of a separate change', (context) => {
+  const root = tempDirectory(context, 'loadwise-dirty-copies-');
+  const file = 'orders.ts';
+  const filename = path.join(root, file);
+  const target = 'save();';
+  for (const [saved, line, live, expectedLine] of [
+    // Inserting a second copy after the target can make the suffix line up with the new copy.
+    [['start();', target, 'end();'], 2, ['changed();', target, target, 'end();'], undefined],
+    // Deleting the first copy can leave the second at the original row in the common prefix.
+    [[target, target, 'end();'], 1, [target, 'changed();'], undefined],
+    [['start();', target, 'end();'], 2, ['log();', 'log();', target, 'end();'], 3],
+    [[target, 'end();'], 1, [target, 'log();', 'log();'], 1],
+    [[target, 'start();', target], 3, [target, 'changed();', target], 3],
+  ] as const) {
+    fs.writeFileSync(filename, saved.join('\n'));
+    const fix: WorkspaceFix = {
+      changes: [{ file, filename, line, before: target, after: 'batch();' }],
+      requiresReview: false,
+      note: undefined,
+    };
+    assert.equal(fixAllEdit([fix], diskWorkspace(root)).applied, 1);
+    const dirty = createEditorDocument(filename, live.join('\n'), { version: 2, isDirty: true });
+    const workspace = { ...diskWorkspace(root), documentFor: () => dirty };
+    const original = createEditorDocument(filename, saved.join('\n'), { version: 1 });
+    const report = [{ file, line, column: 1, ruleId: 'array-repeated-membership', message: 'Repeated.', fix }];
+    const initial = buildDiagnostics(root, 'loadwise perf', report, { documentFor: () => original });
+    const retained = buildDiagnostics(root, 'loadwise perf', report, { documentFor: () => dirty });
+    const lenses = codeLenses(initial, workspace.uriFor(filename), dirty, root);
+    const individual = fixEdit(fix, workspace);
+    const bulk = fixAllEdit([fix], workspace);
+    if (expectedLine === undefined) {
+      assert.match(String(individual.error), /changed since the last scan/);
+      assert.equal(bulk.applied, 0);
+      assert.deepEqual(retained, []);
+      assert.deepEqual(lenses, []);
+      continue;
+    }
+    assert.equal(retained[0].diagnostic.range.start.line, expectedLine - 1);
+    assert.equal(lenses[0].range.start.line, expectedLine - 1);
+    const change = individual.edit?.documentChanges?.[0];
+    assert.ok(change && 'edits' in change);
+    assert.equal(change.edits[0].range.start.line, expectedLine - 1);
+    assert.equal(bulk.applied, 1);
+    assert.deepEqual(bulk.edit, individual.edit);
+  }
+});
+
+test('a multiline edit refuses a duplicated last line even when its first line still maps', (context) => {
+  const root = tempDirectory(context, 'loadwise-multiline-');
+  const file = 'orders.ts';
+  const filename = path.join(root, file);
+  const before = 'if (ready)\n  await save();';
+  const saved = before + '\ncommit();';
+  fs.writeFileSync(filename, saved);
+  const fix = {
+    changes: [{ file, filename, line: 1, before, after: 'if (ready) await saveAll();' }],
+    requiresReview: false,
+    note: undefined,
+  };
+  const duplicate = createEditorDocument(filename, before + '\n  await save();\ncommit();', {
+    version: 2,
+    isDirty: true,
+  });
+  const workspace = { ...diskWorkspace(root), documentFor: () => duplicate };
+  assert.match(String(fixEdit(fix, workspace).error), /changed since the last scan/);
+  assert.equal(fixAllEdit([fix], workspace).applied, 0);
+});
+
 test('first-line fixes follow the client view of a UTF-8 BOM without adding or deleting the mark', (context) => {
   const root = tempDirectory(context, 'loadwise-bom-fix-');
   const file = 'orders.ts';
@@ -1171,6 +1279,107 @@ test('editor quick fix and fix-all reject dirty buffers where the flagged line c
   ].join('\n');
   const dupDoc = createEditorDocument(filename, dupPlusLaterEdit, { version: 9, isDirty: true });
   assert.match(String(fixEdit(fix, { ...workspace, documentFor: () => dupDoc }).error), /changed since the last scan/);
+});
+
+test('a saved line shift cannot redirect an old editor fix to a different identical call', (context) => {
+  const root = tempDirectory(context, 'loadwise-saved-shift-');
+  const file = 'orders.ts';
+  const filename = path.join(root, file);
+  const before = 'one();';
+  const saved = [before, 'two();', before].join('\n');
+  const shifted = '// header\n// details\n' + saved;
+  fs.writeFileSync(filename, saved);
+  const finding = (line: number) => ({
+    file,
+    line,
+    column: 1,
+    ruleId: 'batch',
+    message: 'Batch.',
+    fix: { changes: [{ file, line, before, after: 'batch();' }] },
+  });
+  const report = [finding(3)];
+  const closedReport = [finding(3)];
+  const closedEntries = buildDiagnostics(root, 'loadwise perf', closedReport, { documentFor: readDiskDocument });
+  let document = createEditorDocument(filename, saved, { version: 1 });
+  const workspace = { ...diskWorkspace(root), documentFor: () => document };
+  const entries = buildDiagnostics(root, 'loadwise perf', report, workspace);
+  const { uri } = entries[0];
+  const position = { line: 2, character: 1 };
+  assert.ok(inlineFix(document, entries, position));
+  fs.writeFileSync(filename, shifted);
+  document = createEditorDocument(filename, shifted, { version: 2 });
+  const republished = buildDiagnostics(root, 'loadwise perf', report, workspace);
+  const reopened = buildDiagnostics(root, 'loadwise perf', closedReport, workspace);
+  for (const stale of [entries, republished, closedEntries, reopened]) {
+    const fix = stale[0].anchor.fix;
+    assert.ok(fix);
+    assert.match(String(fixEdit(fix, workspace).error), /changed since the last scan/);
+    assert.equal(fixAllEdit([fix], workspace).applied, 0);
+    assert.deepEqual(codeLenses(stale, uri, document, root), []);
+    assert.equal(inlineFix(document, stale, position), undefined);
+  }
+  document = createEditorDocument(filename, shifted + '\n// typing', { version: 3, isDirty: true });
+  const staleFix = entries[0].anchor.fix;
+  assert.ok(staleFix);
+  assert.equal(fixAllEdit([staleFix], workspace).applied, 0);
+  const [fresh] = buildDiagnostics(root, 'loadwise perf', [finding(5)], {
+    ...workspace,
+    savedDocumentFor: readDiskDocument,
+  });
+  assert.ok(fresh.anchor.fix);
+  assert.ok(fixEdit(fresh.anchor.fix, workspace).edit);
+});
+
+test('a multi-file fix checks the saved context of every target before applying any edit', (context) => {
+  const root = tempDirectory(context, 'loadwise-saved-target-');
+  const primary = path.join(root, 'orders.ts');
+  const secondary = path.join(root, 'helpers.ts');
+  const saved = 'function orders() {\n  load();\n  save();\n}';
+  for (const filename of [primary, secondary]) fs.writeFileSync(filename, saved);
+  const change = (file: string, line: number, before: string) => ({ file, line, before, after: before.toUpperCase() });
+  const changes = [
+    change('orders.ts', 2, '  load();'),
+    change('helpers.ts', 2, '  load();'),
+    change('helpers.ts', 3, '  save();'),
+  ];
+  const report = [{ file: 'orders.ts', line: 2, column: 3, ruleId: 'batch', message: 'Batch.', fix: { changes } }];
+  let primaryReads = 0;
+  let secondaryReads = 0;
+  const workspace = {
+    ...diskWorkspace(root),
+    documentFor: (filename: string) => {
+      if (filename === primary) primaryReads++;
+      if (filename === secondary) secondaryReads++;
+      return readDiskDocument(filename);
+    },
+  };
+  const [entry] = buildDiagnostics(root, 'loadwise perf', report, workspace);
+  const fix = entry.anchor.fix;
+  assert.ok(fix);
+  assert.equal(primaryReads, 1);
+  assert.equal(secondaryReads, 1);
+  assert.equal(fixAllEdit([fix], workspace).applied, 1);
+  assert.equal(primaryReads, 2);
+  assert.equal(secondaryReads, 2);
+
+  fs.writeFileSync(secondary, saved.replace('orders', 'invoices'));
+  assert.match(String(fixEdit(fix, workspace).error), /changed since the last scan/);
+  const stale = fixAllEdit([fix], workspace);
+  assert.equal(stale.applied, 0);
+  assert.deepEqual(stale.edit.documentChanges, []);
+
+  fs.writeFileSync(secondary, saved);
+  const dirty = createEditorDocument(secondary, '// note\n' + saved, { version: 2, isDirty: true });
+  const shifted = fixEdit(fix, {
+    ...workspace,
+    documentFor: (filename) => (filename === secondary ? dirty : readDiskDocument(filename)),
+  });
+  const target = shifted.edit?.documentChanges?.[1];
+  assert.ok(target && 'edits' in target);
+  assert.deepEqual(
+    target.edits.map((edit) => edit.range.start.line),
+    [2, 3],
+  );
 });
 
 test('a dismissal file saved with a byte order mark is read', (context) => {

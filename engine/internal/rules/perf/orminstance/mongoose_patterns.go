@@ -9,6 +9,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -186,24 +187,20 @@ func matchFilter(element *ast.Node) *ast.Node {
 	if !ast.IsObjectLiteralExpression(stage) {
 		return nil
 	}
-	for _, property := range stage.Properties() {
-		if name, _ := perfanalysis.PropertyName(property); name != "$match" {
-			continue
-		}
-		if !ast.IsPropertyAssignment(property) {
-			return nil
-		}
-		filter := sharedmisc.UnwrapExpression(property.Initializer())
-		if ast.IsObjectLiteralExpression(filter) {
-			return filter
-		}
+	property, unknown := coresyntaxast.EffectiveProperty(stage, "$match", nil, 0)
+	if unknown || property == nil || !ast.IsPropertyAssignment(property) {
 		return nil
+	}
+	filter := sharedmisc.UnwrapExpression(property.Initializer())
+	if ast.IsObjectLiteralExpression(filter) {
+		return filter
 	}
 	return nil
 }
 
-func idValue(property *ast.Node) *ast.Node {
-	if name, _ := perfanalysis.PropertyName(property); name != "_id" {
+func idValue(filter *ast.Node) *ast.Node {
+	property, unknown := coresyntaxast.EffectiveProperty(filter, "_id", &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
+	if unknown || property == nil {
 		return nil
 	}
 	if ast.IsShorthandPropertyAssignment(property) {
@@ -229,7 +226,7 @@ func changesId(element *ast.Node) bool {
 	}
 	replacesDocumentID := []string{"$group", "$bucket", "$bucketAuto", "$replaceRoot", "$replaceWith", "$count", "$facet", "$sortByCount"}
 	return slices.ContainsFunc(stage.Properties(), func(property *ast.Node) bool {
-		name, _ := perfanalysis.PropertyName(property)
+		name, _ := coresyntaxast.StaticPropertyName(property.Name(), nil)
 		if name == "" || slices.Contains(replacesDocumentID, name) {
 			return true
 		}
@@ -241,8 +238,8 @@ func changesId(element *ast.Node) bool {
 			return true
 		}
 		return slices.ContainsFunc(projection.Properties(), func(field *ast.Node) bool {
-			if fieldName, _ := perfanalysis.PropertyName(field); fieldName != "_id" {
-				return ast.IsSpreadAssignment(field)
+			if fieldName, known := coresyntaxast.StaticPropertyName(field.Name(), nil); fieldName != "_id" {
+				return !known
 			}
 			if name != "$project" || !ast.IsPropertyAssignment(field) {
 				return true
@@ -270,36 +267,10 @@ func checkAggregateUncastId(call *ast.Node, context *rule.Context) {
 		if filter == nil {
 			continue
 		}
-		for _, property := range filter.Properties() {
-			value := idValue(property)
-			if value == nil || !isUncastStringId(value, context.Checker) {
-				continue
-			}
+		if value := idValue(filter); value != nil && isUncastStringId(value, context.Checker) {
 			context.Report(value, uncastIDRule,
 				"Mongoose does not auto-cast strings to ObjectId inside `aggregate()` `$match` stages, so matching `_id` against a plain string silently returns no documents. Wrap the value in `new Types.ObjectId(id)`.", "", nil)
 		}
-	}
-}
-
-// The outermost call of `Model.findById(id).select(...)...`, or undefined when the chain already
-// calls `.lean()`.
-func queryChainEnd(call *ast.Node) *ast.Node {
-	// Query builder calls that keep the chain a query, so a `.lean()` after them still skips hydration.
-	queryModifiers := []string{"select", "sort", "limit", "skip", "where", "populate", "session", "exec", "lean"}
-	current := call
-	for {
-		access := tsx.Parent(current)
-		if !ast.IsPropertyAccessExpression(access) || tsx.Unreparse(access.Expression()) != current {
-			return current
-		}
-		next := tsx.Parent(access)
-		if !slices.Contains(queryModifiers, access.Name().Text()) || !ast.IsCallExpression(next) || tsx.Unreparse(next.Expression()) != access {
-			return current
-		}
-		if access.Name().Text() == "lean" {
-			return nil
-		}
-		current = next
 	}
 }
 
@@ -396,8 +367,8 @@ func variableOnlyConvertedToPlain(declaration *ast.Node, referencesOf resultRefe
 	})
 }
 
-func hydratesOnlyToConvert(call *ast.Node, referencesOf resultReferences) bool {
-	chainEnd := queryChainEnd(call)
+func hydratesOnlyToConvert(call *ast.Node, typeChecker *checker.Checker, referencesOf resultReferences) bool {
+	chainEnd := requestnode2.HydratedMongooseRead(call, typeChecker)
 	if chainEnd == nil {
 		return false
 	}
@@ -415,7 +386,7 @@ func hydratesOnlyToConvert(call *ast.Node, referencesOf resultReferences) bool {
 }
 
 func checkHydrateForToObject(call *ast.Node, context *rule.Context, referencesOf resultReferences) {
-	if !hydratesOnlyToConvert(call, referencesOf) || modelSchemaMatches(call, context.Checker, plainOutputCustomization) {
+	if !hydratesOnlyToConvert(call, context.Checker, referencesOf) || modelSchemaMatches(call, context.Checker, plainOutputCustomization) {
 		return
 	}
 	context.Report(call, hydrateRule,

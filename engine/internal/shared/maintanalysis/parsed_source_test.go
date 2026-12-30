@@ -229,6 +229,13 @@ func TestRequireFactories(t *testing.T) {
 	}{
 		{"import { createRequire } from 'node:module';\nconst r = createRequire(import.meta.url);\nr('x');",
 			[]string{"createRequire"}, []string{"createRequire"}, []string{"createRequire"}, map[string]bool{"r": true}},
+		{`import * as nodeModule from 'node:module';
+const local = nodeModule['createRequire'](import.meta['url']) as NodeRequire;
+const dynamicFactory = nodeModule[key](import.meta.url);
+const dynamicBase = nodeModule.createRequire(import.meta[key]);
+const otherFile = nodeModule.createRequire('/app/other.mjs');`,
+			[]string{"nodeModule.createRequire"}, []string{"nodeModule.createRequire"}, []string{"nodeModule.createRequire"},
+			map[string]bool{"local": true, "dynamicFactory": false, "dynamicBase": false, "otherFile": false}},
 		{"import mod from 'module';\nimport * as ns from 'node:module';\nimport { createRequire as cr, type Foo } from 'module';\nimport type { createRequire as z } from 'module';\nconst a = mod.createRequire(import.meta.url); const b = ns.createRequire(import.meta.url); const c = cr(import.meta.url);",
 			[]string{"mod.createRequire", "ns.createRequire", "cr"}, []string{"mod.createRequire", "ns.createRequire", "cr"}, []string{"mod.createRequire", "ns.createRequire", "cr"},
 			map[string]bool{"a": true, "b": true, "c": true}},

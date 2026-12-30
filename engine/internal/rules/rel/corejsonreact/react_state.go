@@ -5,6 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/corejsonworking"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -21,11 +22,9 @@ func handedBackName(argument *ast.Node) *ast.Node {
 		return nil
 	}
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(argument.Expression()))
-	if !ast.IsPropertyAccessExpression(callee) {
-		return nil
-	}
+	method, _ := coresyntaxast.StaticMemberName(callee)
 	// Array methods that change the array in place and return it.
-	switch callee.Name().Text() {
+	switch method {
 	case "sort", "reverse", "fill", "copyWithin":
 		receiver := sharedmisc.UnwrapExpression(tsx.Unreparse(callee.Expression()))
 		if ast.IsIdentifier(receiver) {

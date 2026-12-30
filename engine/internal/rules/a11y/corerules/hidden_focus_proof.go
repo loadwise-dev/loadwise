@@ -36,7 +36,7 @@ var responsiveDisplay = regexp.MustCompile(`(?:^|\s)[\w-]+:(?:block|flex|grid|in
 var classWord = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+`)
 
 // Roles that carry no state. A tab panel, a dialog or a menu is hidden while something else is open.
-var statelessRoles = []string{"", "none", "presentation", "img", "group"}
+var statelessRoles = []string{"", "none", "presentation", "image", "img", "group"}
 var actionRoles = []string{"button", "link", "checkbox", "switch", "menuitem", "tab", "option"}
 
 // Attributes through which a script finds the element, or that say it has an open state.
@@ -94,11 +94,11 @@ func mayStandBehindControl(field *template.MarkupElement) bool {
 // isFocusableRegion: a tab panel or a scroll area that takes focus itself. Its aria-hidden is a state of the region, not
 // a mistake on one control.
 func isFocusableRegion(element *template.MarkupElement) bool {
-	role, _ := template.StaticAttributeText(element, "role")
 	switch element.TagName {
 	case "button", "a", "area", "summary":
 		return false
 	}
+	role := template.ExplicitRole(element)
 	return !slices.Contains(actionRoles, role) && !template.HasAttribute(element, "onclick") &&
 		(len(element.Children) > 0 || !slices.Contains(statelessRoles, role))
 }
@@ -115,8 +115,9 @@ func runByOutsideScript(element *template.MarkupElement, document *template.Mark
 // mayChangeState is true when a script or a stylesheet has a way to take the region off the screen. The stylesheets of a
 // plain page are out of sight, so there any class is one; a component that hid a region would also bind its aria-hidden.
 func mayChangeState(region *template.MarkupElement, document *template.MarkupDocument) bool {
-	role := template.AttributeNamed(region, "role")
-	if role != nil && (role.Value.Kind == dynamicValueKind || !slices.Contains(statelessRoles, role.Value.Text)) {
+	attribute := template.AttributeNamed(region, "role")
+	role, _ := template.ResolveRole(attribute)
+	if attribute != nil && (attribute.Value.Kind == dynamicValueKind || !slices.Contains(statelessRoles, role)) {
 		return true
 	}
 	return slices.ContainsFunc(region.Attributes, func(attribute *template.MarkupAttribute) bool {

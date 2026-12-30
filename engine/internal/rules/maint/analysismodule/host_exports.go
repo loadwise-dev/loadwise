@@ -8,12 +8,14 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
 	interopReason        = "Node reads this export when a CommonJS module requires the file, so no import names it."
+	localHelperReason    = "Another exported function calls this helper locally. Keep the helper and review only its entry in module.exports."
 	testDataReason       = "This file is data for tests, often copied from elsewhere, so it is not trimmed to what they use."
 	keptExportReason     = "A comment above this export says that it is meant to stay without an import here."
 	unnamedDefaultReason = "This default export has no name and other exports of the file are in use, so a tool or a host may load it by the path of the file. Check that before removing it."
@@ -54,6 +56,9 @@ func explainHostExports(project scannedProject, inventory []string, findings []*
 			return nodepath.Posix.Dirname(file) == folder
 		})}
 		module.lines = strings.Split(readSmallFile(project.fileSystem, project.root, file), "\n")
+		if module.contains("exports") {
+			module.localHelpers = rootunused.LocalCommonJSHelpers(module.statements())
+		}
 		for _, finding := range byFile[file] {
 			if reason := module.reasonFor(finding); reason != "" {
 				hideUnused(finding, reason)
@@ -68,6 +73,7 @@ type exportingModule struct {
 	lines                   []string
 	generates, inToolFolder bool
 	source                  *ast.SourceFile
+	localHelpers            map[string]bool
 }
 
 func (module *exportingModule) reasonFor(finding *rule.Finding) string {
@@ -79,6 +85,8 @@ func (module *exportingModule) reasonFor(finding *rule.Finding) string {
 		return testDataReason
 	case module.keepsLine(finding.Line()):
 		return keptExportReason
+	case module.localHelpers[name]:
+		return localHelperReason
 	case name == defaultExportName && module.inToolFolder:
 		return folderCommandReason
 	case name == defaultExportName && module.defaultsToUnnamedFunction():

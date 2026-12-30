@@ -24,17 +24,20 @@ function readAnchors(
   locations: readonly SourceLocation[],
   options: { texts?: Record<string, string>; independent?: boolean } = {},
 ): (Anchor | undefined)[] {
-  const wanted = locations.filter(hasAnchor);
-  const requests = wanted.map(({ file, line, column }) => ({
+  const requests = locations.filter(hasAnchor).map(({ file, line, column }) => ({
     file: path.resolve(file),
     line,
     ...(isPosition(column) && { column }),
   }));
-  const answers = requests.length ? syntaxOperation('anchors', { locations: requests, ...options }).anchors : [];
-  const anchorOf = new Map<SourceLocation, Anchor | undefined>(
-    wanted.map((location, position) => [location, answers[position]]),
-  );
-  return locations.map((location) => anchorOf.get(location));
+  if (!requests.length) return locations.map(() => undefined);
+  const texts =
+    options.texts &&
+    Object.fromEntries(Object.entries(options.texts).map(([file, text]) => [path.resolve(file), text]));
+  const { anchors } = syntaxOperation('anchors', { locations: requests, texts, independent: options.independent });
+  // Only the first answer for a line includes its tokens, even if the same location object occurs again.
+  if (requests.length === locations.length) return anchors;
+  let next = 0;
+  return locations.map((location) => (hasAnchor(location) ? anchors[next++] : undefined));
 }
 
 export { readAnchors };

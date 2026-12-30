@@ -27,7 +27,7 @@ import type { PillarName } from '../types/pillar-name.js';
 import { pillarOfRule, rulesByPillar } from '../rule-registry.js';
 import { extractBaselineFlags } from './baseline-flags.js';
 import { baselineAnchors } from './baseline-lines.js';
-import { findingBaseIds } from './finding-ids.js';
+import { createLineReader, findingBaseIds } from './finding-ids.js';
 import { discoverWorkspaces } from '../workspaces.js';
 import { relativePosix } from '../system/posix-path.js';
 
@@ -137,9 +137,11 @@ function createFindingKeys(
     const anchors = baselineAnchors(
       located.map(({ file, line }, index) => ({ file, line, column: findings[index].column })),
     );
+    // Exact and legacy aliases describe the same findings and must see the same source snapshot.
+    const rawLine = createLineReader();
     // Source-independent findings use their reported ids.
     const baseIds = (root: string, normalizedLine?: typeof anchors.normalizedLine): string[] =>
-      findingBaseIds(located, root, normalizedLine).map((base: string, index: number) =>
+      findingBaseIds(located, root, normalizedLine, rawLine).map((base: string, index: number) =>
         typeof findings[index].file === 'string' ? base : withoutSuffix(findings[index].id),
       );
     const fingerprints = baseIds(baseDirectory, anchors.normalizedLine);
@@ -170,12 +172,19 @@ function createFindingKeys(
 }
 
 // Recorded entries that carry a context fingerprint, by rule, file and that fingerprint, as primary key texts.
-function entriesByContext(document: BaselineDocument, pillar: PillarName): Map<string, string[]> {
+function entriesByContext(
+  entries: readonly BaselineCount[],
+  remaining: ReadonlyMap<string, number>,
+): Map<string, string[]> {
   const index = new Map<string, string[]>();
-  for (const entry of recordedEntries(document, pillar)) {
+  for (const entry of entries) {
+    const primary = keyText(entry);
+    if (!remaining.get(primary)) continue;
     for (const context of recordedContexts(entry)) {
       const text = contextKeyText(entry, context);
-      index.set(text, [...(index.get(text) ?? []), keyText(entry)]);
+      const candidates = index.get(text);
+      if (candidates) candidates.push(primary);
+      else index.set(text, [primary]);
     }
   }
   return index;
@@ -302,11 +311,15 @@ function updatedPillarBaseline(
     );
   const counts = new Map<string, BaselineCount>();
   for (const { key, context } of findingKeys(findings)) {
-    const entry = counts.get(keyText(key)) ?? { ...key, count: 0 };
+    const fingerprint = keyText(key);
+    const entry = counts.get(fingerprint) ?? { ...key, count: 0 };
     entry.count++;
-    if (context && !entry.contexts?.includes(context))
-      entry.contexts = [...(entry.contexts ?? []), context].sort(compareText);
-    counts.set(keyText(key), entry);
+    if (context) (entry.contexts ??= []).push(context);
+    counts.set(fingerprint, entry);
+  }
+  // Repeated lines share a count but only need one copy of each declaration context.
+  for (const entry of counts.values()) {
+    if (entry.contexts && entry.contexts.length > 1) entry.contexts = [...new Set(entry.contexts)].sort(compareText);
   }
   for (const entry of document ? recordedEntries(document, pillar, 'refresh') : []) {
     if (isOutsideScan(entry) && !counts.has(keyText(entry))) counts.set(keyText(entry), currentShape(entry));
@@ -358,7 +371,8 @@ function matchRecordedEntries(
   findingKeys: FindingKeys,
 ): { fresh: Finding[]; remaining: Map<string, number> } {
   const remaining = new Map<string, number>();
-  for (const entry of recordedEntries(document, pillar)) {
+  const entries = recordedEntries(document, pillar);
+  for (const entry of entries) {
     if (!Number.isInteger(entry.count) || entry.count <= 0) continue;
     const key = keyText(entry);
     remaining.set(key, (remaining.get(key) ?? 0) + entry.count);
@@ -372,8 +386,9 @@ function matchRecordedEntries(
     if (matched) remaining.set(matched, (remaining.get(matched) ?? 0) - 1);
     else unmatched.push(index);
   });
-  const byContext = entriesByContext(document, pillar);
   const fresh: Finding[] = [];
+  if (!unmatched.length) return { fresh, remaining };
+  const byContext = entriesByContext(entries, remaining);
   for (const index of unmatched) {
     const { key, context } = keys[index];
     const candidates = context === undefined ? undefined : byContext.get(contextKeyText(key, context));

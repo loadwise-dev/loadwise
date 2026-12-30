@@ -73,13 +73,6 @@ func isOnlineSafe(operation *migrationOperation) bool {
 	return operation.Algorithm.is("INSTANT") || operation.Lock.is("NONE")
 }
 
-func onlineClause(operation *migrationOperation) string {
-	if operation.StatementKind.is("create-index") {
-		return " ALGORITHM=INPLACE LOCK=NONE"
-	}
-	return ", ALGORITHM=INPLACE, LOCK=NONE"
-}
-
 func lockUnspecified(statement []*migrationOperation) *rule.Finding {
 	first := statement[0]
 	if !(first.StatementKind.is("alter-table") || first.StatementKind.is("create-index")) ||
@@ -93,11 +86,33 @@ func lockUnspecified(statement []*migrationOperation) *rule.Finding {
 	if allRenames {
 		return nil
 	}
+	query := displaySQL(first.SQL)
+	separator := ", "
+	if first.StatementKind.is("create-index") {
+		separator = " "
+	}
+	options := "ALGORITHM=INPLACE" + separator + "LOCK=NONE"
+	if first.Algorithm.truthy() || first.Lock.truthy() {
+		reason := "leaves the lock level to MySQL, which can block writes"
+		switch {
+		case first.Lock.is("SHARED"), first.Lock.is("EXCLUSIVE"):
+			reason = "requests `LOCK=" + first.Lock.String() + "`, which blocks writes"
+		case first.Algorithm.is("INPLACE"):
+			reason = "uses `ALGORITHM=INPLACE`, which prevents a table copy but can still block writes"
+		}
+		fix := "Replace the existing online DDL options with `" + options + "`"
+		return createFinding(first, "migration-mysql-lock-unspecified", findingText{
+			message:    "`" + query + "` " + reason + ". " + fix + " so MySQL rejects a change that requires blocking writes.",
+			suggestion: fix + ".",
+			before:     query,
+			after:      fix + ".",
+		})
+	}
 	return createFinding(first, "migration-mysql-lock-unspecified", findingText{
-		message:    "`" + displaySQL(first.SQL) + "` does not state `ALGORITHM` and `LOCK`, so MySQL silently falls back to copying `" + display(first.Table, "mysql") + "` and blocking writes when it cannot alter in place. State `ALGORITHM=INPLACE, LOCK=NONE` so MySQL fails instead of silently copying the table. `ALGORITHM=INSTANT` also works for changes that support it, such as adding a column on MySQL 8.0.29+.",
+		message:    "`" + query + "` does not state `ALGORITHM` and `LOCK`, so MySQL silently falls back to copying `" + display(first.Table, "mysql") + "` and blocking writes when it cannot alter in place. State `ALGORITHM=INPLACE, LOCK=NONE` so MySQL fails instead of silently copying the table. `ALGORITHM=INSTANT` also works for changes that support it, such as adding a column on MySQL 8.0.29+.",
 		suggestion: "State `ALGORITHM=INPLACE, LOCK=NONE`.",
-		before:     displaySQL(first.SQL),
-		after:      displaySQL(first.SQL) + onlineClause(first),
+		before:     query,
+		after:      query + separator + options,
 	})
 }
 

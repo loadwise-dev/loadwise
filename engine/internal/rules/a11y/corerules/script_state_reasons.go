@@ -55,8 +55,9 @@ func isLabelledButton(element *template.MarkupElement) bool {
 	if !element.IsIntrinsic || element.TagName != "button" || strings.TrimSpace(label) == "" {
 		return false
 	}
-	role, _ := template.StaticAttributeText(element, "role")
-	return template.AttributeNamed(element, "role") == nil || slices.Contains(rolesHidingContent, role)
+	attribute := template.AttributeNamed(element, "role")
+	role, _ := template.ResolveRole(attribute)
+	return attribute == nil || slices.Contains(rolesHidingContent, role)
 }
 
 // invalidAttributeReason reads the finding's own attribute, since an element may carry several unknown ones.

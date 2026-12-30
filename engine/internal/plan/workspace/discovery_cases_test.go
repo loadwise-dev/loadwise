@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,8 @@ func TestDeclaredWorkspaceGlobs(t *testing.T) {
 			map[string]string{"packages/a/b/c/d/e/f/g/h": "nested"}, []string{"nested"}},
 		{"hash", map[string]string{"pnpm-workspace.yaml": "packages:\n  - packages/a#b   # selected\n"},
 			map[string]string{"packages/a#b": "selected"}, []string{"selected"}},
+		{"flow hashes and comments", map[string]string{"pnpm-workspace.yaml": "packages: # members\n  [packages/a#b, apps/* # note, ignored/*\n  ]\n"},
+			map[string]string{"packages/a#b": "selected", "apps/web": "web", "ignored/other": "other"}, []string{"selected", "web"}},
 		{"negation", map[string]string{"package.json": `{"name":"root"}`, "pnpm-workspace.yaml": "# comment\npackages:\n  - 'packages/*'\n  - \"!packages/skip\"\ncatalog:\n  - 'ignored/*'\n"},
 			map[string]string{"packages/keep": "keep", "packages/skip": "skip", "ignored/x": "x"}, []string{"keep"}},
 		{"same indentation", map[string]string{"pnpm-workspace.yaml": "packages:\n- 'packages/*'\n- '!packages/skip'\nonlyBuiltDependencies:\n- unrelated\n"},
@@ -121,6 +124,23 @@ func TestDeclaredWorkspaceGlobs(t *testing.T) {
 	}
 }
 
+func TestOverlappingWorkspacePathsOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
+	for _, test := range []struct {
+		pattern string
+		want    []string
+	}{
+		{"packages/web", []string{"web"}},
+		{"!packages/web", nil},
+	} {
+		files := map[string]string{"package.json": `{"workspaces":["packages/*","` + test.pattern + `"]}`}
+		root := monorepo(t, typedPackage(files, "packages/Web", "web"))
+		checkNames(t, test.pattern, root, nil, test.want)
+	}
+}
+
 func TestInvalidWorkspaceDeclarations(t *testing.T) {
 	pnpm := func(text string) map[string]string { return map[string]string{"pnpm-workspace.yaml": text} }
 	cases := []struct {
@@ -129,6 +149,9 @@ func TestInvalidWorkspaceDeclarations(t *testing.T) {
 	}{
 		{pnpm("packages:\n  - \"pkgs/\\q\""), "Invalid quoted workspace glob"},
 		{pnpm("packages:\n  - true\n"), "Invalid unquoted workspace glob"},
+		{pnpm("packages:\n  -\n  - apps/*"), "Unsupported packages list"},
+		{pnpm("packages:\n  - # empty\n  - apps/*"), "Unsupported packages list"},
+		{pnpm("packages:\n  nested:\n    - apps/*"), "Unsupported packages list"},
 		{map[string]string{"package.json": `{"workspaces":`}, `Invalid JSON in .*package\.json`},
 		{map[string]string{"package.json": `{"workspaces":[42]}`}, `workspaces.*package\.json.*non-empty strings`},
 	}

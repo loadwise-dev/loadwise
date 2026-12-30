@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test, { type TestContext } from 'node:test';
+import { runFix } from '../../../lib/shared/fix.js';
 import { scanForFixes, startEngine } from '../../../lib/shared/fix/fix-scan.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
@@ -81,6 +82,47 @@ test('a fix scan whose engine cannot start at once reports the start failure', a
   } finally {
     if (previous === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
     else process.env.LOADWISE_ENGINE_BINARY = previous;
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+test('comment removal preserves both named approvals without approving a filtered-out edit', async (context) => {
+  const file = 'shared.txt';
+  const original = 'header\nbefore\n';
+  const root = tempProject(context, { [file]: original });
+  const comment = '// reason';
+  const changes = [{ file, line: 2, before: 'before', after: comment + '\nafter' }];
+  const automatic = { id: 'auto', ruleId: 'unused-import', message: 'Automatic', fix: { comment, changes } };
+  const explicit = {
+    id: 'explicit',
+    ruleId: 'unused-export',
+    message: 'Review',
+    fix: { comment, changes, requiresExplicitSelection: true },
+  };
+  const stdout = JSON.stringify({ findings: [automatic, explicit] });
+  const runs = [{ checker: 'maint', code: 0, stderr: '', stdout }];
+  const report = JSON.stringify({ runs, notes: [], facts: { uncheckedWorkspaces: [] } });
+  const log = context.mock.method(console, 'log', () => {});
+  context.mock.method(childProcess, 'spawn', () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+    queueMicrotask(() => {
+      child.stdout.end(report);
+      child.emit('close', 0, null);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    const args = [root, '--only', 'maint', '--dry-run', '--no-comments', '--json'];
+    assert.equal(await runFix([...args, '--all', '--rule', 'unused-import']), 0);
+    assert.equal(JSON.parse(log.mock.calls[0].arguments[0]).changedFiles, 0);
+    assert.equal(await runFix([...args, '--id', 'auto,explicit']), 0);
+    const selected = JSON.parse(log.mock.calls[1].arguments[0]);
+    assert.equal(selected.applied.length, 2);
+    assert.equal(selected.applied[0].fix.changes[0].after, 'after');
+    assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), original);
+  } finally {
     context.mock.restoreAll();
     syncBuiltinESMExports();
   }

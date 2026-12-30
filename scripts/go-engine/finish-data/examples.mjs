@@ -16,7 +16,7 @@ export default async function examples({ importLib }) {
     'mongooseIndexExamples',
   ]);
   const { standaloneExamples } = await importLib('editor/standalone-performance-examples.js');
-  const reliability = await importLib('editor/reliability-examples.js', ['examples']);
+  const reliability = await importLib('editor/reliability-examples.js', ['examples', 'polyglot']);
   const security = await importLib('editor/security-examples.js', ['examples']);
   const accessibility = await importLib('editor/accessibility-examples.js', ['examples']);
   const { exampleLanguages } = await importLib('shared/reporting/finding-text.js', ['exampleLanguages']);
@@ -78,12 +78,12 @@ export default async function examples({ importLib }) {
     ...Object.keys(performance.mongooseIndexExamples),
     ...Object.keys(standaloneExamples),
     ...Object.keys(reliability.examples),
+    ...Object.keys(reliability.polyglot),
     ...Object.keys(security.examples),
     ...Object.keys(accessibility.examples),
     ...Object.keys(probes),
     // An example without a message branch of its own lives only in the lookup's switch.
     'typeorm-transaction-in-loop',
-    'python-bare-except',
     'csharp-ef-from-sql-raw',
   ]);
   const languageIds = [...new Set(Object.values(exampleLanguages))];

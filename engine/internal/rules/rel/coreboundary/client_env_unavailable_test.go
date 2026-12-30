@@ -16,6 +16,33 @@ func clientEnvSource(source string) *ast.SourceFile {
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app.ts", Path: "/app.ts"}, source, core.ScriptKindTS)
 }
 
+func TestExpoRuntimeImportsAndDirectives(t *testing.T) {
+	for _, sample := range []struct {
+		source      string
+		app, server bool
+	}{
+		{"import type { View } from 'react-native';", false, false},
+		{"import { type View, type Text as Label } from 'react-native';", false, false},
+		{"import { type View, Text } from 'react-native';", true, false},
+		{"import Default, { type View } from 'react-native';", true, false},
+		{"import * as Native from 'react-native';", true, false},
+		{"import {} from 'expo';", true, false},
+		{"import 'expo-router';", true, false},
+		{"'use strict'; 'use server'; import 'expo';", true, true},
+		{"import type { View } from 'react-native'; 'use server';", false, true},
+		{"import {type View} from 'react-native'; type Row = string; 'use server';", false, true},
+		{"interface Row {} declare const name: string; 'use server'; import 'expo';", true, true},
+		{"import 'expo'; 'use server';", true, false},
+		{"const moduleName = 'expo'; 'use server'; import 'expo';", true, false},
+		{"('use server'); import 'expo';", true, false},
+	} {
+		file := clientEnvSource(sample.source)
+		if app, server := importsExpoApp(file), hasUseServerDirective(file); app != sample.app || server != sample.server {
+			t.Errorf("%s: app=%v server=%v, want app=%v server=%v", sample.source, app, server, sample.app, sample.server)
+		}
+	}
+}
+
 func TestExpoReadOrderAndFallbacks(t *testing.T) {
 	source := clientEnvSource("import 'expo-router'; env.SECRET = 'test'; env.EXPO_OS; env.EXPO_PUBLIC_MEMBER; env[`UNKNOWN`]; env['FIRST'];" +
 		"const { NODE_ENV, EXPO_PUBLIC_VALUE: value, EXPO_ROUTER_ROOT, N = -((1)), F = false, T = null, D = fallback(), 'λ': other, ...rest } = env; env.LAST;")

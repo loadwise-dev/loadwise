@@ -115,6 +115,26 @@ func isHiddenLinkAncestor(element *template.MarkupElement, cache map[*template.M
 	return hidden
 }
 
+// An inert subtree receives no pointer or keyboard activation. A modal dialog escapes
+// its ancestors' inertness, and a component may render its children elsewhere.
+func staticallyInertAction(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+	if _, inert := template.StaticAttributeText(element, "inert"); inert {
+		return true
+	}
+	for _, ancestor := range slices.Backward(ancestors) {
+		if !ancestor.IsIntrinsic {
+			break
+		}
+		if _, inert := template.StaticAttributeText(ancestor, "inert"); inert {
+			return true
+		}
+		if ancestor.TagName == "dialog" {
+			break
+		}
+	}
+	return false
+}
+
 // PlaceholderLinkAction is an ElementRule (const arrow function in TS).
 func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	document, ancestors, includesOtherTemplates := context.Document, context.Ancestors, context.IncludesOtherTemplates
@@ -123,11 +143,7 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 		return []*rule.Finding{}
 	}
 	handler := template.AttributeNamed(element, "onclick")
-	if handler == nil || handler.NonActivating {
-		return []*rule.Finding{}
-	}
-	click := handler.Value
-	if click.Kind == template.MarkupValueStatic && jskit.Trim(click.Text) == "" {
+	if !handlerMayActivate(handler) {
 		return []*rule.Finding{}
 	}
 	for _, name := range linkDestinationDirectives {
@@ -135,7 +151,7 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 			return []*rule.Finding{}
 		}
 	}
-	if template.IsPossiblyHidden(element) {
+	if template.IsPossiblyHidden(element) || staticallyInertAction(element, ancestors) {
 		return []*rule.Finding{}
 	}
 	for _, ancestor := range ancestors {
@@ -151,7 +167,7 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 	if destination != nil {
 		href = jskit.Trim(destination.Text)
 	}
-	if href != "" && !noOpLinkDestination.Test(href) && !(href == "#" && template.IsStaticValue(element, "role", "button")) {
+	if href != "" && !noOpLinkDestination.Test(href) && !(href == "#" && template.ExplicitRole(element) == "button") {
 		return []*rule.Finding{}
 	}
 	result := template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},
@@ -168,7 +184,7 @@ func PlaceholderLinkAction(element *template.MarkupElement, context *RuleContext
 
 // actsAsButton accepts an anchor without an href that spells out everything a button does.
 func actsAsButton(element *template.MarkupElement, document *template.MarkupDocument) bool {
-	return template.IsStaticValue(element, "role", "button") && IsKnownTabStop(element, nil) &&
+	return template.ExplicitRole(element) == "button" && IsKnownTabStop(element, nil) &&
 		slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
 			if !template.KeyboardHandlerNames.Has(attribute.Name) {
 				return false
@@ -192,15 +208,7 @@ func RoleMissingChecked(element *template.MarkupElement, context *RuleContext) [
 	if !element.IsIntrinsic || element.HasSpreadAttributes {
 		return []*rule.Finding{}
 	}
-	role := ""
-	if roleText, found := template.StaticAttributeText(element, "role"); found {
-		for _, token := range whitespaceRun.Split(jskit.ToLowerCase(jskit.Trim(roleText))) {
-			if template.ValidRoleNames.Has(token) {
-				role = token
-				break
-			}
-		}
-	}
+	role := template.ExplicitRole(element)
 	if role != "checkbox" && role != "switch" && role != "radio" {
 		return []*rule.Finding{}
 	}
@@ -423,14 +431,7 @@ func delegatesFocus(element *template.MarkupElement, ancestors []*template.Marku
 		if valueAttribute == nil || !valueAttribute.TwoWayBinding {
 			continue
 		}
-		hasKeyboardHandler := false
-		for _, attribute := range child.Attributes {
-			if template.KeyboardHandlerNames.Has(attribute.Name) {
-				hasKeyboardHandler = true
-				break
-			}
-		}
-		if hasKeyboardHandler && canDelegateActivation(child, ancestors) {
+		if hasKeyHandler(child) && canDelegateActivation(child, ancestors) {
 			return true
 		}
 	}
@@ -561,7 +562,7 @@ type lintMentionKey struct{}
 var negativeTabindex = jsre.MustCompile(`^-\d+$`, "")
 
 func customButtonFindings(element *template.MarkupElement, document *template.MarkupDocument, ancestors []*template.MarkupElement, hasKeyHandler bool) []*rule.Finding {
-	if !template.IsStaticValue(element, "role", "button") {
+	if template.ExplicitRole(element) != "button" {
 		return []*rule.Finding{}
 	}
 	for _, ancestor := range ancestors {
@@ -627,6 +628,21 @@ func delegatedActivationReview(element *template.MarkupElement, document *templa
 	return nil
 }
 
+// Native HTML preserves inline handler text. An empty handler or one that only
+// cancels a browser event neither defines nor repeats a click action.
+var inactiveHandler = regexp.MustCompile(`^\s*(?:event\.(?:preventDefault|stopPropagation|stopImmediatePropagation)\(\s*\)\s*;?\s*)*(?:return\s+false\s*;?\s*)?$`)
+
+func handlerMayActivate(attribute *template.MarkupAttribute) bool {
+	return attribute != nil && !attribute.NonActivating &&
+		(attribute.Value.Kind == template.MarkupValueDynamic || !inactiveHandler.MatchString(jskit.Trim(attribute.Value.Text)))
+}
+
+func hasKeyHandler(element *template.MarkupElement) bool {
+	return slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
+		return template.KeyboardHandlerNames.Has(attribute.Name) && handlerMayActivate(attribute)
+	})
+}
+
 // ClickableNonInteractive is an ElementRule.
 func ClickableNonInteractive(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	document, ancestors := context.Document, context.Ancestors
@@ -635,14 +651,14 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	}
 	clicks := []*template.MarkupAttribute{}
 	for _, attribute := range element.Attributes {
-		if attribute.Name == "onclick" && !attribute.NonActivating {
+		if attribute.Name == "onclick" && handlerMayActivate(attribute) {
 			clicks = append(clicks, attribute)
 		}
 	}
 	if len(clicks) == 0 {
 		return []*rule.Finding{}
 	}
-	if template.IsPossiblyHidden(element) {
+	if template.IsPossiblyHidden(element) || staticallyInertAction(element, ancestors) {
 		return []*rule.Finding{}
 	}
 	for _, ancestor := range ancestors {
@@ -650,15 +666,9 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 			return []*rule.Finding{}
 		}
 	}
-	hasKeyHandler := false
-	for _, attribute := range element.Attributes {
-		if template.KeyboardHandlerNames.Has(attribute.Name) {
-			hasKeyHandler = true
-			break
-		}
-	}
+	keyHandler := hasKeyHandler(element)
 	if template.AttributeNamed(element, "role") != nil {
-		findings := customButtonFindings(element, document, ancestors, hasKeyHandler)
+		findings := customButtonFindings(element, document, ancestors, keyHandler)
 		if len(findings) == 1 && len(clicks) == 1 && !clicks[0].CapturePhase &&
 			IsKnownTabStop(element, ancestors) && focusesSelf(clicks[0]) {
 			findings[0].Set("contextualReason", "The handler only focuses the button itself, which Tab already does.")
@@ -669,7 +679,7 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 		}
 		return findings
 	}
-	if hasKeyHandler {
+	if keyHandler {
 		return []*rule.Finding{}
 	}
 	if review := delegatedActivationReview(element, document, ancestors); review != nil {

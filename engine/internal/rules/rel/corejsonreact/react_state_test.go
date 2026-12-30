@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -26,7 +27,9 @@ func TestHandedBackName(t *testing.T) {
 		{"items.toSorted()", ""},
 		{"items.Sort()", ""},
 		{"items.push(1)", ""},
-		{"items['sort']()", ""},
+		{"items['sort']()", "items"},
+		{"items[method]()", ""},
+		{"items['toSorted']()", ""},
 		{"state.items.sort()", ""},
 		{"items.slice().reverse()", ""},
 	} {
@@ -40,6 +43,33 @@ func TestHandedBackName(t *testing.T) {
 		} else if name == nil || name.Text() != test.name {
 			t.Errorf("%s should hand back %q", test.expression, test.name)
 		}
+	}
+}
+
+func TestStateInPlaceLiteralMethods(t *testing.T) {
+	project := testprogram.New(t, map[string]string{
+		"node_modules/react/package.json": `{"name":"react","types":"index.d.ts","version":"18.0.0"}`,
+		"node_modules/react/index.d.ts":   `export function useState<T>(value: T): [T, (next: T) => void]`,
+		"component.ts": `import { useState } from "react";
+function Component(method: "sort" | "toSorted") {
+  const [tags, setTags] = useState<string[]>([]);
+  function sorted() { setTags(tags['sort']()) }
+  function reversed() { setTags((tags["reverse"])()) }
+  function dynamic() { setTags(tags[method]()) }
+  function copy() { setTags(tags["slice"]().sort()) }
+  function fresh() { setTags(tags["toSorted"]()) }
+  function direct() { setTags(tags.sort()) }
+}`,
+	})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "component.ts"), "reliability")
+	var findings []*rule.Finding
+	checkStateMutations(context, "component.ts", &findings)
+	var lines []int
+	for _, finding := range findings {
+		lines = append(lines, finding.Line())
+	}
+	if !slices.Equal(lines, []int{4, 5, 9}) {
+		t.Errorf("mutation lines = %v, want [4 5 9]", lines)
 	}
 }
 

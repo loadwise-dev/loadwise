@@ -14,6 +14,7 @@ import (
 const ruleID = "retry-without-backoff"
 
 var bullPackages = []string{"bullmq", "bull", "@types/bull"}
+var legacyBullPackages = []string{"bull", "@types/bull"}
 var beeQueuePackages = []string{"bee-queue", "@types/bee-queue"}
 var pgBossPackages = []string{"pg-boss"}
 
@@ -52,7 +53,10 @@ func optionsLiteral(options *ast.Node) *ast.Node {
 }
 
 func optionValue(options *ast.Node, name string) *ast.Node {
-	for _, property := range options.Properties() {
+	// A computed literal key can repeat an earlier property. JavaScript uses the last value.
+	properties := options.Properties()
+	for index := len(properties) - 1; index >= 0; index-- {
+		property := properties[index]
 		if propertyName, known := coresyntaxast.StaticPropertyName(property.Name(), nil); !known || propertyName != name {
 			continue
 		}
@@ -95,15 +99,19 @@ func isStringType(typ *checker.Type) bool {
 
 // BullMQ `add(name, data, opts)`; bull also takes `add(data, opts)` with no name. A name typed as a
 // union of string literals is still a name.
-func bullAddOptions(call *ast.Node, context *rule.Context) *ast.Node {
-	first := argumentAt(call, 0)
-	if first == nil {
+func bullAddOptions(call *ast.Node, receiver *ast.Node, context *rule.Context) *ast.Node {
+	arguments := astkit.Arguments(call)
+	if len(arguments) < 2 || arguments[0].Kind == ast.KindSpreadElement || arguments[1].Kind == ast.KindSpreadElement {
 		return nil
 	}
-	if isStringType(context.Checker.GetTypeAtLocation(first)) {
-		return optionsLiteral(argumentAt(call, 2))
+	if len(arguments) == 3 {
+		return optionsLiteral(arguments[2])
 	}
-	return optionsLiteral(argumentAt(call, 1))
+	if len(arguments) != 2 || !isPackageType(context, receiver, legacyBullPackages, []string{"Queue"}) ||
+		isStringType(context.Checker.GetTypeAtLocation(arguments[0])) {
+		return nil
+	}
+	return optionsLiteral(arguments[1])
 }
 
 // A `const` variable or a `readonly` property: its initializer is the queue it holds.
@@ -183,7 +191,7 @@ func checkBullAdd(call *ast.Node, callee *ast.Node, context *rule.Context) {
 	if callee.Name().Text() != "add" || !isPackageType(context, expressionOf(callee), bullPackages, []string{"Queue"}) {
 		return
 	}
-	options := bullAddOptions(call, context)
+	options := bullAddOptions(call, expressionOf(callee), context)
 	if options == nil || optionValue(options, "backoff") != nil {
 		return
 	}

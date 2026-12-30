@@ -2,6 +2,7 @@ package finish
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -48,5 +49,42 @@ func TestTheHotPathRankNeverChangesAFindingID(t *testing.T) {
 	env.AssignSourceIDs(plain, env.Cwd)
 	if id := JSString(ranked[0].Get("id")); id == "" || id != JSString(plain[0].Get("id")) {
 		t.Errorf("ids %q and %q", id, JSString(plain[0].Get("id")))
+	}
+}
+
+func TestImpactSortIsStableAndKeepsSeparateFileRuns(t *testing.T) {
+	first, second := rankedFinding("request"), rankedFinding("request")
+	lower := rankedFinding("request")
+	lower.Set("impactLevel", "low")
+	other := rankedFinding("script")
+	other.Set("file", "b.ts")
+	last := rankedFinding("test")
+	last.Set("impactLevel", "critical")
+	original := []*jsv.Object{lower, first, second, other, last}
+	input := slices.Clone(original)
+	sorted := SortByImpactWithinFiles(input)
+	if want := []*jsv.Object{first, second, lower, other, last}; !slices.Equal(sorted, want) {
+		t.Fatalf("sorted %v, want %v", sorted, want)
+	}
+	if !slices.Equal(input, original) {
+		t.Fatal("sort reordered the input slice")
+	}
+}
+
+func BenchmarkSortByImpactWithinFiles(b *testing.B) {
+	const findingCount = 2048
+	for _, perFile := range []int{1, 4, findingCount} {
+		b.Run(strconv.Itoa(perFile)+"-per-file", func(b *testing.B) {
+			findings := make([]*jsv.Object, findingCount)
+			for index := range findings {
+				finding := rankedFinding(hotPathRanks[index%len(hotPathRanks)])
+				finding.Set("file", strconv.Itoa(index/perFile)+".ts")
+				findings[index] = finding
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				SortByImpactWithinFiles(findings)
+			}
+		})
 	}
 }

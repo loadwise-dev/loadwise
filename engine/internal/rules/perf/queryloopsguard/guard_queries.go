@@ -16,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -332,25 +333,29 @@ func insideCacheWrapper(call *ast.Node) bool {
 		if !slices.ContainsFunc(tsx.Arguments(parent), func(argument *ast.Node) bool { return tsx.Unreparse(argument) == node }) {
 			continue
 		}
-		access := tsx.Unreparse(parent.Expression())
-		if ast.IsPropertyAccessExpression(access) && cacheWrapper.Test(access.Name().Text()) {
+		access, known := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(parent.Expression()))
+		if known && cacheWrapper.Test(access.Name) {
 			return true
 		}
 	}
 	return false
 }
 
-func containsCacheRead(node *ast.Node) bool {
+func mentionsCache(node *ast.Node, names map[string]bool) bool {
 	found := false
 	var visit func(*ast.Node)
 	visit = func(child *ast.Node) {
-		if found {
+		if found || ast.IsFunctionLike(child) {
+			return
+		}
+		if len(names) != 0 && ast.IsIdentifier(child) && names[child.Text()] && !sharedmisc.IsPropertyNamePosition(child) {
+			found = true
 			return
 		}
 		if ast.IsCallExpression(child) {
-			access := tsx.Unreparse(child.Expression())
-			if ast.IsPropertyAccessExpression(access) && cacheReads.Has(access.Name().Text()) &&
-				cacheReceiver.Test(tsx.Text(ast.GetSourceFileOfNode(access), tsx.Unreparse(access.Expression()))) {
+			access, known := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(child.Expression()))
+			if known && cacheReads.Has(access.Name) &&
+				cacheReceiver.Test(tsx.Text(ast.GetSourceFileOfNode(child), access.Receiver)) {
 				found = true
 				return
 			}
@@ -664,36 +669,16 @@ func cacheResultNames(body *ast.Node, beforePosition int) map[string]bool {
 	names := make(map[string]bool)
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
-		if node.Pos() >= beforePosition {
+		if node.Pos() >= beforePosition || ast.IsFunctionLike(node) {
 			return
 		}
-		if ast.IsVariableDeclaration(node) && ast.IsIdentifier(node.Name()) && node.Initializer() != nil && containsCacheRead(tsx.Unreparse(node.Initializer())) {
+		if ast.IsVariableDeclaration(node) && ast.IsIdentifier(node.Name()) && node.Initializer() != nil && mentionsCache(tsx.Unreparse(node.Initializer()), nil) {
 			names[node.Name().Text()] = true
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(body)
 	return names
-}
-
-func mentionsCache(expression *ast.Node, names map[string]bool) bool {
-	if containsCacheRead(expression) {
-		return true
-	}
-	mentioned := false
-	var visit func(*ast.Node)
-	visit = func(node *ast.Node) {
-		if mentioned {
-			return
-		}
-		if ast.IsIdentifier(node) && names[node.Text()] {
-			mentioned = true
-		} else {
-			tsx.ForEachChild(node, visit)
-		}
-	}
-	visit(expression)
-	return mentioned
 }
 
 func containsReturn(node *ast.Node) bool {

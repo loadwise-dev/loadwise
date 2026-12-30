@@ -147,34 +147,28 @@ func assignmentInCondition(node *ast.Node) *hit {
 
 // --- nan-comparison ---
 
-func isNanReference(context *rule.Context, expression *ast.Node) bool {
+func isNanReference(context *rule.Context, expression *ast.Node, checkBareNaN bool) bool {
 	value := sharedmisc.UnwrapExpression(expression)
 	if value.Kind == ast.KindIdentifier {
-		return coresyntaxast.IsGlobalNamed(value, "NaN", context.Checker)
+		return checkBareNaN && coresyntaxast.IsGlobalNamed(value, "NaN", context.Checker)
 	}
 	if value.Kind != ast.KindPropertyAccessExpression && value.Kind != ast.KindElementAccessExpression {
 		return false
 	}
-	owner := sharedmisc.UnwrapExpression(expressionOf(value))
 	name, ok := coresyntaxast.StaticMemberName(value)
-	return ok && name == "NaN" && owner.Kind == ast.KindIdentifier && coresyntaxast.IsGlobalNamed(owner, "Number", context.Checker)
-}
-
-// nanSides says which sides of an equality comparison are NaN; ok is false when it is no comparison with NaN.
-func nanSides(context *rule.Context, binary *ast.Node) (leftIsNan bool, rightIsNan bool, ok bool) {
-	if !sharedcoreresource.IsEqualityOperator(binaryOperator(binary)) {
-		return false, false, false
+	if !ok || name != "NaN" {
+		return false
 	}
-	leftIsNan = isNanReference(context, binaryLeft(binary))
-	rightIsNan = isNanReference(context, binaryRight(binary))
-	return leftIsNan, rightIsNan, leftIsNan || rightIsNan
+	owner := sharedmisc.UnwrapExpression(expressionOf(value))
+	return owner.Kind == ast.KindIdentifier && (coresyntaxast.IsGlobalNamed(owner, "Number", context.Checker) ||
+		coresyntaxast.IsGlobalNamed(owner, "globalThis", context.Checker))
 }
 
-func nanComparison(context *rule.Context, node *ast.Node) *hit {
-	if node.Kind != ast.KindBinaryExpression {
+func nanComparison(context *rule.Context, node *ast.Node, checkBareNaN bool) *hit {
+	if node.Kind != ast.KindBinaryExpression || !sharedcoreresource.IsEqualityOperator(binaryOperator(node)) {
 		return nil
 	}
-	if _, _, ok := nanSides(context, node); !ok {
+	if !isNanReference(context, binaryLeft(node), checkBareNaN) && !isNanReference(context, binaryRight(node), checkBareNaN) {
 		return nil
 	}
 	outcome := "false"
@@ -758,9 +752,13 @@ func checkSuspiciousLogic(context *rule.Context, file string, options *core.Comp
 		assignmentInCondition,
 		func(node *ast.Node) *hit { return loopIndexPastLength(context, node) },
 	}
-	// The compiler already reports these in checked files, so only unchecked JavaScript is left to us.
-	if isUncheckedJavascript(context, file, options) {
-		detectors = append(detectors, func(node *ast.Node) *hit { return nanComparison(context, node) }, invalidTypeofComparison)
+	// TypeScript diagnoses bare NaN comparisons, but not Number.NaN or globalThis.NaN.
+	unchecked := isUncheckedJavascript(context, file, options)
+	if strings.Contains(context.Text, "NaN") || strings.Contains(context.Text, "\\") {
+		detectors = append(detectors, func(node *ast.Node) *hit { return nanComparison(context, node, unchecked) })
+	}
+	if unchecked {
+		detectors = append(detectors, invalidTypeofComparison)
 	}
 	if options.AllowUnreachableCode != core.TSFalse && !fixtureFolder.Test(system.NormalizeSlashes(file)) {
 		detectors = append(detectors, unreachableCode)

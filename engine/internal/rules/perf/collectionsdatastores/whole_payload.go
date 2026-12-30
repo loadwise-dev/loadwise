@@ -2,6 +2,9 @@
 package collectionsdatastores
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -9,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionslist"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/request"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
@@ -27,7 +31,7 @@ var requestScopedNames = map[string]bool{"res": true, "response": true, "reply":
 var fsModules = map[string]bool{"fs": true, "node:fs": true, "fs/promises": true, "node:fs/promises": true}
 var fsReads = map[string]bool{"readFile": true, "readFileSync": true}
 var wholeBodyReads = map[string]bool{"arrayBuffer": true, "blob": true, "text": true}
-var writeSinks = map[string]bool{"writeFile": true, "writeFileSync": true, "appendFile": true, "appendFileSync": true, "write": true, "end": true, "send": true}
+var fsWrites = map[string]bool{"writeFile": true, "writeFileSync": true, "appendFile": true, "appendFileSync": true, "write": true, "writeSync": true}
 var byteWrappers = map[string]bool{"from": true}
 
 func importedModule(identifier *ast.Node, typeChecker *checker.Checker) (string, bool) {
@@ -56,7 +60,7 @@ func importedModule(identifier *ast.Node, typeChecker *checker.Checker) (string,
 	return "", false
 }
 
-func isFsRead(call *ast.Node, typeChecker *checker.Checker) bool {
+func isFsMethod(call *ast.Node, typeChecker *checker.Checker, methods map[string]bool) bool {
 	callee := expressionOf(call)
 	if ast.IsIdentifier(callee) {
 		var declaration *ast.Node
@@ -68,9 +72,9 @@ func isFsRead(call *ast.Node, typeChecker *checker.Checker) bool {
 		}
 		imported := declaration.PropertyNameOrName()
 		module, _ := importedModule(callee, typeChecker)
-		return fsReads[imported.Text()] && fsModules[module]
+		return methods[imported.Text()] && fsModules[module]
 	}
-	if !ast.IsPropertyAccessExpression(callee) || !fsReads[callee.Name().Text()] {
+	if !ast.IsPropertyAccessExpression(callee) || !methods[callee.Name().Text()] {
 		return false
 	}
 	root := sharedmisc.UnwrapExpression(expressionOf(callee))
@@ -416,10 +420,45 @@ func isParsedOrTransformedRead(call *ast.Node) bool {
 	return smallTextFilePattern.Test(text)
 }
 
+// A decoded text response may be a template or a manifest. If one branch
+// rewrites the text, a direct pipeline is only an option for the other branch.
+func conditionallyTransformsText(call, scope *ast.Node, typeChecker *checker.Checker) bool {
+	encoding := astkit.Argument(call, 1)
+	if encoding == nil || !ast.IsStringLiteralLike(encoding) ||
+		(!strings.EqualFold(encoding.Text(), "utf8") && !strings.EqualFold(encoding.Text(), "utf-8")) {
+		return false
+	}
+	declaration := tsx.Parent(skipByteWrappers(call))
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) || !coresyntaxast.IsConstDeclaration(declaration) {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(declaration.Name(), scope, typeChecker)
+	if len(uses) != 2 {
+		return false
+	}
+	for index, original := range uses {
+		choice := tsx.Parent(original)
+		if !ast.IsConditionalExpression(choice) {
+			continue
+		}
+		conditional := choice.AsConditionalExpression()
+		converted := conditional.WhenTrue
+		if converted == original {
+			converted = conditional.WhenFalse
+		} else if conditional.WhenFalse != original {
+			continue
+		}
+		input := uses[1-index]
+		return ast.IsCallExpression(converted) && slices.Contains(tsx.Arguments(converted), input) &&
+			!isWriteSink(converted, input, false, typeChecker)
+	}
+	return false
+}
+
 func checkRequestFileRead(call *ast.Node, context *rule.Context) {
 	path := astkit.Argument(call, 0)
 	// The callee test comes first: the handler lookup walks every ancestor of every call.
-	if path == nil || !isFsRead(call, context.Checker) || ast.IsStringLiteralLike(sharedmisc.UnwrapExpression(path)) {
+	if path == nil || !isFsMethod(call, context.Checker, fsReads) || ast.IsStringLiteralLike(sharedmisc.UnwrapExpression(path)) {
 		return
 	}
 	handler := requestsources.EnclosingRequestHandler(call)
@@ -437,6 +476,12 @@ func checkRequestFileRead(call *ast.Node, context *rule.Context) {
 	anchor := expressionOf(call)
 	if ast.IsPropertyAccessExpression(expressionOf(call)) {
 		anchor = expressionOf(call).Name()
+	}
+	if conditionallyTransformsText(call, handler.Body(), context.Checker) {
+		context.Report(anchor, payloadRuleID,
+			"This reads the full file before choosing whether to transform its text. For large files, stream the unchanged branch and bound the size of the text passed to the transformation.",
+			"The transformed branch consumes the decoded text, so streaming the original file directly would change its output.", nil)
+		return
 	}
 	context.Report(
 		anchor,
@@ -466,26 +511,29 @@ func skipByteWrappers(node *ast.Node) *ast.Node {
 	return current
 }
 
-var fileOrStreamSinks = map[string]bool{"writeFile": true, "writeFileSync": true, "appendFile": true, "appendFileSync": true, "write": true}
-
-func isWriteSink(call *ast.Node, argument *ast.Node, fileOrStreamOnly bool) bool {
+func isWriteSink(call, argument *ast.Node, fileOrStreamOnly bool, typeChecker *checker.Checker) bool {
+	// fs takes the path or descriptor first. Writable streams and open
+	// FileHandle instances instead take the payload as their first argument.
+	if isFsMethod(call, typeChecker, fsWrites) {
+		return astkit.Argument(call, 1) == argument && !ast.IsSpreadElement(astkit.Argument(call, 0))
+	}
 	callee := expressionOf(call)
-	name := ""
-	if ast.IsPropertyAccessExpression(callee) {
-		name = callee.Name().Text()
-	} else if ast.IsIdentifier(callee) {
-		name = callee.Text()
-	}
-	sinks := writeSinks
-	if fileOrStreamOnly {
-		sinks = fileOrStreamSinks
-	}
-	if !sinks[name] {
+	if !ast.IsPropertyAccessExpression(callee) || astkit.Argument(call, 0) != argument {
 		return false
 	}
-	for _, candidate := range astkit.Arguments(call) {
-		if candidate == argument {
-			return true
+	switch callee.Name().Text() {
+	case "write":
+		return true
+	case "end", "send":
+		return !fileOrStreamOnly
+	case "writeFile", "appendFile":
+		symbol := typeChecker.GetTypeAtLocation(expressionOf(callee)).Symbol()
+		if symbol != nil && symbol.Name == "FileHandle" {
+			for _, declaration := range symbol.Declarations {
+				if source, _ := perfanalysis.PackageOf(declaration); source == "@types/node" {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -493,11 +541,11 @@ func isWriteSink(call *ast.Node, argument *ast.Node, fileOrStreamOnly bool) bool
 
 // True when the value is only handed to a write call, directly or through a local that is never
 // used otherwise.
-func isOnlyWrittenOut(value *ast.Node, scope *ast.Node, fileOrStreamOnly bool) bool {
+func isOnlyWrittenOut(value, scope *ast.Node, fileOrStreamOnly bool, typeChecker *checker.Checker) bool {
 	outer := skipByteWrappers(value)
 	parent := tsx.Parent(outer)
 	if ast.IsCallExpression(parent) {
-		return isWriteSink(parent, outer, fileOrStreamOnly)
+		return isWriteSink(parent, outer, fileOrStreamOnly, typeChecker)
 	}
 	if !ast.IsVariableDeclaration(parent) || tsx.Unreparse(parent.Initializer()) != outer || !ast.IsIdentifier(parent.Name()) {
 		return false
@@ -508,7 +556,7 @@ func isOnlyWrittenOut(value *ast.Node, scope *ast.Node, fileOrStreamOnly bool) b
 	}
 	for _, use := range uses {
 		useOuter := skipByteWrappers(use)
-		if !ast.IsCallExpression(tsx.Parent(useOuter)) || !isWriteSink(tsx.Parent(useOuter), useOuter, fileOrStreamOnly) {
+		if !ast.IsCallExpression(tsx.Parent(useOuter)) || !isWriteSink(tsx.Parent(useOuter), useOuter, fileOrStreamOnly, typeChecker) {
 			return false
 		}
 	}
@@ -517,7 +565,19 @@ func isOnlyWrittenOut(value *ast.Node, scope *ast.Node, fileOrStreamOnly bool) b
 
 func isFetchResponse(receiver *ast.Node, typeChecker *checker.Checker) bool {
 	symbol := typeChecker.GetTypeAtLocation(receiver).Symbol()
-	return symbol != nil && symbol.Name == "Response"
+	if symbol == nil || symbol.Name != "Response" {
+		return false
+	}
+	for _, declaration := range symbol.Declarations {
+		if rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(declaration)) {
+			return true
+		}
+		switch source, _ := perfanalysis.PackageOf(declaration); source {
+		case "@types/node", "undici", "undici-types", "node-fetch", "@types/node-fetch":
+			return true
+		}
+	}
+	return false
 }
 
 func checkDownloadedBody(call *ast.Node, context *rule.Context) {
@@ -536,7 +596,7 @@ func checkDownloadedBody(call *ast.Node, context *rule.Context) {
 		return
 	}
 	for _, value := range download.Values {
-		if !isOnlyWrittenOut(value, scope, download.TextOnly) {
+		if !isOnlyWrittenOut(value, scope, download.TextOnly, context.Checker) {
 			return
 		}
 	}
@@ -610,7 +670,7 @@ func checkBufferedStream(call *ast.Node, access *ast.Node, context *rule.Context
 	if owner := tsx.FindAncestor(call, coresyntaxast.HasFunctionBody); owner != nil {
 		scope = owner.Body()
 	}
-	if scope == nil || !accumulatesStream(chunkList, scope) || !isOnlyWrittenOut(call, scope, false) {
+	if scope == nil || !accumulatesStream(chunkList, scope) || !isOnlyWrittenOut(call, scope, false, context.Checker) {
 		return
 	}
 	context.Report(

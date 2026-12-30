@@ -9,8 +9,7 @@ function sample(ruleId: string, files: FileMap): FixVerificationCase {
   return { ruleId, files: { 'package.json': packageManifest, ...files } };
 }
 
-// The comparison rules against NaN and typeof only read unchecked JavaScript; the compiler already
-// reports them in TypeScript.
+// The compiler already diagnoses bare NaN and invalid typeof comparisons in checked files.
 const nanComparison = [
   'export function parseCount(text) {',
   '  const value = Number(text);',

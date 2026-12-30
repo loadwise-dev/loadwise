@@ -359,14 +359,17 @@ func isFreshValue(argument *ast.Node, setter *corejsonworking.StateSetter, typeC
 	}
 	if ast.IsCallExpression(value) {
 		// Date.now() can repeat within one millisecond, so the clock is not a guaranteed change.
-		callee := coresyntaxast.WithoutParentheses(tsx.Unreparse(value.Expression()))
-		if !ast.IsPropertyAccessExpression(callee) {
-			return false
-		}
-		// Calls that always hand back a new array, so a setter given one gets a new value on every render.
-		switch callee.Name().Text() {
-		case "map", "filter", "slice", "concat", "flat", "flatMap", "toSorted", "toReversed":
-			return true
+		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
+		// Strings and user-defined methods can return stable values with these same names.
+		switch method, _ := coresyntaxast.StaticMemberName(callee); method {
+		case "map", "filter", "slice", "concat", "flat", "flatMap", "toSorted", "toReversed", "toSpliced", "with":
+			if ast.IsOptionalChain(value) {
+				result := typeChecker.GetTypeAtLocation(value)
+				if typeChecker.GetNonNullableType(result) != result {
+					return false
+				}
+			}
+			return collections.IsStandardArrayCall(value, typeChecker)
 		}
 		return false
 	}
@@ -445,13 +448,8 @@ func hasNoDependencies(effect *ast.Node, typeChecker *checker.Checker) bool {
 	if len(arguments) != 2 {
 		return false
 	}
-	dependencies := coresyntaxast.WithoutParentheses(tsx.Unreparse(arguments[1]))
-	if !ast.IsIdentifier(dependencies) || dependencies.Text() != "undefined" {
-		return false
-	}
-	// A local const undefined = [] is an ordinary binding, not the global value.
-	symbol := typeChecker.GetSymbolAtLocation(dependencies)
-	return symbol == nil || len(symbol.Declarations) == 0
+	dependencies := sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[1]))
+	return dependencies.Kind == ast.KindVoidExpression || coresyntaxast.IsUnshadowedGlobal(dependencies, "undefined", typeChecker)
 }
 
 func checkEffectLoops(effects []*ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
@@ -485,9 +483,35 @@ func jsxAttributes(element *ast.Node) []*ast.Node {
 	return nil
 }
 
-func hasKeyOrSpread(element *ast.Node) bool {
+// React uses a key whenever the supplied value is not undefined, including null.
+func undefinedKey(value *ast.Node, typeChecker *checker.Checker) bool {
+	value = sharedmisc.UnwrapExpression(value)
+	return value != nil && (ast.IsVoidExpression(value) ||
+		typeChecker != nil && coresyntaxast.IsUnshadowedGlobal(value, "undefined", typeChecker))
+}
+
+func explicitKey(attribute *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsJsxAttribute(attribute) || !ast.IsIdentifier(attribute.Name()) || attribute.Name().Text() != "key" {
+		return false
+	}
+	value := attribute.Initializer()
+	return value == nil || !ast.IsJsxExpression(value) || !undefinedKey(value.Expression(), typeChecker)
+}
+
+func spreadMaySupplyKey(expression *ast.Node, typeChecker *checker.Checker) bool {
+	object := sharedmisc.UnwrapExpression(expression)
+	if !ast.IsObjectLiteralExpression(object) || slices.ContainsFunc(object.Properties(), ast.IsGetAccessorDeclaration) {
+		return true
+	}
+	options := coresyntaxast.EffectivePropertyOptions{Checker: typeChecker, GuardSpreadGetters: true}
+	property, unknown := coresyntaxast.EffectiveProperty(object, "key", &options, 0)
+	return unknown || property != nil && (!ast.IsPropertyAssignment(property) || !undefinedKey(property.Initializer(), typeChecker))
+}
+
+func hasKeyOrSpread(element *ast.Node, typeChecker *checker.Checker) bool {
 	for _, attribute := range jsxAttributes(element) {
-		if ast.IsJsxSpreadAttribute(attribute) || (ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "key") {
+		if explicitKey(attribute, typeChecker) ||
+			ast.IsJsxSpreadAttribute(attribute) && spreadMaySupplyKey(attribute.Expression(), typeChecker) {
 			return true
 		}
 	}
@@ -612,7 +636,7 @@ func listKeyContextReason(call *ast.Node, typeChecker *checker.Checker) string {
 			return wrapped
 		}
 		uses := receivingPropUses(container, typeChecker)
-		if len(uses) > 0 && !slices.ContainsFunc(uses, func(use *ast.Node) bool { return !isKeyedSlot(use) }) {
+		if len(uses) > 0 && !slices.ContainsFunc(uses, func(use *ast.Node) bool { return !isKeyedSlot(use, typeChecker) }) {
 			return indexed
 		}
 	}
@@ -658,7 +682,7 @@ func wrapsEachItem(mapper *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	wrapper := returned[0]
-	if !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper) {
+	if !ast.IsJsxElement(wrapper) || !hasExplicitKey(wrapper, typeChecker) {
 		return false
 	}
 	uses := coresyntaxast.ReferencesOf(item, mapper, typeChecker)
@@ -756,7 +780,7 @@ func onlyKeyedSlots(callback *ast.Node, field string, typeChecker *checker.Check
 			return false
 		}
 		if access.Name().Text() == field {
-			if !isKeyedSlot(access) {
+			if !isKeyedSlot(access, typeChecker) {
 				return false
 			}
 			found = true
@@ -765,7 +789,7 @@ func onlyKeyedSlots(callback *ast.Node, field string, typeChecker *checker.Check
 	return found
 }
 
-func isKeyedSlot(access *ast.Node) bool {
+func isKeyedSlot(access *ast.Node, typeChecker *checker.Checker) bool {
 	index := access.Parent
 	if !ast.IsElementAccessExpression(index) || index.Expression() != access {
 		return false
@@ -778,16 +802,16 @@ func isKeyedSlot(access *ast.Node) bool {
 		return false
 	}
 	for parent := container.Parent; ast.IsJsxElement(parent); parent = parent.Parent {
-		if hasExplicitKey(parent) {
+		if hasExplicitKey(parent, typeChecker) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasExplicitKey(element *ast.Node) bool {
+func hasExplicitKey(element *ast.Node, typeChecker *checker.Checker) bool {
 	for _, attribute := range jsxAttributes(element) {
-		if ast.IsJsxAttribute(attribute) && ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "key" {
+		if explicitKey(attribute, typeChecker) {
 			return true
 		}
 	}
@@ -936,7 +960,7 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 		var reason string
 		checkedConsumers := false
 		for _, item := range returnedFrom(callback) {
-			if !isJsxItem(item) || hasKeyOrSpread(item) {
+			if !isJsxItem(item) || hasKeyOrSpread(item, context.Checker) {
 				continue
 			}
 			// A callback declared in another file has offsets that mean nothing here, so point at the .map call.

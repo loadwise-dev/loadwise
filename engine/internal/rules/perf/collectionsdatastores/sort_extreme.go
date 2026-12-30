@@ -5,6 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -198,7 +199,26 @@ func isNumberType(typ *checker.Type, allowMissing bool) bool {
 func CheckDefaultNumericSort(call *ast.Node, context *rule.Context) {
 	typeChecker := context.Checker
 	method := expressionOf(call)
-	if len(astkit.Arguments(call)) != 0 || !ast.IsPropertyAccessExpression(method) || !collections.IsStandardArrayCall(call, typeChecker) {
+	arguments := astkit.Arguments(call)
+	if len(arguments) > 1 {
+		return
+	}
+	if len(arguments) == 1 {
+		comparator := sharedmisc.UnwrapExpression(arguments[0])
+		if comparator.Kind != ast.KindVoidExpression && !coresyntaxast.IsUnshadowedGlobal(comparator, "undefined", typeChecker) {
+			return
+		}
+	}
+	var reportAt *ast.Node
+	switch method.Kind {
+	case ast.KindPropertyAccessExpression:
+		reportAt = method.Name()
+	case ast.KindElementAccessExpression:
+		reportAt = method.AsElementAccessExpression().ArgumentExpression
+	default:
+		return
+	}
+	if !collections.IsStandardArrayCall(call, typeChecker) {
 		return
 	}
 	receiverType := typeChecker.GetTypeAtLocation(expressionOf(method))
@@ -224,7 +244,7 @@ func CheckDefaultNumericSort(call *ast.Node, context *rule.Context) {
 	}
 
 	context.Report(
-		method.Name(),
+		reportAt,
 		"numeric-array-default-sort",
 		"Without a comparator, this array sorts numbers as strings, so 10 sorts before 2.",
 		"Confirm whether lexicographic order is intentional before choosing a numeric comparator and a policy for NaN.",

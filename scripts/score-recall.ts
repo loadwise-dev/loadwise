@@ -620,6 +620,18 @@ const DEFAULT_CASE_FILES = ['cases.json', 'advisory-cases.json', 'sampled-cases.
   path.join('bench', 'corpus', 'recall', file),
 );
 
+export function recallOutputPath(file: string, directory = process.cwd()): string {
+  const target = path.resolve(directory, file);
+  assertStrictlyInside(directory, target);
+  const name = path.basename(target);
+  if (!/^[\w-][\w.-]*\.json$/i.test(name)) throw new Error('--out requires a JSON report filename');
+  const parent = fs.realpathSync(path.dirname(target));
+  assertStrictlyInside(fs.realpathSync(directory), parent, true);
+  const report = path.join(parent, name);
+  if (fs.existsSync(report)) throw new Error('--out requires a new report file');
+  return report;
+}
+
 function main(argv: string[]): number {
   const options = parseRecallArgs(argv);
   const loadwiseDirectory = options.loadwise;
@@ -629,6 +641,7 @@ function main(argv: string[]): number {
     );
     return 2;
   }
+  const outFile = options.out === undefined ? undefined : recallOutputPath(options.out);
   const caseFiles = options.cases?.split(',') ?? DEFAULT_CASE_FILES.filter((file) => fs.existsSync(file));
   const limitOption = options['limit-per-file'];
   const miningDirectory = path.resolve(options.mining ?? path.join('..', 'loadwise-recall-mining'));
@@ -644,11 +657,11 @@ function main(argv: string[]): number {
   const summary = summarizeByPillar(results);
   const intervals = pillarIntervals(results);
   const postFix = summarizePostFix(results);
-  const outFile = options.out;
   if (outFile)
     fs.writeFileSync(
       outFile,
       `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`,
+      { flag: 'wx' },
     );
   process.stdout.write(formatSummary(summary, intervals));
   process.stdout.write(formatUncovered(uncovered));

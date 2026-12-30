@@ -16,7 +16,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Loadwise can suggest adding `.lean()` to eligible queries. Before applying the edit, check whether callers use document methods or rely on getters, virtuals or serialization transforms. Compare the actual response fields, including any fields a transform removes. See [mongoose-hydrate-for-to-object](mongoose-hydrate-for-to-object.md) for explicit conversions.
+The suggested `.lean()` edit requires review. Check whether callers use document methods or rely on getters, virtuals or serialization transforms. Compare the actual response fields, including any fields a transform removes. See [mongoose-hydrate-for-to-object](mongoose-hydrate-for-to-object.md) for explicit conversions.
 
 ## Configuration
 

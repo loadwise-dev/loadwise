@@ -86,6 +86,39 @@ func TestReplaceAndSplit(t *testing.T) {
 	}
 }
 
+func TestSplitEmptyString(t *testing.T) {
+	for _, pattern := range []string{"", "^", "$", "a*", "(?=^)", "x?", "(?:)"} {
+		if got := MustCompile(pattern, "").Split(""); !reflect.DeepEqual(got, []string{}) {
+			t.Errorf("empty input split by /%s/ = %#v, want []", pattern, got)
+		}
+	}
+	for _, pattern := range []string{"x", `\r?\n`, "(?=x)"} {
+		if got := MustCompile(pattern, "").Split(""); !reflect.DeepEqual(got, []string{""}) {
+			t.Errorf("empty input split by /%s/ = %#v, want one empty string", pattern, got)
+		}
+	}
+}
+
+func TestMissingCaptureNumber(t *testing.T) {
+	match := MustCompile("(a)", "").Exec("a")
+	for _, number := range []int{-1, 2} {
+		if value, matched := match.Group(number); value != "" || matched {
+			t.Errorf("capture %d = %q, %v, want no match", number, value, matched)
+		}
+	}
+}
+
+func BenchmarkReplaceAbsentLiteral(benchmark *testing.B) {
+	pattern := MustCompile("missing", "g")
+	text := strings.Repeat("let item = 1;\r\n", 16384)
+	benchmark.ReportAllocs()
+	for benchmark.Loop() {
+		if pattern.Replace(text, func(*Match) string { return "new" }) != text {
+			benchmark.Fatal("changed text with no matches")
+		}
+	}
+}
+
 func TestCompileReportsWhatNewRegExpThrowsOn(t *testing.T) {
 	for _, valid := range [][2]string{{`a(b)\1`, "gi"}, {`(?<year>\d{4})`, "u"}, {`.`, ""}} {
 		if _, err := Compile(valid[0], valid[1]); err != nil {

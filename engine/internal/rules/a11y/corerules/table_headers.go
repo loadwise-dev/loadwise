@@ -53,7 +53,7 @@ func hasNonblankName(text string) bool {
 }
 
 func cellHasControl(cell *template.MarkupElement) bool {
-	for _, element := range template.WalkElements(cell.Children) {
+	for element := range template.Elements(cell.Children) {
 		if nativeControls[element.TagName] {
 			return true
 		}
@@ -81,7 +81,7 @@ func dataTableMissingHeaders(table *template.MarkupElement, context *RuleContext
 		}) {
 		return nil
 	}
-	for _, element := range template.WalkElements([]*template.MarkupElement{table}) {
+	for element := range template.Elements([]*template.MarkupElement{table}) {
 		if uncertainTableMarkup(element) ||
 			template.IsPossiblyHidden(element) ||
 			(element != table && element.TagName == "table") {
@@ -121,6 +121,8 @@ func dataTableMissingHeaders(table *template.MarkupElement, context *RuleContext
 	if len(rows) < minimumDataTableRows || width < minimumDataTableColumns {
 		return nil
 	}
+	// An interactive control in every cell may be a keypad or form layout.
+	everyCellHasControl := true
 	for _, row := range rows {
 		if row.TagName != "tr" || len(row.Children) != width {
 			return nil
@@ -129,13 +131,7 @@ func dataTableMissingHeaders(table *template.MarkupElement, context *RuleContext
 			if cell.TagName != "td" || anyAttribute(cell, "headers", "colspan", "rowspan", "role") {
 				return nil
 			}
-		}
-	}
-	// An interactive control in every cell may be a keypad or form layout.
-	everyCellHasControl := true
-	for _, row := range rows {
-		for _, cell := range row.Children {
-			if !cellHasControl(cell) {
+			if everyCellHasControl && !cellHasControl(cell) {
 				everyCellHasControl = false
 			}
 		}

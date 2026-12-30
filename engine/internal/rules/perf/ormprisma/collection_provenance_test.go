@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -92,18 +94,31 @@ func TestCollectionLiteralCounts(t *testing.T) {
 }
 
 func TestCollectionSliceAndStaticBounds(t *testing.T) {
-	for _, test := range []struct {
+	windows := []struct {
 		source string
 		want   float64
 	}{
 		{"[1, 2, 3].slice(-2)", 2},
+		{"[1, 2, 3].slice(-0)", 3},
+		{"[1, 2, 3].slice(-0.5)", 3},
 		{"[1, 2, 3].slice(0, -1)", 3},
-		{"[1, 2, 3].slice(1, 2)", 2},
-		{"[1, 2, 3].slice(-1, 2)", 3},
+		{"[1, 2, 3].slice(1, 2)", 1},
+		{"[1, 2, 3].slice(-1, 2)", 1},
+		{"[1, 2, 3].slice(200, 201)", 1},
+		{"[1, 2, 3].slice(-202, -200)", 2},
+		{"[1, 2, 3].slice(1, 0)", 0},
 		{"[1, 2, 3].slice(0, 0)", 0},
-	} {
-		call := collectionStatement(test.source).Expression()
-		result := classifySlice(call, call.Expression().Expression(), newTrace(nil))
+	}
+	expressions := make([]string, len(windows))
+	for index, test := range windows {
+		expressions[index] = test.source
+	}
+	project := testprogram.New(t, map[string]string{"windows.ts": strings.Join(expressions, ";\n")})
+	file := project.File(t, "windows.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	for index, test := range windows {
+		call := tsx.Statements(file.AsNode())[index].Expression()
+		result := classifySlice(call, call.Expression().Expression(), newTrace(context))
 		if result.Count == nil || *result.Count != test.want {
 			t.Errorf("%s: %+v, want %v", test.source, result, test.want)
 		}
@@ -112,7 +127,12 @@ func TestCollectionSliceAndStaticBounds(t *testing.T) {
 		source string
 		want   float64
 	}{
-		{"Array.from({ length: 2, length: 9 })", 2},
+		{"Array.from({ length: 2, length: 9 })", 9},
+		{"Array.from({ length: 2, length: 200 })", -1},
+		{"Array.from({ length: 2, ...more })", -1},
+		{"Array.from({ length: 2, [Symbol.iterator]: iterate })", -1},
+		{"Array.from({ length: 2, __proto__: iterable })", -1},
+		{"Array.from({ 0: 'a', length: 2 })", 2},
 		{"Array.from({ length: -1 })", -1},
 		{"Array.from({ length: 101 })", -1},
 		{"Array.from([1, ...[2, 3]])", 3},
@@ -124,11 +144,74 @@ func TestCollectionSliceAndStaticBounds(t *testing.T) {
 	}
 }
 
+func TestCollectionWindowProvenance(t *testing.T) {
+	const source = `
+	declare const users: readonly number[];
+	declare const custom: { slice(start: number, end: number): number[] };
+	const page = 1000;
+	const large = { length: 200 };
+	const changed = { length: 1 };
+	changed.length = 500;
+	const small = { length: 2 };
+	const alias = large;
+	const wrapper = { slice: () => users };
+	declare const flag: boolean;
+	function read() {
+		return [
+			users.slice(-0), users.slice(0, -1), users.slice(page, 1003),
+			users.slice(-510, -500), custom.slice(0, 1),
+			Array.from(large), Array.from(changed), Array.from(small),
+			Array.from(alias), Array.from(flag ? large : small), wrapper.slice(),
+			Array.from(flag ? [1, 2] : [3]),
+		];
+	}`
+	project := testprogram.New(t, map[string]string{"windows.ts": source})
+	file := project.File(t, "windows.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	cases := testprogram.Find(file, ast.IsReturnStatement).Expression().Elements()
+	for index, expected := range []float64{-1, -1, 3, 10, -1, -1, -1, 2, -1, -1, -1, 2} {
+		result := classify(cases[index], newTrace(context))
+		if expected < 0 && result.Size != "unknown" || expected >= 0 && (result.Count == nil || *result.Count != expected) {
+			t.Errorf("case %d: %+v, want upper bound %v (-1 for unknown)", index, result, expected)
+		}
+	}
+}
+
+func TestCollectionReplacedArrayFrom(t *testing.T) {
+	const source = `
+	declare const custom: typeof Array.from;
+	Array.from = custom;
+	const result = Array.from({length: 2});`
+	project := testprogram.New(t, map[string]string{"replaced.ts": source})
+	file := project.File(t, "replaced.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	call := testprogram.Find(file, ast.IsCallExpression)
+	if result := CollectionProvenance(call, context); result.Size != "unknown" {
+		t.Fatalf("assumed standard Array.from after reassignment: %+v", result)
+	}
+}
+
 func TestCollectionPromiseBinding(t *testing.T) {
-	call := collectionStatement("await Promise.all([[1], [2, 3]])").Expression()
-	second := promiseAllElement(call, 1)
-	if second == nil || len(second.Elements()) != 2 || promiseAllElement(call, 2) != nil {
-		t.Fatal("Promise.all must keep the literal element order")
+	const source = `
+	declare const other: number[][];
+	async function read() {
+		const [,second,missing] = await Promise.all([[1], [2, 3]]);
+		const [,shifted] = await Promise.all([...other, [2, 3]]);
+		const [...rest] = await Promise.all([[2, 3]]);
+		return [second, missing, shifted, rest];
+	}
+	`
+	project := testprogram.New(t, map[string]string{"collection.ts": source})
+	file := project.File(t, "collection.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	items := testprogram.Find(file, ast.IsReturnStatement).Expression().Elements()
+	if result := classify(items[0], newTrace(context)); result.Size != "bounded" || traceCount(result) != 2 {
+		t.Errorf("Promise.all lost the second source, got %+v", result)
+	}
+	for _, item := range items[1:] {
+		if result := CollectionProvenance(item, context); result.Size != "unknown" {
+			t.Errorf("unexpected source for %s: %+v", item.Text(), result)
+		}
 	}
 }
 

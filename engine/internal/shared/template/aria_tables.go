@@ -218,26 +218,26 @@ var ValidAttributeNames = jskit.NewSet(ariaAttributeNames...)
 // ValidRoleNames is validRoleNames.
 var ValidRoleNames = jskit.NewSet(ariaRoleNames...)
 
-// editDistance counts UTF-16 units like the TypeScript, which indexes the strings.
-func editDistance(first string, second string) int {
-	firstUnits := utf16Units(first)
-	secondUnits := utf16Units(second)
-	previousRow := make([]int, len(secondUnits)+1)
-	for index := range previousRow {
-		previousRow[index] = index
+// ARIA names are ASCII. Only the input can need more than one UTF-16 unit per character.
+// Keep the preceding diagonal value while updating a single row in place.
+func editDistance(input []uint16, candidate string, distances []int) int {
+	for index := range distances {
+		distances[index] = index
 	}
-	for row := 1; row <= len(firstUnits); row++ {
-		currentRow := []int{row}
-		for column := 1; column <= len(secondUnits); column++ {
+	for row := 0; row < len(candidate); row++ {
+		diagonal := distances[0]
+		distances[0] = row + 1
+		for column, unit := range input {
 			substitutionCost := 1
-			if firstUnits[row-1] == secondUnits[column-1] {
+			if unit == uint16(candidate[row]) {
 				substitutionCost = 0
 			}
-			currentRow = append(currentRow, min(previousRow[column]+1, currentRow[column-1]+1, previousRow[column-1]+substitutionCost))
+			above := distances[column+1]
+			distances[column+1] = min(above+1, distances[column]+1, diagonal+substitutionCost)
+			diagonal = above
 		}
-		previousRow = currentRow
 	}
-	return previousRow[len(secondUnits)]
+	return distances[len(input)]
 }
 
 // closestName is the one valid name closest to the misspelling; a tie at the best distance has no clear answer.
@@ -247,11 +247,18 @@ func closestName(candidates []string, misspelled string, maximumDistance int) (s
 	bestDistance := maximumDistance + 1
 	isTied := false
 	misspelledLength := jskit.Length(misspelled)
+	var input []uint16
+	var distances []int
 	for _, candidate := range candidates {
-		if abs(jskit.Length(candidate)-misspelledLength) > maximumDistance {
+		if abs(len(candidate)-misspelledLength) > maximumDistance {
 			continue
 		}
-		distance := editDistance(misspelled, candidate)
+		// Allocate only after the length check, so oversized input needs no scratch space.
+		if distances == nil {
+			input = utf16.Encode([]rune(misspelled))
+			distances = make([]int, len(input)+1)
+		}
+		distance := editDistance(input, candidate, distances)
 		if distance > maximumDistance {
 			continue
 		}
@@ -268,10 +275,6 @@ func closestName(candidates []string, misspelled string, maximumDistance int) (s
 		return "", false
 	}
 	return best, found
-}
-
-func utf16Units(text string) []uint16 {
-	return utf16.Encode([]rune(text))
 }
 
 func abs(value int) int {

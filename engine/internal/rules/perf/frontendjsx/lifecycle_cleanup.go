@@ -267,29 +267,6 @@ func hasShorthandCapture(options *ast.Node) bool {
 	return false
 }
 
-// True when a `once` or `signal` option may release the listener, or the options cannot be read.
-func releasesItself(options *ast.Node) bool {
-	if options == nil || !ast.IsObjectLiteralExpression(options) {
-		return false
-	}
-	for _, property := range options.Properties() {
-		if ast.IsShorthandPropertyAssignment(property) {
-			if property.Name().Text() == "once" || property.Name().Text() == "signal" {
-				return true
-			}
-			continue
-		}
-		if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) {
-			return true
-		}
-		if property.Name().Text() == "signal" ||
-			(property.Name().Text() == "once" && callsyntax.SkipOuterExpressions(property.Initializer()).Kind != ast.KindFalseKeyword) {
-			return true
-		}
-	}
-	return false
-}
-
 // Inline handlers are dom-listener-without-cleanup's; a named handler leaks only when the class never
 // removes a listener for that event from that target.
 func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checker.Checker) bool {
@@ -317,7 +294,7 @@ func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checke
 		return false
 	}
 	// A signal or once-only registration can release itself.
-	if releasesItself(options) {
+	if frontendlifecycle.ListenerMayRelease(options, typeChecker) {
 		return false
 	}
 	// `const target = window; target.removeEventListener(...)` removes from the same target.

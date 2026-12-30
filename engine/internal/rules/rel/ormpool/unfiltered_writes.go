@@ -174,8 +174,8 @@ func plainPropertyNamed(property *ast.Node, name string) bool {
 	return ok && text == name
 }
 
-// Prisma options without `where`, or with `where: {}`. A spread, method or computed name may carry
-// the filter. With `strictUndefinedChecks`, an explicit `undefined` filter is rejected before SQL runs.
+// Only the final value of `where` can constrain the write. With `strictUndefinedChecks`, an explicit
+// `undefined` filter is rejected before SQL runs.
 func lacksPrismaWhere(options *ast.Node, typeChecker *checker.Checker, strictUndefined bool) bool {
 	if options == nil || (!strictUndefined && isUndefinedLiteral(options, typeChecker)) {
 		return true
@@ -184,18 +184,15 @@ func lacksPrismaWhere(options *ast.Node, typeChecker *checker.Checker, strictUnd
 	if !ast.IsObjectLiteralExpression(value) {
 		return false
 	}
-	properties := value.Properties()
-	if slices.ContainsFunc(properties, func(property *ast.Node) bool {
-		_, ok := plainPropertyName(property)
-		return !ok
-	}) {
+	where, unknown := coresyntaxast.EffectiveProperty(value, "where", &coresyntaxast.EffectivePropertyOptions{
+		Checker: typeChecker, GuardSpreadGetters: true,
+	}, 0)
+	if unknown {
 		return false
 	}
-	whereIndex := slices.IndexFunc(properties, func(property *ast.Node) bool { return plainPropertyNamed(property, "where") })
-	if whereIndex < 0 {
+	if where == nil {
 		return true
 	}
-	where := properties[whereIndex]
 	return ast.IsPropertyAssignment(where) &&
 		(isEmptyObject(where.Initializer()) || (!strictUndefined && isUndefinedLiteral(where.Initializer(), typeChecker)))
 }

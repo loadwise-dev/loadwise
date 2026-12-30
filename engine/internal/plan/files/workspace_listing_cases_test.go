@@ -47,6 +47,26 @@ func repositoryRoot(t *testing.T) string {
 	return root
 }
 
+func TestWorkspaceExclusionsBeforeNestedGit(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "root")
+	writeFiles(t, root, "nested/.git", "nested/inside.ts", "packages/Web/app.ts", "packages/WebKit/keep.ts", "Api.ts")
+	source := &brokenIndexes{t: t, entries: map[string][]string{
+		"root":   {"nested/", "packages/Web/app.ts", "packages/WebKit/keep.ts", "Api.ts"},
+		"nested": {"inside.ts"},
+	}}
+	got, err := List(root, Options{Git: source, Exclude: []string{"nested", "./packages/web/", "api.ts"}})
+	want := []string{"Api.ts", "packages/Web/app.ts", "packages/WebKit/keep.ts"}
+	if runtime.GOOS == "windows" {
+		want = []string{"packages/WebKit/keep.ts"}
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("listed %q (%v), want %q", got, err, want)
+	}
+	if source.listed != 1 {
+		t.Errorf("listed %d repositories, want only the root", source.listed)
+	}
+}
+
 func TestSharedListingStopsAtIgnoreRulesAndNestedRepositories(t *testing.T) {
 	root := repositoryRoot(t)
 	runCommand(t, root, "git", "init", "-q")

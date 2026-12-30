@@ -1,6 +1,7 @@
 package rootunused
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -171,6 +172,46 @@ func TestUsageIndexFollowsReexports(t *testing.T) {
 	}
 	if !index.isUsed("b.ts", "alias") || !index.isUsed("b.ts", "other") || index.isUsed("b.ts", "default") {
 		t.Error("a star re-export must forward every wanted name")
+	}
+}
+
+func TestUsageIndexRepeatedNamedReexports(test *testing.T) {
+	pairs := make([]model.ReexportPair, minIndexedPairs)
+	for position := range pairs {
+		pairs[position] = model.ReexportPair{Exported: fmt.Sprintf("api%d", position), Local: fmt.Sprintf("helper%d", position)}
+	}
+	files := []string{"index.ts", "nested.ts", "star.ts"}
+	usages := []model.ModuleUsage{
+		{DeclarationUsage: model.DeclarationUsage{Reexports: []model.ModuleReexport{
+			{To: "helpers.ts", Pairs: pairs},
+			{To: "nested.ts", Pairs: []model.ReexportPair{{Exported: "start", Local: "entry"}}},
+			{To: "platform.ts", Pairs: []model.ReexportPair{{Exported: "start", Local: "otherEntry"}}},
+			{To: "main.ts", Pairs: []model.ReexportPair{{Exported: "default", Local: "main"}}},
+			{To: "all.ts", Namespace: "api"},
+			{To: "star.ts", Star: true},
+		}}},
+		{DeclarationUsage: model.DeclarationUsage{Reexports: []model.ModuleReexport{
+			{To: "source.ts", Pairs: []model.ReexportPair{{Exported: "entry", Local: "run"}}},
+		}}},
+		{DeclarationUsage: model.DeclarationUsage{Reexports: []model.ModuleReexport{{To: "index.ts", Star: true}}}},
+	}
+	index := createUsageIndex(files, usages)
+	for _, pair := range pairs[:minIndexedLookups] {
+		index.mark("index.ts", named(pair.Exported))
+	}
+	index.markImport(model.ModuleImport{To: "index.ts", Names: model.ImportedNames{Names: []string{"start", "default", "api", "unlisted"}}})
+	if !index.isUsed("source.ts", "run") || !index.isUsed("platform.ts", "otherEntry") ||
+		!index.isUsed("main.ts", "main") || !index.isUsed("all.ts", "default") ||
+		!index.isUsed("star.ts", "unlisted") || index.isUsed("star.ts", "default") {
+		test.Fatal("repeated imports must preserve aliases, namespace and star semantics across cycles")
+	}
+	last := pairs[len(pairs)-1]
+	if index.isUsed("helpers.ts", last.Local) {
+		test.Fatal("unrequested export marked as used")
+	}
+	index.markEverything("index.ts")
+	if !index.isUsed("helpers.ts", last.Local) {
+		test.Fatal("namespace import after named imports missed a reexport")
 	}
 }
 

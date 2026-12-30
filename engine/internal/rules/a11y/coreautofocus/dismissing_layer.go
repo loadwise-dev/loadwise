@@ -105,7 +105,7 @@ func holdsPanel(element *template.MarkupElement, document *template.MarkupDocume
 }
 
 func isPanel(part *template.MarkupElement, document *template.MarkupDocument) bool {
-	if template.IsStaticValue(part, "role", "dialog") || template.HasAttribute(part, "aria-modal") || part.TagName == "dialog" {
+	if template.ExplicitRole(part) == "dialog" || template.HasAttribute(part, "aria-modal") || part.TagName == "dialog" {
 		return true
 	}
 	click := template.AttributeNamed(part, "onclick")

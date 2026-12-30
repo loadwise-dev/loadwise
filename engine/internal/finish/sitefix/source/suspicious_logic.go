@@ -40,7 +40,14 @@ func isExit(statement *ast.Node) bool {
 }
 
 func isHoistedOrTypeOnly(statement *ast.Node) bool {
+	// A top-level throw cannot prevent module linking. Removing an import or
+	// export can drop side effects, change the module's shape or turn it into a script.
+	if tsx.HasModifier(statement, ast.KindExportKeyword) {
+		return true
+	}
 	switch statement.Kind {
+	case ast.KindImportDeclaration, ast.KindImportEqualsDeclaration, ast.KindExportDeclaration, ast.KindExportAssignment:
+		return true
 	case ast.KindFunctionDeclaration, ast.KindInterfaceDeclaration, ast.KindTypeAliasDeclaration, ast.KindEmptyStatement:
 		return true
 	case ast.KindVariableStatement:

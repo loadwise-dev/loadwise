@@ -348,6 +348,14 @@ rule:
             - kind: lambda_expression
             - kind: local_function_statement
             - kind: anonymous_method_expression
+        # A binding declared inside this body is reset on every iteration.
+        not:
+          has:
+            field: body
+            has:
+              stopBy: { matches: function }
+              kind: variable_declarator
+              has: { field: name, pattern: $ACC }
     - any:
         - all:
             - pattern:

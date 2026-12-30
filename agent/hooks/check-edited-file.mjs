@@ -262,7 +262,7 @@ async function runLoadwise(binary, args, cwd, { deadline, wavesRemaining, hasPen
   const checkerBudget = Math.ceil(remaining / wavesRemaining);
   const cleanupTimeout =
     process.platform === 'win32' ? Math.min(WINDOWS_TREE_KILL_TIMEOUT_MS, Math.floor(checkerBudget / 4)) : 0;
-  return new Promise((resolve) => {
+  const closed = await new Promise((resolve) => {
     const child = spawn(launcher.command, launcher.args, {
       cwd,
       detached: process.platform !== 'win32',
@@ -293,20 +293,22 @@ async function runLoadwise(binary, args, cwd, { deadline, wavesRemaining, hasPen
       else chunks.push(chunk);
     });
     child.on('error', () => cancel('could not start'));
-    child.once('close', async (code, signal) => {
+    child.once('close', (code, signal) => {
       clearTimeout(timer);
-      const canReuseWorker = (await cleanup) ?? true;
       activeCheckers.delete(cancel);
-      const report = cleanup || code === null || signal ? null : parseCheckerReport(chunks);
-      if (!cleanup) {
-        if (code === null || signal) diagnostic('could not finish', checker);
-        else if (!report) diagnostic('returned invalid output', checker);
-        else if (code !== 0 && code !== 1) diagnostic('returned incomplete coverage', checker);
-        else if (code === 0 && provesCleanFile(checker, report)) diagnostic('completed clean scan', checker);
-      }
-      resolve({ report, canReuseWorker, outputLimitExceeded: size > MAX_OUTPUT_BYTES });
+      resolve({ code, signal, cleanup, chunks, size });
     });
   });
+  const { code, signal, cleanup, chunks, size } = closed;
+  const canReuseWorker = (await cleanup) ?? true;
+  const report = cleanup || code === null || signal ? null : parseCheckerReport(chunks);
+  if (!cleanup) {
+    if (code === null || signal) diagnostic('could not finish', checker);
+    else if (!report) diagnostic('returned invalid output', checker);
+    else if (code !== 0 && code !== 1) diagnostic('returned incomplete coverage', checker);
+    else if (code === 0 && provesCleanFile(checker, report)) diagnostic('completed clean scan', checker);
+  }
+  return { report, canReuseWorker, outputLimitExceeded: size > MAX_OUTPUT_BYTES };
 }
 
 function findingsFor(report, projectRoot, relativeFile, checkerCommand) {
@@ -390,9 +392,9 @@ function hasInlineTemplate(filename) {
   }
 }
 
-function isSqlMigration(filename, workspaceRoot) {
+function isSqlMigration(filename, projectRoot) {
   const directory = path.dirname(filename);
-  const segments = path.relative(workspaceRoot, directory).toLowerCase().split(path.sep);
+  const segments = path.relative(projectRoot, directory).toLowerCase().split(path.sep);
   if (segments.some((segment) => segment.startsWith('.') || NON_MIGRATION_DIRECTORIES.has(segment))) return false;
   // Use the discovery conventions available beside the edited file without walking the project.
   return segments.includes('migrations') || fs.existsSync(path.join(directory, 'meta', '_journal.json'));
@@ -643,13 +645,14 @@ function usableMarkerDirectory(directory) {
   return typeof process.getuid !== 'function' || (info.uid === process.getuid() && (info.mode & 0o077) === 0);
 }
 
-function removeStaleMarkers(directory) {
+function removeStaleMarkers(directory, windowMs) {
+  const retention = Math.max(MARKER_RETENTION_MS, windowMs);
   for (const name of fs.readdirSync(directory)) {
     if (!MARKER_NAME.test(name)) continue;
     // Another run can remove or replace an entry at any moment; one failure must not stop the sweep.
     try {
       const entry = path.join(directory, name);
-      if (Date.now() - fs.lstatSync(entry).mtimeMs > MARKER_RETENTION_MS) fs.rmSync(entry, { force: true });
+      if (Date.now() - fs.lstatSync(entry).mtimeMs > retention) fs.rmSync(entry, { force: true });
     } catch {
       continue;
     }
@@ -657,11 +660,10 @@ function removeStaleMarkers(directory) {
 }
 
 // True when another run of this script already took this exact edit (same absolute file, same content) recently.
-function isRepeatedEdit(filePath, cwd) {
+function isRepeatedEdit(absolute) {
   const windowMs = dedupeWindowMs();
   if (windowMs === 0) return false;
   try {
-    const absolute = fs.realpathSync.native(path.resolve(cwd ?? process.cwd(), filePath));
     const stat = fs.lstatSync(absolute);
     if (!stat.isFile() || stat.size > MAX_HOOK_INPUT_BYTES) return false;
     const descriptor = fs.openSync(absolute, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
@@ -676,7 +678,7 @@ function isRepeatedEdit(filePath, cwd) {
     const key = createHash('sha256').update(absolute).update('\0').update(content).digest('hex');
     const directory = markerDirectory();
     if (!usableMarkerDirectory(directory)) return false;
-    removeStaleMarkers(directory);
+    removeStaleMarkers(directory, windowMs);
     const marker = path.join(directory, key.slice(0, 32));
     try {
       // `wx` makes the claim atomic when two hooks start together, and it never follows a link at `marker`.
@@ -787,7 +789,7 @@ async function main() {
     if (interrupted) return;
     // One unreadable or vanished file must not drop the feedback for the others in a patch.
     try {
-      if (!isCheckedFile(filePath) || isRepeatedEdit(filePath, input?.cwd)) continue;
+      if (!isCheckedFile(filePath)) continue;
       const result = await checkEditedFile(filePath, input?.cwd, deadline);
       if (!result) continue;
       if (result.oversizedChecks.length) {
@@ -813,12 +815,6 @@ async function main() {
 }
 
 async function checkEditedFile(filePath, cwd, deadline) {
-  const extension = path.extname(filePath).toLowerCase();
-  const isSourceFile = SOURCE_EXTENSIONS.has(extension);
-  const isPolyglot = POLYGLOT_CHECKERS.has(extension);
-  const isSql = extension === '.sql';
-  const isDockerfileEdit = isDockerfile(filePath);
-  if (!isSourceFile && !MARKUP_FILE.test(filePath) && !isPolyglot && !isSql && !isDockerfileEdit) return;
   const suppliedRoot = path.resolve(cwd ?? process.cwd());
   const suppliedFile = path.resolve(suppliedRoot, filePath);
   if (path.relative(suppliedRoot, suppliedFile).split(path.sep).includes('node_modules')) return;
@@ -832,10 +828,22 @@ async function checkEditedFile(filePath, cwd, deadline) {
     diagnostic('no local launcher');
     return;
   }
-  const isMigration = isSql && isSqlMigration(absoluteFile, workspaceRoot);
-  if (isSql && !isMigration && !isDockerfileEdit) return;
   const relativeFile = path.relative(local.projectRoot, absoluteFile);
   if (outsideRoot(relativeFile) || relativeFile.split(path.sep).includes('node_modules')) return;
+  // The session can start inside migrations/ or test/. Classify from the same root as the checker.
+  const isSql = path.extname(filePath).toLowerCase() === '.sql';
+  const isMigration = isSql && isSqlMigration(absoluteFile, local.projectRoot);
+  if (isSql && !isMigration && !isDockerfile(filePath)) return;
+  // Edits without a runnable checker must stay eligible when another hook retries them.
+  if (Date.now() >= deadline || isRepeatedEdit(absoluteFile)) return;
+  const checks = checksForEdit({ filePath, absoluteFile, relativeFile, isMigration });
+  const result = await checkFindings(local, relativeFile, deadline, checks);
+  return { projectRoot: local.projectRoot, relativeFile, ...result };
+}
+
+function checksForEdit({ filePath, absoluteFile, relativeFile, isMigration }) {
+  const extension = path.extname(filePath).toLowerCase();
+  const isSourceFile = SOURCE_EXTENSIONS.has(extension);
   const safeRelativeFile = relativeFile.startsWith('-') ? `./${relativeFile}` : relativeFile;
   // Match the accessibility analyzer's inline Angular template prefilter for script extensions.
   const checkAccessibility =
@@ -850,14 +858,12 @@ async function checkEditedFile(filePath, cwd, deadline) {
     // maint has no explicit-file mode, so scan the uncommitted changes and keep this file's findings.
     checks.push({ args: ['maint', '--changed-since', 'HEAD'], fixCommand: 'maint' });
   }
-  if (isPolyglot) {
-    for (const checker of POLYGLOT_CHECKERS.get(extension))
-      checks.push({ args: [checker, 'polyglot', safeRelativeFile] });
+  for (const checker of POLYGLOT_CHECKERS.get(extension) ?? []) {
+    checks.push({ args: [checker, 'polyglot', safeRelativeFile] });
   }
   if (isMigration) checks.push({ args: ['rel', 'migrations', safeRelativeFile] });
-  if (isDockerfileEdit) checks.push({ args: ['sec', 'dockerfile', safeRelativeFile] });
-  const result = await checkFindings(local, relativeFile, deadline, checks);
-  return { projectRoot: local.projectRoot, relativeFile, ...result };
+  if (isDockerfile(filePath)) checks.push({ args: ['sec', 'dockerfile', safeRelativeFile] });
+  return checks;
 }
 
 for (const signal of interruptionSignals) process.on(signal, interruptCheckers);

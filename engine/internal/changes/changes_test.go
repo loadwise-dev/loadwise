@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -113,16 +114,22 @@ func TestKeepChangedFindings(t *testing.T) {
 		}
 		return o
 	}
+	start := makeFinding("src/a.ts", 10, 0)
+	overlap := makeFinding("src/a.ts", 8, 10)
+	end := makeFinding("src/a.ts", 12, 0)
 	findings := []*jsv.Object{
 		makeFinding("src/a.ts", 5, 0),
-		makeFinding("src/a.ts", 10, 0),
-		makeFinding("src/a.ts", 8, 10),
+		start,
+		overlap,
 		makeFinding("src/a.ts", 13, 15),
 		makeFinding("src/b.ts", 10, 0),
+		makeFinding("src/b.ts", 11, 0),
+		end,
 	}
 	got := KeepChangedFindings(findings, changed, dir, winrecording.HostFlavor())
-	if len(got) != 2 {
-		t.Fatalf("expected 2 kept findings, got %d", len(got))
+	want := []*jsv.Object{start, overlap, end}
+	if !slices.Equal(got, want) {
+		t.Fatalf("expected changed findings in input order, got %v, want %v", got, want)
 	}
 }
 

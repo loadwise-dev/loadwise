@@ -4,7 +4,7 @@
 // Fixtures live in bench/fixes/<checker>/<rule-id>/ as positive.* (the fix must apply), negative.* (no
 // finding, no edit) and edge.* (tricky but still correct) files, plus an optional tsconfig.json. A
 // `.fixture` suffix after the extension keeps the build and linters off them. Each fixture is copied
-// to a temporary project with an unrelated decoy file and run through the built CLI: `<checker> --json`,
+// to a temporary project with an unrelated decoy file and run through the built CLI: `<checker> --include-contextual --json`,
 // `fix --only <checker> --id <ids>`, then the same checks again. A positive or edge fixture must still
 // parse, add no type error, lose its finding, add no finding, stay unchanged on a second fix, leave
 // the decoy byte-identical and keep every line outside the applied hunks. A negative fixture must have
@@ -44,7 +44,9 @@ import type {
 } from './fix-bench-logic.js';
 import { PILLARS, fixRuleIds, registeredRules } from './scorecard.js';
 import { packagePath } from '../lib/shared/package-root.js';
+import { hasRequiredFindingFields, reportedSkipCount } from '../lib/shared/reporting/scan-response.js';
 import { compareText } from '../lib/shared/system/compare-text.js';
+import { isRecord } from '../lib/shared/system/is-record.js';
 import { parseJsonFile } from '../lib/shared/system/read-json.js';
 import { terminalSafe } from '../lib/shared/system/terminal-safe.js';
 
@@ -53,6 +55,8 @@ const FIXTURES_DIR = packagePath('bench', 'fixes');
 const EXCEPTIONS_PATH = path.join(FIXTURES_DIR, 'coverage-exceptions.json');
 const KNOWN_FAILURES_PATH = path.join(FIXTURES_DIR, 'known-failures.json');
 const STEP_TIMEOUT_MS = 3 * 60 * 1000;
+// Windows may briefly keep a handle open after the CLI exits.
+const FIXTURE_CLEANUP = { recursive: true, force: true, maxRetries: 5 };
 const DEFAULT_CONCURRENCY = 4;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const DEFAULT_TSCONFIG = {
@@ -95,7 +99,8 @@ interface ReportedFinding {
 }
 
 interface FixReport {
-  applied?: ReportedFinding[];
+  changedFiles: number;
+  applied: ReportedFinding[];
   pendingReview?: ReportedFinding[];
   manual?: ReportedFinding[];
   notApplied?: (ReportedFinding & { reason?: string })[];
@@ -133,7 +138,12 @@ function parseBenchArgs(argv: readonly string[]): BenchOptions {
     },
   });
   const concurrency = values.concurrency === undefined ? DEFAULT_CONCURRENCY : Number(values.concurrency);
-  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('--concurrency must be a positive integer');
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+    throw new Error('--concurrency must be a positive integer');
+  for (const selector of ['checkers', 'rules'] as const) {
+    if (values[selector]?.split(',').some((entry) => !entry.trim()))
+      throw new Error(`--${selector} requires nonempty names`);
+  }
   return { checkers: values.checkers, rules: values.rules, concurrency, keep: values.keep, json: values.json };
 }
 
@@ -188,30 +198,61 @@ function fixturesByChecker(fixtures: readonly Fixture[]): Record<string, string[
   return grouped;
 }
 
-async function withTimeout<Value>(work: Promise<Value>, label: string): Promise<Value> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label}: no result within ${STEP_TIMEOUT_MS} ms`)), STEP_TIMEOUT_MS);
-  });
-  try {
-    return await Promise.race([work, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // The CLI may print an agent hint before the JSON document.
 async function runCli<Report>(args: readonly string[], cwd: string): Promise<Report> {
   const label = `loadwise ${args.join(' ')}`;
-  const { stdout, status } = await withTimeout(spawnCaptured(process.execPath, [CLI_PATH, ...args], cwd, label), label);
+  const { stdout, status } = await spawnCaptured(process.execPath, [CLI_PATH, ...args], cwd, label, {
+    timeoutMs: STEP_TIMEOUT_MS,
+  });
   requireCompletedScan(status, label);
   const start = stdout.search(/^\{/m);
   if (start === -1) throw new Error(`${label}: no JSON in output`);
-  return JSON.parse(stdout.slice(start));
+  const report = JSON.parse(stdout.slice(start));
+  if (args[0] === 'fix') assertCompletedFix(status, report);
+  return report;
 }
 
-const checkFindings = async (checker: string, cwd: string): Promise<ReportedFinding[]> =>
-  (await runCli<{ findings?: ReportedFinding[] }>([checker, '--json'], cwd)).findings ?? [];
+// A failed command or a preview can leave the fixture untouched, just like a successful no-op.
+export function assertCompletedFix(status: number, report: unknown): void {
+  if (
+    status !== 0 ||
+    !isRecord(report) ||
+    report.dryRun !== false ||
+    typeof report.changedFiles !== 'number' ||
+    !Number.isSafeInteger(report.changedFiles) ||
+    report.changedFiles < 0 ||
+    !Array.isArray(report.applied) ||
+    !report.applied.every(hasRequiredFindingFields) ||
+    (report.changedFiles === 0) !== (report.applied.length === 0)
+  )
+    throw new Error(`Malformed or incomplete fix report (status ${status})`);
+}
+
+export function checkedFindings(report: unknown, rule: string): ReportedFinding[] {
+  if (
+    !isRecord(report) ||
+    !Array.isArray(report.findings) ||
+    !report.findings.every(hasRequiredFindingFields) ||
+    typeof report.scannedFiles !== 'number' ||
+    !Number.isSafeInteger(report.scannedFiles) ||
+    report.scannedFiles < 1 ||
+    reportedSkipCount(report.skippedFiles) !== 0
+  )
+    throw new Error(`Malformed or incomplete scan for ${rule}`);
+  for (const rules of [report.skippedRules, report.partialRules]) {
+    if (
+      rules !== undefined &&
+      (!Array.isArray(rules) || rules.some((entry) => typeof entry !== 'string' || entry === rule))
+    )
+      throw new Error(`Checker reported incomplete coverage for ${rule}`);
+  }
+  return report.findings;
+}
+
+// Review-only fixes can be attached to contextual findings. Use the same view
+// before and after each edit so a confidence change cannot look like removal.
+const checkFindings = async (fixture: Fixture, cwd: string): Promise<ReportedFinding[]> =>
+  checkedFindings(await runCli([fixture.checker, '--include-contextual', '--json'], cwd), fixture.rule);
 
 const fixById = (checker: string, ids: readonly string[], cwd: string): Promise<FixReport> =>
   runCli<FixReport>(['fix', '.', '--only', checker, '--id', ids.join(','), '--json'], cwd);
@@ -260,7 +301,7 @@ function syntaxErrors(file: string, text: string): string[] {
 const hasCheapParser = (file: string): boolean => SOURCE_FILE.test(file) || file.endsWith('.json');
 
 function appliedChanges(report: FixReport, directory: string): AppliedChange[] {
-  return (report.applied ?? []).flatMap((finding) =>
+  return report.applied.flatMap((finding) =>
     (finding.fix?.changes ?? []).map((change) => ({
       rule: finding.ruleId,
       file: path.resolve(directory, change.file),
@@ -297,10 +338,10 @@ async function reportsFixableFinding(candidate: Fixture): Promise<boolean> {
   const directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-fix-bench-decoy-')));
   try {
     writeProject(directory, candidate, undefined);
-    const findings = await checkFindings(candidate.checker, directory);
+    const findings = await checkFindings(candidate, directory);
     return findings.some((finding) => finding.ruleId === candidate.rule && finding.fix !== undefined);
   } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, FIXTURE_CLEANUP);
   }
 }
 
@@ -369,12 +410,12 @@ async function runFixture(fixture: Fixture, all: readonly Fixture[], keep: boole
     result.failures.push({
       rule: result.rule,
       fixture: fixture.name,
-      property: fixture.kind === 'negative' ? 'noFinding' : 'targetGone',
+      property: 'runError',
       detail: `run error: ${error instanceof Error ? error.message.slice(0, 300) : String(error)}`,
     });
   } finally {
     if (keep) result.notes.push(`kept ${root}`);
-    else fs.rmSync(root, { recursive: true, force: true });
+    else fs.rmSync(root, FIXTURE_CLEANUP);
   }
   result.ms = Math.round(performance.now() - started);
   return result;
@@ -384,13 +425,15 @@ type Recorder = (property: Property, ok: boolean, detail?: string) => void;
 
 async function checkNegative(fixture: Fixture, projectRoot: string, record: Recorder): Promise<void> {
   const original = snapshot(projectRoot);
-  const findings = (await checkFindings(fixture.checker, projectRoot)).filter(
-    (finding) => finding.ruleId === fixture.rule,
-  );
+  const findings = (await checkFindings(fixture, projectRoot)).filter((finding) => finding.ruleId === fixture.rule);
   record('noFinding', findings.length === 0, `${findings.length} finding(s), first at line ${findings[0]?.line}`);
-  await fixRule(fixture.checker, fixture.rule, projectRoot);
+  const report = await fixRule(fixture.checker, fixture.rule, projectRoot);
   const edited = changedFiles(original, snapshot(projectRoot));
-  record('noEdit', edited.length === 0, `edited ${edited.join(', ')}`);
+  record(
+    'noEdit',
+    report.changedFiles === 0 && edited.length === 0,
+    `reported ${report.changedFiles} changes, edited ${edited.join(', ')}`,
+  );
 }
 
 interface AppliedContext {
@@ -407,7 +450,7 @@ async function checkApplied(
   { projectRoot, originalRoot, record, skip }: AppliedContext,
 ): Promise<void> {
   const original = snapshot(projectRoot);
-  const beforeFindings = await checkFindings(fixture.checker, projectRoot);
+  const beforeFindings = await checkFindings(fixture, projectRoot);
   const targets = beforeFindings.filter(
     (finding) => finding.ruleId === fixture.rule && normalizedFile(finding.file) === fixture.projectFile,
   );
@@ -420,7 +463,7 @@ async function checkApplied(
   const fixed = snapshot(projectRoot);
   const changes = appliedChanges(report, projectRoot);
   const edited = changedFiles(original, fixed);
-  if ((report.applied ?? []).length === 0 || !edited.includes(fixture.projectFile)) {
+  if (report.applied.length === 0 || !edited.includes(fixture.projectFile)) {
     record('targetGone', false, `fix not applied: ${reasonsNotApplied(report) || 'no edit'}`);
     return;
   }
@@ -447,7 +490,7 @@ async function checkApplied(
     for (const note of [...types.notes, ...types.incomplete]) skip('types', note);
   } else skip('types', 'not a TypeScript or JavaScript file');
 
-  const afterFindings = await checkFindings(fixture.checker, projectRoot);
+  const afterFindings = await checkFindings(fixture, projectRoot);
   const remaining = afterFindings.filter(
     (finding) => finding.ruleId === fixture.rule && normalizedFile(finding.file) === fixture.projectFile,
   );
@@ -459,9 +502,13 @@ async function checkApplied(
   const introduced = introducedFindings(locations(beforeFindings, original), locations(afterFindings, fixed));
   record('noNewFindings', introduced.length === 0, introduced.slice(0, 2).join('; '));
 
-  await fixRule(fixture.checker, fixture.rule, projectRoot);
+  const second = await fixRule(fixture.checker, fixture.rule, projectRoot);
   const secondEdit = changedFiles(fixed, snapshot(projectRoot));
-  record('idempotent', secondEdit.length === 0, `second run edited ${secondEdit.join(', ')}`);
+  record(
+    'idempotent',
+    second.changedFiles === 0 && secondEdit.length === 0,
+    `second run reported ${second.changedFiles} changes, edited ${secondEdit.join(', ')}`,
+  );
 
   const decoyEdited = decoy !== undefined && edited.includes(decoy.projectFile);
   if (!decoy) skip('scope', 'no other rule of this checker has a positive fixture to use as a decoy');
@@ -569,6 +616,10 @@ async function main(argv: readonly string[]): Promise<number> {
   const selected = all.filter(
     (fixture) => (!checkers || checkers.has(fixture.checker)) && (!rules || rules.has(fixture.rule)),
   );
+  if (!selected.length) {
+    console.error('No fixtures match the selected checkers and rules.');
+    return 1;
+  }
   const exceptions = fs.existsSync(EXCEPTIONS_PATH) ? parseJsonFile<RulesByChecker>(EXCEPTIONS_PATH) : {};
   const knownFailures = fs.existsSync(KNOWN_FAILURES_PATH) ? parseJsonFile<KnownFailure[]>(KNOWN_FAILURES_PATH) : [];
   const problems = coverageProblems(fixable, fixturesByChecker(all), exceptions);

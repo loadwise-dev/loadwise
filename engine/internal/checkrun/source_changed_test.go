@@ -97,6 +97,37 @@ func TestChangedFixCommand(t *testing.T) {
 	}
 }
 
+func TestFixCommandsKeepOptionLikePaths(t *testing.T) {
+	context := &Context{Env: &finish.Env{Path: nodepath.Posix}}
+	args, err := parseStandalone(perfCommand, []string{
+		"--project=-app", "--workspace=web", "--workspace=-api", "--loadwise-config=-scan.json",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standalone := &standaloneRun{context: context, args: args}
+	values := sourceValues{workspace: []string{"web", "-api"}, loadwiseConfig: "-scan.json"}
+	const want = "npx loadwise perf -p ./-app --workspace web '--workspace=-api' '--loadwise-config=-scan.json'"
+	if got := context.fixAllCommand(perfCommand, "-app", values); got != want {
+		t.Errorf("check produced %q, want %q", got, want)
+	}
+	if got := standalone.fixCommand(perfCommand, args.text("project")); got != want {
+		t.Errorf("standalone produced %q, want %q", got, want)
+	}
+}
+
+func TestMaintFixCommandKeepsOptionLikePaths(t *testing.T) {
+	config, loadwiseConfig := "-policy.json", "-scan.json"
+	values := text.MaintValues{Config: &config, LoadwiseConfig: &loadwiseConfig, Workspace: []string{"web", "-api"}}
+	const want = "npx loadwise maint ./-app '--config=-policy.json' '--loadwise-config=-scan.json' --workspace web '--workspace=-api'"
+	if got := text.MaintFixCommand("-app", values, false); got != want {
+		t.Errorf("maint produced %q, want %q", got, want)
+	}
+	if got := text.MaintFixCommand("agent", text.MaintValues{}, false); got != "npx loadwise maint ./agent" {
+		t.Errorf("agent folder collides with the maint subcommand: %q", got)
+	}
+}
+
 func TestPrismaFileUnderStopsAtTheFolderName(t *testing.T) {
 	scope := &changedFiles{map[string][]changes.LineRange{system.FileKey("/repo/app2/schema.prisma"): nil}}
 	for root, want := range map[string]bool{"/repo/app": false, "/repo/app2": true, "/repo": true} {

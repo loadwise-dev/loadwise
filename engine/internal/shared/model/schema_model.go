@@ -47,6 +47,8 @@ type ColumnForeignKey struct {
 	Table    string
 	Column   string
 	Position *int
+	// CompositeColumns lists the referencing fields on the first column of a composite key.
+	CompositeColumns []string `json:"-"`
 	// Property is the TypeORM relation property.
 	Property string
 	// ExplicitName: whether `@JoinColumn` named the column.

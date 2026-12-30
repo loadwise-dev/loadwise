@@ -42,6 +42,19 @@ func TestScanSourceFindsForbiddenAndNotPortedCalls(t *testing.T) {
 	}
 }
 
+func TestScanSourceReadsGoImportLiterals(t *testing.T) {
+	for _, literal := range []string{`"os"`, "`os`", `"\x6fs"`} {
+		source := "package sample\nimport disk " + literal + "\nvar read = disk.ReadFile\nvar missing = disk.ErrNotExist\n"
+		violations, err := ScanSource("sample.go", []byte(source), ModulePath+"/internal/rules/perf/sample")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(violations) != 1 || violations[0].Symbol != "disk.ReadFile" || violations[0].Line != 3 {
+			t.Errorf("import %s: got %v, want only disk.ReadFile on line 3", literal, violations)
+		}
+	}
+}
+
 func TestScanSourceAllowsTheEngineAndTheRulePackage(t *testing.T) {
 	engine, err := ScanSource("fs.go", []byte(sampleSource), ModulePath+"/internal/engine/scanservice")
 	if err != nil {

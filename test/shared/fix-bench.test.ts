@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { assertCompletedFix, checkedFindings, main, parseBenchArgs } from '../../scripts/fix-bench.js';
 import {
   accountFailures,
   changedOutsideRegions,
@@ -128,4 +129,71 @@ test('selectors that match no known checker or rule are reported', () => {
     'checker nope',
     'rule not-a-rule',
   ]);
+});
+
+test('fix benchmarks reject empty selectors and unsafe concurrency counts', () => {
+  for (const selector of ['--checkers=', '--rules=', '--rules= ', '--checkers=perf,']) {
+    assert.throws(() => parseBenchArgs([selector]), /nonempty/, selector);
+  }
+  assert.throws(() => parseBenchArgs(['--concurrency=9007199254740992']), /positive integer/);
+  assert.equal(parseBenchArgs(['--rules', 'unreachable-code']).rules, 'unreachable-code');
+  assert.equal(parseBenchArgs([]).checkers, undefined);
+});
+
+test('a known rule and checker with no common fixtures cannot pass an empty benchmark', async (context) => {
+  const error = context.mock.method(console, 'error', () => {});
+  context.mock.method(console, 'log', () => {});
+  assert.equal(await main(['--checkers', 'rel', '--rules', 'numeric-sort-for-extreme']), 1);
+  assert.match(error.mock.calls[0]?.arguments[0], /No fixtures/);
+});
+
+test('fix benchmarks require an applied run even when the fixture remains unchanged', () => {
+  const unchanged = { dryRun: false, changedFiles: 0, applied: [] };
+  const changed = { ...unchanged, changedFiles: 1, applied: [{ ruleId: 'target', message: 'example' }] };
+  assertCompletedFix(0, unchanged);
+  assertCompletedFix(0, changed);
+  assert.throws(() => assertCompletedFix(1, unchanged), /incomplete fix/);
+  for (const report of [
+    null,
+    {},
+    { ...unchanged, dryRun: true },
+    { ...unchanged, changedFiles: -1 },
+    { ...unchanged, changedFiles: 1 },
+    { ...changed, changedFiles: 0 },
+    { ...changed, applied: [{}] },
+  ]) {
+    assert.throws(() => assertCompletedFix(0, report), /incomplete fix/);
+  }
+});
+
+test('empty fix benchmark findings require a complete report for the fixture rule', () => {
+  const complete = { findings: [], scannedFiles: 1 };
+  assert.deepEqual(checkedFindings(complete, 'target'), []);
+  assert.deepEqual(checkedFindings({ ...complete, skippedFiles: [], partialRules: ['other'] }, 'target'), []);
+  for (const report of [
+    {},
+    { scannedFiles: 1 },
+    { ...complete, findings: [{}] },
+    { ...complete, scannedFiles: 0 },
+    { ...complete, skippedFiles: -1 },
+    { ...complete, skippedFiles: ['unknown.ts'] },
+    { ...complete, skippedRules: ['target'] },
+    { ...complete, skippedRules: [{ ruleId: 'target' }] },
+    { ...complete, partialRules: ['other', null] },
+    { ...complete, partialRules: ['target'] },
+    { ...complete, partialRules: {} },
+  ]) {
+    assert.throws(() => checkedFindings(report, 'target'), /incomplete/);
+  }
+});
+
+test('a failed fix benchmark run neither satisfies nor retires an expected finding failure', () => {
+  const site = { rule: 'perf/target', fixture: 'negative.ts' };
+  const error: FixtureFailure = { ...site, property: 'runError', detail: 'incomplete' };
+  const known: KnownFailure = { ...site, property: 'noFinding', reason: 'known false positive' };
+  assert.deepEqual(accountFailures([error], [known], new Set(['perf/target/negative.ts'])), {
+    known: [],
+    unexpected: [error],
+    stale: [],
+  });
 });

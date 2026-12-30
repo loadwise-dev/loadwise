@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 )
 
 const (
@@ -194,16 +196,21 @@ func (copies *Judge) isWorkspace(folder string) bool {
 	if copies.workspaces == nil {
 		copies.workspaces = copies.workspacePatterns()
 	}
-	return slices.ContainsFunc(copies.workspaces, func(pattern string) bool {
+	// Workspace declarations can exclude a directory and later add it back.
+	for _, entry := range slices.Backward(copies.workspaces) {
+		pattern, excluded := strings.CutPrefix(entry, "!")
 		if parent, deep := strings.CutSuffix(pattern, "/**"); deep {
-			return strings.HasPrefix(folder, parent+"/")
+			if strings.HasPrefix(folder, parent+"/") {
+				return !excluded
+			}
+			continue
 		}
-		matched, _ := path.Match(pattern, folder)
-		return matched
-	})
+		if matched, _ := path.Match(pattern, folder); matched {
+			return !excluded
+		}
+	}
+	return false
 }
-
-var workspaceEntry = regexp.MustCompile(`(?m)^\s*-\s*["']?([^"'\s#!]+)`)
 
 func (copies *Judge) workspacePatterns() []string {
 	var root struct{ Workspaces json.RawMessage }
@@ -216,11 +223,16 @@ func (copies *Judge) workspacePatterns() []string {
 	lists.Packages = nil
 	json.Unmarshal([]byte(copies.text("lerna.json")), &lists)
 	patterns = append(patterns, lists.Packages...)
-	for _, entry := range workspaceEntry.FindAllStringSubmatch(copies.text("pnpm-workspace.yaml"), -1) {
-		patterns = append(patterns, entry[1])
+	if text := copies.text("pnpm-workspace.yaml"); text != "" {
+		patterns = append(patterns, sharedcore.PnpmPatternsIfValid(text)...)
 	}
 	for index, pattern := range patterns {
-		patterns[index] = strings.TrimSuffix(strings.TrimPrefix(pattern, "./"), "/")
+		glob, excluded := strings.CutPrefix(pattern, "!")
+		glob = strings.TrimSuffix(strings.TrimPrefix(glob, "./"), "/")
+		if excluded {
+			glob = "!" + glob
+		}
+		patterns[index] = glob
 	}
 	return patterns
 }

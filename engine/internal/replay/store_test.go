@@ -595,3 +595,68 @@ func TestTheEntryFormatRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+func TestOversizedReportSkipsManifestWork(t *testing.T) {
+	half := strings.Repeat("x", maxEntryBytes/2)
+	attempt := &Attempt{check: Check{Argv: []string{"check"}}, started: time.Now()}
+	var steps string
+	err := attempt.store(&observed.Record{}, nil, Outcome{Stdout: half, Stderr: half}, &steps)
+	if err == nil || !strings.Contains(err.Error(), "larger than") || steps != "" {
+		t.Fatalf("oversized report: got %v after %q", err, steps)
+	}
+}
+
+func TestEntrySizeLimitIncludesTheManifest(t *testing.T) {
+	const nameLength = 1024
+	name := strings.Repeat("x", nameLength)
+	names := make([]string, maxEntryBytes/nameLength)
+	for index := range names {
+		names[index] = name
+	}
+	stored := &entry{manifest: manifest{directories: []directory{{path: "/project", names: names}}}}
+	if content := stored.encode(); content != nil {
+		t.Fatalf("encoded an oversized manifest of %d bytes", len(content))
+	}
+	stored.manifest.directories[0].names = names[:1]
+	decoded, err := decodeEntry(stored.encode())
+	if err != nil || len(decoded.manifest.directories) != 1 || !slices.Equal(decoded.manifest.directories[0].names, names[:1]) {
+		t.Fatalf("a small manifest did not round trip: %v", err)
+	}
+}
+
+func BenchmarkReplayEntry(benchmark *testing.B) {
+	const reportSize = 1 << 20
+	const line = "finding\n"
+	stored := &entry{
+		created: time.Now(),
+		outcome: Outcome{Stdout: strings.Repeat(line, reportSize/len(line)), Stderr: "coverage note\n"},
+		manifest: manifest{directories: []directory{{
+			path: "/project", names: []string{"index.ts", "tsconfig.json"}, depth: depthSwept,
+		}}},
+	}
+	content := stored.encode()
+	benchmark.Run("encode", func(benchmark *testing.B) {
+		benchmark.ReportAllocs()
+		for benchmark.Loop() {
+			if len(stored.encode()) != len(content) {
+				benchmark.Fatal("encoded length changed")
+			}
+		}
+	})
+	benchmark.Run("load", func(benchmark *testing.B) {
+		directory, err := prepare(filepath.Join(benchmark.TempDir(), "store"))
+		if err != nil {
+			benchmark.Fatal(err)
+		}
+		if err := save(directory, stored.key, content); err != nil {
+			benchmark.Fatal(err)
+		}
+		benchmark.ReportAllocs()
+		for benchmark.Loop() {
+			got, err := load(directory, stored.key)
+			if err != nil || got.outcome != stored.outcome {
+				benchmark.Fatalf("replay changed the outcome: %v", err)
+			}
+		}
+	})
+}

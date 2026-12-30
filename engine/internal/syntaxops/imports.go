@@ -257,7 +257,12 @@ func mergeImports(input mergeImportsInput) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		offsets := utf16OffsetsOf(input.Text)
+		// Import edits usually stop near the file header. The body cannot affect their offsets.
+		lastEditEnd := 0
+		for _, edit := range edits {
+			lastEditEnd = max(lastEditEnd, edit.End)
+		}
+		offsets := utf16OffsetsOf(input.Text[:lastEditEnd])
 		for _, edit := range edits {
 			result = append(result, textEdit{offsets.at(edit.Start), offsets.at(edit.End), edit.NewText})
 		}

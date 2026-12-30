@@ -55,16 +55,22 @@ func queryTextOrEmpty(node *ast.Node) string {
 	return text
 }
 
-func mysql2InsertText(argument *ast.Node, typeChecker *checker.Checker) (string, bool) {
+func mysql2SQL(argument *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	value := constSqlExpression(argument, typeChecker, nil, nil, nil)
 	if value == nil || !ast.IsObjectLiteralExpression(value) {
-		return queryText(value)
+		return value
 	}
 	property, unknown := coresyntaxast.EffectiveProperty(value, "sql", &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
-	if property != nil && !unknown && ast.IsPropertyAssignment(property) {
-		return queryText(constSqlExpression(property.Initializer(), typeChecker, nil, nil, nil))
+	if unknown || property == nil {
+		return nil
 	}
-	return "", false
+	if ast.IsShorthandPropertyAssignment(property) {
+		return constSqlExpression(property.Name(), typeChecker, nil, nil, nil)
+	}
+	if ast.IsPropertyAssignment(property) {
+		return constSqlExpression(property.Initializer(), typeChecker, nil, nil, nil)
+	}
+	return nil
 }
 
 // The method names along `receiver(...).a(...).b(...)` down to the receiver, or false when the
@@ -181,23 +187,13 @@ func mayWritePropertyBefore(
 	if sourceFile != ast.GetSourceFileOfNode(readSite) {
 		return true
 	}
-	var declarationName *ast.Node
-	if ast.IsVariableDeclaration(declaration) || ast.IsBindingElement(declaration) {
-		declarationName = declaration.Name()
-	}
-	if exportedBinding(declaration) {
+	declarationName := declaration.Name()
+	if declarationName == nil || !ast.IsIdentifier(declarationName) || exportedBinding(declaration) {
 		return true
 	}
 	runsBefore := writesBeforeRead(literal, readSite)
 	readValue := sharedmisc.OutermostExpression(readSite)
-	sameName, _ := sharedmisc.IdentifiersByName(sourceFile.AsNode()).Get(binding.Text())
-	var uses []*ast.Node
-	for _, use := range sameName {
-		if use != declarationName && requestsql.ValueSymbol(use, typeChecker) == symbol {
-			uses = append(uses, use)
-		}
-	}
-	for _, use := range uses {
+	for _, use := range coresyntaxast.ReferencesOf(declarationName, sourceFile.AsNode(), typeChecker) {
 		value := sharedmisc.OutermostExpression(use)
 		if value == readValue {
 			continue
@@ -416,7 +412,7 @@ func mysql2Insert(expression *ast.Node, receiverText string, typeChecker *checke
 	if !mysql2Queries[name.Text()] || nodeText(receiver) != receiverText {
 		return false
 	}
-	text, _ := mysql2InsertText(astkit.Argument(call, 0), typeChecker)
+	text, _ := queryText(mysql2SQL(astkit.Argument(call, 0), typeChecker))
 	return insertText.Test(text)
 }
 
@@ -484,14 +480,17 @@ func idLookup(call *ast.Node, context *rule.Context) (receiver *ast.Node, librar
 		}
 		return nil, nil
 	}
-	if !idQuery.Test(queryTextOrEmpty(astkit.Argument(call, 0))) {
+	query := astkit.Argument(call, 0)
+	library = libraries.knex
+	if mysql2Queries[callee.Name().Text()] {
+		query = mysql2SQL(query, context.Checker)
+		library = libraries.mysql2
+	} else if callee.Name().Text() != "raw" {
 		return nil, nil
 	}
-	if callee.Name().Text() == "raw" {
-		return target, libraries.knex
-	}
-	if mysql2Queries[callee.Name().Text()] {
-		return target, libraries.mysql2
+	// The complete SELECT must match. An interpolated template's first segment is only a prefix.
+	if text, known := perfanalysis.StringValue(query); known && idQuery.Test(text) {
+		return target, library
 	}
 	return nil, nil
 }
@@ -586,17 +585,7 @@ func mysqlCallbackArgument(callback *ast.Node, typeChecker *checker.Checker) *as
 	if name == nil || !ast.IsIdentifier(name) || ast.GetCombinedModifierFlags(declaration)&ast.ModifierFlagsExport != 0 {
 		return nil
 	}
-	symbol := requestsql.ValueSymbol(name, typeChecker)
-	if symbol == nil {
-		return nil
-	}
-	sameName, _ := sharedmisc.IdentifiersByName(ast.GetSourceFileOfNode(name).AsNode()).Get(name.Text())
-	var references []*ast.Node
-	for _, reference := range sameName {
-		if reference != name && requestsql.ValueSymbol(reference, typeChecker) == symbol {
-			references = append(references, reference)
-		}
-	}
+	references := coresyntaxast.ReferencesOf(name, ast.GetSourceFileOfNode(name).AsNode(), typeChecker)
 	if len(references) == 1 && tsx.FindAncestor(references[0], func(ancestor *ast.Node) bool { return ancestor == callback }) == nil {
 		return sharedmisc.OutermostExpression(references[0])
 	}

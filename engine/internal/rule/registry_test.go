@@ -17,6 +17,7 @@ func registersTwice(first Entry, second Entry) (panicked bool) {
 }
 
 func TestRegisteringTheSameNameTwiceIsAnError(t *testing.T) {
+	emptyRegistry(t)
 	const hook Hook = "test.two-owners"
 	const entryName = "module#check"
 	if !registersTwice(fileEntry(hook, entryName, "R-one"), fileEntry(hook, entryName, "R-two")) {
@@ -24,8 +25,8 @@ func TestRegisteringTheSameNameTwiceIsAnError(t *testing.T) {
 	}
 }
 
-func TestVerifyReusesPublishedDispatchTable(t *testing.T) {
-	// Other registry tests deliberately register entries without an analyzer.
+func emptyRegistry(t *testing.T) {
+	t.Helper()
 	previousEntries, previousAnalyzers, previousOrder := entries, analyzers, ordered
 	t.Cleanup(func() {
 		entries, analyzers, ordered = previousEntries, previousAnalyzers, previousOrder
@@ -33,6 +34,10 @@ func TestVerifyReusesPublishedDispatchTable(t *testing.T) {
 	entries = map[Hook]map[string]*Entry{}
 	analyzers = map[string]*Analyzer{}
 	ordered = nil
+}
+
+func TestVerifyReusesPublishedDispatchTable(t *testing.T) {
+	emptyRegistry(t)
 	const hook Hook = "test.file"
 	const name = "module#check"
 	RegisterAnalyzer(Analyzer{Pillar: "test", Order: map[Hook][]string{hook: {name}}})
@@ -72,16 +77,27 @@ func TestFindingKeepsItsOwnUndefinedKeysOnTheWire(t *testing.T) {
 }
 
 func TestVerifyFailsOnATableThatListsANameTwice(t *testing.T) {
-	previousEntries, previousAnalyzers, previousOrder := entries, analyzers, ordered
-	t.Cleanup(func() {
-		entries, analyzers, ordered = previousEntries, previousAnalyzers, previousOrder
-	})
-	entries = map[Hook]map[string]*Entry{}
-	analyzers = map[string]*Analyzer{}
-	ordered = nil
+	emptyRegistry(t)
 	const hook Hook = "test.twice"
 	RegisterAnalyzer(Analyzer{Pillar: "test", Order: map[Hook][]string{hook: {"module#check", "module#check"}}})
 	const want = `the order table of "test.twice" lists "module#check" twice`
+	if err := Verify(); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
+func TestVerifyRequiresOneAnalyzerPerHook(t *testing.T) {
+	emptyRegistry(t)
+	const name = "module#check"
+	const hook Hook = "first.file"
+	Register(fileEntry(hook, name, "R-first"))
+	RegisterAnalyzer(Analyzer{Pillar: "first", Order: map[Hook][]string{hook: {name}}})
+	RegisterAnalyzer(Analyzer{Pillar: "second", Order: map[Hook][]string{"second.file": {name}}})
+	if err := Verify(); err != nil {
+		t.Fatalf("distinct hooks: %v", err)
+	}
+	RegisterAnalyzer(Analyzer{Pillar: "third", Order: map[Hook][]string{hook: {name}}})
+	const want = `more than one analyzer orders hook "first.file"`
 	if err := Verify(); err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}

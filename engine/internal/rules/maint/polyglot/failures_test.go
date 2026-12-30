@@ -108,7 +108,8 @@ func unparsableOf(t *testing.T, result Result) []unparsableFile {
 }
 
 func TestSkippedFilesFollowInputOrder(t *testing.T) {
-	files := []string{"broken-b.go", "broken-a.py", "clean.py", "big-c.go", "broken-c.java", "broken-a.go", "big-a.py", "broken-d.java"}
+	// Overlapping selections must not move an earlier file to the end of the report.
+	files := []string{"broken-b.go", "broken-a.py", "clean.py", "big-c.go", "broken-c.java", "broken-a.go", "big-a.py", "broken-d.java", "broken-b.go"}
 	result, err := Analyze(Request{Root: writeSources(t, files), Files: files, PackageRoot: fakePackage(t, "report")})
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +125,9 @@ func TestSkippedFilesFollowInputOrder(t *testing.T) {
 	}
 	if got := unparsableOf(t, result); !slices.Equal(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	if !strings.Contains(string(result.Analysis), `"languageCounts":{"Go":3,"Python":3,"Java":2}`) {
+		t.Fatalf("language counts must retain distinct inputs in first-seen language order: %s", result.Analysis)
 	}
 }
 

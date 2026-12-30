@@ -32,13 +32,13 @@ const (
 const routeRule = "async-route-unhandled-rejection"
 const callbackRule = "async-callback-unhandled-rejection"
 const routeMessage = "This async Express route handler has no try/catch around its awaits and no `next`, so on Express 4 a rejection never reaches the error middleware: the request hangs until it times out and Node logs an unhandled rejection. Catch the error and pass it to `next(error)`, wrap the handler (for example with express-async-handler), or upgrade to Express 5, which forwards rejections."
-const callbackMessage = "This async callback is given to an emitter, timer or scheduler that ignores the promise it returns, so a rejection inside it is unhandled and, on Node 15 and later, crashes the process. Wrap the awaits in try/catch and log or handle the error."
+const callbackMessage = "This emitter, timer or scheduler may ignore the promise returned by its async callback. A rejection can go unhandled. Await returned work inside try/catch and handle or log the error."
 const GUARDED_CALLBACK_MESSAGE = "The awaited helper handles rejections from the operation. Check the arguments, recovery code, and remaining callback work for a separate failure before adding a handler."
 const unknownExpressReason = "The Express version could not be read from package.json; Express 5 forwards async rejections to the error middleware, so this only matters on Express 4."
 
 var routeMethods = jskit.SetOf("get", "post", "put", "patch", "delete", "all", "use")
 var emitterMethods = jskit.SetOf("on", "once", "addListener")
-var timerFunctions = jskit.SetOf("setTimeout", "setInterval", "setImmediate")
+var timerFunctions = jskit.SetOf("setTimeout", "setInterval", "setImmediate", "queueMicrotask")
 var cronReceiver = jsre.MustCompile(`^(?:cron|nodeCron)$`, "")
 var requestParameter = jsre.MustCompile(`^_?req(?:uest)?$`, "")
 var responseParameter = jsre.MustCompile(`^_?res(?:ponse)?$`, "")
@@ -79,36 +79,55 @@ func isArrowOrFunctionExpression(node *ast.Node) bool {
 }
 
 func isAsyncFunctionArgument(node *ast.Node) bool {
-	return isArrowOrFunctionExpression(node) && coresyntaxast.IsAsyncFunction(node)
+	// Calling an async generator creates an iterator without running its body.
+	return isArrowOrFunctionExpression(node) && !hasAsteriskToken(node) && coresyntaxast.IsAsyncFunction(node)
+}
+
+func asyncCallbackAt(call *ast.Node, index int) *ast.Node {
+	argument := argumentAt(call, index)
+	if argument == nil {
+		return nil
+	}
+	callback := skipOuterExpressions(argument)
+	if !isAsyncFunctionArgument(callback) {
+		return nil
+	}
+	return callback
 }
 
 // A catch handles failures in its try block. Its own handler and finally block can still fail.
 func isCaught(awaitNode *ast.Node, owner *ast.Node, context *rule.Context, acceptRouteCatch bool) bool {
-	// A catch that rethrows or returns a rejected promise still needs an outer guard.
-	return (awaitNode.Kind == ast.KindAwaitExpression && chainHandlesRejection(expressionOf(awaitNode), context)) ||
-		insideTry(awaitNode, owner, acceptRouteCatch)
+	if insideTry(awaitNode, owner, acceptRouteCatch) {
+		return true
+	}
+	return ast.IsAwaitExpression(awaitNode) &&
+		(awaitsPlainValue(awaitNode, context) || chainHandlesRejection(expressionOf(awaitNode), context))
 }
 
-// chainHandlesRejection reports a promise chain ending in a rejection callback that contains the failure:
-// `.catch(handler)`, `.then(callback, handler)`, or either of them followed by `.finally(callback)`.
+// Omitted or nullish callbacks pass the earlier result through. A supplied callback can start a new rejection.
 func chainHandlesRejection(expression *ast.Node, context *rule.Context) bool {
 	call := skipOuterExpressions(expression)
-	if call.Kind != ast.KindCallExpression || expressionOf(call).Kind != ast.KindPropertyAccessExpression {
+	if call.Kind != ast.KindCallExpression {
 		return false
 	}
-	contains := func(index int) bool {
-		handler := argumentAt(call, index)
-		return handler != nil && handlesRejection(handler, context, nil)
+	callee := skipOuterExpressions(expressionOf(call))
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	if !chainMethods[method] {
+		return false
 	}
-	switch expressionOf(call).Name().Text() {
-	case "catch":
-		return contains(0)
-	case "then":
-		return contains(1) && contains(0)
-	case "finally":
-		return contains(0) && chainHandlesRejection(expressionOf(expressionOf(call)), context)
+	if method != "catch" && hasRejectionHandler(call, 0, context) && !handlesRejection(argumentAt(call, 0), context, nil) {
+		return false
 	}
-	return false
+	if method != "finally" {
+		rejectionIndex := 0
+		if method == "then" {
+			rejectionIndex = 1
+		}
+		if hasRejectionHandler(call, rejectionIndex, context) {
+			return handlesRejection(argumentAt(call, rejectionIndex), context, nil)
+		}
+	}
+	return chainHandlesRejection(expressionOf(callee), context)
 }
 
 func insideTry(awaitNode *ast.Node, owner *ast.Node, acceptRouteCatch bool) bool {
@@ -133,7 +152,8 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 		return false
 	}
 	typ := typeChecker.GetTypeAtLocation(value)
-	if typ.Flags()&checker.TypeFlagsAny == 0 && len(typeChecker.GetSignaturesOfType(typ, checker.SignatureKindCall)) == 0 {
+	signatures := typeChecker.GetSignaturesOfType(typ, checker.SignatureKindCall)
+	if typ.Flags()&checker.TypeFlagsAny == 0 && len(signatures) == 0 {
 		return false
 	}
 	var helper *ast.Node
@@ -142,17 +162,26 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 	} else {
 		helper = stableLocalHelper(value, context)
 	}
-	if helper == nil || helper.Body() == nil || hasAsteriskToken(helper) {
+	if helper == nil || helper.Body() == nil {
+		for _, signature := range signatures {
+			if isThenable(typeChecker, typeChecker.GetReturnTypeOfSignature(signature)) {
+				return false
+			}
+		}
 		return true
 	}
-	if seen[helper] {
-		return false
+	if hasAsteriskToken(helper) {
+		return true
 	}
-	active := make(map[*ast.Node]bool, len(seen)+1)
-	for known := range seen {
-		active[known] = true
+	if handled, known := seen[helper]; known {
+		return handled
 	}
-	active[helper] = true
+	if seen == nil {
+		seen = make(map[*ast.Node]bool)
+	}
+	// A recursive edge cannot prove containment. Cache completed handlers for
+	// sibling branches instead of copying the whole path on each descent.
+	seen[helper] = false
 	body := helper.Body()
 	var escapes func(node *ast.Node) bool
 	escapes = func(node *ast.Node) bool {
@@ -163,7 +192,7 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 			return !insideTry(node, helper, false)
 		}
 		if node.Kind == ast.KindAwaitExpression {
-			if !insideTry(node, helper, false) && rejectionPossible(expressionOf(node), context, active) {
+			if !insideTry(node, helper, false) && rejectionPossible(expressionOf(node), context, seen) {
 				return true
 			}
 		} else if node.Kind == ast.KindReturnStatement || (node == body && ast.IsExpression(node)) {
@@ -173,13 +202,14 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 			} else {
 				result = node
 			}
-			if result != nil && rejectionPossible(result, context, active) {
+			if result != nil && rejectionPossible(result, context, seen) {
 				return true
 			}
 		}
 		return tsx.ForEachChildUntil(node, escapes)
 	}
-	return !escapes(body)
+	seen[helper] = !escapes(body)
+	return seen[helper]
 }
 
 func rejectionPossible(expression *ast.Node, context *rule.Context, seen map[*ast.Node]bool) bool {
@@ -215,9 +245,10 @@ func rejectionPossible(expression *ast.Node, context *rule.Context, seen map[*as
 
 func catchCall(expression *ast.Node) *ast.Node {
 	call := skipOuterExpressions(expression)
-	if call.Kind == ast.KindCallExpression && expressionOf(call).Kind == ast.KindPropertyAccessExpression &&
-		expressionOf(call).Name().Text() == "catch" {
-		return call
+	if call.Kind == ast.KindCallExpression {
+		if name, _ := coresyntaxast.StaticMemberName(skipOuterExpressions(expressionOf(call))); name == "catch" {
+			return call
+		}
 	}
 	return nil
 }
@@ -369,12 +400,19 @@ func assignedBindings(sourceFile *ast.SourceFile, context *rule.Context) map[*as
 func stableLocalHelper(expression *ast.Node, context *rule.Context) *ast.Node {
 	typeChecker := context.Checker
 	target := skipOuterExpressions(expression)
-	member := target.Kind == ast.KindPropertyAccessExpression && expressionOf(target).Kind == ast.KindThisKeyword
+	member := (ast.IsPropertyAccessExpression(target) || ast.IsElementAccessExpression(target)) &&
+		expressionOf(target).Kind == ast.KindThisKeyword
 	if !member && target.Kind != ast.KindIdentifier {
 		return nil
 	}
 	var symbol *ast.Symbol
-	if member {
+	if member && ast.IsElementAccessExpression(target) {
+		name, known := coresyntaxast.StaticMemberName(target)
+		if !known {
+			return nil
+		}
+		symbol = typeChecker.GetPropertyOfType(typeChecker.GetTypeAtLocation(expressionOf(target)), name)
+	} else if member {
 		symbol = typeChecker.GetSymbolAtLocation(target.Name())
 	} else {
 		symbol = typeChecker.GetSymbolAtLocation(target)
@@ -563,10 +601,7 @@ func recoveryBlock(block *ast.Node, context *rule.Context) helperContainment {
 }
 
 func classifyPromiseCatch(call *ast.Node, context *rule.Context) helperContainment {
-	method := expressionOf(call)
-	if method.Kind != ast.KindPropertyAccessExpression {
-		return containmentUnproven
-	}
+	method := skipOuterExpressions(expressionOf(call))
 	promise := context.Checker.GetTypeAtLocation(expressionOf(method)).Symbol()
 	if promise == nil || promise.Name != "Promise" {
 		return containmentUnproven
@@ -733,18 +768,31 @@ func localHelperContainment(expression *ast.Node, context *rule.Context) helperC
 	return result
 }
 
-// Awaits of `fn` itself (nested functions handle their own) that a try/catch does not cover.
+// A callback can reject through its own awaits, throws and returned promises, including a concise arrow body.
 func callbackAwaitContainment(fn *ast.Node, context *rule.Context, route bool) helperContainment {
 	found := containmentContained
 	sawHelper := false
-	var exits []*ast.Node
+	var returns []*ast.Node
+	observe := func(containment helperContainment) {
+		if containment == containmentUnproven || containment == containmentDeclared || found == containmentContained {
+			found = containment
+		}
+	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if found == containmentUnproven || (node != fn && ast.IsFunctionLike(node)) {
 			return
 		}
-		if !route && (node.Kind == ast.KindThrowStatement || (node.Kind == ast.KindReturnStatement && node.Expression() != nil)) {
-			exits = append(exits, node)
+		if !route {
+			switch {
+			case ast.IsThrowStatement(node) && !insideTry(node, fn, false):
+				found = containmentUnproven
+				return
+			case ast.IsReturnStatement(node) && node.Expression() != nil:
+				returns = append(returns, expressionOf(node))
+			case node == fn.Body() && ast.IsExpression(node):
+				returns = append(returns, node)
+			}
 		}
 		awaits := node.Kind == ast.KindAwaitExpression ||
 			(node.Kind == ast.KindForOfStatement && node.AsForInOrOfStatement().AwaitModifier != nil)
@@ -755,44 +803,40 @@ func callbackAwaitContainment(fn *ast.Node, context *rule.Context, route bool) h
 				containment = localHelperContainment(expressionOf(node), context)
 			}
 			sawHelper = true
-			if containment == containmentUnproven || containment == containmentDeclared || found == containmentContained {
-				found = containment
-			}
+			observe(containment)
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(fn.Body())
-	// A handled await cannot cover a separate throw or a returned promise that the caller ignores.
-	if !route && sawHelper && !exitsStayContained(exits, fn, context) {
-		return containmentUnproven
+	for _, returned := range returns {
+		if found == containmentUnproven {
+			break
+		}
+		observe(callbackReturnContainment(skipOuterExpressions(returned), context, sawHelper))
 	}
 	return found
 }
 
-// exitsStayContained reports whether no throw or return of `fn` can reject past the handled awaits.
-func exitsStayContained(exits []*ast.Node, fn *ast.Node, context *rule.Context) bool {
-	typeChecker := context.Checker
-	for _, exit := range exits {
-		if exit.Kind == ast.KindThrowStatement {
-			if !isCaught(exit, fn, context, false) {
-				return false
-			}
-			continue
-		}
-		if exit.Kind != ast.KindReturnStatement || exit.Expression() == nil {
-			continue
-		}
-		value := skipOuterExpressions(exit.Expression())
-		if value.Kind == ast.KindAwaitExpression {
-			continue
-		}
-		typ := typeChecker.GetTypeAtLocation(value)
-		if !primitiveReturn(typ) &&
-			(returnedValueMayAdoptRejection(value, typ, context) || !inertReturnExpression(value, context)) {
-			return false
-		}
+// A returned promise bypasses a surrounding catch. A return await is checked by the await visitor.
+func callbackReturnContainment(value *ast.Node, context *rule.Context, sawHelper bool) helperContainment {
+	if ast.IsAwaitExpression(value) {
+		return containmentContained
 	}
-	return true
+	typ := context.Checker.GetTypeAtLocation(value)
+	if primitiveReturn(typ) {
+		return containmentContained
+	}
+	if isStandardPromise(typ, context) {
+		if isFulfilledPromise(value, context) || isResolveOnlyNewPromise(value, context) || chainHandlesRejection(value, context) {
+			return containmentContained
+		}
+		return localHelperContainment(value, context)
+	}
+	// Keep stricter checks on recovery work when a helper is the only reason to suppress an unguarded await.
+	if sawHelper && (returnedValueMayAdoptRejection(value, typ, context) || !inertReturnExpression(value, context)) {
+		return containmentUnproven
+	}
+	return containmentContained
 }
 
 // parameterName is the name of an identifier parameter; false where TypeScript has undefined.
@@ -862,16 +906,13 @@ func usesExpress(receiver *ast.Node, sourceFile *ast.SourceFile, context *rule.C
 	return importsExpress(sourceFile, context) || isPackageType(context, receiver, expressTypePackages, nil)
 }
 
-func checkRoute(node *ast.Node, context *rule.Context) {
-	callee := skipOuterExpressions(expressionOf(node))
-	if callee.Kind != ast.KindPropertyAccessExpression || !routeMethods[callee.Name().Text()] {
-		return
-	}
+func checkRoute(node, callee *ast.Node, context *rule.Context) {
 	var handlers []*ast.Node
 	for _, argument := range astkit.Arguments(node) {
-		if isAsyncFunctionArgument(argument) && looksLikeExpressHandler(argument) &&
-			callbackAwaitContainment(argument, context, true) == containmentUnproven {
-			handlers = append(handlers, argument)
+		handler := skipOuterExpressions(argument)
+		if isAsyncFunctionArgument(handler) && looksLikeExpressHandler(handler) &&
+			callbackAwaitContainment(handler, context, true) == containmentUnproven {
+			handlers = append(handlers, handler)
 		}
 	}
 	if len(handlers) == 0 {
@@ -898,47 +939,100 @@ func checkRoute(node *ast.Node, context *rule.Context) {
 	}
 }
 
-func isCallbackTaker(callee *ast.Node) bool {
+func isTimerOrTick(callee *ast.Node, method string, context *rule.Context) bool {
 	if callee.Kind == ast.KindIdentifier {
-		return timerFunctions[callee.Text()]
+		if timerFunctions[callee.Text()] && coresyntaxast.IsUnshadowedGlobal(callee, callee.Text(), context.Checker) {
+			return true
+		}
+	} else {
+		receiver := skipOuterExpressions(expressionOf(callee))
+		if method == "nextTick" && coresyntaxast.IsUnshadowedGlobal(receiver, "process", context.Checker) {
+			return true
+		}
+		if timerFunctions[method] && (coresyntaxast.IsUnshadowedGlobal(receiver, "globalThis", context.Checker) ||
+			coresyntaxast.IsUnshadowedGlobal(receiver, "window", context.Checker) ||
+			coresyntaxast.IsUnshadowedGlobal(receiver, "global", context.Checker)) {
+			return true
+		}
 	}
-	if callee.Kind != ast.KindPropertyAccessExpression {
+	// node:timers/promises accepts a value to resolve, even when that value is a function.
+	binding := coresyntaxast.ImportedMember(callee, context.Checker)
+	if binding == nil || binding.Exported == nil {
 		return false
 	}
-	method := callee.Name().Text()
-	receiver := skipOuterExpressions(expressionOf(callee))
-	if emitterMethods[method] {
-		return true
-	}
-	if receiver.Kind != ast.KindIdentifier {
-		return false
-	}
-	if method == "nextTick" {
-		return receiver.Text() == "process"
-	}
-	if method == "schedule" {
-		return cronReceiver.Test(receiver.Text())
+	switch binding.Module {
+	case "node:timers", "timers":
+		return timerFunctions[*binding.Exported]
+	case "node:process", "process":
+		return *binding.Exported == "nextTick"
 	}
 	return false
+}
+
+// Timers pass trailing arguments through as data. Emitters and cron take their callback after the event or schedule.
+func registeredCallback(node, callee *ast.Node, method string, context *rule.Context) *ast.Node {
+	if method != "" {
+		receiver := skipOuterExpressions(expressionOf(callee))
+		if emitterMethods[method] || (method == "schedule" && ast.IsIdentifier(receiver) && cronReceiver.Test(receiver.Text())) {
+			return asyncCallbackAt(node, 1)
+		}
+		if method != "nextTick" && !timerFunctions[method] {
+			return nil
+		}
+	} else if callee.Kind != ast.KindIdentifier {
+		return nil
+	}
+	callback := asyncCallbackAt(node, 0)
+	if callback == nil || !isTimerOrTick(callee, method, context) {
+		return nil
+	}
+	return callback
 }
 
 // A rejection inside a worker thread's message handler ends only that worker, and the parent's
 // `error` event reports it. Swallowing it there would leave the parent waiting for a reply that
 // never comes.
 func isWorkerPortHandler(callee *ast.Node, context *rule.Context) bool {
-	if callee.Kind != ast.KindPropertyAccessExpression || !emitterMethods[callee.Name().Text()] {
-		return false
-	}
 	receiver := skipOuterExpressions(expressionOf(callee))
 	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "parentPort" && workerThreadsModule.Test(context.Text)
 }
 
-// `traverse.on(predicate, handler)` registers a visitor whose caller awaits it, not an event listener:
-// an emitter names its event with a string or symbol, never a function.
-func registersPredicate(node *ast.Node, callee *ast.Node, context *rule.Context) bool {
-	if callee.Kind != ast.KindPropertyAccessExpression || !emitterMethods[callee.Name().Text()] || len(astkit.Arguments(node)) == 0 {
+// Probot awaits its webhook handlers. An ordinary emitter with the same event names
+// still ignores callback results, so trace the receiver to the package export.
+func isProbotRegistration(callee *ast.Node, context *rule.Context) bool {
+	receiver := skipOuterExpressions(expressionOf(callee))
+	if !ast.IsIdentifier(receiver) {
 		return false
 	}
+	symbol := context.Checker.GetSymbolAtLocation(receiver)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return false
+	}
+	declaration := symbol.Declarations[0]
+	var target *ast.Node
+	switch declaration.Kind {
+	case ast.KindParameter:
+		annotation := tsx.DeclaredType(declaration)
+		if annotation == nil || annotation.Kind != ast.KindTypeReference {
+			return false
+		}
+		target = annotation.AsTypeReferenceNode().TypeName
+	case ast.KindVariableDeclaration:
+		if !coresyntaxast.IsImmutableVariable(declaration) || declaration.Initializer() == nil ||
+			!ast.IsNewExpression(declaration.Initializer()) {
+			return false
+		}
+		target = declaration.Initializer().Expression()
+	default:
+		return false
+	}
+	binding := coresyntaxast.ResolveImportedBinding(target, context.Checker, nil)
+	return binding != nil && binding.Module == "probot" && binding.Exported != nil && *binding.Exported == "Probot"
+}
+
+// `traverse.on(predicate, handler)` registers a visitor whose caller awaits it, not an event listener:
+// an emitter names its event with a string or symbol, never a function.
+func registersPredicate(node *ast.Node, context *rule.Context) bool {
 	eventName := skipOuterExpressions(argumentAt(node, 0))
 	if isArrowOrFunctionExpression(eventName) {
 		return true
@@ -949,61 +1043,42 @@ func registersPredicate(node *ast.Node, callee *ast.Node, context *rule.Context)
 	return len(context.Checker.GetSignaturesOfType(context.Checker.GetTypeAtLocation(eventName), checker.SignatureKindCall)) > 0
 }
 
-func checkCallback(node *ast.Node, context *rule.Context) {
-	callee := skipOuterExpressions(expressionOf(node))
-	if !isCallbackTaker(callee) {
+func checkCallback(node, callee *ast.Node, method string, context *rule.Context) {
+	callback := registeredCallback(node, callee, method, context)
+	if callback == nil {
 		return
 	}
-	hasAsyncArgument := false
-	for _, argument := range astkit.Arguments(node) {
-		if isAsyncFunctionArgument(argument) {
-			hasAsyncArgument = true
-			break
-		}
-	}
-	if !hasAsyncArgument {
+	if emitterMethods[method] && (isWorkerPortHandler(callee, context) || registersPredicate(node, context) ||
+		(method == "on" && isProbotRegistration(callee, context))) {
 		return
 	}
-	if isWorkerPortHandler(callee, context) {
+	containment := callbackAwaitContainment(callback, context, false)
+	if containment == containmentContained {
 		return
 	}
-	if registersPredicate(node, callee, context) {
-		return
+	message, reason := callbackMessage, ""
+	switch containment {
+	case containmentDeclared:
+		reason = "The local helper declares a primitive result and catches failures, although a returned value is untyped."
+	case containmentGuarded:
+		message = GUARDED_CALLBACK_MESSAGE
+		reason = "The local helper handles the awaited rejection. Check argument evaluation, recovery code, and remaining callback work for independent failures."
+	default:
+		executionContext := sharedmisc.ClassifyExecutionContext(context.FS(), ast.GetSourceFileOfNode(node), context.Program.TS)
+		if executionContext.Runtime == sharedmisc.RuntimeTestFixture {
+			reason = "Runs in a test fixture rather than a production process."
+		}
 	}
-	testReason := ""
-	executionContext := sharedmisc.ClassifyExecutionContext(context.FS(), ast.GetSourceFileOfNode(node), context.Program.TS)
-	if executionContext.Runtime == sharedmisc.RuntimeTestFixture {
-		testReason = "Runs in a test fixture rather than a production process."
-	}
-	for _, argument := range astkit.Arguments(node) {
-		if !isAsyncFunctionArgument(argument) {
-			continue
-		}
-		containment := callbackAwaitContainment(argument, context, false)
-		if containment == containmentContained {
-			continue
-		}
-		helperReason := ""
-		switch containment {
-		case containmentDeclared:
-			helperReason = "The local helper declares a primitive result and catches failures, although a returned value is untyped."
-		case containmentGuarded:
-			helperReason = "The local helper handles the awaited rejection. Check argument evaluation, recovery code, and remaining callback work for independent failures."
-		}
-		message := callbackMessage
-		if containment == containmentGuarded {
-			message = GUARDED_CALLBACK_MESSAGE
-		}
-		reason := helperReason
-		if reason == "" {
-			reason = testReason
-		}
-		context.Report(argument, callbackRule, message, reason, nil)
-	}
+	context.Report(callback, callbackRule, message, reason, nil)
 }
 
 // Check is check.
 func Check(node *ast.Node, context *rule.Context) {
-	checkRoute(node, context)
-	checkCallback(node, context)
+	callee := skipOuterExpressions(expressionOf(node))
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	if routeMethods[method] {
+		checkRoute(node, callee, context)
+		return
+	}
+	checkCallback(node, callee, method, context)
 }

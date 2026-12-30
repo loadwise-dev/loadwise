@@ -164,13 +164,13 @@ func withoutNodePrefix(moduleName string) string {
 }
 
 // requiredModule: the second result is false where the TS returns undefined.
-func requiredModule(node *ast.Node) (string, bool) {
+func requiredModule(node *ast.Node, typeChecker *checker.Checker) (string, bool) {
 	if node == nil || !ast.IsCallExpression(node) {
 		return "", false
 	}
 	arguments := tsx.Arguments(node)
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsIdentifier(callee) || callee.Text() != "require" || len(arguments) != 1 {
+	if len(arguments) != 1 || !coresyntaxast.IsUnshadowedGlobal(callee, "require", typeChecker) {
 		return "", false
 	}
 	argument := tsx.Unreparse(arguments[0])
@@ -234,16 +234,16 @@ func initializerOf(node *ast.Node) *ast.Node {
 	return nil
 }
 
-func requiredModuleOrigin(declaration *ast.Node) *moduleMember {
-	moduleName, ok := requiredModule(initializerOf(declaration))
+func requiredModuleOrigin(declaration *ast.Node, typeChecker *checker.Checker) *moduleMember {
+	moduleName, ok := requiredModule(initializerOf(declaration), typeChecker)
 	if !ok {
 		return nil
 	}
 	return &moduleMember{moduleName: moduleName, members: []string{}}
 }
 
-func destructuredRequireOrigin(declaration *ast.Node) *moduleMember {
-	moduleName, ok := requiredModule(initializerOf(declaration.Parent.Parent))
+func destructuredRequireOrigin(declaration *ast.Node, typeChecker *checker.Checker) *moduleMember {
+	moduleName, ok := requiredModule(initializerOf(declaration.Parent.Parent), typeChecker)
 	if !ok || !ast.IsObjectBindingPattern(declaration.Parent) {
 		return nil
 	}
@@ -260,7 +260,7 @@ func destructuredRequireOrigin(declaration *ast.Node) *moduleMember {
 // Where a local name came from: the module and the member path below it. `import { promises as p }
 // from 'fs'` gives `fs` and ['promises']; a default or namespace import gives an empty path. Nil where the TS returns
 // undefined.
-func importOrigin(declaration *ast.Node) *moduleMember {
+func importOrigin(declaration *ast.Node, typeChecker *checker.Checker) *moduleMember {
 	if ast.IsImportSpecifier(declaration) {
 		return importSpecifierOrigin(declaration)
 	}
@@ -271,10 +271,10 @@ func importOrigin(declaration *ast.Node) *moduleMember {
 		return importEqualsOrigin(declaration)
 	}
 	if ast.IsVariableDeclaration(declaration) {
-		return requiredModuleOrigin(declaration)
+		return requiredModuleOrigin(declaration, typeChecker)
 	}
 	if ast.IsBindingElement(declaration) && ast.IsIdentifier(declaration.Name()) {
-		return destructuredRequireOrigin(declaration)
+		return destructuredRequireOrigin(declaration, typeChecker)
 	}
 	return nil
 }
@@ -284,9 +284,13 @@ func importOrigin(declaration *ast.Node) *moduleMember {
 func importedReference(expression *ast.Node, typeChecker *checker.Checker) *moduleMember {
 	members := []string{}
 	current := sharedmisc.UnwrapExpression(expression)
-	for ast.IsPropertyAccessExpression(current) {
-		members = append([]string{current.Name().Text()}, members...)
-		current = sharedmisc.UnwrapExpression(tsx.Unreparse(current.Expression()))
+	for {
+		member, ok := coresyntaxast.MemberAccess(current)
+		if !ok {
+			break
+		}
+		members = append(members, member.Name)
+		current = sharedmisc.UnwrapExpression(member.Receiver)
 	}
 	if !ast.IsIdentifier(current) {
 		return nil
@@ -296,11 +300,14 @@ func importedReference(expression *ast.Node, typeChecker *checker.Checker) *modu
 		return nil
 	}
 	for _, declaration := range symbol.Declarations {
-		if origin := importOrigin(declaration); origin != nil {
-			return &moduleMember{
-				moduleName: withoutNodePrefix(origin.moduleName),
-				members:    append(slices.Clone(origin.members), members...),
+		if origin := importOrigin(declaration, typeChecker); origin != nil {
+			slices.Reverse(members)
+			if len(origin.members) != 0 {
+				members = append(origin.members, members...)
 			}
+			origin.moduleName = withoutNodePrefix(origin.moduleName)
+			origin.members = members
+			return origin
 		}
 	}
 	return nil
@@ -340,7 +347,7 @@ func browserReleaseMethods(reference *moduleMember) *jskit.Set[string] {
 
 func createsTypeormQueryRunner(call *ast.Node, typeChecker *checker.Checker) bool {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "createQueryRunner" {
+	if name, _ := coresyntaxast.StaticMemberName(callee); name != "createQueryRunner" {
 		return false
 	}
 	signature := typeChecker.GetResolvedSignature(call)
@@ -350,7 +357,8 @@ func createsTypeormQueryRunner(call *ast.Node, typeChecker *checker.Checker) boo
 	return typeormPackage.Test(ast.GetSourceFileOfNode(signature.Declaration()).FileName())
 }
 
-func isRuntimeImport(statement *ast.Node) bool {
+// IsRuntimeImport excludes whole and inline type-only imports but retains side-effect imports.
+func IsRuntimeImport(statement *ast.Node) bool {
 	clause := statement.AsImportDeclaration().ImportClause
 	if clause == nil {
 		return true
@@ -375,7 +383,7 @@ func isRuntimeImport(statement *ast.Node) bool {
 
 func importsModule(sourceFile *ast.SourceFile, matches func(moduleName string) bool) bool {
 	return anyNode(tsx.Statements(sourceFile.AsNode()), func(statement *ast.Node) bool {
-		if !ast.IsImportDeclaration(statement) || !isRuntimeImport(statement) {
+		if !ast.IsImportDeclaration(statement) || !IsRuntimeImport(statement) {
 			return false
 		}
 		moduleSpecifier := statement.AsImportDeclaration().ModuleSpecifier
@@ -637,18 +645,19 @@ func ReferenceKind(reference *ast.Node, container *ast.Node, releaseMethods *jsk
 	}
 	node := OutermostWrapper(reference)
 	access := tsx.Parent(node)
-	if ast.IsElementAccessExpression(access) && tsx.Unreparse(access.Expression()) == node {
-		return ReferenceKindUse
-	}
-	if !ast.IsPropertyAccessExpression(access) || tsx.Unreparse(access.Expression()) != node {
+	if (!ast.IsPropertyAccessExpression(access) && !ast.IsElementAccessExpression(access)) || tsx.Unreparse(access.Expression()) != node {
 		if sharedresource.InspectsOnly(node) {
 			return ReferenceKindUse
 		}
 		return ReferenceKindHandoff
 	}
-	method := access.Name().Text()
+	method, known := coresyntaxast.StaticMemberName(access)
+	if !known {
+		return ReferenceKindUse
+	}
 	if handoffMethods.Has(method) {
 		if streamOpeningMethods[method] {
+			access = OutermostWrapper(access)
 			return streamOpenerKind(method, tsx.Parent(access), access)
 		}
 		return ReferenceKindHandoff
@@ -656,6 +665,7 @@ func ReferenceKind(reference *ast.Node, container *ast.Node, releaseMethods *jsk
 	if !releaseMethods.Has(method) {
 		return ReferenceKindUse
 	}
+	access = OutermostWrapper(access)
 	call := tsx.Parent(access)
 	if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != access {
 		return ReferenceKindHandoff
@@ -696,7 +706,7 @@ func releaseStatements(
 		if kinds[index] != placement {
 			continue
 		}
-		access := tsx.Parent(OutermostWrapper(references[index]))
+		access := OutermostWrapper(tsx.Parent(OutermostWrapper(references[index])))
 		call := transactionExecution(tsx.Parent(access))
 		if call == nil {
 			call = tsx.Parent(access)

@@ -93,6 +93,41 @@ model Purchase {
 	checkContractFinding(t, checkRedundantSchemaIndexes(context, "/project", schemaIndexOptions{}), "db/store.prisma", 7)
 }
 
+func TestPrismaCompositeForeignKeyIndexOrder(t *testing.T) {
+	const source = `datasource db { provider = "postgresql" }
+model Purchase {
+  id Int @id
+  tenant Int
+  userId Int @map("user_id")
+  user User @relation(fields: [tenant, userId], references: [tenant, id])
+  INDEX
+}
+model User {
+  tenant Int
+  id Int
+  @@id([tenant, id])
+}`
+	for _, example := range []struct {
+		index   string
+		missing int
+	}{
+		{"@@index([tenant, userId])", 0},
+		{"@@index([userId, tenant])", 0},
+		{"@@unique([userId, tenant, id])", 0},
+		{"@@index([id, userId, tenant])", 1},
+		{"@@index([userId, id, tenant])", 1},
+		{"@@index([userId])", 1},
+		{`@@index([userId, tenant], where: raw("id > 0"))`, 1},
+		{"@@index([userId, tenant], type: Gin)", 1},
+	} {
+		files := schemaProject(map[string]string{"schema.prisma": strings.Replace(source, "INDEX", example.index, 1)})
+		context := &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: files}}
+		if got := checkSchemaFile(context, "/project"); len(got) != example.missing {
+			t.Errorf("%s: got %d missing FK warnings, want %d", example.index, len(got), example.missing)
+		}
+	}
+}
+
 func TestPrisma8SQLiteAndLegacySchema(t *testing.T) {
 	sqlite := strings.ReplaceAll(strings.ReplaceAll(contractText, "postgres18", "sqlite3_39"), "postgresDriver", "sqliteDriver")
 	files := schemaProject(map[string]string{"src/prisma/contract.prisma": sqlite})
@@ -136,6 +171,30 @@ func TestPrisma8EmittedContract(t *testing.T) {
 	checkContractFinding(t, checkRedundantSchemaIndexes(context, "/project", schemaIndexOptions{}), "db/contract.ts", 2)
 	if got := checkSchemaFile(context, "/project"); len(got) != 0 {
 		t.Fatal("the emitted foreign key index already covers authorId")
+	}
+
+	// The emitted contract uses physical column names for both the FK and its index.
+	composite := strings.NewReplacer(
+		`"columns":["author_id"],"name"`, `"columns":["title","author_id"],"name"`,
+		`"source":{"columns":["author_id"]}`, `"source":{"columns":["author_id","title"]}`,
+		`"columns":["id"]`, `"columns":["id","title"]`,
+	).Replace(emitted)
+	for _, example := range []struct {
+		contract string
+		missing  int
+	}{
+		{composite, 0},
+		{strings.Replace(composite, `["title","author_id"]`, `["title"]`, 1), 1},
+	} {
+		compositeFiles := schemaProject(map[string]string{
+			"prisma.config.ts": "export default definePrismaConfig({ orm: ormConfig({ contract: './db/contract.ts' }) })",
+			"db/contract.ts":   "export const contract = defineContract({}, ({ model }) => ({ Post: model('Post', {}) }))",
+			"db/contract.json": example.contract,
+		})
+		context = &rule.Context{Scan: &rule.Scan{CurrentDirectory: "/project", FS: compositeFiles}}
+		if got := checkSchemaFile(context, "/project"); len(got) != example.missing {
+			t.Errorf("mapped composite key: got %d warnings, want %d", len(got), example.missing)
+		}
 	}
 }
 

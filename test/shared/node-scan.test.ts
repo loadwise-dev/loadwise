@@ -44,6 +44,41 @@ test('a missing or blank workspace is invalid input', async (context) => {
   }
 });
 
+test('scan rejects sparse selections and null bytes before touching the project', async (context) => {
+  const directory = tempProject(context);
+  const workspace: string[] = [];
+  workspace[1] = 'app';
+  for (const options of [{ workspace }, { directory: 'a\0b' }, { config: 'a\0b' }, { ignore: ['a\0b'] }]) {
+    const result = await scan({ directory, ...options, signal: AbortSignal.abort() });
+    assert.equal(result.status, 'invalid-input');
+    assert.equal(result.exitCode, 2);
+  }
+});
+
+test('scan resolves relative paths at launch and observes cancellation after launch', async (context) => {
+  const root = tempProject(context, { 'app/package.json': '{}' });
+  const original = process.cwd();
+  const controller = new AbortController();
+  try {
+    process.chdir(root);
+    const pending = scan({ directory: 'app', signal: controller.signal });
+    process.chdir(path.join(root, 'app'));
+    controller.abort();
+    assert.match((await pending).notes, /aborted/);
+  } finally {
+    process.chdir(original);
+  }
+});
+
+test('scan preserves the submitted workspace selection if the caller reuses the options', async (context) => {
+  const options = { directory: tempProject(context), workspace: ['initial-selection'] };
+  const pending = scan(options);
+  options.workspace[0] = 'later-selection';
+  const result = await pending;
+  assert.equal(result.status, 'invalid-input');
+  assert.match(result.notes, /initial-selection matches no workspace/);
+});
+
 test('the public Node scan returns CLI findings, partial coverage and invalid configuration', async (context) => {
   const directory = optedInProject(context, {
     'package.json': '{}',

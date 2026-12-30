@@ -94,20 +94,34 @@ func TestMigrationTextMissingFile(t *testing.T) {
 	}
 }
 
-func TestRedundantKeySignature(t *testing.T) {
+func TestRedundantKeyComparison(t *testing.T) {
 	key := comparableKey{ParsedKey: model.ParsedKey{Column: "name", Spelling: "Name", Ordering: "desc", Opclass: "text_ops", Columns: []string{"name"}}}
-	expected := `["name",null,[["columns",["name"]],["opclass","text_ops"],["ordering","desc"]]]`
-	if got := keySignature(key); got != expected {
-		t.Fatalf("keySignature() = %s", got)
-	}
+	original := key
 	key.direction = "asc"
 	key.Spelling = "other"
-	if got := keySignature(key); got != expected {
-		t.Fatalf("ascending or spelling changed comparison: %s", got)
+	if !sameIndexKey(key, original) {
+		t.Fatal("ascending or spelling changed comparison")
 	}
 	key.direction = "desc"
-	if keySignature(key) == expected || keyLabel(key) != "other desc" {
+	if sameIndexKey(key, original) || keyLabel(key) != "other desc" {
 		t.Fatal("direction missing from comparison or label")
+	}
+	for _, different := range []model.ParsedKey{
+		{Column: "name"},
+		{Opclass: "text_ops"},
+		{Ordering: "desc"},
+		{Expression: "lower(name)"},
+		{Columns: []string{}},
+	} {
+		if sameIndexKey(comparableKey{}, comparableKey{ParsedKey: different}) {
+			t.Errorf("ignored key attribute %+v", different)
+		}
+	}
+	original.Columns = []string{"name", "id"}
+	reversed := original
+	reversed.Columns = []string{"id", "name"}
+	if sameIndexKey(original, reversed) {
+		t.Fatal("ignored column order")
 	}
 }
 

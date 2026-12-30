@@ -40,6 +40,13 @@ func init() {
 			Rules:   []string{"migration-unparsed", "migration-breaking-drop", "migration-breaking-rename"},
 			Run:     replayCheckSqliteUnit,
 		},
+		rule.Direct{
+			Checker: "rel",
+			Entry:   "checkSqlServerUnit",
+			Unit:    unitID,
+			Rules:   []string{"migration-sqlserver-offline-index"},
+			Run:     replayCheckSqlServerUnit,
+		},
 		// The migration findings of a fix-verification project scan; its rules are the unit checks' rules.
 		rule.Direct{
 			Checker: "rel",
@@ -150,4 +157,12 @@ func replayCheckSqliteUnit(call *rule.DirectCall) ([]*rule.Finding, error) {
 		return nil, err
 	}
 	return checkSqliteUnit(unit), nil
+}
+
+func replayCheckSqlServerUnit(call *rule.DirectCall) ([]*rule.Finding, error) {
+	unit, err := recordedUnit(call)
+	if err != nil {
+		return nil, err
+	}
+	return checkSqlServerUnit(unit), nil
 }

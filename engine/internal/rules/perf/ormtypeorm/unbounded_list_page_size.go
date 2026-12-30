@@ -2,6 +2,7 @@ package ormtypeorm
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -80,7 +81,8 @@ func hasBody(function *ast.Node) bool {
 }
 
 // A page size read from request input with no upper cap lets one request ask for the whole table.
-var sqlLimitParameter = jsre.MustCompile(`\blimit\s+\$(\d+)`, "i")
+var sqlLimitParameter = jsre.MustCompile(`\blimit\s+\$(\d+)(?:\s*::\s*(?:int(?:eger|[248])?|bigint|smallint)\b)?(?=\s*(?:$|[);]|(?:offset|limit|for)\b))`, "i")
+var sqlIDAny = jsre.MustCompile(`(?:^|\band\s+)(?:\w+\.)?_?id\s*=\s*any\s*\(\s*\$(\d+)\s*\)`, "i")
 var limitOptionSites = []limitOptionSite{
 	{
 		methods: []string{"findMany"},
@@ -137,20 +139,65 @@ func optionValue(options *ast.Node, name string) (value *ast.Node, unknown bool)
 
 func pgLimitValue(call, access *ast.Node, context *rule.Context) *ast.Node {
 	sql := sharedmisc.UnwrapExpression(astkit.Argument(call, 0))
-	isPg := isPackageType(context, tsx.Unreparse(access.Expression()), PG_PACKAGES, PG_RECEIVERS)
-	if sql == nil || !ast.IsStringLiteralLike(sql) || !isPg {
+	if sql == nil || !ast.IsStringLiteralLike(sql) || !sqlLimit.Test(sql.Text()) {
 		return nil
 	}
-	parameter := sqlLimitParameter.Exec(sql.Text())
 	list := sharedmisc.UnwrapExpression(astkit.Argument(call, 1))
-	if parameter != nil && list != nil && ast.IsArrayLiteralExpression(list) {
-		position, ok := jskit.ToNumber(parameter.Groups[1])
-		elements := list.Elements()
-		if ok && position >= 1 && position <= float64(len(elements)) {
-			return tsx.Unreparse(elements[int(position)-1])
+	if list == nil || !ast.IsArrayLiteralExpression(list) ||
+		!isPackageType(context, tsx.Unreparse(access.Expression()), PG_PACKAGES, PG_RECEIVERS) {
+		return nil
+	}
+	return PostgresLimitBinding(sql.Text(), list.Elements())
+}
+
+func postgresBinding(parameter *jsre.Match, values []*ast.Node) *ast.Node {
+	if parameter == nil {
+		return nil
+	}
+	position, ok := jskit.ToNumber(parameter.Groups[1])
+	if !ok || position < 1 || position > float64(len(values)) {
+		return nil
+	}
+	// A spread following the placeholder cannot change which value was bound there.
+	index := int(position) - 1
+	if ast.IsOmittedExpression(values[index]) || slices.ContainsFunc(values[:index+1], ast.IsSpreadElement) {
+		return nil
+	}
+	return tsx.Unreparse(values[index])
+}
+
+// PostgresLimitBinding resolves a page size on the returned rows, excluding unrelated subqueries.
+func PostgresLimitBinding(sql string, values []*ast.Node) *ast.Node {
+	if len(values) == 0 || !sqlLimit.Test(sql) {
+		return nil
+	}
+	code := requestsql.StripSqlCommentsAndLiterals(sql, false, false, false)
+	outer := code
+	if strings.Contains(code, "(") {
+		outer = withoutInnerQueries(code, false)
+		if !sqlLimit.Test(outer) && soleDerivedSource.Test(outer) {
+			outer = withoutInnerQueries(code, true)
 		}
 	}
-	return nil
+	return postgresBinding(sqlLimitParameter.Exec(outer), values)
+}
+
+// PostgresIDList resolves the ID list only if the entire result is constrained by that filter.
+func PostgresIDList(sql string, values []*ast.Node) *ast.Node {
+	if len(values) == 0 || !strings.Contains(sql, "(") {
+		return nil
+	}
+	code := requestsql.StripSqlCommentsAndLiterals(sql, false, true, false)
+	outer := withoutInnerQueries(code, false)
+	// A single UNION arm cannot constrain rows from the other arms.
+	if sqlUnion.Test(outer) {
+		return nil
+	}
+	match := sqlWhereClause.Exec(outer)
+	if match == nil || sqlWidening.Test(match.Groups[1]) {
+		return nil
+	}
+	return postgresBinding(sqlIDAny.Exec(unwrapSqlPredicate(match.Groups[1])), values)
 }
 
 func hasChainedCursorLimit(call *ast.Node) bool {

@@ -5,6 +5,7 @@ import { rejectDuplicateKeys } from './query-policy.js';
 import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInside } from './system/path-inside.js';
+import { readPolicyText, readPolicyTextSync } from './system/read-policy-text.js';
 
 export interface DeclarativeImportRule {
   ruleId: string;
@@ -64,25 +65,16 @@ function resolvePack(directory: string, requested: string, onDependency?: (filen
   return real;
 }
 
-function packSource(buffer: Buffer, used: number, requested: string): string {
-  if (used > maxPackBytes) throw invalidPackFile(requested);
-  return buffer.toString('utf8', 0, used);
-}
-
 function readPack(filename: string, requested: string): string {
   const checked = fs.lstatSync(filename, { bigint: true });
   checkPackFile(checked, requested);
   const descriptor = fs.openSync(filename, packReadFlags);
   try {
-    checkOpenedPack(checked, fs.fstatSync(descriptor, { bigint: true }), requested);
-    const buffer = Buffer.alloc(maxPackBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const bytesRead = fs.readSync(descriptor, buffer, used, buffer.length - used, null);
-      if (!bytesRead) break;
-      used += bytesRead;
-    }
-    return packSource(buffer, used, requested);
+    const opened = fs.fstatSync(descriptor, { bigint: true });
+    checkOpenedPack(checked, opened, requested);
+    const source = readPolicyTextSync(descriptor, opened.size, maxPackBytes);
+    if (source === undefined) throw invalidPackFile(requested);
+    return source;
   } finally {
     fs.closeSync(descriptor);
   }
@@ -98,15 +90,9 @@ async function readEditorPack(filename: string, requested: string, signal: Abort
     const opened = await file.stat({ bigint: true });
     signal.throwIfAborted();
     checkOpenedPack(checked, opened, requested);
-    const buffer = Buffer.alloc(maxPackBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const { bytesRead } = await file.read(buffer, used, buffer.length - used);
-      signal.throwIfAborted();
-      if (!bytesRead) break;
-      used += bytesRead;
-    }
-    return packSource(buffer, used, requested);
+    const source = await readPolicyText(file, opened.size, maxPackBytes, signal);
+    if (source === undefined) throw invalidPackFile(requested);
+    return source;
   } finally {
     await file.close();
   }

@@ -85,13 +85,13 @@ func holdsAssignedStream(identifier *ast.Node, context *rule.Context) bool {
 func listenerHolder(listener *ast.Node) *ast.Node {
 	outer := listener
 	for {
-		access := tsx.Parent(outer)
-		if !ast.IsPropertyAccessExpression(access) || !isMethodCall(tsx.Parent(access), errorListenerMethods) {
+		next := chainedMethodCall(outer, errorListenerMethods)
+		if next == nil {
 			break
 		}
-		outer = tsx.Parent(access)
+		outer = next
 	}
-	declaration := tsx.Parent(outer)
+	declaration := tsx.Parent(sharedmisc.OutermostExpression(outer))
 	if ast.IsVariableDeclaration(declaration) && ast.IsIdentifier(declaration.Name()) {
 		return declaration.Name()
 	}
@@ -115,7 +115,7 @@ func isListenerStream(identifier *ast.Node) bool {
 			return false
 		}
 		position, known := listenerPosition[event.Text()]
-		return known && position == index && (event.Text() == "upgrade" || isBusboy(tsx.Unreparse(tsx.Unreparse(call.Expression()).Expression())))
+		return known && position == index && (event.Text() == "upgrade" || isBusboy(streamMethodReceiver(call)))
 	}
 	return false
 }
@@ -173,7 +173,7 @@ func listenedParameters(call *ast.Node, typeChecker *checker.Checker) []int {
 		if !ast.IsCallExpression(node) || !isErrorListener(node) {
 			return
 		}
-		emitter := streamValue(tsx.Unreparse(tsx.Unreparse(node.Expression()).Expression()))
+		emitter := streamValue(streamMethodReceiver(node))
 		if !ast.IsIdentifier(emitter) {
 			return
 		}

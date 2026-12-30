@@ -1,0 +1,4 @@
+export function rank(scores: number[]) {
+  // Preserve the input order for the next round.
+  return scores.slice().sort(); // sort only the copy
+}

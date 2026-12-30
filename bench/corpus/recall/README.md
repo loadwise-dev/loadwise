@@ -52,7 +52,7 @@ Loadwise is scored on whether it reports that bug at the commit before the fix.
 
    Options: `--cases a.json,b.json` (default: `cases.json`, `advisory-cases.json` and `sampled-cases.json` of this
    folder), `--limit-per-file <n>` (first n cases of each file, for smoke runs), `--post-fix`, `--mining <dir>`,
-   `--out <file>`.
+   `--out <file>` (a new JSON file under the working directory, such as `recall.json`).
 
    Missing clones are created with `git clone --filter=blob:none --no-checkout` from each case's `url`, with
    a failure reported as a scan-error. Cases of the pilot repos reuse `<mining>/<repo>` when its `origin` is the same

@@ -169,22 +169,20 @@ func isCallTo(expression *ast.Node, binding *ast.Symbol, typeChecker *checker.Ch
 	return ast.IsIdentifier(callee) && typeChecker.GetSymbolAtLocation(callee) == binding
 }
 
-func bindingCall(statement *ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) *ast.Node {
-	var expression *ast.Node
-	if ast.IsExpressionStatement(statement) || ast.IsReturnStatement(statement) {
-		expression = statement.Expression()
+func settlementCall(statement *ast.Node, scan *failureScan) *ast.Node {
+	call := unwrapped(immediateExpression(statement))
+	if call == nil || !ast.IsCallExpression(call) {
+		return nil
 	}
-	call := unwrapped(expression)
-	if call != nil && ast.IsCallExpression(call) && isCallTo(call, binding, typeChecker) {
+	// Reject accepts any reason. Resolve can adopt a still-pending promise, so require a known fallback.
+	if (scan.reject != nil && isCallTo(call, scan.reject, scan.checker)) || definitelySettles(call, scan) {
 		return call
 	}
 	return nil
 }
 
-// Every path must reach the reject call before any other statement that could throw first. Returns the expressions
-// evaluated on the way there (branch conditions and reject arguments), which can still fail before reject runs; the
-// second result is false where the TS returns undefined.
-func rejectsFirst(statements []*ast.Node, binding *ast.Symbol, typeChecker *checker.Checker) ([]*ast.Node, bool) {
+// Every path must settle the caller first. Branch conditions and arguments can still fail before settlement.
+func settlesFirst(statements []*ast.Node, scan *failureScan) ([]*ast.Node, bool) {
 	pending := [][]*ast.Node{statements}
 	evaluated := []*ast.Node{}
 	for len(pending) > 0 {
@@ -192,7 +190,7 @@ func rejectsFirst(statements []*ast.Node, binding *ast.Symbol, typeChecker *chec
 		pending = pending[:len(pending)-1]
 		settles := false
 		for _, statement := range branch {
-			call := bindingCall(statement, binding, typeChecker)
+			call := settlementCall(statement, scan)
 			if call != nil {
 				evaluated = append(evaluated, tsx.Arguments(call)...)
 				settles = true
@@ -312,16 +310,16 @@ func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
 		var catchClause *ast.Node
 		if isTry {
 			catchClause = node.AsTryStatement().CatchClause
-			evaluated, evaluatedKnown = forwardsToReject(node, scan)
+			evaluated, evaluatedKnown = catchSettlesFirst(node, scan)
 		}
-		if !isTry || catchClause == nil || !evaluatedKnown {
+		if !isTry || catchClause == nil || (!evaluatedKnown && !settlesAfterRecovery(node, scan)) {
 			tsx.ForEachChild(node, func(child *ast.Node) {
 				pending = append(pending, failureEntry{node: child, catchesFailure: catchesFailure, settled: settled})
 			})
 			continue
 		}
 		pending = append(pending, failureEntry{node: node.AsTryStatement().TryBlock, catchesFailure: true, settled: settled})
-		settles := true
+		settles := evaluatedKnown
 		for _, expression := range evaluated {
 			if !relcore.EvaluatesSafely(expression, scan.checker) {
 				settles = false
@@ -340,18 +338,48 @@ func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
 	return ""
 }
 
-// A catch that calls reject first settles the outer promise on every failure in its try block, including from
-// inside a loop, and anything the catch does afterwards runs once callers are already settled. An await before
-// that call can fail first, so it does not forward; the returned expressions still run synchronously before it.
-func forwardsToReject(tryStatement *ast.Node, scan *failureScan) ([]*ast.Node, bool) {
+// A straight-line catch can record a fallback and share the success path's settlement.
+// Recovery still runs before settlement, so inspect its awaits and keep synchronous failures contextual.
+func settlesAfterRecovery(statement *ast.Node, scan *failureScan) bool {
+	guard := statement.AsTryStatement()
+	handler := guard.CatchClause.AsCatchClause()
+	block := tsx.Parent(statement)
+	if guard.FinallyBlock != nil || !ast.IsBlock(block) ||
+		(handler.VariableDeclaration != nil && !ast.IsIdentifier(handler.VariableDeclaration.Name())) {
+		return false
+	}
+	for _, step := range tsx.Statements(handler.Block) {
+		if !ast.IsExpressionStatement(step) && !ast.IsVariableStatement(step) {
+			return false
+		}
+	}
+	statements := tsx.Statements(block)
+	for _, step := range statements[slices.Index(statements, statement)+1:] {
+		value := immediateExpression(step)
+		if value == nil {
+			return false
+		}
+		if (scan.resolve != nil && isCallTo(value, scan.resolve, scan.checker)) ||
+			(scan.reject != nil && isCallTo(value, scan.reject, scan.checker)) {
+			return true
+		}
+		if ast.IsReturnStatement(step) {
+			return false
+		}
+	}
+	return false
+}
+
+// An await before the catch settles the outer promise can fail first.
+func catchSettlesFirst(tryStatement *ast.Node, scan *failureScan) ([]*ast.Node, bool) {
 	catchClause := tryStatement.AsTryStatement().CatchClause
-	if catchClause == nil || scan.reject == nil {
+	if catchClause == nil || (scan.reject == nil && scan.resolve == nil) {
 		return nil, false
 	}
 	if declaration := catchClause.AsCatchClause().VariableDeclaration; declaration != nil && !ast.IsIdentifier(declaration.Name()) {
 		return nil, false
 	}
-	evaluated, known := rejectsFirst(tsx.Statements(catchClause.AsCatchClause().Block), scan.reject, scan.checker)
+	evaluated, known := settlesFirst(tsx.Statements(catchClause.AsCatchClause().Block), scan)
 	if !known {
 		return nil, false
 	}
@@ -398,7 +426,7 @@ func settlesSafely(expression *ast.Node, scan *failureScan) bool {
 }
 
 // Proves a statement cannot raise anything the outer promise would miss: it only settles with values that cannot
-// throw, sits in a try whose catch rejects first, or nests such statements under safe conditions.
+// throw, sits in a try whose catch settles first, or nests such statements under safe conditions.
 func forwardsEveryFailure(body *ast.Node, scan *failureScan) bool {
 	pending := []*ast.Node{body}
 	safe := func(expression *ast.Node) bool { return relcore.EvaluatesSafely(expression, scan.checker) }
@@ -423,7 +451,7 @@ func forwardsEveryFailure(body *ast.Node, scan *failureScan) bool {
 				pending = append(pending, node.AsIfStatement().ElseStatement)
 			}
 		} else if ast.IsTryStatement(node) {
-			evaluated, known := forwardsToReject(node, scan)
+			evaluated, known := catchSettlesFirst(node, scan)
 			if !known {
 				return false
 			}

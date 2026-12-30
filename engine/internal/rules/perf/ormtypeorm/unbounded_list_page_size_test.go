@@ -100,6 +100,15 @@ func TestPageSizePostgresLimit(t *testing.T) {
 			pool.query("limit $1 limit $2", ([c, d] as const));
 			const nested = () => pool.query("limit $1", [nestedValue]);
 			pool.query("limit $1", values);
+			pool.query("SELECT 'LIMIT $1' FROM rows WHERE id = $1 LIMIT 4", [key]);
+			pool.query("SELECT * FROM rows WHERE id = $1 /* LIMIT $1 */ LIMIT $2", [key, afterComment]);
+			pool.query("SELECT * FROM rows WHERE EXISTS (SELECT 1 FROM other LIMIT $1) LIMIT $2", [inner, outer]);
+			pool.query("SELECT * FROM rows WHERE EXISTS (SELECT 1 FROM other LIMIT $1) LIMIT 5", [inner]);
+			pool.query("SELECT * FROM rows LIMIT /* size */ $1", [beforeSpread, ...more]);
+			pool.query("SELECT * FROM rows LIMIT $2", [...keys, ambiguous]);
+			pool.query("SELECT * FROM rows LIMIT $1", [...sizes]);
+			pool.query("SELECT * FROM rows LIMIT $1", [,]);
+			pool.query("SELECT * FROM rows LIMIT $1 % 10", [clamped]);
 		}
 	`
 	fileSystem := vfstest.FromMap(map[string]string{
@@ -121,10 +130,11 @@ func TestPageSizePostgresLimit(t *testing.T) {
 	context := rule.NewContext(&rule.Scan{}, loadwiseProgram, file, "perf")
 	method := file.Statements.Nodes[0]
 	sites := limitCallsIn(method, context)
-	if len(sites) != 2 {
-		t.Fatalf("got %d PostgreSQL page sizes, want 2", len(sites))
+	wantValues := []string{"b", "c", "afterComment", "outer", "beforeSpread"}
+	if len(sites) != len(wantValues) {
+		t.Fatalf("got %d PostgreSQL page sizes, want %d", len(sites), len(wantValues))
 	}
-	for i, want := range []string{"b", "c"} {
+	for i, want := range wantValues {
 		if got := tsx.Text(file, sites[i].value); got != want {
 			t.Errorf("page size %d = %q, want %q", i, got, want)
 		}

@@ -35,11 +35,12 @@ func isDisabledSpacer(element *template.MarkupElement, context *RuleContext) boo
 }
 
 func isAlwaysDisabled(element *template.MarkupElement) bool {
-	value, written := template.StaticAttributeText(element, "disabled")
+	// The JSX parser omits disabled={false}. A literal disabled="false" still disables the control.
+	_, written := template.StaticAttributeText(element, "disabled")
 	computed := slices.ContainsFunc(element.Attributes, func(attribute *template.MarkupAttribute) bool {
 		return attribute.Value.Kind == template.MarkupValueDynamic && strings.Contains(strings.ToLower(attribute.Name), "disabled")
 	})
-	return written && value != "false" && !computed && !element.HasSpreadAttributes
+	return written && !computed && !element.HasSpreadAttributes
 }
 
 // styleHidesDisabled is false when any rule that may mean the button gives back what the hiding rule takes.

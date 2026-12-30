@@ -296,8 +296,18 @@ func inventoryPath(parts ...string) string {
 func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt func(file string) bool) (bool, error) {
 	directory := virtualPath(nativeResolve(root))
 	exclusions := map[string]bool{}
+	exclusionKey := func(relative string) string {
+		if fileSystem.UseCaseSensitiveFileNames() {
+			return relative
+		}
+		return foldedEntryName(relative)
+	}
 	for _, value := range options.Exclude {
-		exclusions[strings.TrimSuffix(pathpkg.Clean(NormalizeSlashes(value)), "/")] = true
+		relative := strings.TrimSuffix(pathpkg.Clean(NormalizeSlashes(value)), "/")
+		exclusions[exclusionKey(relative)] = true
+	}
+	excluded := func(relative string) bool {
+		return len(exclusions) > 0 && exclusions[exclusionKey(relative)]
 	}
 	folders := map[string]bool{".": true}
 	listings := map[string]*directoryLookup{}
@@ -352,7 +362,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		if known, ok := folders[relative]; ok {
 			return known
 		}
-		visible := !ignoredFolder(relative) && !exclusions[relative] && safeFolder(pathpkg.Dir(relative))
+		visible := !ignoredFolder(relative) && !excluded(relative) && safeFolder(pathpkg.Dir(relative))
 		stat := lstatMissing
 		if visible {
 			stat = lstat(inventoryPath(directory, relative))
@@ -363,7 +373,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		return permitted
 	}
 	ignoredPath := func(relative string, subtree bool) bool {
-		return exclusions[relative] || isIgnored(relative, subtree) || generatedFile.Test(relative)
+		return excluded(relative) || isIgnored(relative, subtree) || generatedFile.Test(relative)
 	}
 
 	var skippedFiles *[]model.SkippedFile
@@ -380,7 +390,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 	}
 	excludedFolder := func(relative string) bool {
 		for folder := relative; folder != "."; folder = pathpkg.Dir(folder) {
-			if exclusions[folder] || ignoredFolder(folder) {
+			if excluded(folder) || ignoredFolder(folder) {
 				return true
 			}
 		}
@@ -491,7 +501,7 @@ func visitFiles(fileSystem vfs.FS, root string, options InventoryOptions, stopAt
 		}
 		return false, nil
 	}
-	if exclusions["."] {
+	if excluded(".") {
 		return false, nil
 	}
 	return scan(".", true)

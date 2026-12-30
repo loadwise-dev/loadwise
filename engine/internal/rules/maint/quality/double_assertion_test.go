@@ -28,6 +28,17 @@ func expectHygieneLines(t *testing.T, ruleID string, cases map[string][]int) {
 	}
 }
 
+func TestDoubleAssertionsThroughParenthesizedTypes(test *testing.T) {
+	expectHygieneLines(test, "double-type-assertion", map[string][]int{
+		"const row = value as (unknown) as Row;":          {1},
+		"const row = (value as ((any))) as Row;":          {1},
+		"const row = <Row><(unknown)>value;":              {1},
+		"const row = value as (Base) as Row;":             {},
+		"const row = value as (unknown);":                 {},
+		"const row = globalThis as (unknown) as Context;": {},
+	})
+}
+
 func TestDoubleAssertionsInEndToEndTestSetupAreSkipped(t *testing.T) {
 	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
 	const source = "const database = connection as unknown as Database;"

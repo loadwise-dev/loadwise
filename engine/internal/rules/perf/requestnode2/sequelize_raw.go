@@ -135,7 +135,7 @@ func outputCustomizations(sourceFile *ast.SourceFile, context *rule.Context) []*
 // The class an Other.init(...) call defines, or undefined for any other call.
 func initializedClass(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != initMethod {
+	if name, known := coresyntaxast.StaticMemberName(callee); !known || name != initMethod {
 		return nil
 	}
 	declarations := perfanalysis.SymbolDeclarations(tsx.Unreparse(callee.Expression()), typeChecker)
@@ -148,7 +148,7 @@ func initializedClass(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 // The variable a sequelize.define(...) call initializes, or undefined for any other call.
 func definedVariable(call *ast.Node) *ast.Node {
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != defineMethod {
+	if name, known := coresyntaxast.StaticMemberName(callee); !known || name != defineMethod {
 		return nil
 	}
 	value := call
@@ -472,7 +472,7 @@ func initCalls(declaration *ast.Node, typeChecker *checker.Checker) []*ast.Node 
 	visit = func(node *ast.Node) {
 		if ast.IsCallExpression(node) {
 			callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-			if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == initMethod {
+			if name, known := coresyntaxast.StaticMemberName(callee); known && name == initMethod {
 				receiver := tsx.Unreparse(callee.Expression())
 				if ast.IsIdentifier(receiver) && slices.Contains(perfanalysis.SymbolDeclarations(receiver, typeChecker), declaration) {
 					calls = append(calls, node)
@@ -511,7 +511,7 @@ func defineDefinition(declaration *ast.Node, typeChecker *checker.Checker) []*as
 		return nil
 	}
 	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != defineMethod {
+	if name, known := coresyntaxast.StaticMemberName(callee); !known || name != defineMethod {
 		return nil
 	}
 	if !hasInspectableArguments(value, defineAttributesIndex, typeChecker) {
@@ -659,18 +659,41 @@ func isExpressionWrapper(node *ast.Node) bool {
 		ast.IsNonNullExpression(node) || ast.IsTypeAssertion(node))
 }
 
+// A wrapped key such as ['findByPk' as const] has no symbol of its own.
+// Resolve the property on the receiver to keep local overrides out.
+func sequelizeReadMember(callee *ast.Node, member coresyntaxast.MemberAccessResult, context *rule.Context) bool {
+	if !ast.IsElementAccessExpression(callee) {
+		return perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, sequelizePackages())
+	}
+	if context.Checker == nil {
+		return false
+	}
+	receiver := context.Checker.GetTypeAtLocation(member.Receiver)
+	property := context.Checker.GetPropertyOfType(receiver, member.Name)
+	if property == nil || len(property.Declarations) == 0 {
+		return false
+	}
+	for _, declaration := range property.Declarations {
+		name, ok := perfanalysis.PackageOf(declaration)
+		if !ok || !slices.Contains(sequelizePackages(), name) {
+			return false
+		}
+	}
+	return true
+}
+
 func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, context *rule.Context) {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
-	if !ast.IsPropertyAccessExpression(callee) {
+	member, ok := coresyntaxast.MemberAccess(callee)
+	if !ok {
 		return
 	}
-	method := callee.Name().Text()
-	optionsIndex, known := readOptionsIndex(method)
+	optionsIndex, known := readOptionsIndex(member.Name)
 	if !known {
 		return
 	}
 	typeChecker := context.Checker
-	if !perfanalysis.DeclaredInPackage(context.FS(), callee, typeChecker, sequelizePackages()) {
+	if !sequelizeReadMember(callee, member, context) {
 		return
 	}
 	if !lacksShapeOptions(astkit.Argument(call, optionsIndex), typeChecker, 0) {
@@ -683,15 +706,15 @@ func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, contex
 	var definition []*ast.Node
 	isAttribute := func(field string) bool {
 		if definition == nil {
-			definition = modelDefinition(tsx.Unreparse(callee.Expression()), typeChecker)
+			definition = modelDefinition(member.Receiver, typeChecker)
 		}
 		return definition != nil && isModelAttribute(definition, field, typeChecker)
 	}
-	if !requestwebhook.ReadReachesOutput(outer, method, requestwebhook.ProjectionEvidence{Checker: typeChecker, IsAttribute: isAttribute}, 0, nil) {
+	if !requestwebhook.ReadReachesOutput(outer, member.Name, requestwebhook.ProjectionEvidence{Checker: typeChecker, IsAttribute: isAttribute}, 0, nil) {
 		return
 	}
 	if definition == nil {
-		definition = modelDefinition(tsx.Unreparse(callee.Expression()), typeChecker)
+		definition = modelDefinition(member.Receiver, typeChecker)
 	}
 	if definition == nil || modelCustomizesOutput(definition, sourceFile, context) {
 		return

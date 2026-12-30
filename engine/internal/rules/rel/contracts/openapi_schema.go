@@ -57,14 +57,15 @@ type flatField struct {
 	hasParent  bool
 	fieldType  *schemaType
 	required   bool
-	readOnly   bool
 	enumValues any
 	segments   []string
 	branches   []string
 }
 
 type flattenedFields struct {
+	root             resolvedNode
 	fields           *jskit.Map[string, *flatField]
+	hiddenBy         string
 	excludedBranches map[string]bool
 	itemObjects      map[string]bool
 	visitedFields    int
@@ -314,21 +315,19 @@ func combinedEnums(previous any, next any) any {
 }
 
 type flattenState struct {
-	prefix         fieldPath
-	depth          int
-	seen           map[record]bool
-	parentReadOnly bool
-	branches       []string
-}
-
-func newFlattened() *flattenedFields {
-	return &flattenedFields{fields: jskit.NewMap[string, *flatField](), excludedBranches: map[string]bool{}, itemObjects: map[string]bool{}}
+	prefix   fieldPath
+	depth    int
+	seen     map[record]bool
+	branches []string
 }
 
 // flattenSchema flattens object and array fields without conflating an item's path with a literal property name;
-// oneOf and anyOf are not walked.
-func flattenSchema(source schemaSource) (*flattenedFields, error) {
-	flattened := newFlattened()
+// oneOf and anyOf are not walked. Only properties visible in the given direction are part of the contract.
+func flattenSchema(source schemaSource, hiddenBy string) (*flattenedFields, error) {
+	flattened := &flattenedFields{
+		fields: jskit.NewMap[string, *flatField](), hiddenBy: hiddenBy,
+		excludedBranches: map[string]bool{}, itemObjects: map[string]bool{},
+	}
 	err := flattenInto(flattened, source, flattenState{seen: map[record]bool{}})
 	return flattened, err
 }
@@ -347,6 +346,9 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 	}
 	document := source.document
 	resolved := resolveSchema(document, source.rawSchema, source.segments)
+	if state.depth == 0 {
+		flattened.root = resolved
+	}
 	schema := resolved.schema
 	if schema == nil || state.seen[schema] {
 		return nil
@@ -366,11 +368,10 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 		arrayAncestors[schema] = true
 		items := memberOf(schema, "items")
 		err := flattenInto(flattened, schemaSource{document: document, rawSchema: items, segments: appendSegments(resolved.segments, "items")}, flattenState{
-			prefix:         state.prefix.with(nil),
-			depth:          state.depth + 1,
-			seen:           arrayAncestors,
-			parentReadOnly: state.parentReadOnly,
-			branches:       append(append([]string{}, state.branches...), arrayBranch),
+			prefix:   state.prefix.with(nil),
+			depth:    state.depth + 1,
+			seen:     arrayAncestors,
+			branches: append(append([]string{}, state.branches...), arrayBranch),
 		})
 		if err != nil {
 			return err
@@ -386,7 +387,7 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 	visited := copySet(state.seen)
 	parts := compositeParts(document, schema, resolved.segments, visited)
 	required := map[string]bool{}
-	readOnlyNames := map[string]bool{}
+	hiddenNames := map[string]bool{}
 	for _, part := range parts {
 		for _, name := range listOf(memberOf(part.schema, "required")) {
 			if text, ok := name.(string); ok {
@@ -397,18 +398,20 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 	for _, part := range parts {
 		for _, property := range entriesOf(memberOf(part.schema, "properties")) {
 			propertySchema := resolveSchema(document, property.value, appendSegments(part.segments, "properties", property.key)).schema
-			if memberOf(propertySchema, "readOnly") == true {
-				readOnlyNames[property.key] = true
+			if memberOf(propertySchema, flattened.hiddenBy) == true {
+				hiddenNames[property.key] = true
 			}
 		}
 	}
 	for _, part := range parts {
 		for _, property := range entriesOf(memberOf(part.schema, "properties")) {
 			name := property.key
+			if hiddenNames[name] {
+				continue
+			}
 			propertySegments := appendSegments(part.segments, "properties", name)
 			propertyResolved := resolveSchema(document, property.value, propertySegments)
 			path := state.prefix.with(&name)
-			readOnly := state.parentReadOnly || readOnlyNames[name]
 			flattened.visitedFields++
 			if flattened.visitedFields > maxFlattenedFields {
 				return errors.New(flattenedFieldLimit)
@@ -422,7 +425,6 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 				hasParent:  len(state.prefix) > 0,
 				fieldType:  fieldType,
 				required:   required[name],
-				readOnly:   readOnly,
 				enumValues: memberOf(propertyResolved.schema, "enum"),
 				segments:   propertySegments,
 				branches:   objectBranches,
@@ -433,18 +435,16 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 			if hasPrevious {
 				field.fieldType = combinedType(previous.fieldType, fieldType)
 				field.required = field.required || previous.required
-				field.readOnly = field.readOnly || previous.readOnly
 				field.enumValues = combinedEnums(previous.enumValues, field.enumValues)
 			} else {
 				field.enumValues = combinedEnums(nil, field.enumValues)
 			}
 			flattened.fields.Set(key, field)
 			err := flattenInto(flattened, schemaSource{document: document, rawSchema: property.value, segments: propertySegments}, flattenState{
-				prefix:         path,
-				depth:          state.depth + 1,
-				seen:           visited,
-				parentReadOnly: readOnly,
-				branches:       objectBranches,
+				prefix:   path,
+				depth:    state.depth + 1,
+				seen:     visited,
+				branches: objectBranches,
 			})
 			if err != nil {
 				return err

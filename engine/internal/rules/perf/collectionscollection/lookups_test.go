@@ -4,9 +4,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -90,20 +92,36 @@ func TestLookupAbsence(t *testing.T) {
 }
 
 func TestLookupAwaitedMemberIndex(t *testing.T) {
-	file := parseLookupSource("const [,rows,missing] = await Promise.all([first, second])")
-	checked := 0
+	const source = `
+	declare const repo: { findMany(): Promise<string[]> };
+	declare const extra: string[][];
+	declare function select(inputs: unknown[]): string[][];
+	async function read() {
+		const [,rows,missing] = await Promise.all([1, repo.findMany()]);
+		const [first] = await Promise.all([repo.findMany(), ...extra]);
+		const [,shifted] = await Promise.all([...extra, repo.findMany()]);
+		const [...rest] = await Promise.all([repo.findMany()]);
+		const [selected] = select([repo.findMany()]);
+		return [rows, missing, first, shifted, rest, selected];
+	}
+	async function custom(Promise: { all(inputs: unknown[]): string[][] }) {
+		const [shadowed] = await Promise.all([repo.findMany()]);
+		return [shadowed];
+	}
+	`
+	project := testprogram.New(t, map[string]string{"lookups.ts": source})
+	file := project.File(t, "lookups.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
 	for _, node := range tsx.Preorder(file) {
-		if !ast.IsBindingElement(node) || node.Name() == nil {
+		if !ast.IsReturnStatement(node) {
 			continue
 		}
-		got := isAwaitedAllMember(node, func(source *ast.Node) bool { return source.Text() == "second" })
-		if got != (node.Name().Text() == "rows") {
-			t.Errorf("incorrect promise for %s", node.Name().Text())
+		for _, item := range node.Expression().Elements() {
+			want := item.Text() == "rows" || item.Text() == "first"
+			if got := isKnownDataSource(context, item, 0); got != want {
+				t.Errorf("known source for %s = %t, want %t", item.Text(), got, want)
+			}
 		}
-		checked++
-	}
-	if checked != 2 {
-		t.Errorf("checked %d bindings", checked)
 	}
 }
 

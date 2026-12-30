@@ -36,13 +36,16 @@ func main() {
 		if err := rule.Verify(); err != nil {
 			fail(err)
 		}
-		encoded, _ := json.Marshal(engine.Hello())
-		fmt.Println(string(encoded))
+		encoded, err := json.Marshal(engine.Hello())
+		if err != nil {
+			fail(err)
+		}
+		writeReport(string(encoded) + "\n")
 	case "scan":
 		avoidPowerThrottling()
 		tuneGC(concurrentEngines)
-		request := &protocol.Request{}
-		if err := json.NewDecoder(os.Stdin).Decode(request); err != nil {
+		request, err := protocol.DecodeRequest(os.Stdin, system.IsTerminal(os.Stdin))
+		if err != nil {
 			fail(fmt.Errorf("the scan request is not valid JSON: %w", err))
 		}
 		if err := engine.Run(request, os.Stdout); err != nil {

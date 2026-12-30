@@ -278,7 +278,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
   let cachedExpanded: TuiState['expandedGroups'] | undefined;
   let cachedRows: TuiRow[] = [];
   let busy = false;
-  let stale = false;
+  let stale = scan.code >= firstFailureExitCode;
   let cleanedUp = false;
   let activeChild: ChildProcess | undefined;
 

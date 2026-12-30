@@ -3,6 +3,9 @@
 package template
 
 import (
+	"iter"
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -111,16 +114,24 @@ func IsOpaqueWrapper(element *MarkupElement) bool {
 	return !element.IsIntrinsic && !element.PassesChildrenThrough
 }
 
-// WalkElements is walkElements: every element of the document, parents before their children.
-func WalkElements(roots []*MarkupElement) []*MarkupElement {
-	var elements []*MarkupElement
-	var walk func(level []*MarkupElement)
-	walk = func(level []*MarkupElement) {
-		for _, element := range level {
-			elements = append(elements, element)
-			walk(element.Children)
+// Elements visits parents before their children in source order. A rule can stop at the
+// first match without flattening the rest of a large document.
+func Elements(roots []*MarkupElement) iter.Seq[*MarkupElement] {
+	return func(yield func(*MarkupElement) bool) {
+		visitElements(roots, yield)
+	}
+}
+
+func visitElements(level []*MarkupElement, yield func(*MarkupElement) bool) bool {
+	for _, element := range level {
+		if !yield(element) || !visitElements(element.Children, yield) {
+			return false
 		}
 	}
-	walk(roots)
-	return elements
+	return true
+}
+
+// WalkElements returns an independent slice that callers can sort or filter in place.
+func WalkElements(roots []*MarkupElement) []*MarkupElement {
+	return slices.Collect(Elements(roots))
 }

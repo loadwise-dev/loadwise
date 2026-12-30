@@ -4,6 +4,7 @@ package source
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
@@ -74,10 +75,18 @@ func promiseCombinatorFix(input sitefix.Input) *sitefix.Result {
 		if awaited == nil || !ast.IsAwaitExpression(awaited) {
 			return nil
 		}
+		start := nodeStart(source, awaited)
+		end := nodeStart(source, awaited.Expression())
+		// Preserve comments between the keyword and its operand.
+		trivia, ok := strings.CutPrefix(source.Text()[start:end], "await")
+		if !ok {
+			return nil
+		}
 		awaitedCalls = append(awaitedCalls, awaited)
 		edits = append(edits, sitefix.Edit{
-			Start: nodeStart(source, awaited),
-			End:   nodeStart(source, awaited.Expression()),
+			Start:   start,
+			End:     end,
+			NewText: jskit.TrimStart(trivia),
 		})
 	}
 	settles := ast.IsPropertyAccessExpression(call.Expression()) && propertyName(call.Expression()) == "allSettled"
@@ -142,7 +151,9 @@ func knownReadsFix(input sitefix.Input) *sitefix.Result {
 	if jskit.Trim(source.Text()[previous.End():nodeStart(source, stmt)]) != "" {
 		return nil
 	}
-	if mentionsName(awaited.Expression(), first.Name().Text()) {
+	if mentionsName(awaited.Expression(), first.Name().Text()) ||
+		fixkit.HasCommentBetween(source.Text(), nodeStart(source, previous), stmt.End()) ||
+		fixkit.BindingConflict(stmt, "Promise", nil) {
 		return nil
 	}
 	names := first.Name().Text() + ", " + decl.Name().Text()

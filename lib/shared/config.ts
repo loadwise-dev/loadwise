@@ -15,14 +15,7 @@ import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { jsoncSyntaxError, maskJsonComments } from './system/jsonc-config.js';
 import type { Finding } from './types.js';
-import type {
-  ConfigOverride,
-  LoadedConfig,
-  LoadwiseConfig,
-  LoadwiseSettings,
-  RuleOptions,
-  RuleSetting,
-} from './types/settings.js';
+import type { LoadedConfig, LoadwiseConfig, LoadwiseSettings, RuleOptions, RuleSetting } from './types/settings.js';
 import { rejectDuplicateKeys } from './query-policy.js';
 import { loadEditorRulePacks, loadRulePacks } from './declarative-rule-packs.js';
 import type { DeclarativeImportRule } from './declarative-rule-packs.js';
@@ -34,6 +27,7 @@ import {
   stringList,
 } from './config-rule-validation.js';
 import { normalizeSlashes } from './system/posix-path.js';
+import { readPolicyTextSync } from './system/read-policy-text.js';
 import { didYouMean } from './system/nearest-match.js';
 import { noteIgnoredJsoncConfig } from './config-jsonc-note.js';
 import { validateAccessibilityPolicy } from './component-settings.js';
@@ -181,17 +175,9 @@ function readInheritedEditorConfig(identity: string): string {
     const opened = fs.fstatSync(file, { bigint: true });
     if (!opened.isFile() || before.dev !== opened.dev || before.ino !== opened.ino)
       throw new Error('Inherited config changed before it could be read: ' + identity);
-    const tooLarge = 'Inherited editor config exceeds the limit of 256 KiB: ' + identity;
-    if (opened.size > BigInt(maxEditorPolicyBytes)) throw new Error(tooLarge);
-    const buffer = Buffer.alloc(maxEditorPolicyBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const bytes = fs.readSync(file, buffer, used, buffer.length - used, null);
-      if (!bytes) break;
-      used += bytes;
-    }
-    if (used > maxEditorPolicyBytes) throw new Error(tooLarge);
-    return buffer.toString('utf8', 0, used);
+    const source = readPolicyTextSync(file, opened.size, maxEditorPolicyBytes);
+    if (source === undefined) throw new Error('Inherited editor config exceeds the limit of 256 KiB: ' + identity);
+    return source;
   } finally {
     fs.closeSync(file);
   }
@@ -395,21 +381,13 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
   const sources: LoadedConfig[] = [];
   for (let source = loaded; source; source = source.parent) sources.unshift(source);
   const layers = sources.map(({ directory, config }) => {
-    const overrides = (config.overrides ?? []).map(({ files, rules }: ConfigOverride) => ({
-      matches: createGlobMatcher(files),
-      rules,
-    }));
-    const optionOverrides = new Map<
-      string,
-      { matches: ReturnType<typeof createGlobMatcher>; options: RuleOptions }[]
-    >();
-    for (const { matches, rules } of overrides) {
+    const overrides = new Map<string, { matches: ReturnType<typeof createGlobMatcher>; setting: RuleSetting }[]>();
+    for (const { files, rules } of config.overrides ?? []) {
+      const matches = createGlobMatcher(files);
       for (const [ruleId, setting] of Object.entries(rules)) {
-        const options = optionsOf(setting);
-        if (!options) continue;
-        const entries = optionOverrides.get(ruleId) ?? [];
-        entries.push({ matches, options });
-        optionOverrides.set(ruleId, entries);
+        const entries = overrides.get(ruleId) ?? [];
+        entries.push({ matches, setting });
+        overrides.set(ruleId, entries);
       }
     }
     return {
@@ -417,7 +395,6 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
       config,
       isIgnored: createIgnoreMatcher(config.ignore ?? []),
       overrides,
-      optionOverrides,
     };
   });
   // LOADWISE_SHOW_UNPROVEN_RULES turns it on for one run or CI job; otherwise the nearest config that sets it
@@ -426,37 +403,39 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     showUnprovenRulesVariable.test(process.env.LOADWISE_SHOW_UNPROVEN_RULES ?? '') ||
     layers.reduce<boolean>((shown, layer) => layer.config.showUnprovenRules ?? shown, false);
 
-  function* ruleSettings(ruleId: string, file?: string): Generator<RuleSetting> {
-    for (const layer of layers) {
-      const rules = layer.config.rules;
-      if (rules && Object.hasOwn(rules, ruleId)) yield rules[ruleId];
-      if (file === undefined || !layer.overrides.length) continue;
-      const relative = relativeToBase(layer.directory, file);
-      for (const override of layer.overrides) {
-        if (Object.hasOwn(override.rules, ruleId) && override.matches(relative)) yield override.rules[ruleId];
-      }
-    }
-  }
-
-  function levelFor(ruleId: string, file: string | undefined): string | undefined {
+  function levelFor(ruleId: string, fileBase?: string, file = ''): string | undefined {
     if (cliOff.has(ruleId)) return 'off';
     let level: string | undefined;
-    for (const setting of ruleSettings(ruleId, file)) level = levelOf(setting);
+    let absolute: string | undefined;
+    for (const layer of layers) {
+      const rules = layer.config.rules;
+      if (rules && Object.hasOwn(rules, ruleId)) level = levelOf(rules[ruleId]);
+      const entries = layer.overrides.get(ruleId);
+      if (!entries || fileBase === undefined) continue;
+      absolute ??= path.resolve(fileBase, file);
+      const relative = relativeToBase(layer.directory, absolute);
+      for (const { matches, setting } of entries) {
+        if (matches(relative)) level = levelOf(setting);
+      }
+    }
     return level;
   }
 
   function ruleOptions(ruleId: string, relativeFile = ''): RuleOptions | undefined {
     let merged: RuleOptions | undefined;
-    const file = loaded && relativeFile ? path.resolve(loaded.directory, relativeFile) : undefined;
+    let file: string | undefined;
     for (const layer of layers) {
       const rules = layer.config.rules;
       const baseOptions = rules && Object.hasOwn(rules, ruleId) ? optionsOf(rules[ruleId]) : undefined;
       if (baseOptions) merged = { ...merged, ...baseOptions };
-      if (file === undefined) continue;
-      const entries = layer.optionOverrides.get(ruleId);
-      if (!entries) continue;
-      const relative = relativeToBase(layer.directory, file);
-      for (const { matches, options } of entries) {
+      const entries = layer.overrides.get(ruleId);
+      if (!entries || !loaded || !relativeFile) continue;
+      let relative: string | undefined;
+      for (const { matches, setting } of entries) {
+        const options = optionsOf(setting);
+        if (!options) continue;
+        file ??= path.resolve(loaded.directory, relativeFile);
+        relative ??= relativeToBase(layer.directory, file);
         if (matches(relative)) merged = { ...merged, ...options };
       }
     }
@@ -469,11 +448,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     for (const layer of layers) {
       const rules = layer.config.rules;
       if (rules && Object.hasOwn(rules, ruleId)) disabled = levelOf(rules[ruleId]) === 'off';
-      if (
-        disabled &&
-        layer.overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && levelOf(rules[ruleId]) !== 'off')
-      )
-        disabled = false;
+      if (disabled && layer.overrides.get(ruleId)?.some(({ setting }) => levelOf(setting) !== 'off')) disabled = false;
     }
     return disabled;
   }
@@ -505,7 +480,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
     ruleOptions,
     mayEnableRule: (ruleId: string): boolean => !isRuleOffEverywhere(ruleId),
     isRuleEnabled(ruleId: string, fileBaseOrFilename: string, file?: string): boolean {
-      return levelFor(ruleId, path.resolve(fileBaseOrFilename, file ?? '')) !== 'off';
+      return levelFor(ruleId, fileBaseOrFilename, file) !== 'off';
     },
     isRuleOffEverywhere,
     mayShowHiddenRule(ruleId: string): boolean {
@@ -514,7 +489,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
       return layers.some(
         ({ config, overrides }) =>
           (config.rules !== undefined && Object.hasOwn(config.rules, ruleId) && shows(config.rules[ruleId])) ||
-          overrides.some(({ rules }) => Object.hasOwn(rules, ruleId) && shows(rules[ruleId])),
+          overrides.get(ruleId)?.some(({ setting }) => shows(setting)),
       );
     },
     // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
@@ -523,7 +498,7 @@ function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly st
       const remembered = rememberedVerdicts(fileBase, { findings });
       return findings.filter((finding: Finding) => {
         if (finding.file && isIgnoredIn(fileBase, finding.file)) return false;
-        const level = levelFor(finding.ruleId, finding.file ? path.resolve(fileBase, finding.file) : undefined);
+        const level = levelFor(finding.ruleId, finding.file ? fileBase : undefined, finding.file);
         if (level === 'off') return false;
         if (level) finding.level = level;
         // An agent's saved false-positive or intentional verdict for this unchanged line; analyzer reasons stay.

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -27,6 +28,14 @@ func TestGrowingCopies(t *testing.T) {
 		{"acc = [1, ...(acc!)]", true},
 		{"acc = [...other, 1]", false},
 		{"acc = acc.concat([], ...'')", false},
+		{"acc = acc.concat([...[]], [...''])", false},
+		{"acc = acc.concat(...[[], []])", false},
+		{"acc = acc.concat(...[[], [1]])", true},
+		{"acc = acc.concat([[]])", true},
+		{"acc = acc.concat(...[[],,])", true},
+		{"acc = acc['concat'](1)", true},
+		{"acc = acc[method](1)", false},
+		{"acc = acc?.['concat'](1)", false},
 		{"acc = acc.concat('')", true},
 		{"acc = (acc as string[]).concat(...[1])", true},
 		{"acc = acc?.concat(1)", false},
@@ -44,6 +53,36 @@ func TestGrowingCopies(t *testing.T) {
 		}
 		if grows != test.grows {
 			t.Errorf("%s: got %v, want %v", test.source, grows, test.grows)
+		}
+	}
+}
+
+func TestLoopCopiesInTestSources(t *testing.T) {
+	const source = `
+	export function build(rows: number[]) {
+		let result: number[] = [];
+		for (const row of rows) result = result["concat"](row);
+		for (const row of rows) result = result.concat(row);
+		return result;
+	}`
+	for _, sample := range []struct{ file, reason string }{
+		{"worker.test.ts", testSourceReason},
+		{"worker.ts", ""},
+	} {
+		project := testprogram.New(t, map[string]string{sample.file: source})
+		file := project.File(t, sample.file)
+		context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+		var reasons []string
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			reasons = append(reasons, report.ContextualReason)
+		}
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsBinaryExpression(node) {
+				CheckCollectionAssignment(node, context)
+			}
+		})
+		if len(reasons) != 2 || reasons[0] != sample.reason || reasons[1] != sample.reason {
+			t.Errorf("%s: got reasons %q, want two %q", sample.file, reasons, sample.reason)
 		}
 	}
 }
@@ -197,6 +236,29 @@ func TestFetchPerIteration(t *testing.T) {
 	context := &rule.Context{Checker: typeChecker}
 	loops := tsx.Statements(statements[0].Body())
 	for index, want := range []bool{true, false, false, false, false} {
+		if got := awaitsFetchEachIteration(loops[index], context); got != want {
+			t.Errorf("loop %d: awaitsFetchEachIteration = %v, want %v", index, got, want)
+		}
+	}
+}
+
+func TestTypedPageRequestPerIteration(t *testing.T) {
+	statements, typeChecker := reducerStatements(t, `
+ import type { AxiosResponse as Page } from "axios"
+ import type { AxiosResponse } from "./local"
+ async function walk() {
+   while (more) { const response: Page<Item[]> = await request.get(url) }
+   while (more) { const { data }: Page = await loadPage(url) }
+   while (more) { const response: AxiosResponse = await request.get(url) }
+   while (more) { const response: Page = cache.get(key) }
+   while (more) { const response: Page = await pending }
+   while (more) { if (refresh) { const response: Page = await loadPage(url) } }
+   while (more) { type Page = Local; const response: Page = await loadPage(url) }
+ }
+ `)
+	context := &rule.Context{Checker: typeChecker}
+	loops := tsx.Statements(statements[2].Body())
+	for index, want := range []bool{true, true, false, false, false, false, false} {
 		if got := awaitsFetchEachIteration(loops[index], context); got != want {
 			t.Errorf("loop %d: awaitsFetchEachIteration = %v, want %v", index, got, want)
 		}

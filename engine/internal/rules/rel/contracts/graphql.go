@@ -53,8 +53,17 @@ type typeDefinition struct {
 }
 
 type sdlDocument struct {
-	types     *jskit.Map[string, *typeDefinition]
-	rootNames map[string]string
+	types          *jskit.Map[string, *typeDefinition]
+	rootNames      map[string]string
+	explicitSchema bool
+}
+
+func (document *sdlDocument) rootName(implicit string) string {
+	declared, found := document.rootNames[strings.ToLower(implicit)]
+	if found || document.explicitSchema {
+		return declared
+	}
+	return implicit
 }
 
 var definitionKeywords = map[string]bool{"type": true, "interface": true, "input": true, "enum": true, "union": true, "scalar": true, "schema": true, "directive": true}
@@ -469,6 +478,9 @@ func (p *sdlParser) parseDefinition(document *sdlDocument, atStart bool) {
 	switch keyword.value {
 	case "schema":
 		p.skipDirectives()
+		if !extended {
+			document.explicitSchema = true
+		}
 		// `extend schema @link(...)` with no operation types opens every Apollo Federation 2 subgraph.
 		if token := p.peek(); extended && (token == nil || token.value != "{") {
 			return
@@ -656,12 +668,11 @@ func compareGraphql(oldText string, newText string) ([]*rule.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	roots := map[string]bool{}
+	roots := map[string]string{}
 	for _, name := range rootOperationNames {
-		roots[name] = true
-	}
-	for _, name := range oldDocument.rootNames {
-		roots[name] = true
+		if root := oldDocument.rootName(name); root != "" {
+			roots[root] = newDocument.rootName(name)
+		}
 	}
 	findings := []*rule.Finding{}
 	report := func(ruleID string, side string, at location, message string) {
@@ -673,6 +684,16 @@ func compareGraphql(oldText string, newText string) ([]*rule.Finding, error) {
 			Set("message", message))
 	}
 	oldDocument.types.Each(func(typeName string, oldType *typeDefinition) {
+		target, isRoot := roots[typeName]
+		// Changing a schema mapping can remove operations even when both named types survive.
+		// Keep comparing their named fields separately for clients using fragments.
+		if isRoot && oldType.kind == "type" && target != typeName {
+			if target == "" {
+				compareTypeFields(report, oldType, &typeDefinition{fields: jskit.NewMap[string, *fieldDefinition]()}, true)
+			} else if newRoot, exists := newDocument.types.Get(target); exists && newRoot.kind == "type" {
+				compareTypeFields(report, oldType, newRoot, true)
+			}
+		}
 		newType, found := newDocument.types.Get(typeName)
 		if !found {
 			report("api-removed-field", "old", oldType.location, oldType.kind+" "+typeName+" was removed. Clients that query, send or select it get a validation error.")
@@ -682,7 +703,7 @@ func compareGraphql(oldText string, newText string) ([]*rule.Finding, error) {
 			report("api-type-changed", "new", newType.location, typeName+" changed from "+oldType.kind+" to "+newType.kind+".")
 			return
 		}
-		compareTypeFields(report, oldType, newType, roots[typeName])
+		compareTypeFields(report, oldType, newType, isRoot && target == typeName && oldType.kind == "type")
 		oldType.values.Each(func(valueName string, oldValue *enumValueDefinition) {
 			if newType.values.Has(valueName) {
 				return

@@ -139,7 +139,19 @@ func findingDetailLines(finding *jsv.Object, withExample bool) []string {
 }
 
 func findingLocation(finding *jsv.Object) string {
-	return jsString(finding.Get("file")) + ":" + jsString(finding.Get("line")) + ":" + jsString(finding.Get("column"))
+	file := finding.Get("file")
+	if !jsv.Truthy(file) {
+		return "Project"
+	}
+	line := finding.Get("line")
+	if !jsv.Truthy(line) {
+		return jsString(file)
+	}
+	location := jsString(file) + ":" + jsString(line)
+	if column := finding.Get("column"); jsv.Truthy(column) {
+		return location + ":" + jsString(column)
+	}
+	return location
 }
 
 func contextSuffix(finding *jsv.Object) string {
@@ -153,13 +165,20 @@ func reviewsFix(finding *jsv.Object) bool {
 	return truthy(objectOf(finding.Get("fix")), "requiresReview")
 }
 
+func findingDescription(finding *jsv.Object) string {
+	impact := ""
+	if level := finding.Get("impactLevel"); jsv.Truthy(level) {
+		impact = " " + jsString(level)
+	}
+	return impact + ": " + jsString(finding.Get("message")) + contextSuffix(finding)
+}
+
 func printSingleFinding(finding *jsv.Object, fixCommand string, print func(string)) {
-	print(findingLocation(finding) + " " + FindingLabel(finding) + " " + jsString(finding.Get("impactLevel")) + ": " +
-		jsString(finding.Get("message")) + contextSuffix(finding))
+	print(findingLocation(finding) + " " + FindingLabel(finding) + findingDescription(finding))
 	for _, detail := range findingDetailLines(finding, true) {
 		print(detail)
 	}
-	if reviewsFix(finding) && fixCommand != "" {
+	if reviewsFix(finding) && fixCommand != "" && truthy(finding, "id") {
 		print("  After individual review: " + fixCommand + " --fix --only " + jsString(finding.Get("id")))
 	}
 }
@@ -168,8 +187,8 @@ func printSingleFinding(finding *jsv.Object, fixCommand string, print func(strin
 // and the rule's generic example once.
 func printFindingGroup(group []*jsv.Object, fixCommand string, print func(string)) {
 	first := group[0]
-	print("[" + jsString(first.Get("ruleId")) + "] " + jsString(first.Get("impactLevel")) + ": " +
-		jsString(first.Get("message")) + contextSuffix(first) + " (" + jskit.NumberToString(float64(len(group))) + " findings)")
+	print("[" + jsString(first.Get("ruleId")) + "]" + findingDescription(first) + " (" +
+		jskit.NumberToString(float64(len(group))) + " findings)")
 	for _, finding := range group {
 		id := ""
 		if value := finding.Get("id"); jsv.Truthy(value) {
@@ -179,7 +198,7 @@ func printFindingGroup(group []*jsv.Object, fixCommand string, print func(string
 		for _, detail := range findingDetailLines(finding, false) {
 			print("  " + detail)
 		}
-		if reviewsFix(finding) && fixCommand != "" {
+		if reviewsFix(finding) && fixCommand != "" && id != "" {
 			print("    After individual review: " + fixCommand + " --fix --only " + jsString(finding.Get("id")))
 		}
 	}

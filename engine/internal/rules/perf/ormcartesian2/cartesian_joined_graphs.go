@@ -307,6 +307,10 @@ func isSafeAliasUse(use *ast.Node, readSite *ast.Node) bool {
 }
 
 func unchangedAliasInitializer(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	return checkedAliasInitializer(node, typeChecker, isSafeAliasUse)
+}
+
+func checkedAliasInitializer(node *ast.Node, typeChecker *checker.Checker, allowed func(use, readSite *ast.Node) bool) *ast.Node {
 	const maxAliasHops = 3
 	current := node
 	for hop := 0; hop < maxAliasHops; hop++ {
@@ -325,7 +329,7 @@ func unchangedAliasInitializer(node *ast.Node, typeChecker *checker.Checker) *as
 			return nil
 		}
 		for _, use := range requestnode.BindingUses(declaration, typeChecker) {
-			if !isSafeAliasUse(use, current) {
+			if !allowed(use, current) {
 				return nil
 			}
 		}
@@ -645,10 +649,15 @@ func checkObjectionGraph(call model.MethodCall, context *rule.Context) {
 		}
 	}
 	var tree *relationTreeNode
-	if text, ok := stringLiteralValue(value); !ok {
-		tree = objectRelationTree(expression, 0)
-	} else {
+	if text, ok := stringLiteralValue(value); ok {
 		tree = parseRelationExpression(text)
+	} else if ast.IsObjectLiteralExpression(value) {
+		// Even a property read can expose a nested graph to mutation.
+		onlyUse := func(use, readSite *ast.Node) bool { return use == readSite }
+		if value != expression && checkedAliasInitializer(expression, context.Checker, onlyUse) != value {
+			return
+		}
+		tree = objectRelationTree(value, 0)
 	}
 	if tree == nil {
 		return

@@ -31,19 +31,55 @@ func valueLeftUnset(tryStatement *ast.Node) *ast.Node {
 	return nil
 }
 
+// A failed parse leaves the local undefined. Only optional reads of that binding can rely on that fallback.
+func optionalParseResult(context *rule.Context, tryStatement *ast.Node) bool {
+	if context.Checker == nil {
+		return false
+	}
+	statements := tsx.Statements(tryStatement.AsTryStatement().TryBlock)
+	if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) {
+		return false
+	}
+	declaration := valueLeftUnset(tryStatement)
+	if declaration == nil {
+		return false
+	}
+	assignment := expressionOf(statements[0]).AsBinaryExpression()
+	parse := sharedmisc.UnwrapExpression(tsx.Unreparse(assignment.Right))
+	if !ast.IsCallExpression(parse) || !isJSONParser(context, sharedmisc.UnwrapExpression(expressionOf(parse))) {
+		return false
+	}
+	read := false
+	for _, use := range requestnode.BindingUses(declaration, context.Checker) {
+		if use == tsx.Unreparse(assignment.Left) {
+			continue
+		}
+		parent := tsx.Parent(use)
+		if use.Pos() < tryStatement.End() || (!ast.IsPropertyAccessExpression(parent) && !ast.IsElementAccessExpression(parent)) ||
+			parent.QuestionDotToken() == nil || expressionOf(parent) != use {
+			return false
+		}
+		read = true
+	}
+	return read
+}
+
 // runsWithStatement says the node is evaluated whenever its statement runs: no branch, loop body, function or try
 // block stands between them.
 func runsWithStatement(node, statement *ast.Node) bool {
 	for child, parent := node, tsx.Parent(node); child != statement; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsOuterExpression(parent, ast.OEKAll) {
+			continue
+		}
 		switch parent.Kind {
 		case ast.KindVariableStatement, ast.KindVariableDeclarationList, ast.KindVariableDeclaration, ast.KindExpressionStatement,
-			ast.KindReturnStatement, ast.KindAwaitExpression, ast.KindParenthesizedExpression, ast.KindCallExpression,
-			ast.KindNewExpression, ast.KindElementAccessExpression, ast.KindPropertyAssignment, ast.KindObjectLiteralExpression,
-			ast.KindArrayLiteralExpression, ast.KindSpreadAssignment, ast.KindSpreadElement, ast.KindAsExpression,
+			ast.KindReturnStatement, ast.KindAwaitExpression, ast.KindNewExpression, ast.KindPropertyAssignment, ast.KindObjectLiteralExpression,
+			ast.KindArrayLiteralExpression, ast.KindSpreadAssignment, ast.KindSpreadElement,
 			ast.KindTemplateExpression, ast.KindTemplateSpan:
-		case ast.KindPropertyAccessExpression:
-			if parent.QuestionDotToken() != nil {
-				return child == expressionOf(parent)
+		case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression, ast.KindCallExpression:
+			// A nullish receiver skips computed keys and arguments. The receiver still runs unless an outer guard skips it.
+			if ast.IsOptionalChain(parent) && child != expressionOf(parent) {
+				return false
 			}
 		case ast.KindForOfStatement:
 			if child != tsx.Unreparse(parent.AsForInOrOfStatement().Expression) {
@@ -66,9 +102,10 @@ func runsWithStatement(node, statement *ast.Node) bool {
 
 // readsProperty reports `value.name` and `value[name]`, which throw when value is undefined.
 func readsProperty(identifier *ast.Node) bool {
-	parent := tsx.Parent(identifier)
+	value := sharedmisc.OutermostExpression(identifier)
+	parent := tsx.Parent(value)
 	return (parent.Kind == ast.KindPropertyAccessExpression || parent.Kind == ast.KindElementAccessExpression) &&
-		expressionOf(parent) == identifier && parent.QuestionDotToken() == nil
+		expressionOf(parent) == value && parent.QuestionDotToken() == nil
 }
 
 // failsOnMissingValue proves that hiding the error does not keep the code going: the first use of the variable the

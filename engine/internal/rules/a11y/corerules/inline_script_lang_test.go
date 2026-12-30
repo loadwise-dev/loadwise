@@ -78,6 +78,9 @@ func TestInlineScriptLangAddsContextualReasonWithoutSuppressing(t *testing.T) {
 		source string
 	}{
 		{"head literal", `<html><head><script>document.documentElement.lang = 'fr';</script></head><body><p>Bonjour</p></body></html>`},
+		{"spaced property", `<html><head><script>document.documentElement. /* locale */ lang = 'fr';</script></head><body>Bonjour</body></html>`},
+		{"literal property", `<html><head><script>document['documentElement']['lang'] = 'fr';</script></head><body>Bonjour</body></html>`},
+		{"literal method", `<html><head><script>document.documentElement['setAttribute']('LANG', 'fr');</script></head><body>Bonjour</body></html>`},
 		{"setAttribute literal", `<html><head><script>document.documentElement.setAttribute('lang', 'fr-CA');</script></head><body><p>Bonjour</p></body></html>`},
 		{"body start iife", `<html><body><script>(() => { document.documentElement.lang = "ja"; })();</script><p>Hello</p></body></html>`},
 		{"function iife with fallback", `<html><body><script>(function () { var locale = new URLSearchParams(location.search).get('lng'); if (!locale) { try { locale = localStorage.getItem('lng'); } catch (_) {} } if (!locale) locale = navigator.language || 'en-US'; document.documentElement.lang = locale; })();</script><p>Hi</p></body></html>`},
@@ -114,6 +117,9 @@ func TestInlineScriptLangLeavesUnprovenPagesAlone(t *testing.T) {
 		{"unguarded early return", "page.html", `<html><head><script>(function () { return; document.documentElement.lang = 'en'; })();</script></head><body>Hi</body></html>`},
 		{"early return without redirect", "page.html", `<html><head><script>if (ready) return; document.documentElement.lang = 'en';</script></head><body>Hi</body></html>`},
 		{"conditional assignment", "page.html", `<html><head><script>if (ready) document.documentElement.lang = 'en';</script></head><body>Hi</body></html>`},
+		{"dynamic property", "page.html", `<html><head><script>document.documentElement[lang] = 'en';</script></head><body>Hi</body></html>`},
+		{"optional method", "page.html", `<html><head><script>document.documentElement?.['setAttribute']('lang', 'en');</script></head><body>Hi</body></html>`},
+		{"different target", "page.html", `<html><head><script>document['body']['lang'] = 'en';</script></head><body>Hi</body></html>`},
 		{"late body script", "page.html", `<html><body><p>Hi</p><script>document.documentElement.lang = 'en';</script></body></html>`},
 		{"shadowed document", "page.html", `<html><head><script>var document = { documentElement: {} }; document.documentElement.lang = 'en';</script></head><body>Hi</body></html>`},
 		{"missing fallback", "page.html", `<html><head><script>let locale; document.documentElement.lang = locale;</script></head><body>Hi</body></html>`},

@@ -3,6 +3,7 @@ package architecture
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -49,10 +50,34 @@ func (collections *importCollections) markTypesOnly(read func(binding string) bo
 	}
 }
 
+// Build scripts often mention exports in a comment, a log message or an option name.
+func hasExportSyntax(source *ast.SourceFile) bool {
+	if !strings.Contains(source.Text(), "export") {
+		return false
+	}
+	for _, statement := range tsx.Statements(source.AsNode()) {
+		if ast.IsExportDeclaration(statement) || ast.IsExportAssignment(statement) || tsx.HasModifier(statement, ast.KindExportKeyword) {
+			return true
+		}
+	}
+	return maintanalysis.SearchNodes(source.AsNode(), func(node *ast.Node) model.WalkStep {
+		if ast.IsExportsIdentifier(node) || ast.IsModuleExportsAccessExpression(node) {
+			return model.WalkStepStop
+		}
+		if ast.IsCallExpression(node) && ast.IsBindableObjectDefinePropertyCall(node) {
+			arguments := node.Arguments()
+			if ast.IsModuleIdentifier(arguments[0]) && arguments[1].Text() == "exports" {
+				return model.WalkStepStop
+			}
+		}
+		return model.WalkStepContinue
+	})
+}
+
 // namesPackage tells whether a name that resolved to the importing file itself means a package, such as esbuild in
 // esbuild.js. The compiler option baseUrl leads to the file, but a file without exports has no value to take from itself.
 func namesPackage(sourceFile *ast.SourceFile, specifier *ast.Node) bool {
-	if strings.ContainsAny(specifier.Text(), "./") || strings.Contains(sourceFile.Text(), "export") {
+	if strings.ContainsAny(specifier.Text(), "./") || hasExportSyntax(sourceFile) {
 		return false
 	}
 	importer := tsx.Parent(specifier)

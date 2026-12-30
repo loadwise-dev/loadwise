@@ -7,16 +7,17 @@ package ormprisma
 import (
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -82,28 +83,32 @@ func isObjectStatic(callee *ast.Node, trace *collectionanalysis.Trace) string {
 	if !ast.IsIdentifier(receiver) || (receiver.Text() != "Object" && receiver.Text() != "Array") {
 		return ""
 	}
-	if symbol := trace.Context.Checker.GetSymbolAtLocation(receiver); symbol != nil {
-		for _, declaration := range symbol.Declarations {
-			if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
-				return ""
-			}
-		}
+	typeChecker := trace.Context.Checker
+	symbol := typeChecker.GetSymbolAtLocation(receiver)
+	if symbol == nil || symbol.ValueDeclaration == nil || !rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(symbol.ValueDeclaration)) {
+		return ""
+	}
+	scope := ast.GetSourceFileOfNode(callee).AsNode()
+	if collections.MayChangeBefore(symbol, scope, callee.Pos(), typeChecker) || collections.WrittenBindings(scope, typeChecker).Aliases.Has(receiver.Text()) {
+		return ""
 	}
 	return receiver.Text() + "." + callee.Name().Text()
 }
 
 func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
-	start, end := astkit.Argument(call, 0), astkit.Argument(call, 1)
-	if size, ok := collectionanalysis.SmallLiteralValue(start); ok && start != nil && ast.IsPrefixUnaryExpression(ast.SkipOuterExpressions(start, ast.OEKAll)) && end == nil {
-		return collectionanalysis.Bounded(".slice(-N) with small N", size, 0)
-	}
-	// Both bounds must be non-negative: slice(0, -1) keeps every item but the last.
-	if start != nil && end != nil && ast.IsNumericLiteral(ast.SkipOuterExpressions(start, ast.OEKAll)) && ast.IsNumericLiteral(ast.SkipOuterExpressions(end, ast.OEKAll)) {
-		if size, ok := collectionanalysis.SmallLiteralValue(end); ok {
-			return collectionanalysis.Bounded(".slice(0, N) with small N", size, 0)
+	owner, _ := collections.StandardInterface(call, trace.Context.Checker)
+	if owner == "Array" || owner == "ReadonlyArray" || owner == "String" {
+		limit := collections.SliceWindowBound(call, trace.Context.Checker)
+		if limit <= collectionanalysis.SMALL_COLLECTION_LIMIT {
+			return collectionanalysis.Bounded(".slice() with a small window", float64(limit), 0)
 		}
+		return classify(receiver, trace)
 	}
-	return classify(receiver, trace)
+	origin := classify(receiver, trace)
+	if origin.Size == collectionanalysis.CollectionSizeBounded {
+		return collectionanalysis.UNKNOWN
+	}
+	return origin
 }
 
 func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
@@ -111,30 +116,54 @@ func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanal
 	if first == nil {
 		return collectionanalysis.UNKNOWN
 	}
-	method := strings.Split(staticName, ".")[1]
-	if strings.HasPrefix(staticName, "Object.") && (method == "entries" || method == "keys" || method == "values") {
+	switch staticName {
+	case "Object.entries", "Object.keys", "Object.values":
 		return classify(first, trace)
+	case "Array.from":
+		return classifyArrayFrom(call, first, trace)
 	}
-	if staticName == "Array.from" {
-		// Array.from({ length: n }) has n entries, which only a small literal bounds.
-		source := ast.SkipOuterExpressions(first, ast.OEKAll)
-		if !ast.IsObjectLiteralExpression(source) {
-			return classify(first, trace)
+	return collectionanalysis.UNKNOWN
+}
+
+func classifyArrayFrom(call, input *ast.Node, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	source := ast.SkipOuterExpressions(input, ast.OEKAll)
+	if ast.IsIdentifier(source) {
+		if constant := collections.UnchangedConstantBefore(source, call, trace.Context.Checker); constant != nil {
+			source = ast.SkipOuterExpressions(constant.Binding.Initializer(), ast.OEKAll)
 		}
-		for _, property := range source.Properties() {
+	}
+	if !ast.IsObjectLiteralExpression(source) {
+		origin := classify(input, trace)
+		if origin.Size != collectionanalysis.CollectionSizeBounded || ast.IsArrayLiteralExpression(source) || ast.IsStringLiteralLike(source) {
+			return origin
+		}
+		// The number of keys in an array-like object says nothing about its length.
+		typ := trace.Context.Checker.GetTypeAtLocation(input)
+		if trace.Context.Checker.IsArrayType(typ) || checker.IsTupleType(typ) || typ.Flags()&checker.TypeFlagsStringLike != 0 {
+			return origin
+		}
+		return collectionanalysis.UNKNOWN
+	}
+	// Iterators take precedence over length. A spread, computed key or custom
+	// prototype could supply one. For plain properties the last length wins.
+	var length *ast.Node
+	for _, property := range source.Properties() {
+		if ast.IsSpreadAssignment(property) {
+			return collectionanalysis.UNKNOWN
+		}
+		name, known := collectionanalysis.PropertyNameText(property.Name())
+		if !known || name == "__proto__" {
+			return collectionanalysis.UNKNOWN
+		}
+		if name == "length" {
 			if !ast.IsPropertyAssignment(property) {
-				continue
+				return collectionanalysis.UNKNOWN
 			}
-			name, _ := collectionanalysis.PropertyNameText(property.Name())
-			if name != "length" {
-				continue
-			}
-			length := tsx.Unreparse(property.Initializer())
-			if size, ok := collectionanalysis.SmallLiteralValue(length); ok && ast.IsNumericLiteral(ast.SkipOuterExpressions(length, ast.OEKAll)) {
-				return collectionanalysis.Bounded("Array.from with a small literal length", size, 0)
-			}
-			break
+			length = tsx.Unreparse(property.Initializer())
 		}
+	}
+	if size, ok := collectionanalysis.SmallLiteralValue(length); ok && ast.IsNumericLiteral(ast.SkipOuterExpressions(length, ast.OEKAll)) {
+		return collectionanalysis.Bounded("Array.from with a small literal length", math.Trunc(size), 0)
 	}
 	return collectionanalysis.UNKNOWN
 }
@@ -378,18 +407,21 @@ func classifyVariable(declaration *ast.Node, trace *collectionanalysis.Trace) co
 	return withAdditions(initial, classifyAdditions(declaration, trace))
 }
 
-// Element index of Promise.all([...]) is the matching element of the literal.
-func promiseAllElement(initializer *ast.Node, index int) *ast.Node {
-	call := collectionanalysis.StripExpression(initializer)
+// PromiseAllBinding maps one destructured result to its input. A rest binding
+// collects several results, and a preceding spread makes the index uncertain.
+func PromiseAllBinding(element *ast.Node, context *rule.Context) *ast.Node {
+	pattern := tsx.Parent(element)
+	holder := tsx.Parent(pattern)
+	if !ast.IsArrayBindingPattern(pattern) || element.AsBindingElement().DotDotDotToken != nil ||
+		!ast.IsVariableDeclaration(holder) || holder.Initializer() == nil {
+		return nil
+	}
+	call := collectionanalysis.StripExpression(holder.Initializer())
 	if !ast.IsCallExpression(call) {
 		return nil
 	}
 	access := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(access) {
-		return nil
-	}
-	receiver := tsx.Unreparse(access.Expression())
-	if tsx.Text(ast.GetSourceFileOfNode(receiver), receiver) != "Promise" || access.Name().Text() != "all" {
+	if !ast.IsPropertyAccessExpression(access) || access.Name().Text() != "all" {
 		return nil
 	}
 	first := astkit.Argument(call, 0)
@@ -397,10 +429,14 @@ func promiseAllElement(initializer *ast.Node, index int) *ast.Node {
 		return nil
 	}
 	list := ast.SkipOuterExpressions(first, ast.OEKAll)
-	if ast.IsArrayLiteralExpression(list) && index >= 0 && index < len(list.Elements()) {
-		return tsx.Unreparse(list.Elements()[index])
+	source := fixedArrayElement(list, float64(slices.Index(pattern.Elements(), element)))
+	if source == nil {
+		return nil
 	}
-	return nil
+	if owner, _ := collections.StandardInterface(call, context.Checker); owner != "PromiseConstructor" {
+		return nil
+	}
+	return source
 }
 
 func collectionPropertyName(node *ast.Node) *string {
@@ -415,7 +451,6 @@ func classifyBinding(element *ast.Node, trace *collectionanalysis.Trace) collect
 	pattern := tsx.Parent(element)
 	holder := tsx.Parent(pattern)
 	var property *string
-	var index int
 	if ast.IsObjectBindingPattern(pattern) {
 		key := element.AsBindingElement().PropertyName
 		if key == nil {
@@ -423,7 +458,10 @@ func classifyBinding(element *ast.Node, trace *collectionanalysis.Trace) collect
 		}
 		property = collectionPropertyName(key)
 	} else {
-		index = slices.Index(pattern.Elements(), element)
+		if item := PromiseAllBinding(element, trace.Context.Context); item != nil {
+			return classify(item, trace)
+		}
+		index := slices.Index(pattern.Elements(), element)
 		text := jskit.NumberToString(float64(index))
 		property = &text
 	}
@@ -432,13 +470,7 @@ func classifyBinding(element *ast.Node, trace *collectionanalysis.Trace) collect
 	case ast.IsBindingElement(holder):
 		source = classifyBinding(holder, trace)
 	case ast.IsVariableDeclaration(holder) && holder.Initializer() != nil:
-		initializer := tsx.Unreparse(holder.Initializer())
-		if ast.IsArrayBindingPattern(pattern) {
-			if item := promiseAllElement(initializer, index); item != nil {
-				return classify(item, trace)
-			}
-		}
-		source = classify(initializer, trace)
+		source = classify(tsx.Unreparse(holder.Initializer()), trace)
 	case ast.IsParameterDeclaration(holder):
 		// The callers' arguments are already read at property.
 		return classifyParameter(holder, trace, property)
@@ -646,6 +678,10 @@ func literalElement(container *ast.Node, index float64, trace *collectionanalysi
 		}
 		list = collectionanalysis.StripExpression(tsx.Unreparse(declaration.Initializer()))
 	}
+	return fixedArrayElement(list, index)
+}
+
+func fixedArrayElement(list *ast.Node, index float64) *ast.Node {
 	if !ast.IsArrayLiteralExpression(list) || index < 0 || index >= float64(len(list.Elements())) || index != math.Trunc(index) {
 		return nil
 	}

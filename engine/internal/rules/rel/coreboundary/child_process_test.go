@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -37,6 +38,55 @@ func TestRequiredBindingAt(t *testing.T) {
 func childProcessSource(source string) *ast.Node {
 	const file = "/child.ts"
 	return parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, source, core.ScriptKindTS).AsNode()
+}
+
+func TestChildListenerIteratorTiming(t *testing.T) {
+	const filename = "child.ts"
+	project := testprogram.New(t, map[string]string{filename: `
+declare function createChild(): any;
+declare const listen: () => void;
+const direct = createChild();
+[1].forEach(() => direct.on("error", listen));
+const reverse = createChild();
+[1].findLast(() => reverse.on("error", listen));
+const indexed = createChild();
+[1]["findLastIndex"](() => indexed.once("error", listen));
+const reduced = createChild();
+[1].reduceRight(() => reduced.on("error", listen), 0);
+const single = createChild();
+[1].reduceRight(() => single.on("error", listen));
+const empty = createChild();
+[].findLast(() => empty.on("error", listen));
+const later = createChild();
+Promise.resolve().then(() => later.on("error", listen));
+const custom = createChild();
+({ findLast(task: () => void) {} }).findLast(() => custom.on("error", listen));
+const skipped = createChild();
+[,].forEach(() => skipped.on("error", listen));
+const holes = createChild();
+[,].findLast(() => holes.on("error", listen));
+const pair = createChild();
+[1, 2].reduceRight(() => pair.on("error", listen));
+const typed = createChild();
+const listeners: number[] = [1];
+listeners.findLast(() => typed.on("error", listen));
+const copied = createChild();
+[...listeners].forEach(() => copied.on("error", listen));
+`})
+	for _, statement := range project.File(t, filename).Statements.Nodes {
+		if !ast.IsVariableStatement(statement) {
+			continue
+		}
+		declaration := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes[0]
+		if declaration.Initializer() == nil || !ast.IsCallExpression(declaration.Initializer()) {
+			continue
+		}
+		name := declaration.Name().Text()
+		want := name == "single" || name == "empty" || name == "later" || name == "custom" || name == "skipped"
+		if got := declarationLacksErrorListener(declaration, project.Checker); got != want {
+			t.Errorf("%s lacks listener = %v, want %v", name, got, want)
+		}
+	}
 }
 
 func TestChildProcessUse(t *testing.T) {

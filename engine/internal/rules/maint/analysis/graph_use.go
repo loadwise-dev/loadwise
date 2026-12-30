@@ -25,8 +25,11 @@ func allCycleDiagnostics(names []string, adjacency [][]*graphEdge, isBarrel func
 		findings, _ := cycleDiagnostics(names, adjacency, adjacency, nil, isBarrel)
 		return findings
 	}
-	values, needed := make([][]*graphEdge, len(adjacency)), make([][]*graphEdge, len(adjacency))
+	values, needed := slices.Clone(adjacency), slices.Clone(adjacency)
 	for from, edges := range adjacency {
+		if !slices.ContainsFunc(edges, isTypesOnly) {
+			continue
+		}
 		values[from] = slices.DeleteFunc(slices.Clone(edges), isTypesOnly)
 		needed[from] = withoutRepeatedTypes(edges, values[from])
 	}
@@ -38,9 +41,6 @@ func allCycleDiagnostics(names []string, adjacency [][]*graphEdge, isBarrel func
 // withoutRepeatedTypes leaves out an import of types from a file that another import takes a value from, because writing
 // it as `import type` does not end a cycle.
 func withoutRepeatedTypes(edges, values []*graphEdge) []*graphEdge {
-	if len(values) == len(edges) {
-		return edges
-	}
 	loaded := map[int]bool{}
 	for _, edge := range values {
 		loaded[edge.to] = true
@@ -48,8 +48,14 @@ func withoutRepeatedTypes(edges, values []*graphEdge) []*graphEdge {
 	return slices.DeleteFunc(slices.Clone(edges), func(edge *graphEdge) bool { return edge.typesOnly && loaded[edge.to] })
 }
 
-func importersOf(adjacency [][]*graphEdge) [][]int {
+func importersOf(adjacency [][]*graphEdge, incoming []int, edgeCount int) [][]int {
 	importers := make([][]int, len(adjacency))
+	// The first pass counted every edge. Share one array across the importer lists.
+	storage := make([]int, edgeCount)
+	for target, count := range incoming {
+		importers[target] = storage[:0:count]
+		storage = storage[count:]
+	}
 	for from, edges := range adjacency {
 		for _, edge := range edges {
 			importers[edge.to] = append(importers[edge.to], from)

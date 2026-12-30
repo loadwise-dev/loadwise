@@ -275,10 +275,13 @@ func shareWorkbook(input sitefix.Input) *sitefix.Result {
 	if err1 != nil || err2 != nil || absRel != absFind {
 		return nil
 	}
-	if relLine < 1 || relLine-1 >= len(input.File.LineStarts) {
+	if relLine < 1 || relLine > len(input.File.LineStarts) || relCol < 1 {
 		return nil
 	}
 	offset := sitefix.OffsetAt(input.File, relLine, relCol)
+	if offset >= len(text) || sitefix.LineOf(input.File.LineStarts, offset) != relLine-1 {
+		return nil
+	}
 	earlierToken := sitefix.InnermostNodeAt(source, offset)
 	earlier := fixkit.CalleeCall(earlierToken)
 	if earlier == nil {
@@ -286,7 +289,8 @@ func shareWorkbook(input sitefix.Input) *sitefix.Result {
 	}
 	firstStmt := fixkit.EnclosingStatement(earlier)
 	laterStmt := fixkit.EnclosingStatement(later)
-	if firstStmt == nil || laterStmt == nil || tsx.Parent(firstStmt) != tsx.Parent(laterStmt) {
+	if firstStmt == nil || laterStmt == nil || firstStmt.Pos() >= laterStmt.Pos() ||
+		tsx.Parent(firstStmt) != tsx.Parent(laterStmt) {
 		return nil
 	}
 	siblings := tsx.Parent(firstStmt)

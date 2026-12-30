@@ -272,15 +272,16 @@ type chainState struct {
 }
 
 func (s *chainState) record(identity, filename string) error {
+	key := system.FileKey(identity)
 	for _, seen := range s.visited {
-		if strings.EqualFold(seen, identity) {
+		if seen == key {
 			return newError("Circular config inheritance at " + filename + ".")
 		}
 	}
 	if len(s.visited) >= maxInheritanceFiles {
 		return newError("Config inheritance exceeds " + strconv.Itoa(maxInheritanceFiles) + " files at " + filename + ".")
 	}
-	s.visited = append(s.visited, identity)
+	s.visited = append(s.visited, key)
 	return nil
 }
 

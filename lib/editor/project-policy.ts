@@ -4,6 +4,7 @@ import path from 'node:path';
 import { configFileName, jsoncConfigFileName, parseEditorConfigFile } from '../shared/config.js';
 import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import { errorCode } from '../shared/system/error-code.js';
+import { readPolicyText } from '../shared/system/read-policy-text.js';
 
 // The CLI loads loadwise.config.jsonc when the folder has no loadwise.config.json. The order is the CLI's precedence.
 export const loadwiseConfigFileNames = [configFileName, jsoncConfigFileName];
@@ -25,28 +26,15 @@ async function readPolicy(filename: string, signal: AbortSignal, checkIdentity =
   }
   try {
     signal.throwIfAborted();
-    if (before) {
-      const opened = await file.stat({ bigint: true });
-      signal.throwIfAborted();
-      if (!opened.isFile() || before.dev !== opened.dev || before.ino !== opened.ino)
-        throw new Error('Inherited config changed before it could be read: ' + filename);
-    }
-    const stat = await file.stat();
+    const stat = before ? await file.stat({ bigint: true }) : await file.stat();
     signal.throwIfAborted();
+    if (before && (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino))
+      throw new Error('Inherited config changed before it could be read: ' + filename);
     if (!stat.isFile()) return undefined;
-    const tooLarge = `The editor policy ${filename} exceeds the limit of ${maxPolicyKiB} KiB.`;
-    if (stat.size > maxPolicyBytes) throw new Error(tooLarge);
-    // Read one byte beyond the limit to detect growth after stat without loading the entire file.
-    const buffer = Buffer.alloc(maxPolicyBytes + 1);
-    let used = 0;
-    while (used < buffer.length) {
-      const { bytesRead } = await file.read(buffer, used, buffer.length - used);
-      signal.throwIfAborted();
-      if (!bytesRead) break;
-      used += bytesRead;
-    }
-    if (used > maxPolicyBytes) throw new Error(tooLarge);
-    return buffer.toString('utf8', 0, used);
+    const source = await readPolicyText(file, stat.size, maxPolicyBytes, signal);
+    if (source === undefined)
+      throw new Error(`The editor policy ${filename} exceeds the limit of ${maxPolicyKiB} KiB.`);
+    return source;
   } finally {
     await file.close();
   }

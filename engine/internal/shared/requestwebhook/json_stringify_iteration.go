@@ -28,7 +28,7 @@ func iterationBindings(loop *ast.Node) []*ast.Node {
 		if len(arguments) == 0 {
 			return []*ast.Node{}
 		}
-		callback := tsx.Unreparse(arguments[0])
+		callback := sharedmisc.UnwrapExpression(arguments[0])
 		if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
 			return []*ast.Node{}
 		}

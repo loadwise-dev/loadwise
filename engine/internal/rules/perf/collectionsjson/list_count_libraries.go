@@ -142,8 +142,11 @@ func skipSqlStringOrComment(text string, index int) (int, bool) {
 	if character == '\'' || character == '"' || character == '`' {
 		return skipSqlQuoted(text, index, character), true
 	}
-	if character == '-' && byteAt(text, index+1) == '-' {
-		searchFrom := min(index+2, len(text))
+	// MySQL treats -- as a comment only before whitespace or a control character.
+	// Otherwise a subtraction followed by a negative operand is ordinary arithmetic.
+	dashComment := character == '-' && byteAt(text, index+1) == '-' && (byteAt(text, index+2) <= ' ' || byteAt(text, index+2) == 0x7f)
+	if character == '#' || dashComment {
+		searchFrom := index + 1
 		newline := strings.Index(text[searchFrom:], "\n")
 		if newline == -1 {
 			return len(text), true

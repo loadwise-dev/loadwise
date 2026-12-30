@@ -145,8 +145,17 @@ func answerBadRequest(input sitefix.Input) *sitefix.Result {
 		exitLines = []string{"  " + replyCall + ";", "  return;"}
 	}
 	typeText := ""
+	// The rewrite keeps the type and call verbatim, but rebuilds their surrounding declaration.
+	prefixEnd := fixkit.Start(source, call)
 	if declared := tsx.DeclaredType(decl); declared != nil {
+		if fixkit.HasCommentBetween(text, declared.End(), prefixEnd) {
+			return nil
+		}
+		prefixEnd = fixkit.Start(source, declared)
 		typeText = ": " + fixkit.TextOf(source, declared)
+	}
+	if fixkit.HasCommentBetween(text, stmtStart, prefixEnd) || fixkit.HasCommentBetween(text, call.End(), stmt.End()) {
+		return nil
 	}
 	lines := []string{
 		"let " + decl.Name().Text() + typeText + ";",

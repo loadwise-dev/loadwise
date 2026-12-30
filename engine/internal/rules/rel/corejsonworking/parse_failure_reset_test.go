@@ -1,6 +1,10 @@
 package corejsonworking
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+)
 
 func TestWin32RootLength(t *testing.T) {
 	cases := map[string]int{
@@ -54,6 +58,24 @@ func TestAbsolutePathKey(t *testing.T) {
 	for key, want := range cases {
 		if got := absolutePathKey(key); got != want {
 			t.Errorf("absolutePathKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
+func TestMatchingWritePath(t *testing.T) {
+	writeKeys := jskit.NewSet("s:file", "s:/data/file")
+	for _, example := range []struct {
+		readKeys                 []string
+		changed, matches, stable bool
+	}{
+		{[]string{"s:other"}, false, false, false},
+		{[]string{"s:file"}, false, true, true},
+		{[]string{"s:file"}, true, true, false},
+		{[]string{"s:file", "s:/data/file"}, true, true, true},
+	} {
+		matches, stable := matchingWritePath(jskit.NewSet(example.readKeys...), writeKeys, example.changed)
+		if matches != example.matches || stable != example.stable {
+			t.Errorf("read %q, changed=%t, got matches=%t, stable=%t", example.readKeys, example.changed, matches, stable)
 		}
 	}
 }

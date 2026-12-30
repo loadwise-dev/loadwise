@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/ormdrizzle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -299,19 +300,80 @@ func isReactContextExpression(expression *ast.Node, context *rule.Context) bool 
 	}
 	if initializer != nil && ast.IsCallExpression(initializer) {
 		callee := ast.SkipOuterExpressions(tsx.Unreparse(initializer.Expression()), ast.OEKAll)
+		if imported, known := collections.ImportedName(callee, typeChecker, collections.REACT_MODULES); known {
+			return imported == "createContext"
+		}
 		name := calledName(callee)
 		if name == nil || name.Text() != "createContext" {
 			return false
 		}
 		// A local function with a body is the application's own factory, not React's createContext.
-		if ast.IsIdentifier(callee) {
-			if calleeSymbol := typeChecker.GetSymbolAtLocation(callee); calleeSymbol != nil {
-				return !slices.ContainsFunc(calleeSymbol.Declarations, func(declaration *ast.Node) bool {
-					return ast.IsFunctionDeclaration(declaration) && declaration.Body() != nil
-				})
-			}
+		calleeSymbol := typeChecker.GetSymbolAtLocation(name)
+		if calleeSymbol != nil && calleeSymbol.Flags&ast.SymbolFlagsAlias != 0 {
+			calleeSymbol = typeChecker.GetAliasedSymbol(calleeSymbol)
+		}
+		if calleeSymbol != nil {
+			return !slices.ContainsFunc(calleeSymbol.Declarations, func(declaration *ast.Node) bool {
+				if ast.IsVariableDeclaration(declaration) || ast.IsPropertyAssignment(declaration) {
+					value := sharedmisc.UnwrapExpression(declaration.Initializer())
+					return value != nil && (ast.IsArrowFunction(value) || ast.IsFunctionExpression(value))
+				}
+				return (ast.IsFunctionDeclaration(declaration) || ast.IsMethodDeclaration(declaration)) && declaration.Body() != nil
+			})
 		}
 		return true
+	}
+	return false
+}
+
+// Later JSX props replace earlier ones. An unresolved spread can replace the value too.
+func contextValueAttribute(node *ast.Node, context *rule.Context) *ast.Node {
+	for _, attribute := range slices.Backward(node.Attributes().Properties()) {
+		if ast.IsJsxSpreadAttribute(attribute) {
+			object := sharedmisc.UnwrapExpression(attribute.Expression())
+			if !ast.IsObjectLiteralExpression(object) {
+				return nil
+			}
+			options := coresyntaxast.EffectivePropertyOptions{Checker: context.Checker, GuardSpreadGetters: true}
+			property, unknown := coresyntaxast.EffectiveProperty(object, "value", &options, 0)
+			if unknown || (property != nil && !ast.IsPropertyAssignment(property)) {
+				return nil
+			}
+			if property != nil {
+				return property
+			}
+			continue
+		}
+		if ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "value" {
+			return attribute
+		}
+	}
+	return nil
+}
+
+func memoizedContextElement(owner *ast.Node, context *rule.Context) bool {
+	callback := sharedmisc.OutermostExpression(owner)
+	call := tsx.Parent(callback)
+	if call == nil || !ast.IsCallExpression(call) {
+		return false
+	}
+	args := tsx.Arguments(call)
+	name, ok := collections.ImportedName(call.Expression(), context.Checker, collections.REACT_MODULES)
+	if !ok {
+		return false
+	}
+	// Lazy state initializers create the element on mount, not on each render.
+	switch name {
+	case "useState":
+		return len(args) == 1 && args[0] == callback
+	case "useReducer":
+		return len(args) == 3 && args[2] == callback
+	case "useMemo":
+		if len(args) != 2 || args[0] != callback {
+			return false
+		}
+		dependencies := sharedmisc.UnwrapExpression(args[1])
+		return ast.IsArrayLiteralExpression(dependencies) && len(dependencies.Elements()) == 0
 	}
 	return false
 }
@@ -324,26 +386,24 @@ func checkReactContextValueRecreated(node *ast.Node, context *rule.Context) {
 	if !ast.IsExpression(target) {
 		return
 	}
-	var valueAttribute *ast.Node
-	for _, attribute := range node.Attributes().Properties() {
-		if ast.IsJsxAttribute(attribute) && ast.IsIdentifier(attribute.Name()) && attribute.Name().Text() == "value" {
-			valueAttribute = attribute
-			break
-		}
-	}
+	valueAttribute := contextValueAttribute(node, context)
 	if valueAttribute == nil {
 		return
 	}
 	initializer := tsx.Unreparse(valueAttribute.Initializer())
-	if initializer == nil || !ast.IsJsxExpression(initializer) || initializer.Expression() == nil {
+	if initializer != nil && ast.IsJsxExpression(initializer) {
+		initializer = initializer.Expression()
+	}
+	if initializer == nil {
 		return
 	}
-	expression := ast.SkipOuterExpressions(tsx.Unreparse(initializer.Expression()), ast.OEKAll)
+	expression := sharedmisc.UnwrapExpression(initializer)
 	if !ast.IsObjectLiteralExpression(expression) && !ast.IsArrayLiteralExpression(expression) {
 		return
 	}
 	// Module-level elements are evaluated once, so their literal is not recreated per render.
-	if tsx.FindAncestor(node, ast.IsFunctionLike) == nil || !isReactContextExpression(target, context) {
+	owner := tsx.FindAncestor(node, ast.IsFunctionLike)
+	if owner == nil || !isReactContextExpression(target, context) || memoizedContextElement(owner, context) {
 		return
 	}
 	context.Report(valueAttribute, "react-context-value-recreated", "Inline object or array literal in Context.Provider value creates a new reference on every render; wrap it in useMemo.", "", nil)

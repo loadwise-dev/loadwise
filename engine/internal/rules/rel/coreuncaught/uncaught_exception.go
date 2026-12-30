@@ -199,11 +199,7 @@ func isDormantFunction(node *ast.Node) bool {
 	if !ast.IsFunctionLike(node) {
 		return false
 	}
-	parent := tsx.Parent(node)
-	// Immediately invoked expressions can wrap the function in parentheses before the call.
-	for ast.IsParenthesizedExpression(parent) {
-		parent = tsx.Parent(parent)
-	}
+	parent := tsx.Parent(sharedmisc.OutermostExpression(node))
 	return !ast.IsCallExpression(parent) && !ast.IsNewExpression(parent)
 }
 
@@ -243,10 +239,14 @@ func deferredCallbackName(call *ast.Node, context *rule.Context) string {
 
 // A Promise executor's throw becomes a rejection instead of leaving the handler.
 func isPromiseExecutor(node *ast.Node, typeChecker *checker.Checker) bool {
-	if !ast.IsFunctionLike(node) || !ast.IsNewExpression(tsx.Parent(node)) {
+	if !ast.IsFunctionLike(node) {
 		return false
 	}
-	constructor := sharedmisc.UnwrapExpression(tsx.Parent(node).Expression())
+	creation := tsx.Parent(sharedmisc.OutermostExpression(node))
+	if !ast.IsNewExpression(creation) {
+		return false
+	}
+	constructor := sharedmisc.UnwrapExpression(creation.Expression())
 	if coresyntaxast.IsUnshadowedGlobal(constructor, "Promise", typeChecker) {
 		return true
 	}
@@ -481,8 +481,14 @@ func endsOrRethrows(handler *ast.Node, context *rule.Context) (result, known boo
 	visitChildren := func(node *ast.Node, swallowed, inExitCodeValue bool) {
 		tsx.ForEachChild(node, func(child *ast.Node) {
 			var callbackName string
-			if ast.IsFunctionLike(child) && ast.IsCallExpression(tsx.Parent(child)) {
-				callbackName = deferredCallbackName(tsx.Parent(child), context)
+			if ast.IsFunctionLike(child) {
+				callback := sharedmisc.OutermostExpression(child)
+				if call := tsx.Parent(callback); ast.IsCallExpression(call) {
+					callbackName = deferredCallbackName(call, context)
+					if callbackName != "" && !slices.Contains(callbackArguments(call, callbackName), callback) {
+						return
+					}
+				}
 			}
 			// The inline function is evaluated now but its body only runs from the queue.
 			if ast.IsCallExpression(node) {

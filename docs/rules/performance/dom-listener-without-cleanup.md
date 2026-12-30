@@ -5,7 +5,7 @@ description: "A window or document listener uses an inline function with no Abor
 checker: performance
 group: "Source checks"
 impact: low
-fixable: inline
+fixable: manual
 ---
 
 ## What it flags

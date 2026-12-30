@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -21,7 +22,6 @@ const changeDetectionEnum = "ChangeDetectionStrategy"
 const maxTypedPipeOperators = 9
 
 var (
-	abortErrorPattern      = jsre.MustCompile(`\bAbortError\b`, "")
 	abortControllerPattern = jsre.MustCompile(`\bAbortController\b`, "")
 	readOnlyMethodsPattern = jsre.MustCompile(`^(?:GET|HEAD|OPTIONS)$`, "i")
 	barrelIgnoreComment    = jsre.MustCompile(`@ts-|eslint|prettier-ignore|biome-ignore|webpack|vite-ignore`, "")
@@ -81,7 +81,7 @@ func changeDetectionImportEdits(source *ast.SourceFile) ([]sitefix.Edit, bool) {
 			return []sitefix.Edit{}, true
 		}
 	}
-	if len(named) == 0 {
+	if len(named) == 0 || fixkit.NameTaken(source, changeDetectionEnum) {
 		return nil, false
 	}
 	last := named[len(named)-1]
@@ -110,6 +110,13 @@ func angularOnPushFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	metadata := args[0]
+	// Only insert into directly declared metadata. A spread can replace the
+	// template used to decide whether switching to OnPush is appropriate.
+	for _, property := range metadata.Properties() {
+		if key, known := coresyntaxast.StaticPropertyName(property.Name(), nil); !known || key == "changeDetection" {
+			return nil
+		}
+	}
 	importEdits, ok := changeDetectionImportEdits(source)
 	if !ok {
 		return nil
@@ -129,96 +136,120 @@ func angularOnPushFix(input sitefix.Input) *sitefix.Result {
 	}
 }
 
-func isCancellationAwareText(text string) bool {
-	return abortErrorPattern.Test(text)
+// Only a comparison with the rejection's name tells us which branch runs on
+// cancellation. A comment, log message or check on another error cannot.
+func abortCondition(test *ast.Node, caught string) (whenTrue, known bool) {
+	test = callsyntax.SkipOuterExpressions(test)
+	if ast.IsPrefixUnaryExpression(test) && test.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
+		match, ok := abortCondition(test.AsPrefixUnaryExpression().Operand, caught)
+		return !match, ok
+	}
+	if !ast.IsBinaryExpression(test) {
+		return false, false
+	}
+	comparison := test.AsBinaryExpression()
+	switch comparison.OperatorToken.Kind {
+	case ast.KindEqualsEqualsToken, ast.KindEqualsEqualsEqualsToken:
+		whenTrue = true
+	case ast.KindExclamationEqualsToken, ast.KindExclamationEqualsEqualsToken:
+		whenTrue = false
+	default:
+		return false, false
+	}
+	name := callsyntax.SkipOuterExpressions(comparison.Left)
+	value := callsyntax.SkipOuterExpressions(comparison.Right)
+	if ast.IsStringLiteralLike(name) {
+		name, value = value, name
+	}
+	if !ast.IsStringLiteralLike(value) || value.Text() != "AbortError" {
+		return false, false
+	}
+	if key, _ := coresyntaxast.StaticMemberName(name); key != "name" {
+		return false, false
+	}
+	receiver := callsyntax.SkipOuterExpressions(name.Expression())
+	return whenTrue, ast.IsIdentifier(receiver) && receiver.Text() == caught
 }
 
-func containsThrow(node *ast.Node) bool {
-	found := false
-	var visit func(current *ast.Node)
-	visit = func(current *ast.Node) {
-		if current == nil || found || ast.IsFunctionLike(current) {
-			return
-		}
-		if ast.IsThrowStatement(current) {
-			found = true
-			return
-		}
-		tsx.ForEachChild(current, visit)
-	}
-	if ast.IsFunctionLike(node) {
-		if body := node.Body(); body != nil {
-			visit(body)
-		}
-	} else {
-		visit(node)
-	}
-	return found
-}
-
-func isNegatedCancellationCondition(expression *ast.Node) bool {
-	unwrapped := callsyntax.SkipOuterExpressions(expression)
-	if ast.IsPrefixUnaryExpression(unwrapped) && unwrapped.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
+func returnsWithoutRejecting(value *ast.Node) bool {
+	if value == nil {
 		return true
 	}
-	if !ast.IsBinaryExpression(unwrapped) {
-		return false
-	}
-	op := unwrapped.AsBinaryExpression().OperatorToken.Kind
-	return op == ast.KindExclamationEqualsToken || op == ast.KindExclamationEqualsEqualsToken
+	value = callsyntax.SkipOuterExpressions(value)
+	return value.Kind == ast.KindNullKeyword || value.Kind == ast.KindFalseKeyword || value.Kind == ast.KindTrueKeyword ||
+		ast.IsStringLiteralLike(value) || ast.IsNumericLiteral(value) || ast.IsIdentifier(value) && value.Text() == "undefined"
 }
 
-// returnsDirectly: the branch is a return statement or a block with one among its statements.
-func returnsDirectly(branch *ast.Node) bool {
-	if ast.IsReturnStatement(branch) {
-		return true
-	}
-	return ast.IsBlock(branch) && slices.ContainsFunc(tsx.Statements(branch), ast.IsReturnStatement)
-}
-
-func isCancellationSafeBody(node *ast.Node, source *ast.SourceFile) bool {
-	var body *ast.Node
+func isCancellationSafeBody(node *ast.Node) bool {
+	var body, binding *ast.Node
 	switch {
 	case ast.IsArrowFunction(node), ast.IsFunctionExpression(node):
-		body = node.Body()
-	case ast.IsCatchClause(node):
-		body = node.AsCatchClause().Block
-	default:
-		body = node
-	}
-	if body == nil || !isCancellationAwareText(fixkit.TextOf(source, body)) {
-		return false
-	}
-	if !containsThrow(body) {
-		return true
-	}
-	if !ast.IsBlock(body) {
-		return false
-	}
-	stmts := tsx.Statements(body)
-	for index, stmt := range stmts {
-		if ast.IsIfStatement(stmt) && isCancellationAwareText(fixkit.TextOf(source, stmt.Expression())) {
-			ifStmt := stmt.AsIfStatement()
-			negated := isNegatedCancellationCondition(ifStmt.Expression)
-			cancelBranch := ifStmt.ThenStatement
-			if negated {
-				cancelBranch = ifStmt.ElseStatement
-			}
-			if cancelBranch != nil && containsThrow(cancelBranch) {
-				return false
-			}
-			tailHasThrow := slices.ContainsFunc(stmts[index+1:], containsThrow)
-			if !negated && tailHasThrow {
-				return returnsDirectly(ifStmt.ThenStatement)
-			}
-			if negated && tailHasThrow {
-				return false
-			}
-			return true
-		}
-		if containsThrow(stmt) {
+		parameters := tsx.Parameters(node)
+		if len(parameters) != 1 || parameters[0].AsParameterDeclaration().DotDotDotToken != nil {
 			return false
 		}
+		binding = parameters[0].Name()
+		body = node.Body()
+	case ast.IsCatchClause(node):
+		if declaration := node.AsCatchClause().VariableDeclaration; declaration != nil {
+			binding = declaration.Name()
+		}
+		body = node.AsCatchClause().Block
+	default:
+		return false
+	}
+	if body == nil || binding == nil || !ast.IsIdentifier(binding) {
+		return false
+	}
+	if !ast.IsBlock(body) {
+		return handlesAbortExpression(body, binding.Text())
+	}
+	statements := tsx.Statements(body)
+	if len(statements) == 0 {
+		return false
+	}
+	first := statements[0]
+	if ast.IsReturnStatement(first) && first.Expression() != nil {
+		return handlesAbortExpression(first.Expression(), binding.Text())
+	}
+	if !ast.IsIfStatement(first) {
+		return false
+	}
+	positive, known := abortCondition(first.Expression(), binding.Text())
+	if !known {
+		return false
+	}
+	branch := first.AsIfStatement().ThenStatement
+	if !positive {
+		branch = first.AsIfStatement().ElseStatement
+	}
+	if branch == nil || ast.IsBlock(branch) && len(tsx.Statements(branch)) == 0 {
+		return len(statements) == 1
+	}
+	if ast.IsBlock(branch) {
+		branch = tsx.Statements(branch)[0]
+	}
+	return ast.IsReturnStatement(branch) && returnsWithoutRejecting(branch.Expression())
+}
+
+func handlesAbortExpression(value *ast.Node, caught string) bool {
+	value = callsyntax.SkipOuterExpressions(value)
+	if ast.IsConditionalExpression(value) {
+		choice := value.AsConditionalExpression()
+		positive, known := abortCondition(choice.Condition, caught)
+		if !known {
+			return false
+		}
+		if positive {
+			return returnsWithoutRejecting(choice.WhenTrue)
+		}
+		return returnsWithoutRejecting(choice.WhenFalse)
+	}
+	if ast.IsBinaryExpression(value) {
+		operation := value.AsBinaryExpression()
+		positive, known := abortCondition(operation.Left, caught)
+		return known && (positive && operation.OperatorToken.Kind == ast.KindBarBarToken ||
+			!positive && operation.OperatorToken.Kind == ast.KindAmpersandAmpersandToken)
 	}
 	return false
 }
@@ -243,7 +274,7 @@ func isNullishArgument(arg *ast.Node) bool {
 	return unwrapped.Kind == ast.KindNullKeyword || (ast.IsIdentifier(unwrapped) && unwrapped.Text() == "undefined")
 }
 
-func isAwaitCaughtByCancellationSafeCatch(awaitNode, effectCallback *ast.Node, source *ast.SourceFile) bool {
+func isAwaitCaughtByCancellationSafeCatch(awaitNode, effectCallback *ast.Node) bool {
 	child := awaitNode
 	for ancestorNode := tsx.Parent(awaitNode); ancestorNode != nil && ancestorNode != effectCallback; child, ancestorNode = ancestorNode, tsx.Parent(ancestorNode) {
 		if ast.IsFunctionLike(ancestorNode) {
@@ -252,7 +283,7 @@ func isAwaitCaughtByCancellationSafeCatch(awaitNode, effectCallback *ast.Node, s
 		if ast.IsTryStatement(ancestorNode) {
 			tryStmt := ancestorNode.AsTryStatement()
 			if tryStmt.TryBlock == child && tryStmt.CatchClause != nil {
-				return isCancellationSafeBody(tryStmt.CatchClause, source)
+				return isCancellationSafeBody(tryStmt.CatchClause)
 			}
 		}
 	}
@@ -260,18 +291,18 @@ func isAwaitCaughtByCancellationSafeCatch(awaitNode, effectCallback *ast.Node, s
 }
 
 // endsInSafeHandler: the call is the last of its chain and handles rejections in a cancellation-safe way.
-func endsInSafeHandler(chainCall *ast.Node, method string, source *ast.SourceFile) bool {
+func endsInSafeHandler(chainCall *ast.Node, method string) bool {
 	args := tsx.Arguments(chainCall)
 	if method == "catch" &&
 		len(args) > 0 &&
-		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[0]), source) &&
+		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[0])) &&
 		isTerminalChainCall(chainCall) {
 		return true
 	}
 	return method == "then" &&
 		len(args) > 1 &&
 		isNullishArgument(args[0]) &&
-		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[1]), source) &&
+		isCancellationSafeBody(callsyntax.SkipOuterExpressions(args[1])) &&
 		isTerminalChainCall(chainCall)
 }
 
@@ -287,7 +318,7 @@ func chainedCall(access, object *ast.Node) *ast.Node {
 	return call
 }
 
-func hasCancellationAwareHandler(fetchCall, effectCallback *ast.Node, source *ast.SourceFile) bool {
+func hasCancellationAwareHandler(fetchCall, effectCallback *ast.Node) bool {
 	current := fetchCall
 	for {
 		parent := tsx.Parent(current)
@@ -299,14 +330,14 @@ func hasCancellationAwareHandler(fetchCall, effectCallback *ast.Node, source *as
 			continue
 		}
 		if chainCall := chainedCall(parent, current); chainCall != nil {
-			if endsInSafeHandler(chainCall, parent.Name().Text(), source) {
+			if endsInSafeHandler(chainCall, parent.Name().Text()) {
 				return true
 			}
 			current = chainCall
 			continue
 		}
 		if ast.IsAwaitExpression(parent) {
-			return isAwaitCaughtByCancellationSafeCatch(parent, effectCallback, source)
+			return isAwaitCaughtByCancellationSafeCatch(parent, effectCallback)
 		}
 		break
 	}
@@ -375,24 +406,48 @@ func effectBodyIndentation(body *ast.Node, source *ast.SourceFile) string {
 	return fixkit.IndentationAt(text, body.End()-1) + "  "
 }
 
-func mayWrite(options *ast.Node) bool {
+func canAddFetchSignal(options *ast.Node) bool {
 	if options == nil || !ast.IsObjectLiteralExpression(options) {
 		return false
 	}
 	for _, prop := range options.Properties() {
 		name := prop.Name()
-		if name == nil || (!ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name)) || name.Text() != "method" {
+		if name == nil || ast.IsComputedPropertyName(name) || name.Text() == "signal" {
+			return false
+		}
+		if name.Text() != "method" {
 			continue
 		}
 		if !ast.IsPropertyAssignment(prop) {
-			return true
+			return false
 		}
-		init := prop.Initializer()
+		init := callsyntax.SkipOuterExpressions(prop.Initializer())
 		if !ast.IsStringLiteralLike(init) || !readOnlyMethodsPattern.Test(init.Text()) {
-			return true
+			return false
 		}
 	}
-	return false
+	return true
+}
+
+// fetch(new Request(...)) inherits both the method and the signal. Replacing
+// that signal can cancel a write or sever the caller's cancellation handling.
+func canAbortRequest(input *ast.Node) bool {
+	if !ast.IsNewExpression(input) {
+		return true
+	}
+	constructor := callsyntax.SkipOuterExpressions(input.Expression())
+	if ast.IsIdentifier(constructor) && constructor.Text() == "URL" {
+		return true
+	}
+	arguments := tsx.Arguments(input)
+	if !ast.IsIdentifier(constructor) || constructor.Text() != "Request" || len(arguments) == 0 || len(arguments) > 2 {
+		return false
+	}
+	url := callsyntax.SkipOuterExpressions(arguments[0])
+	if !ast.IsStringLiteralLike(url) && !ast.IsTemplateExpression(url) {
+		return false
+	}
+	return len(arguments) == 1 || canAddFetchSignal(callsyntax.SkipOuterExpressions(arguments[1]))
 }
 
 func hasModifier(node *ast.Node, kind ast.Kind) bool {
@@ -429,7 +484,7 @@ func reactFetchAbortFix(input sitefix.Input) *sitefix.Result {
 			return nil
 		}
 	}
-	if len(args) == 2 && mayWrite(callsyntax.SkipOuterExpressions(args[1])) {
+	if !canAbortRequest(callsyntax.SkipOuterExpressions(args[0])) || len(args) == 2 && !canAddFetchSignal(callsyntax.SkipOuterExpressions(args[1])) {
 		return nil
 	}
 	effectCall := fixkit.Ancestor(fetchCall, func(candidate *ast.Node) bool {
@@ -476,25 +531,10 @@ func reactFetchAbortFix(input sitefix.Input) *sitefix.Result {
 		edits = append(edits, fixkit.AddOptionsArgument(source, fetchCall, signal))
 	} else {
 		opts := callsyntax.SkipOuterExpressions(args[1])
-		if !ast.IsObjectLiteralExpression(opts) {
-			return nil
-		}
-		for _, prop := range opts.Properties() {
-			if ast.IsSpreadAssignment(prop) {
-				return nil
-			}
-			name := prop.Name()
-			if name != nil && ast.IsComputedPropertyName(name) {
-				return nil
-			}
-			if name != nil && (ast.IsIdentifier(name) || ast.IsStringLiteralLike(name)) && name.Text() == "signal" {
-				return nil
-			}
-		}
 		edits = append(edits, fixkit.AddProperty(source, opts, signal))
 	}
 	edits = append(edits, effectCleanup(source, body, controller+".abort()"))
-	cancellationAware := hasCancellationAwareHandler(fetchCall, callback, source)
+	cancellationAware := hasCancellationAwareHandler(fetchCall, callback)
 	res := &sitefix.Result{
 		Edits: edits,
 		Note:  "Creates an `AbortController`, passes `controller.signal` to `fetch()`, and aborts on unmount.",
@@ -516,6 +556,49 @@ func containsReturn(node *ast.Node) bool {
 	return tsx.ForEachChildUntil(node, containsReturn)
 }
 
+// A registration shared with another owner may still be in use after the
+// component unmounts. Require a fresh function local to this effect.
+func localListenerBinding(body, call, handler *ast.Node) *ast.Node {
+	for _, statement := range tsx.Statements(body) {
+		if ast.IsFunctionDeclaration(statement) && statement.Body() != nil && statement.Name() != nil &&
+			statement.Name().Text() == handler.Text() {
+			return statement.Name()
+		}
+		if !ast.IsVariableStatement(statement) || statement.End() > call.Pos() {
+			continue
+		}
+		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+			name := declaration.Name()
+			if !ast.IsIdentifier(name) || name.Text() != handler.Text() || !coresyntaxast.IsConstDeclaration(declaration) || declaration.Initializer() == nil {
+				continue
+			}
+			value := callsyntax.SkipOuterExpressions(declaration.Initializer())
+			if ast.IsArrowFunction(value) || ast.IsFunctionExpression(value) {
+				return name
+			}
+		}
+	}
+	return nil
+}
+
+func stableListenerHandler(body, call, handler *ast.Node) bool {
+	binding := localListenerBinding(body, call, handler)
+	if binding == nil {
+		return false
+	}
+	// Allow an initial call such as onResize(). Any other use, including a
+	// rebind inside a nested callback, needs a manual lifetime check.
+	var otherUse func(*ast.Node) bool
+	otherUse = func(node *ast.Node) bool {
+		if ast.IsIdentifier(node) && node.Text() == handler.Text() && node != binding && node != handler {
+			parent := tsx.Parent(node)
+			return !ast.IsCallExpression(parent) || parent.Expression() != node
+		}
+		return tsx.ForEachChildUntil(node, otherUse)
+	}
+	return !tsx.ForEachChildUntil(body, otherUse)
+}
+
 func domListenerCleanupFix(input sitefix.Input) *sitefix.Result {
 	if input.Node == nil || input.File == nil || input.File.Source == nil {
 		return nil
@@ -530,7 +613,7 @@ func domListenerCleanupFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	args := tsx.Arguments(call)
-	if len(args) < 2 {
+	if len(args) < 2 || len(args) > 3 {
 		return nil
 	}
 	eventArg, handlerArg := args[0], args[1]
@@ -570,7 +653,7 @@ func domListenerCleanupFix(input sitefix.Input) *sitefix.Result {
 	}
 	body := callback.Body()
 	parent := tsx.Parent(call)
-	if parent == nil || !ast.IsExpressionStatement(parent) || tsx.Parent(parent) != body {
+	if parent == nil || !ast.IsExpressionStatement(parent) || tsx.Parent(parent) != body || !stableListenerHandler(body, call, handlerArg) {
 		return nil
 	}
 	for _, stmt := range tsx.Statements(body) {

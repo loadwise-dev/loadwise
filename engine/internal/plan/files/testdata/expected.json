@@ -1089,26 +1089,6 @@
           false
         ],
         [
-          "sub/",
-          false
-        ],
-        [
-          "sub/",
-          true
-        ],
-        [
-          "sub/.gitignore",
-          false
-        ],
-        [
-          "sub",
-          true
-        ],
-        [
-          "sub/inner.ts",
-          false
-        ],
-        [
           ".gitignore",
           false
         ],

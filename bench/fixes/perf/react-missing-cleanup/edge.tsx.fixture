@@ -1,0 +1,10 @@
+import { useEffect } from 'react';
+
+export function useResize(draw: () => void) {
+  useEffect(() => {
+    function onResize() {
+      draw();
+    }
+    window.addEventListener('resize', onResize, { capture: true, passive: false });
+  }, [draw]);
+}

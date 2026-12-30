@@ -84,7 +84,8 @@ func Check(directory string, ref string, includes func(file string) bool) (*Repo
 			selected = append(selected, file)
 		}
 	}
-	compared, err := run.compareOpenAPI(projectFiles)
+	worktree := fileSet(projectFiles)
+	compared, err := run.compareOpenAPI(projectFiles, worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func Check(directory string, ref string, includes func(file string) bool) (*Repo
 			return nil, err
 		}
 		for _, format := range []*formatRun{typescript, protobuf} {
-			format.baseline, format.worktree, format.read = baseline, fileSet(projectFiles), run.cachedSide
+			format.baseline, format.worktree, format.read = baseline, worktree, run.cachedSide
 		}
 		if len(typescript.files) > 0 {
 			trpcFindings = typescript.trpcFindings()
@@ -151,11 +152,16 @@ func (run *comparisonRun) filesOfFormat(extension string, selected []string, pro
 	}
 	var files []string
 	seen := map[string]bool{}
-	for _, file := range slices.Concat(projectFiles, run.deletedOrder) {
-		if !seen[file] && strings.HasSuffix(file, extension) && run.inScope(file) {
-			files = append(files, file)
+	for _, group := range [][]string{projectFiles, run.deletedOrder} {
+		for _, file := range group {
+			if !strings.HasSuffix(file, extension) || seen[file] {
+				continue
+			}
+			seen[file] = true
+			if run.inScope(file) {
+				files = append(files, file)
+			}
 		}
-		seen[file] = true
 	}
 	return files
 }
@@ -261,6 +267,11 @@ func (run *comparisonRun) readChanges() error {
 	if err != nil {
 		return err
 	}
+	run.recordChanges(diff, untracked)
+	return nil
+}
+
+func (run *comparisonRun) recordChanges(diff, untracked string) {
 	run.changed, run.deleted = map[string]bool{}, map[string]bool{}
 	addChanged := func(file string) {
 		if !run.changed[file] {
@@ -279,12 +290,12 @@ func (run *comparisonRun) readChanges() error {
 	}
 	for _, file := range splitNul(untracked) {
 		addChanged(file)
-		if run.deleted[file] {
-			delete(run.deleted, file)
-			run.deletedOrder = slices.DeleteFunc(run.deletedOrder, func(deleted string) bool { return deleted == file })
-		}
+		delete(run.deleted, file)
 	}
-	return nil
+	// Files removed from the index can still exist on disk. Compact in one pass after all matches.
+	if len(run.deleted) != len(run.deletedOrder) {
+		run.deletedOrder = slices.DeleteFunc(run.deletedOrder, func(file string) bool { return !run.deleted[file] })
+	}
 }
 
 func splitNul(output string) []string {
@@ -452,12 +463,11 @@ func readProjectDocument(root string, file string) (text string, found bool, err
 	return system.DecodeUTF8(content), true, nil
 }
 
-func (run *comparisonRun) compareOpenAPI(projectFiles []string) (compared int, err error) {
+func (run *comparisonRun) compareOpenAPI(projectFiles []string, listed map[string]bool) (compared int, err error) {
 	root, err := observed.Realpath(run.directory)
 	if err != nil {
 		return 0, rule.Unsupported("contract checks of a folder that cannot be resolved")
 	}
-	listed := fileSet(projectFiles)
 	for _, file := range projectFiles {
 		if !openAPINames[path.Base(file)] || !run.inScope(file) || run.deleted[file] {
 			continue

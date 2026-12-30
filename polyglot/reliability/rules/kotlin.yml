@@ -13,16 +13,12 @@ rule:
           kind: modifiers
           has: { kind: function_modifier, regex: '^suspend$' }
     - any:
-        - all:
-            - has: { kind: navigation_expression, regex: '^kotlinx\.coroutines\.runBlocking$' }
-            - inside:
-                kind: source_file
-                stopBy: end
-                not:
-                  has:
-                    stopBy: end
-                    any: [{ kind: function_declaration }, { kind: parameter }, { kind: variable_declaration }]
-                    has: { kind: simple_identifier, regex: '^kotlinx$' }
+        - has:
+            kind: navigation_expression
+            regex: '^kotlinx\.coroutines\.runBlocking$'
+            has:
+              kind: navigation_expression
+              has: { kind: simple_identifier, pattern: $CALLEE }
         - all:
             - has: { kind: simple_identifier, pattern: $CALLEE }
             - inside:
@@ -58,11 +54,28 @@ rule:
                           kind: import_list
                           has: { pattern: import kotlinx.coroutines.* }
                           not: { has: { kind: import_header, regex: '(\.|\bas\s+)runBlocking$' } }
-            - inside:
-                kind: source_file
-                stopBy: end
-                not:
-                  has:
-                    stopBy: end
-                    any: [{ kind: function_declaration }, { kind: parameter }, { kind: variable_declaration }]
-                    has: { kind: simple_identifier, pattern: $CALLEE }
+    # Look through declaration wrappers in each enclosing scope, never through sibling functions or classes.
+    - not:
+        inside:
+          stopBy: end
+          any:
+            - kind: source_file
+            - kind: class_declaration
+            - kind: class_body
+            - kind: function_declaration
+            - kind: statements
+            - kind: for_statement
+          has:
+            stopBy:
+              not:
+                any:
+                  - kind: function_value_parameters
+                  - kind: primary_constructor
+                  - kind: property_declaration
+                  - kind: multi_variable_declaration
+            any:
+              - kind: function_declaration
+              - kind: parameter
+              - kind: class_parameter
+              - kind: variable_declaration
+            has: { kind: simple_identifier, pattern: $CALLEE }

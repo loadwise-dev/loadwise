@@ -112,10 +112,25 @@ language: Python
 severity: warning
 message: This except block only passes, so the failure vanishes without a log or a retry. Log it, re-raise it or handle it, and narrow the exception type if ignoring it is intended.
 ignores: ['**/test_*.py', '**/*_test.py', '**/tests/**', '**/conftest.py']
+utils:
+  broad-exception:
+    any:
+      - { kind: identifier, regex: '^(Exception|BaseException)$' }
+      - { kind: attribute, regex: '^builtins\.(Exception|BaseException)$' }
+  exception-wrapper:
+    any: [{ kind: as_pattern }, { kind: tuple }, { kind: parenthesized_expression }]
 rule:
   all:
     - kind: except_clause
-    - regex: '^except\s+[^:]*\b(Exception|BaseException)\b[^:]*:'
+    - has:
+        field: value
+        any:
+          - matches: broad-exception
+          # Only traverse wrappers around the caught types. An "as" target can have the same name.
+          - matches: exception-wrapper
+            has:
+              matches: broad-exception
+              stopBy: { not: { matches: exception-wrapper } }
     - has:
         kind: block
         regex: '^(?:#[^\n]*\s+)*(?:pass|\.\.\.)(?:\s*#[^\n]*)*\s*$'

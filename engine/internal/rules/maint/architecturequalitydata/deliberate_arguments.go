@@ -1,34 +1,74 @@
 package architecturequalitydata
 
 import (
-	"slices"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 const (
-	restBesideArgumentsReason = "This function already declares a rest parameter, so it reads `arguments` as well on purpose: some callees accept only the real object."
+	restBesideArgumentsReason = "This function uses the rest parameter separately or needs the original `arguments` object. Check how both are used before replacing it."
 	loaderQueueReason         = "This stub queues each call for a script that loads later. Such snippets are supplied by the script's vendor and copied as they are."
 )
 
-// deliberateArgumentsContext is for functions where a rest parameter is already there, or is not the author's to add.
-func deliberateArgumentsContext(node *ast.Node) string {
+func argumentsAdvice(node *ast.Node) (modernRule, string) {
 	owner := argumentsOwner(node)
-	if slices.ContainsFunc(tsx.Parameters(owner), func(parameter *ast.Node) bool {
-		return parameter.AsParameterDeclaration().DotDotDotToken != nil
-	}) {
-		return restBesideArgumentsReason
+	for _, parameter := range tsx.Parameters(owner) {
+		if parameter.AsParameterDeclaration().DotDotDotToken == nil {
+			continue
+		}
+		if usesArgumentsSeparately(owner, parameter.Name()) {
+			return argumentsRule, restBesideArgumentsReason
+		}
+		advice := argumentsRule
+		advice.message = "Use the existing rest parameter `" + parameter.Name().Text() + "` for the argument count and indexed values. It already contains the arguments as an array."
+		return advice, ""
 	}
 	if callsDojoSuperclass(owner) {
-		return dojoSuperclassReason
+		return argumentsRule, dojoSuperclassReason
 	}
 	if queuesCallsForLoader(owner) {
-		return loaderQueueReason
+		return argumentsRule, loaderQueueReason
 	}
-	return ""
+	return argumentsRule, ""
+}
+
+// A rest array can be changed independently of arguments, and a callee may need
+// the original object. Only suggest reusing a spare array for length and indices.
+func usesArgumentsSeparately(owner, rest *ast.Node) bool {
+	if !ast.IsIdentifier(rest) || owner.Body() == nil {
+		return true
+	}
+	return maintanalysis.SearchNodes(owner.Body(), func(node *ast.Node) model.WalkStep {
+		if ast.IsIdentifier(node) && node.Text() == rest.Text() {
+			return model.WalkStepStop
+		}
+		if !isArgumentsReference(node) || argumentsOwner(node) != owner {
+			return model.WalkStepContinue
+		}
+		if readsArgumentValue(node) {
+			return model.WalkStepContinue
+		}
+		return model.WalkStepStop
+	})
+}
+
+func readsArgumentValue(node *ast.Node) bool {
+	value := sharedmisc.OutermostExpression(node)
+	access := tsx.Parent(value)
+	if ast.IsAssignmentTarget(access) || ast.IsDeleteExpression(tsx.Parent(access)) {
+		return false
+	}
+	if ast.IsPropertyAccessExpression(access) {
+		return access.Expression() == value && access.Name().Text() == "length"
+	}
+	if !ast.IsElementAccessExpression(access) || access.Expression() != value {
+		return false
+	}
+	index := access.AsElementAccessExpression().ArgumentExpression
+	return index != nil && (ast.IsIdentifier(index) || ast.IsNumericLiteral(index))
 }
 
 // queuesCallsForLoader finds a stub such as `window.track = function () { track.queue.push([].slice.call(arguments)) }`

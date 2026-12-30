@@ -48,8 +48,15 @@ function invalidInput(notes: string): ScanResult {
   return { status: 'invalid-input', exitCode: 2, notes };
 }
 
-function isStringList(values: unknown): boolean {
-  return Array.isArray(values) && values.every((value) => typeof value === 'string');
+function isArgument(value: unknown): boolean {
+  return typeof value === 'string' && !value.includes('\0');
+}
+
+function isArgumentList(values: unknown): boolean {
+  if (!Array.isArray(values)) return false;
+  // Array.every skips holes. An absent workspace selector would silently widen the scan.
+  for (const value of values) if (!isArgument(value)) return false;
+  return true;
 }
 
 function hasInvalidShape(options: ScanOptions): boolean {
@@ -58,13 +65,13 @@ function hasInvalidShape(options: ScanOptions): boolean {
     typeof options !== 'object' ||
     Array.isArray(options) ||
     [options.directory, options.config, options.changedSince, options.minImpact, options.baseline].some(
-      (value) => value !== undefined && typeof value !== 'string',
+      (value) => value !== undefined && !isArgument(value),
     ) ||
     [options.staged, options.uncommitted, options.confidence, options.includeContextual, options.online].some(
       (value) => value !== undefined && typeof value !== 'boolean',
     ) ||
     [options.checkers, options.workspace, options.ignore, options.skip].some(
-      (values) => values !== undefined && !isStringList(values),
+      (values) => values !== undefined && !isArgumentList(values),
     ) ||
     (options.signal !== undefined && !(options.signal instanceof AbortSignal))
   );
@@ -111,13 +118,29 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
   return scanResponse(code, stdout, notes, options.checkers);
 }
 
-export async function scan(options: ScanOptions = {}): Promise<ScanResult> {
-  if (hasInvalidShape(options)) return invalidInput(invalidOptionsNote);
+export async function scan(input: ScanOptions = {}): Promise<ScanResult> {
+  if (hasInvalidShape(input)) return invalidInput(invalidOptionsNote);
+  // The caller can change directories or reuse its options as soon as we yield. Keep the signal live.
+  const root = path.resolve(input.directory ?? process.cwd());
+  const { signal } = input;
+  const options: ScanOptions = {
+    checkers: input.checkers?.slice(),
+    skip: input.skip?.slice(),
+    ignore: input.ignore?.slice(),
+    workspace: input.workspace?.slice(),
+    config: input.config,
+    baseline: input.baseline,
+    minImpact: input.minImpact,
+    staged: input.staged,
+    uncommitted: input.uncommitted,
+    changedSince: input.changedSince,
+    confidence: input.confidence,
+    includeContextual: input.includeContextual,
+    online: input.online,
+  };
   const error = await selectionError(options);
   if (error) return invalidInput(error);
-  const root = path.resolve(options.directory ?? process.cwd());
   if (!(await isProjectDirectory(root))) return invalidInput('Expected a project directory.');
-  const { signal } = options;
   if (signal?.aborted) return abortedResult();
   if (options.workspace?.length) {
     const { discoverWorkspaces } = await import('./workspaces.js');

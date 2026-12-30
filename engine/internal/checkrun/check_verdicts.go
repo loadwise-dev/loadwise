@@ -33,6 +33,7 @@ var (
 	verdictStoreSuffixes = [...]string{"", ".agent", ".reversal"}
 	allHistorySuffixes   = [...]string{"", ".agent", ".reversal", ".pending"}
 	reviewFilePattern    = regexp.MustCompile(`^\d{13}-\d{20}-[0-9a-f-]{36}\.review\.json$`)
+	verdictOccurrenceID  = regexp.MustCompile(`^([0-9a-f]{12})(?:-(\d+))?$`)
 	lineSplitPattern     = regexp.MustCompile(`\r\n|\n|\r`)
 	rememberedStatuses   = map[string]bool{
 		"false-positive": true,
@@ -46,10 +47,12 @@ type reviewOutcome struct {
 	RuleID      string  `json:"ruleId"`
 	RootFile    string  `json:"rootFile"`
 	Line        *int    `json:"line"`
+	Column      *int    `json:"column"`
 	LineHash    string  `json:"lineHash"`
 	ContextHash *string `json:"contextHash"`
 	Status      string  `json:"status"`
 	Evidence    string  `json:"evidence"`
+	receipt     string
 }
 
 type historyStorage struct {
@@ -67,6 +70,14 @@ type verdictFileLines struct {
 	hashes     []string
 	hashCounts map[string]int
 }
+
+type verdictSite struct {
+	file         string
+	line, column int
+	hasColumn    bool
+}
+
+type verdictOccurrence struct{ hash, ordinal string }
 
 type realpathEntry struct {
 	path string
@@ -235,13 +246,14 @@ func (g *verdictGuard) Announcement() string {
 }
 
 // remembered implements finish.Env.Remembered, matching lib/shared/agent/remembered-verdicts.ts.
-func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) string {
+func (g *verdictGuard) remembered(fileBase string, findings ...*jsv.Object) func(finding *jsv.Object) string {
 	if g.noStore {
 		return nil
 	}
 	filesByPath := make(map[string]*verdictFileLines)
-	contexts := make(map[string]string)
+	contexts := make(map[verdictSite]string)
 	claimedBy := make(map[*reviewOutcome]string)
+	ambiguous := g.ambiguousContexts(fileBase, findings, contexts)
 
 	var localMu sync.Mutex
 
@@ -317,18 +329,13 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 	}
 
 	contextOf := func(real string, line, column int, hasColumn bool) string {
-		key := fmt.Sprintf("%s\x00%d\x00%d\x00%t", real, line, column, hasColumn)
+		key := verdictSite{real, line, column, hasColumn}
 		if h, ok := contexts[key]; ok {
 			return h
 		}
 		h := contextHashOf(real, line, column, hasColumn)
 		contexts[key] = h
 		return h
-	}
-
-	claimable := func(outcome *reviewOutcome, asker string) bool {
-		owner, ok := claimedBy[outcome]
-		return !ok || owner == asker
 	}
 
 	return func(finding *jsv.Object) string {
@@ -348,8 +355,13 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 			hasColumn = true
 		}
 		ruleID, _ := finding.Get("ruleId").(string)
+		id, _ := finding.Get("id").(string)
 		abs := g.flavor.Resolve(fileBase, file)
 		asker := fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%t", ruleID, abs, line, column, hasColumn)
+		claimable := func(outcome *reviewOutcome) bool {
+			owner, ok := claimedBy[outcome]
+			return !ok || owner == asker
+		}
 
 		localMu.Lock()
 		defer localMu.Unlock()
@@ -370,25 +382,29 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 			}
 			lineHash := fl.hashes[line-1]
 			repeated := fl.hashCounts[lineHash] > 1
+			readContext := func() string { return contextOf(fl.real, line, column, hasColumn) }
 
 			var matched *reviewOutcome
 			for _, outcome := range candidates {
-				if outcome.LineHash == lineHash && claimable(outcome, asker) &&
-					(!repeated || sameVerdictSite(outcome, contextOf(fl.real, line, column, hasColumn), line)) {
+				if outcome.LineHash == lineHash && sameLineOccurrence(outcome, id, column, hasColumn) &&
+					claimable(outcome) &&
+					(!needsVerdictSiteCheck(outcome, id, repeated) || sameVerdictSite(outcome, readContext, line)) {
 					matched = outcome
 					break
 				}
 			}
 			if matched == nil {
-				ctx := contextOf(fl.real, line, column, hasColumn)
-				matched = movedVerdict(candidates, fl.hashCounts, ctx, asker, claimable)
+				matched = movedVerdict(candidates, fl.hashCounts, readContext, id, claimable)
+				if matched != nil && ambiguous(abs, fl, finding, *matched.ContextHash) {
+					continue
+				}
 			}
 			if matched == nil {
 				continue
 			}
 			claimedBy[matched] = asker
 			g.mu.Lock()
-			g.hiddenByVerdict[fmt.Sprintf("%s\x00%s\x00%d", ruleID, abs, line)] = true
+			g.hiddenByVerdict[asker] = true
 			g.mu.Unlock()
 			return verdictReasonPrefix + matched.Evidence
 		}
@@ -396,21 +412,122 @@ func (g *verdictGuard) remembered(fileBase string) func(finding *jsv.Object) str
 	}
 }
 
-// movedVerdict is the outcome asker may claim whose line is gone from the file and whose context is still there.
-func movedVerdict(candidates []*reviewOutcome, hashCounts map[string]int, contextHash, asker string,
-	claimable func(*reviewOutcome, string) bool) *reviewOutcome {
+// Different calls in one statement may both become the first occurrence on their new line. Index their contexts
+// only for a moved verdict, in one parser pass per rule and file.
+func (g *verdictGuard) ambiguousContexts(fileBase string, findings []*jsv.Object,
+	contexts map[verdictSite]string) func(string, *verdictFileLines, *jsv.Object, string) bool {
+	type groupKey struct{ file, rule string }
+	var peers map[groupKey][]*jsv.Object
+	counts := map[groupKey]map[verdictOccurrence]int{}
+	return func(absolute string, file *verdictFileLines, finding *jsv.Object, hash string) bool {
+		if len(findings) < 2 {
+			return false
+		}
+		match := verdictOccurrenceID.FindStringSubmatch(finding.Str("id"))
+		if match == nil {
+			return false
+		}
+		if peers == nil {
+			peers = make(map[groupKey][]*jsv.Object)
+			for _, item := range findings {
+				if file := item.Str("file"); file != "" {
+					key := groupKey{g.flavor.Resolve(fileBase, file), item.Str("ruleId")}
+					peers[key] = append(peers[key], item)
+				}
+			}
+		}
+		key := groupKey{absolute, finding.Str("ruleId")}
+		if group := peers[key]; len(group) > 1 {
+			delete(peers, key)
+			counts[key] = verdictOccurrenceCounts(file.real, group, contexts)
+		}
+		return counts[key][verdictOccurrence{hash, match[2]}] > 1
+	}
+}
+
+func verdictOccurrenceCounts(real string, group []*jsv.Object, contexts map[verdictSite]string) map[verdictOccurrence]int {
+	locations := make([]Location, len(group))
+	for index, item := range group {
+		line, _ := item.Get("line").(float64)
+		locations[index] = Location{File: real, Line: int(line)}
+		if value, ok := item.Get("column").(float64); ok {
+			column := int(value)
+			locations[index].Column = &column
+		}
+	}
+	counts := map[verdictOccurrence]int{}
+	for index, anchor := range Anchors(locations, nil, true) {
+		if anchor.ContextFingerprint == nil {
+			continue
+		}
+		location := locations[index]
+		site := verdictSite{file: real, line: location.Line}
+		if location.Column != nil {
+			site.column, site.hasColumn = *location.Column, true
+		}
+		hash := *anchor.ContextFingerprint
+		contexts[site] = hash
+		// An unsuffixed id may have been the only call on a line before multiple lines were joined.
+		counts[verdictOccurrence{hash: hash}]++
+		if peer := verdictOccurrenceID.FindStringSubmatch(group[index].Str("id")); peer != nil && peer[2] != "" {
+			counts[verdictOccurrence{hash, peer[2]}]++
+		}
+	}
+	return counts
+}
+
+// movedVerdict finds a claimable outcome whose line is gone but whose context is still present.
+func movedVerdict(candidates []*reviewOutcome, hashCounts map[string]int, readContext func() string, id string,
+	claimable func(*reviewOutcome) bool) *reviewOutcome {
+	var contextHash string
 	for _, outcome := range candidates {
-		if outcome.ContextHash != nil && hashCounts[outcome.LineHash] == 0 && claimable(outcome, asker) &&
-			*outcome.ContextHash == contextHash && contextHash != "" {
+		if outcome.ContextHash == nil || hashCounts[outcome.LineHash] != 0 ||
+			differentVerdictOccurrences(outcome.ID, id, false) || !claimable(outcome) {
+			continue
+		}
+		// Computing a context parses the entire source. Only a claimable verdict with a missing line needs it.
+		if contextHash == "" {
+			contextHash = readContext()
+			if contextHash == "" {
+				return nil
+			}
+		}
+		if *outcome.ContextHash == contextHash {
 			return outcome
 		}
 	}
 	return nil
 }
 
-func sameVerdictSite(outcome *reviewOutcome, contextHash string, line int) bool {
+// Reindentation keeps the id. A changed scan root can change the id, so a matching column still counts
+// unless the ids explicitly name different occurrences of one finding.
+func sameLineOccurrence(outcome *reviewOutcome, id string, column int, hasColumn bool) bool {
+	if id == "" || outcome.ID == "" || id == outcome.ID {
+		return true
+	}
+	if hasColumn && outcome.Column != nil && *outcome.Column != column {
+		return false
+	}
+	return !differentVerdictOccurrences(outcome.ID, id, false)
+}
+
+func differentVerdictOccurrences(left, right string, sameBase bool) bool {
+	if left == "" || right == "" || left == right {
+		return false
+	}
+	stored := verdictOccurrenceID.FindStringSubmatch(left)
+	current := verdictOccurrenceID.FindStringSubmatch(right)
+	return stored != nil && current != nil && (!sameBase || stored[1] == current[1]) && stored[2] != current[2]
+}
+
+// Removing one declaration can leave its unreviewed twin unique, with a different id but identical coordinates.
+func needsVerdictSiteCheck(outcome *reviewOutcome, id string, repeated bool) bool {
+	return repeated || (outcome.ContextHash != nil && outcome.ID != "" && id != "" && outcome.ID != id)
+}
+
+func sameVerdictSite(outcome *reviewOutcome, readContext func() string, line int) bool {
 	if outcome.ContextHash != nil {
-		return *outcome.ContextHash == contextHash
+		return *outcome.ContextHash == readContext()
 	}
 	return outcome.Line != nil && *outcome.Line == line
 }
@@ -599,20 +716,35 @@ func mayContainRememberedVerdict(raw []byte) bool {
 		bytes.Contains(raw, verdictUnicodeEscapeBytes)
 }
 
-// orderedVerdicts is a JavaScript Map of verdicts: the latest one of each key, keys in first-set order.
+// orderedVerdicts keeps keys in first-set order, as in the JavaScript Map. A receipt may judge multiple
+// occurrences on one line, and a later receipt only writes the decisions that changed.
 type orderedVerdicts struct {
 	keys   []string
-	latest map[string]*reviewOutcome
+	latest map[string][]*reviewOutcome
 }
 
 func (index *orderedVerdicts) set(key string, outcome *reviewOutcome) {
 	if index.latest == nil {
-		index.latest = map[string]*reviewOutcome{}
+		index.latest = map[string][]*reviewOutcome{}
 	}
-	if _, known := index.latest[key]; !known {
+	previous := index.latest[key]
+	if len(previous) == 0 {
 		index.keys = append(index.keys, key)
+	} else if previous[0].receipt != outcome.receipt {
+		updatesKnownID := outcome.ID != "" && slices.ContainsFunc(previous, func(item *reviewOutcome) bool {
+			return item.ID == outcome.ID
+		})
+		previous = slices.DeleteFunc(previous, func(item *reviewOutcome) bool {
+			if item.receipt == outcome.receipt {
+				return false
+			}
+			if updatesKnownID {
+				return item.ID == outcome.ID
+			}
+			return !differentVerdictOccurrences(item.ID, outcome.ID, true)
+		})
 	}
-	index.latest[key] = outcome
+	index.latest[key] = append(previous, outcome)
 }
 
 func loadVerdictStores(histories []historyStorage) []verdictStore {
@@ -626,35 +758,61 @@ func loadVerdictStores(histories []historyStorage) []verdictStore {
 
 	// The candidates of a file are tried in the order of the JavaScript Maps: by when a key was first set.
 	var byLine, byContext orderedVerdicts
-	for _, rec := range records {
+	lineIdentity := func(outcome *reviewOutcome) [4]string {
+		return [4]string{outcome.RuleID, outcome.RootFile, outcome.LineHash, outcome.ID}
+	}
+	latestReceipt := make(map[[4]string]string)
+	indexRecord := func(rec reviewRecord) {
 		for _, outcome := range rec.outcomes() {
 			if outcome.RuleID == "" || outcome.RootFile == "" {
 				continue
 			}
-			copy := outcome
+			// Older releases wrote package-local receipts. Merge them under the current store's root.
+			if rec.root != histories[0].root {
+				relative, err := filepath.Rel(histories[0].root, filepath.Join(rec.root, outcome.RootFile))
+				if err != nil {
+					continue
+				}
+				outcome.RootFile = filepath.ToSlash(relative)
+			}
+			indexed := outcome
+			indexed.receipt = rec.name
+			site := outcome.RuleID + "\x00" + outcome.RootFile + "\x00"
 			if outcome.LineHash != "" {
-				byLine.set(outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+outcome.LineHash, &copy)
+				key := site + outcome.LineHash
+				if outcome.ID != "" && len(byLine.latest[key]) != 0 {
+					latestReceipt[lineIdentity(&indexed)] = rec.name
+				}
+				byLine.set(key, &indexed)
 			}
 			if outcome.ContextHash != nil && *outcome.ContextHash != "" {
-				byContext.set("context\x00"+outcome.RuleID+"\x00"+outcome.RootFile+"\x00"+*outcome.ContextHash, &copy)
+				byContext.set(site+*outcome.ContextHash, &indexed)
 			}
 		}
 	}
-	seen := make(map[*reviewOutcome]bool)
+	for _, record := range records {
+		indexRecord(record)
+	}
 	byFile := make(map[string][]*reviewOutcome)
-	addOutcome := func(o *reviewOutcome) {
-		if !rememberedStatuses[o.Status] || seen[o] {
-			return
-		}
-		seen[o] = true
-		key := o.RuleID + "\x00" + o.RootFile
-		byFile[key] = append(byFile[key], o)
-	}
-	for _, index := range []orderedVerdicts{byLine, byContext} {
+	addGroups := func(index orderedVerdicts, contextual bool) {
 		for _, key := range index.keys {
-			addOutcome(index.latest[key])
+			for _, outcome := range index.latest[key] {
+				hasContext := outcome.ContextHash != nil && *outcome.ContextHash != ""
+				if hasContext != contextual || !rememberedStatuses[outcome.Status] {
+					continue
+				}
+				// A function rename can change the context while the same line keeps its finding id.
+				if newer, ok := latestReceipt[lineIdentity(outcome)]; ok && newer != outcome.receipt {
+					continue
+				}
+				file := outcome.RuleID + "\x00" + outcome.RootFile
+				byFile[file] = append(byFile[file], outcome)
+			}
 		}
 	}
+	// Never revive a superseded context verdict through its old line hash after rewrapping.
+	addGroups(byLine, false)
+	addGroups(byContext, true)
 	if len(byFile) == 0 {
 		return nil
 	}

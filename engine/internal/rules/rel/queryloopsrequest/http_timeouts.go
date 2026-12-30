@@ -23,6 +23,7 @@ const handlerCallEvidence = "This call runs inside a request handler, so an upst
 var (
 	clientExtensions    = jsre.MustCompile(`\.[jt]sx$`, "i")
 	clientOnlyDirectory = jsre.MustCompile(`/client-only/`, "")
+	benchmarkFile       = jsre.MustCompile(`\.bench\.[cm]?[jt]sx?$`, "i")
 	loopbackUrl         = jsre.MustCompile(`^https?://(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)`, "i")
 	timerDeadline       = jsre.MustCompile(`\b(?:setTimeout|AbortSignal\.timeout)\(`, "")
 	clientFiles         = rule.NewKey[bool]("queryloopsrequest.clientFiles")
@@ -92,6 +93,10 @@ func mayBeUrlType(value *checker.Type, typeChecker *checker.Checker, depth int) 
 	return constraint == nil || isMemberUrl(typeChecker.GetTypeAtLocation(constraint))
 }
 
+func fetchDescription(callee *ast.Node) *model.HttpCallDescription {
+	return &model.HttpCallDescription{Library: model.HttpLibraryFetch, Receiver: callee, OptionsIndex: 1, LimitKeys: []string{"signal"}, LimitProperty: "signal"}
+}
+
 // DescribeCall identifies which argument holds the options and which keys count as a limit.
 func DescribeCall(call *ast.Node, isAxiosReceiver func(receiver *ast.Node) bool, isUrl func(argument *ast.Node) bool) *model.HttpCallDescription {
 	if isAxiosReceiver == nil {
@@ -102,7 +107,7 @@ func DescribeCall(call *ast.Node, isAxiosReceiver func(receiver *ast.Node) bool,
 	}
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
-		return &model.HttpCallDescription{Library: model.HttpLibraryFetch, Receiver: callee, OptionsIndex: 1, LimitKeys: []string{"signal"}, LimitProperty: "signal"}
+		return fetchDescription(callee)
 	}
 	receiver := callee
 	optionsIndex := 1
@@ -119,6 +124,11 @@ func DescribeCall(call *ast.Node, isAxiosReceiver func(receiver *ast.Node) bool,
 		method, _ := coresyntaxast.StaticMemberName(callee)
 		receiver = sharedmisc.UnwrapExpression(callee.Expression())
 		switch method {
+		case "fetch":
+			if ast.IsIdentifier(receiver) && receiver.Text() == "globalThis" {
+				return fetchDescription(callee)
+			}
+			return nil
 		case "get", "delete", "head", "options":
 			optionsIndex = 1
 		case "request":
@@ -151,7 +161,8 @@ func importsClientModule(sourceFile *ast.SourceFile) bool {
 			return true
 		}
 		clause := declaration.ImportClause
-		if specifier != "react" || clause == nil || clause.IsTypeOnly() {
+		reactQuery := specifier == "@tanstack/react-query" || specifier == "react-query"
+		if (specifier != "react" && !reactQuery) || clause == nil || clause.IsTypeOnly() {
 			continue
 		}
 		bindings := clause.AsImportClause().NamedBindings
@@ -167,11 +178,22 @@ func importsClientModule(sourceFile *ast.SourceFile) bool {
 			if name == nil {
 				name = element.Name()
 			}
-			switch name.Text() {
-			case "useState", "useEffect", "useLayoutEffect", "useCallback", "useRef", "useMemo", "useReducer", "useContext", "useTransition":
+			if isClientHook(name.Text(), reactQuery) {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+func isClientHook(name string, reactQuery bool) bool {
+	if reactQuery {
+		// Mutation hooks run in a component. QueryClient itself can also run on the server.
+		return name == "useMutation"
+	}
+	switch name {
+	case "useState", "useEffect", "useLayoutEffect", "useCallback", "useRef", "useMemo", "useReducer", "useContext", "useTransition":
+		return true
 	}
 	return false
 }
@@ -216,26 +238,83 @@ func readsBrowserGlobalOnLoad(sourceFile *ast.SourceFile, typeChecker *checker.C
 	return false
 }
 
+// Restrict the exemption to the inline callback. A shared module may also export server functions.
+func inBrowserCallback(node *ast.Node, typeChecker *checker.Checker) bool {
+	for callback := tsx.Parent(node); callback != nil; callback = tsx.Parent(callback) {
+		if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
+			continue
+		}
+		call := tsx.Parent(callback)
+		if call == nil || !ast.IsCallExpression(call) {
+			continue
+		}
+		callee := sharedmisc.UnwrapExpression(call.Expression())
+		method, ok := coresyntaxast.StaticMemberName(callee)
+		if !ok {
+			continue
+		}
+		receiver := sharedmisc.UnwrapExpression(callee.Expression())
+		args := tsx.Arguments(call)
+		switch method {
+		case "addEventListener":
+			if len(args) > 1 && args[1] == callback && (coresyntaxast.IsUnshadowedGlobal(receiver, "window", typeChecker) ||
+				coresyntaxast.IsUnshadowedGlobal(receiver, "document", typeChecker)) {
+				return true
+			}
+		case "forEach":
+			if len(args) > 0 && args[0] == callback && isDocumentQuery(receiver, typeChecker) {
+				return true
+			}
+		case "call":
+			if name, _ := coresyntaxast.StaticMemberName(receiver); name == "forEach" && len(args) > 1 &&
+				args[1] == callback && isDocumentQuery(sharedmisc.UnwrapExpression(args[0]), typeChecker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isDocumentQuery(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(node.Expression())
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	return method == "querySelectorAll" && coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(callee.Expression()), "document", typeChecker)
+}
+
 // Browser code and test files talk to their own servers. A missing timeout there is not a server hazard.
 func isTestFile(sourceFile *ast.SourceFile, context *rule.Context) bool {
-	return sharedmisc.TestPathKindInProjectOf(context, sourceFile.FileName(), func(file string) string {
+	fileName := sourceFile.FileName()
+	if benchmarkFile.Test(fileName) {
+		return true
+	}
+	// Test helpers can live in their own workspace, outside the package-relative test path.
+	if strings.Contains(fileName, "test-helpers") {
+		relative := requestnode.RootRelativePath(context.FS(), fileName)
+		if strings.Contains("/"+relative, "/test-helpers/") {
+			return true
+		}
+	}
+	return sharedmisc.TestPathKindInProjectOf(context, fileName, func(file string) string {
 		return requestnode.TestRelativePath(context.FS(), file)
 	}) != sharedmisc.TestPathNone
 }
 
 func isClientFile(sourceFile *ast.SourceFile, context *rule.Context) bool {
-	if isTestFile(sourceFile, context) {
-		return true
-	}
 	return clientFiles.InFile(context, func() bool {
 		fileName := system.NormalizeSlashes(sourceFile.FileName())
-		return clientExtensions.Test(fileName) || clientOnlyDirectory.Test(fileName) || sharedmisc.HasUseClientDirective(sourceFile) ||
+		return isTestFile(sourceFile, context) || clientExtensions.Test(fileName) || clientOnlyDirectory.Test(fileName) || sharedmisc.HasUseClientDirective(sourceFile) ||
 			importsClientModule(sourceFile) || readsBrowserGlobalOnLoad(sourceFile, context.Checker)
 	})
 }
 
 // IsGlobalFetch accepts lib.dom, undici or an ambient declaration, excluding a project function named fetch.
 func IsGlobalFetch(callee *ast.Node, context *rule.Context) bool {
+	if method, _ := coresyntaxast.StaticMemberName(callee); method == "fetch" {
+		return coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(callee.Expression()), "globalThis", context.Checker)
+	}
 	return coresyntaxast.IsUnshadowedGlobal(callee, "fetch", context.Checker)
 }
 
@@ -489,7 +568,7 @@ func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 	}
 	runtime := sharedmisc.ClassifyExecutionContextOf(context, sourceFile, context.Program.TS).Runtime
 	fetch := target.Library == model.HttpLibraryFetch
-	if fetch && runtime == sharedmisc.RuntimeBrowser && !serverCode {
+	if fetch && !serverCode && (runtime == sharedmisc.RuntimeBrowser || inBrowserCallback(node, context.Checker)) {
 		return
 	}
 	evidence := timeoutEvidence{}
@@ -505,8 +584,7 @@ func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 	} else if !requestsql.IsDefaultAxios(target.Receiver, context) || requestsql.HasPriorAxiosTimeout(node, target.Receiver, context.Checker) {
 		return
 	}
-	if target.OptionsIndex < len(arguments) {
-		literal := sharedmisc.UnwrapExpression(arguments[target.OptionsIndex])
+	if literal := requestConfig(node, target, context.Checker); literal != nil {
 		if ast.IsIdentifier(literal) {
 			literal = UnchangedOptionsLiteral(literal, target.LimitKeys, context.Checker)
 		}

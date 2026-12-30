@@ -125,7 +125,15 @@ type projectDialectSource struct {
 	root       string
 	hintGroups []migrationGroup
 	notes      *[]string
+	skipped    *[]string
 	resolved   *dialectSelection
+}
+
+func (source *projectDialectSource) recordSkippedProvider(owner, provider string) {
+	reason := owner + " " + provider
+	if !slices.Contains(*source.skipped, reason) {
+		*source.skipped = append(*source.skipped, reason)
+	}
 }
 
 // selection is the known dialect, or the project's when the file has none of its own.
@@ -187,11 +195,19 @@ func groupFilesCLI(project projectDialectSource, groups []migrationGroup, explic
 				framework = frameworkForSQLFile(exists, file, drizzleDirectories)
 			}
 			knownDialect := explicitDialect
+			provider, owner := group.provider, group.framework
 			if knownDialect == "" && framework == "prisma" {
-				knownDialect = normalizeDialect(providerOf(path.Dir(path.Dir(file))))
+				provider, owner = providerOf(path.Dir(path.Dir(file))), framework
+				knownDialect = normalizeDialect(provider)
 			}
 			if knownDialect == "" {
 				knownDialect = group.dialect
+			}
+			// An explicit file or subdirectory can bypass group discovery. A named, unsupported
+			// provider must still take precedence over unrelated package.json drivers.
+			if knownDialect == "" && provider != "" {
+				project.recordSkippedProvider(owner, provider)
+				continue
 			}
 			selection, err := project.selection(knownDialect)
 			if err != nil {
@@ -234,7 +250,7 @@ func Discover(fileSystem vfs.FS, root string, explicitDialect string) (Discovery
 		}
 	}
 	notes := []string{}
-	project := projectDialectSource{fileSystem: fileSystem, root: root, hintGroups: allGroups, notes: &notes}
+	project := projectDialectSource{fileSystem: fileSystem, root: root, hintGroups: allGroups, notes: &notes, skipped: &skipped}
 	files, err := groupFilesCLI(project, supported, explicitDialect)
 	if err != nil {
 		return Discovery{}, err
@@ -272,14 +288,14 @@ func groupLooseFiles(project projectDialectSource, files []string, explicitDiale
 // discoverDirectory discovers the migrations under a named directory, falling back to the files in it.
 func discoverDirectory(fileSystem vfs.FS, directory string, explicitDialect string, drizzle *migrationGroup) (Discovery, error) {
 	discovered, err := Discover(fileSystem, directory, explicitDialect)
-	if err != nil || len(discovered.Files) > 0 {
+	if err != nil || len(discovered.Files) > 0 || len(discovered.Skipped) > 0 {
 		return discovered, err
 	}
 	files := listMigrationFiles(fileSystem, directory)
 	if discovered.RecognizedDirectory == "" && path.Base(directory) == "migrations" {
 		discovered.RecognizedDirectory = directory
 	}
-	project := projectDialectSource{fileSystem: fileSystem, root: directory, notes: &discovered.Notes}
+	project := projectDialectSource{fileSystem: fileSystem, root: directory, notes: &discovered.Notes, skipped: &discovered.Skipped}
 	discovered.Files, err = groupLooseFiles(project, files, explicitDialect, drizzle)
 	return discovered, err
 }
@@ -298,7 +314,7 @@ func CollectPaths(fileSystem vfs.FS, root string, inputs []string, resolved []st
 		}
 		if !fileSystem.DirectoryExists(target) {
 			target = selectedMigrationPath(fileSystem, target)
-			project := projectDialectSource{fileSystem: fileSystem, root: path.Dir(target), notes: &notes}
+			project := projectDialectSource{fileSystem: fileSystem, root: path.Dir(target), notes: &notes, skipped: &skipped}
 			grouped, err := groupLooseFiles(project, []string{target}, explicitDialect, drizzle)
 			if err != nil {
 				return Discovery{}, err

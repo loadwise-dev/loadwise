@@ -59,8 +59,22 @@ func isHttpRequest(call *ast.Node, context *rule.Context) bool {
 	callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
 	if ast.IsIdentifier(callee) {
 		binding := securitybindings.ImportedFrom(callee, context.Checker)
-		return binding != nil && slices.Contains(httpModules, binding.Module) &&
-			!(binding.Module == "superagent" && binding.Exported != nil && *binding.Exported == "agent")
+		if binding == nil || !slices.Contains(httpModules, binding.Module) {
+			return false
+		}
+		if binding.Exported == nil {
+			return true
+		}
+		exported := *binding.Exported
+		if binding.Module == "axios" {
+			// Named helpers such as isAxiosError and all do not send requests.
+			switch exported {
+			case "default", "postForm", "putForm", "patchForm":
+				return true
+			}
+			return slices.Contains(httpClientMethods, exported)
+		}
+		return binding.Module != "superagent" || exported != "agent"
 	}
 	if !ast.IsPropertyAccessExpression(callee) || !slices.Contains(httpClientMethods, callee.Name().Text()) {
 		return false

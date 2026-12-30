@@ -1,6 +1,7 @@
 // The text of a source file as the language server sees it: the editor's open buffer when there is
 // one, otherwise the file on disk. Diagnostics, hovers and fixes all read files through this shape.
 import { readBoundedFixText } from '../shared/fix/read-fix-text.js';
+import { sourceHash } from '../shared/fix/fix-source-snapshot.js';
 import path from 'node:path';
 import type { Position, Range } from 'vscode-languageserver';
 import type { SourceDocument } from './types/source-document.js';
@@ -110,6 +111,53 @@ function createEditorDocument(
   };
 }
 
+const documentHashes = new WeakMap<EditorDocument, string>();
+
+// The server reuses each immutable document snapshot across all findings for its version.
+function documentHash(document: EditorDocument): string | undefined {
+  const previous = documentHashes.get(document);
+  if (previous !== undefined) return previous;
+  const hash = sourceHash([document.getText()]);
+  if (hash !== undefined) documentHashes.set(document, hash);
+  return hash;
+}
+
+function lineText(document: EditorDocument, index: number): string {
+  const text = document.lineAt(index).text;
+  return index === 0 ? text.replace(/^\uFEFF/, '') : text;
+}
+
+/** Only unchanged lines can receive edits. A single replaced line can still show its diagnostic. */
+function alignEditorLines(saved: EditorDocument, live: EditorDocument) {
+  let prefix = 0;
+  let savedEnd = saved.lineCount;
+  let liveEnd = live.lineCount;
+  while (prefix < savedEnd && prefix < liveEnd && lineText(saved, prefix) === lineText(live, prefix)) prefix++;
+  while (savedEnd > 0 && liveEnd > 0 && lineText(saved, savedEnd - 1) === lineText(live, liveEnd - 1)) {
+    savedEnd--;
+    liveEnd--;
+  }
+  // At an insertion or deletion, either alignment could own the overlapping rows.
+  const overlap = saved.lineCount === live.lineCount ? 0 : Math.max(0, prefix - Math.min(savedEnd, liveEnd));
+  prefix -= overlap;
+  savedEnd += overlap;
+  liveEnd += overlap;
+  const replacedLine = savedEnd === prefix + 1 && liveEnd === prefix + 1 ? savedEnd : undefined;
+  let changedText: Set<string> | undefined;
+  function unchangedLine(line: number): number | undefined {
+    if (line < 1 || line > saved.lineCount || (line > prefix && line <= savedEnd)) return;
+    // A copy added or removed in the changed block can impersonate either unchanged edge.
+    if (!changedText) {
+      changedText = new Set<string>();
+      for (let i = prefix; i < liveEnd; i++) changedText.add(lineText(live, i));
+      for (let i = prefix; i < savedEnd; i++) changedText.add(lineText(saved, i));
+    }
+    if (changedText.has(lineText(saved, line - 1))) return;
+    return line <= prefix ? line : line + liveEnd - savedEnd;
+  }
+  return { source: saved, replacedLine, unchangedLine };
+}
+
 const maxEditorDocumentBytes = 4 * 1024 * 1024;
 function readDiskDocument(filename: string, maxBytes = maxEditorDocumentBytes): EditorDocument | undefined {
   try {
@@ -140,8 +188,11 @@ function validateRange(document: EditorDocument, range: Range): Range {
 function wordRangeAt(document: EditorDocument, position: Position): Range | undefined {
   if (position.line < 0 || position.line >= document.lineCount) return;
   const text = document.lineAt(position.line).text;
-  let index = 0;
-  while (index < text.length) {
+  if (position.character < 0 || position.character > text.length) return;
+  // A decimal can span a dot or start with a minus. Other separators let us skip earlier tokens.
+  let index = position.character;
+  while (index > 0 && (text[index - 1] === '-' || text[index - 1] === '.' || isWordCharacter(text, index - 1))) index--;
+  while (index < text.length && index <= position.character) {
     let end = matchNumberToken(text, index);
     if (end === undefined && isWordCharacter(text, index)) {
       end = index + 1;
@@ -195,7 +246,9 @@ function isLocatedSite(site: unknown): site is LocatedSite {
 }
 
 export {
+  alignEditorLines,
   createEditorDocument,
+  documentHash,
   isLocatedSite,
   rangeContains,
   readDiskDocument,

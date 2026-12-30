@@ -38,7 +38,7 @@ type Env struct {
 	Realpath func(path string) (string, bool)
 	// Remembered is remembered-verdicts rememberedVerdicts: for the findings of fileBase, the reason an agent's saved
 	// verdict hides one, "" for none. Nil when the project has no readable review history.
-	Remembered func(fileBase string) func(finding *jsv.Object) string
+	Remembered func(fileBase string, findings ...*jsv.Object) func(finding *jsv.Object) string
 	// FS answers existence probes (project root markers) and the engine's test path classification.
 	FS vfs.FS
 	// TempDir is os.tmpdir() as Node returns it, possibly an 8.3 short path on Windows.

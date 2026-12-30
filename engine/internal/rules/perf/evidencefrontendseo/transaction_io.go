@@ -84,27 +84,12 @@ func calledName(callee *ast.Node) *ast.Node {
 
 func isGlobalFetch(call *ast.Node, typeChecker *checker.Checker) bool {
 	callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
-	fetchName := callee
-	if ast.IsPropertyAccessExpression(callee) {
-		receiver := tsx.Unreparse(callee.Expression())
-		if !ast.IsIdentifier(receiver) || receiver.Text() != "globalThis" {
-			return false
-		}
-		fetchName = callee.Name()
-	} else if !ast.IsIdentifier(callee) {
-		return false
+	if ast.IsIdentifier(callee) {
+		return coresyntaxast.IsUnshadowedGlobal(callee, "fetch", typeChecker)
 	}
-	if fetchName.Text() != "fetch" {
-		return false
-	}
-	if symbol := typeChecker.GetSymbolAtLocation(fetchName); symbol != nil {
-		for _, declaration := range symbol.Declarations {
-			if !ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
-				return false
-			}
-		}
-	}
-	return true
+	member, ok := coresyntaxast.MemberAccess(callee)
+	return ok && member.Name == "fetch" &&
+		coresyntaxast.IsUnshadowedGlobal(ast.SkipOuterExpressions(member.Receiver, ast.OEKAll), "globalThis", typeChecker)
 }
 
 func isFsPromisesDeclaration(declaration *ast.Node) bool {

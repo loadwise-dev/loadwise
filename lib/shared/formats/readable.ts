@@ -1,14 +1,16 @@
 import path from 'node:path';
-import type { Finding } from '../types.js';
 import type { ReportEntry } from '../types/report-formats.js';
+import { formatFixDiff } from './fix-diff.js';
 import { coverageNotes, escapeMarkup, reportRows } from './report-rows.js';
 
 function vscodeFileUri(absPath: string, line?: number, column?: number): string {
-  const slashPath = absPath.replaceAll('\\', '/');
+  const slashPath = path.sep === '\\' ? absPath.replaceAll('\\', '/') : absPath;
   const normalized = slashPath.startsWith('/') ? slashPath : `/${slashPath}`;
   const encoded = normalized
     .split('/')
-    .map((part, index) => (index === 1 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part)))
+    .map((part, index) =>
+      path.sep === '\\' && index === 1 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part),
+    )
     .join('/');
   let uri = `vscode://file${encoded}`;
   if (line !== undefined) {
@@ -18,48 +20,32 @@ function vscodeFileUri(absPath: string, line?: number, column?: number): string 
   return uri;
 }
 
-function formatFixDiff(fix: Finding['fix']): string {
-  if (!fix) return '';
-  const lines: string[] = [];
-  for (const [index, change] of (fix.changes ?? []).entries()) {
-    if (index > 0) lines.push('');
-    const line = change.line !== undefined ? `:${change.line}` : '';
-    if (change.file) lines.push(`--- ${change.file}${line}`);
-    if (change.before) {
-      for (const l of change.before.replaceAll('\r\n', '\n').split('\n')) lines.push(`- ${l}`);
-    }
-    if (change.after) {
-      for (const l of change.after.replaceAll('\r\n', '\n').split('\n')) lines.push(`+ ${l}`);
-    }
-  }
-  if (fix.note) {
-    if (lines.length) lines.push('');
-    lines.push(fix.note);
-  }
-  return lines.join('\n');
-}
-
-function reportSummary(entries: readonly ReportEntry[]) {
+function reportSummary(entries: readonly ReportEntry[], includeHtmlDetails = false) {
   const items = entries.flatMap((entry) =>
     reportRows(entry).map(({ pillar, file, level, finding }) => ({
       pillar,
       location: file ? [file, finding.line, finding.column].filter((part) => part !== undefined).join(':') : 'Project',
       uri:
-        file && finding.file ? vscodeFileUri(path.resolve(entry.root, finding.file), finding.line, finding.column) : '',
+        includeHtmlDetails && file && finding.file
+          ? vscodeFileUri(path.resolve(entry.root, finding.file), finding.line, finding.column)
+          : '',
       ruleId: finding.ruleId,
       id: finding.id ? String(finding.id) : '',
       level,
       message: finding.message,
-      fixDiff: formatFixDiff(finding.fix),
+      fixDiff: includeHtmlDetails ? formatFixDiff(finding.fix) : '',
     })),
   );
-  const rows = items.map((item) => ({ cells: [item.pillar, item.location, item.ruleId, item.level, item.message] }));
   const coverage = entries
     .flatMap(coverageNotes)
     .map(({ pillar, file, reason }) => [pillar, file, reason].filter(Boolean).join(' — '));
   const scanned = entries.filter(({ report }) => Boolean(report)).length;
-  const summary = `${rows.length} finding${rows.length === 1 ? '' : 's'}. ${scanned} of ${entries.length} selected checkers ran.`;
-  return { rows, items, coverage, summary, ran: scanned, selected: entries.length };
+  const summary = `${items.length} finding${items.length === 1 ? '' : 's'}. ${scanned} of ${entries.length} selected checkers ran.`;
+  return { items, coverage, summary, ran: scanned, selected: entries.length };
+}
+
+function tableCells(item: FindingItem): string[] {
+  return [item.pillar, item.location, item.ruleId, item.level, item.message];
 }
 
 // "@" and a "#" before digits are written as entities: they read the same, but a pull-request comment
@@ -74,12 +60,12 @@ export function markdownCell(text: string): string {
 const headings = ['Checker', 'Location', 'Rule', 'Level', 'Finding'];
 
 export function formatMarkdown(entries: readonly ReportEntry[]): string {
-  const { rows, coverage, summary } = reportSummary(entries);
-  const findings = rows.length
+  const { items, coverage, summary } = reportSummary(entries);
+  const findings = items.length
     ? [
         '| ' + headings.join(' | ') + ' |',
         '| --- | --- | --- | --- | --- |',
-        ...rows.map(({ cells }) => '| ' + cells.map(markdownCell).join(' | ') + ' |'),
+        ...items.map((item) => '| ' + tableCells(item).map(markdownCell).join(' | ') + ' |'),
       ]
     : [];
   const notes = coverage.length ? ['## Coverage', '', ...coverage.map((note) => '- ' + markdownCell(note)), ''] : [];
@@ -143,6 +129,15 @@ function sortFindingItems(items: readonly FindingItem[]): FindingItem[] {
   );
 }
 
+function appendCoverage(lines: string[], coverage: readonly string[]): void {
+  if (coverage.length) {
+    if (lines.length) lines.push('');
+    lines.push('Coverage:');
+    for (const note of coverage) lines.push(`  - ${note}`);
+  }
+  if (lines.length) lines.push('');
+}
+
 export function formatCompact(entries: readonly ReportEntry[]): string {
   const { items, coverage, ran, selected } = reportSummary(entries);
   const sorted = sortFindingItems(items);
@@ -150,11 +145,7 @@ export function formatCompact(entries: readonly ReportEntry[]): string {
     const rule = item.id ? `${item.pillar}/${item.ruleId} #${item.id}` : `${item.pillar}/${item.ruleId}`;
     return `${item.level.toUpperCase().padEnd(7)}  ${rule}  ${item.location}  ${singleLine(item.message)}`;
   });
-  if (coverage.length) {
-    if (lines.length) lines.push('');
-    lines.push('Coverage:', ...coverage.map((note) => `  - ${note}`));
-  }
-  if (lines.length) lines.push('');
+  appendCoverage(lines, coverage);
   lines.push(
     `${sorted.length} finding${sorted.length === 1 ? '' : 's'}${severityBreakdown(sorted)}. ${ran} of ${selected} selected checkers ran.`,
   );
@@ -219,11 +210,7 @@ export function formatGrouped(entries: readonly ReportEntry[]): string {
       lines.push(`    - ${item.id ? `${item.location} (#${item.id})` : item.location}`);
     }
   }
-  if (coverage.length) {
-    if (lines.length) lines.push('');
-    lines.push('Coverage:', ...coverage.map((note) => `  - ${note}`));
-  }
-  if (lines.length) lines.push('');
+  appendCoverage(lines, coverage);
   lines.push(groupedSummaryLine(sorted.length, groups.length, sorted, ran, selected));
   return lines.join('\n');
 }
@@ -233,7 +220,7 @@ function safeJsonForScript(value: unknown): string {
 }
 
 export function formatHtml(entries: readonly ReportEntry[]): string {
-  const { rows, items, coverage, summary, ran, selected } = reportSummary(entries);
+  const { items, coverage, summary, ran, selected } = reportSummary(entries, true);
   const { errors, warnings, notes } = levelCounts(items);
   const sorted = sortFindingItems(items);
   const payload = safeJsonForScript({
@@ -291,7 +278,7 @@ export function formatHtml(entries: readonly ReportEntry[]): string {
     'var sevWrap=el("div","controls");var chkWrap=el("div","controls");var list=el("div");' +
     'app.appendChild(controls);app.appendChild(sevWrap);if(checkers.length>1)app.appendChild(chkWrap);app.appendChild(list);' +
     'function renderPills(wrap,items,cur,onPick){wrap.textContent="";items.forEach(function(v){var b=el("button","pill"+(cur===v?" active":""),v);b.onclick=function(){onPick(v);};wrap.appendChild(b);});}' +
-    'function filtered(){var s=q.toLowerCase();return data.findings.filter(function(f){if(sev!=="all"&&f.level!==sev)return false;if(chk!=="all"&&f.pillar!==chk)return false;if(s&&(f.location+" "+f.ruleId+" "+(f.id||"")+" "+f.message+" "+f.pillar).toLowerCase().indexOf(s)===-1)return false;return true;});}' +
+    'function filtered(){var s=q.toLowerCase();return data.findings.filter(function(f){if(sev!=="all"&&f.level!==sev)return false;if(chk!=="all"&&f.pillar!==chk)return false;if(s&&(f.location+" "+f.ruleId+(f.id?" #"+f.id:"")+" "+f.message+" "+f.pillar).toLowerCase().indexOf(s)===-1)return false;return true;});}' +
     'function render(){' +
     'renderPills(sevWrap,["all","error","warning","note"],sev,function(v){sev=v;render();});' +
     'if(checkers.length>1)renderPills(chkWrap,["all"].concat(checkers),chk,function(v){chk=v;render();});' +
@@ -310,13 +297,18 @@ export function formatHtml(entries: readonly ReportEntry[]): string {
     'search.oninput=function(){q=search.value||"";render();};' +
     'viewBtn.onclick=function(){view=view==="grouped"?"flat":"grouped";render();};' +
     'render();})();';
-  const fallback = rows.length
+  const fallback = items.length
     ? [
         '<noscript><h2>Findings</h2><table><thead><tr>' +
           headings.map((heading) => `<th scope="col">${heading}</th>`).join('') +
           '</tr></thead><tbody>',
-        ...rows.map(
-          ({ cells }) => '<tr>' + cells.map((part) => '<td>' + escapeMarkup(part) + '</td>').join('') + '</tr>',
+        ...items.map(
+          (item) =>
+            '<tr>' +
+            tableCells(item)
+              .map((part) => '<td>' + escapeMarkup(part) + '</td>')
+              .join('') +
+            '</tr>',
         ),
         '</tbody></table></noscript>',
       ]

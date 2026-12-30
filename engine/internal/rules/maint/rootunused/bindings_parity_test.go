@@ -2,6 +2,7 @@ package rootunused
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -106,6 +107,61 @@ import { late } from './helpers';`
 	}
 	if findings := CheckUnusedBindings(parse(source+"\nobj.eval();"), file, nil); len(findings) != 0 {
 		test.Errorf("dynamic scope produced %d findings", len(findings))
+	}
+}
+
+func TestUnusedLocalVariablesKeepJSXFactories(test *testing.T) {
+	const file = "/project/src/view.tsx"
+	for _, sample := range []struct {
+		name    string
+		text    string
+		options core.CompilerOptions
+	}{
+		{"classic", `const React = createReact();
+const unused = 1;
+export const view = <div />;`, core.CompilerOptions{Jsx: core.JsxEmitReact}},
+		{"custom fragment", `const h = factory, Fragment = fragment;
+const unused = 1;
+export const view = <><div /></>;`, core.CompilerOptions{JsxFactory: "h", JsxFragmentFactory: "Fragment"}},
+		{"without fragment", `const h = factory;
+const Fragment = fragment;
+export const view = <div />;`, core.CompilerOptions{JsxFactory: "h", JsxFragmentFactory: "Fragment"}},
+		{"automatic", `export const view = <div />;
+const React = createReact();`, core.CompilerOptions{Jsx: core.JsxEmitReactJSX}},
+	} {
+		test.Run(sample.name, func(test *testing.T) {
+			source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, sample.text, core.ScriptKindTSX)
+			findings := CheckUnusedBindings(source, "src/view.tsx", &sample.options)
+			if len(findings) != 1 || findings[0].RuleID() != "unused-local-variable" || findings[0].Line() != 2 {
+				test.Fatalf("got %d findings, want only the unused variable on line 2", len(findings))
+			}
+		})
+	}
+}
+
+func TestUnusedLocalVariablesKeepScriptGlobals(test *testing.T) {
+	const file = "/project/src/globals.ts"
+	const text = `if (enabled) { var shared = 1; }
+if (enabled) { let blockLocal = 2; }
+function run() { if (enabled) { var functionLocal = 3; } }
+class Counter { static { var classLocal = 4; } }
+namespace Model { var namespaceLocal = 5; }`
+	for _, module := range []bool{false, true} {
+		code, expected := text, []int{2, 3, 4, 5}
+		if module {
+			code += "\nexport {};"
+			expected = []int{1, 2, 3, 4, 5}
+		}
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, code, core.ScriptKindTS)
+		var reported []int
+		for _, finding := range CheckUnusedBindings(source, "src/globals.ts", nil) {
+			if finding.RuleID() == "unused-local-variable" {
+				reported = append(reported, finding.Line())
+			}
+		}
+		if !slices.Equal(reported, expected) {
+			test.Fatalf("module=%v: got unused variables on lines %v, want %v", module, reported, expected)
+		}
 	}
 }
 

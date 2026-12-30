@@ -125,6 +125,19 @@ test('a replacement row shows a code block in the document language', async () =
   assert.equal(threads[0].comments[0].body.value, 'Replace the line with:\n\n```typescript\nONE();\n```');
 });
 
+test('prose for an available fix does not tell the user to apply it manually', async () => {
+  for (const status of ['Quick Fix', 'Tab to fix', 'Review fix', 'Tab to review']) {
+    const { threads, refresh } = fixture([{ ...proseRow, status }]);
+    await refresh();
+    const [thread] = threads;
+    assert.ok(thread.label.endsWith(status));
+    const body = thread.comments[0].body.value;
+    assert.match(body, /First step\./);
+    assert.doesNotMatch(body, /No automatic fix/);
+    assert.match(body, /2 more findings/);
+  }
+});
+
 test('a review-required replacement asks for review with or without the Tab shortcut', async () => {
   for (const status of ['Review fix', 'Tab to review']) {
     const { threads, refresh } = fixture([{ ...replacementRow, status }]);

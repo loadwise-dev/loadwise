@@ -16,7 +16,7 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## Example
 
-A `requests.get`, `post`, `put`, `patch`, `delete` or `request` call inside an `async def` function blocks the event loop.
+A direct call to `requests.get`, `head`, `options`, `post`, `put`, `patch`, `delete` or `request` inside an `async def` function blocks the event loop. The rule also recognizes module aliases such as `import requests as client`.
 
 ## Configuration
 

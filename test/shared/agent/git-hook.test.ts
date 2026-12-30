@@ -336,7 +336,7 @@ test('a project below the git root is entered by the hook, including leading-das
   });
   assert.equal(result.status, 0, result.stderr);
   const hookText = fs.readFileSync(path.join(root, '.git', 'hooks', 'pre-commit'), 'utf8');
-  assert.match(hookText, /cd "apps\/api" &&/);
+  assert.match(hookText, /cd "\.\/apps\/api" &&/);
   assert.match(hookText, /elif \[ -x \.\.\/\.\.\/node_modules\/\.bin\/loadwise \]; then/);
   assert.match(hookText, /\.\.\/\.\.\/node_modules\/\.bin\/loadwise check --staged \|\| exit 1/);
 
@@ -431,6 +431,30 @@ test('the hook skips quietly when the checker is not installed', { skip: !hasSh 
   const result = spawnSync('sh', [hookFile], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /loadwise: not installed here, skipped/);
+});
+
+test('a nested hook ignores CDPATH and only block mode stops on a missing package', { skip: !hasSh }, (context) => {
+  const { root, hookFile } = repository(context);
+  const project = path.join(root, 'apps', 'api');
+  const otherBranch = path.join(root, 'other-branch');
+  fs.mkdirSync(otherBranch);
+  for (const folder of [project, path.join(root, 'shadow', 'apps', 'api')]) {
+    const bin = path.join(folder, 'node_modules', '.bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const output = folder === project ? 'own' : 'other';
+    fs.writeFileSync(path.join(bin, 'loadwise'), `#!/bin/sh\necho ${output}\n`, { mode: 0o755 });
+  }
+  const run = (cwd: string) =>
+    spawnSync('sh', ['-e', hookFile], { cwd, encoding: 'utf8', env: { ...process.env, CDPATH: 'shadow' } });
+
+  installHook(project, 'block');
+  fs.appendFileSync(hookFile, 'echo continued\n');
+  assert.equal(run(otherBranch).status, 1);
+  installHook(project, 'warn');
+  const missing = run(otherBranch);
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.equal(missing.stdout.trim(), 'continued');
+  assert.deepEqual(run(root).stdout.trim().split(/\r?\n/), ['own', 'continued']);
 });
 
 test(

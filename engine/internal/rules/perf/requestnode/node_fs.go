@@ -272,6 +272,34 @@ func createsApplication(owner *ast.Node) bool {
 	})
 	return creates
 }
+
+// Registering both routes and a plugin on the Fastify parameter distinguishes
+// server setup from an ordinary helper that also takes the server as input.
+func registersFastifyPlugin(owner *ast.Node, typeChecker *checker.Checker) bool {
+	parameters := tsx.Parameters(owner)
+	if len(parameters) == 0 || !ast.IsIdentifier(parameters[0].Name()) {
+		return false
+	}
+	typeNode := tsx.DeclaredType(parameters[0])
+	if typeNode == nil || !strings.HasPrefix(tsx.Text(ast.GetSourceFileOfNode(owner), typeNode), "Fastify") {
+		return false
+	}
+	server := parameters[0].Name()
+	var route, register bool
+	forEachDirectCall(tsx.Unreparse(owner.Body()), func(call *ast.Node) {
+		callee := tsx.Unreparse(call.Expression())
+		if !ast.IsPropertyAccessExpression(callee) {
+			return
+		}
+		method := callee.Name().Text()
+		if (method == "route" || method == "register") && collections.SameBinding(tsx.Unreparse(callee.Expression()), server, typeChecker) {
+			route = route || method == "route"
+			register = register || method == "register"
+		}
+	})
+	return route && register
+}
+
 func methodName(method *ast.Node) string {
 	name := method.Name()
 	if ast.IsIdentifier(name) || ast.IsPrivateIdentifier(name) {
@@ -356,6 +384,9 @@ func blockingContext(call *ast.Node, context *rule.Context, moduleName string) s
 		return reason
 	}
 	if owner != nil {
+		if moduleName == "fs" && registersFastifyPlugin(owner, context.Checker) && !performance.IsRepeated(call) {
+			return "Synchronous file access during Fastify route and plugin registration. Assess startup time."
+		}
 		return startupOnlyReason(owner)
 	}
 	return ""
@@ -400,11 +431,15 @@ func reportBlockingCall(call *ast.Node, binding *builtinBindingInfo, context *ru
 	context.Report(call, module.rule, message, blockingContext(call, context, moduleName), perRequestDetails(call, module.rule, context))
 }
 
+func blockingCallee(call *ast.Node) *ast.Node {
+	return ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
+}
+
 func FlushBlockingCalls(context *rule.Context, calls []*ast.Node) {
 	// Resolve direct calls that may be aliased imports before reporting, in source order.
 	symbols := make([]*ast.Symbol, len(calls))
 	for index, call := range calls {
-		symbols[index] = context.Checker.GetSymbolAtLocation(tsx.Unreparse(call.Expression()))
+		symbols[index] = context.Checker.GetSymbolAtLocation(blockingCallee(call))
 	}
 	for index, call := range calls {
 		reportBlockingCall(call, builtinBinding(symbols[index], context.Checker), context)
@@ -414,7 +449,7 @@ func FlushBlockingCalls(context *rule.Context, calls []*ast.Node) {
 
 // BlockingBinding returns the blocking built-in a call resolves to, whatever function it sits in.
 func BlockingBinding(call *ast.Node, typeChecker *checker.Checker) *BlockingBindingInfo {
-	target := tsx.Unreparse(call.Expression())
+	target := blockingCallee(call)
 	if ast.IsIdentifier(target) {
 		binding := builtinBinding(typeChecker.GetSymbolAtLocation(target), typeChecker)
 		if binding != nil && binding.ModuleName != "" && binding.Method != "" && moduleForMethod[binding.Method] == binding.ModuleName {
@@ -422,11 +457,11 @@ func BlockingBinding(call *ast.Node, typeChecker *checker.Checker) *BlockingBind
 		}
 		return nil
 	}
-	if !ast.IsPropertyAccessExpression(target) || moduleForMethod[target.Name().Text()] == "" {
+	method, _ := coresyntaxast.StaticMemberName(target)
+	if moduleForMethod[method] == "" {
 		return nil
 	}
 	origin := blockingReceiver(tsx.Unreparse(target.Expression()), typeChecker)
-	method := target.Name().Text()
 	if origin != nil && origin.ModuleName != "" && origin.Method == "" && moduleForMethod[method] == origin.ModuleName {
 		return &BlockingBindingInfo{ModuleName: origin.ModuleName, Method: method}
 	}
@@ -434,6 +469,7 @@ func BlockingBinding(call *ast.Node, typeChecker *checker.Checker) *BlockingBind
 }
 
 func blockingReceiver(receiver *ast.Node, typeChecker *checker.Checker) *builtinBindingInfo {
+	receiver = ast.SkipOuterExpressions(receiver, ast.OEKAll)
 	if ast.IsIdentifier(receiver) {
 		return builtinBinding(typeChecker.GetSymbolAtLocation(receiver), typeChecker)
 	}
@@ -568,7 +604,7 @@ func reportUploadCall(call *ast.Node, subject string, binding *BlockingBindingIn
 func CheckNodeBlockingCall(context *rule.Context, call *ast.Node, pending *[]*ast.Node) {
 	typeChecker := context.Checker
 	checkUploadCallbacks(call, context)
-	target := tsx.Unreparse(call.Expression())
+	target := blockingCallee(call)
 	if ast.IsIdentifier(target) {
 		if blockingOwner(call) == nil {
 			return
@@ -584,18 +620,7 @@ func CheckNodeBlockingCall(context *rule.Context, call *ast.Node, pending *[]*as
 		}
 		return
 	}
-	var method string
-	if ast.IsPropertyAccessExpression(target) {
-		method = target.Name().Text()
-	} else if ast.IsElementAccessExpression(target) {
-		argument := tsx.Unreparse(target.AsElementAccessExpression().ArgumentExpression)
-		if !ast.IsStringLiteralLike(argument) {
-			return
-		}
-		method = argument.Text()
-	} else {
-		return
-	}
+	method, _ := coresyntaxast.StaticMemberName(target)
 	if moduleForMethod[method] == "" || blockingOwner(call) == nil {
 		return
 	}

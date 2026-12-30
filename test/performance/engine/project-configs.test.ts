@@ -232,7 +232,17 @@ test('each project resolves uninstalled sibling names in its own workspace', (co
       fs.writeFileSync(path.join(root, mode, name), contents);
     }
   }
-  const result = runCli(root, ['rel', '-p', 'sync/tsconfig.json', '-p', 'async/tsconfig.json', '--json']);
+  // Empty async implementations are contextual. This test checks which sibling was resolved.
+  const result = runCli(root, [
+    'rel',
+    '-p',
+    'sync/tsconfig.json',
+    '-p',
+    'async/tsconfig.json',
+    '--json',
+    '--include-contextual',
+  ]);
+  assert.ok(result.status === 0 || result.status === 1, result.stderr);
   const floating = JSON.parse(result.stdout).findings.filter(
     ({ ruleId }: { ruleId: string }) => ruleId === 'floating-promise',
   );

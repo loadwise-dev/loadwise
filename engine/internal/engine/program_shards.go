@@ -411,10 +411,6 @@ func mergeResults(program *rule.Program, results []fileResult, outcome *protocol
 	printed := map[string]bool{}
 	claimed := map[any]bool{}
 	for _, result := range results {
-		result.groups = withoutClaimed(result.groups, claimed)
-		for _, key := range result.claims {
-			claimed[key] = true
-		}
 		for _, step := range result.steps {
 			recordNotes(program, step.notes, printed, shards > 1)
 			if step.skipped == nil {
@@ -434,9 +430,17 @@ func mergeResults(program *rule.Program, results []fileResult, outcome *protocol
 			unresolved.Add(name)
 		}
 		for _, group := range result.groups {
+			group.Findings = unclaimedFindings(group.Findings, claimed)
+			if len(group.Findings) == 0 {
+				continue
+			}
 			plans = appendPlans(plans, group.Findings, findingCount)
 			findingCount += len(group.Findings)
 			outcome.Groups = append(outcome.Groups, group)
+		}
+		// Claims only affect later files, never another group from this file.
+		for _, key := range result.claims {
+			claimed[key] = true
 		}
 		if result.scanned != "" {
 			outcome.Scanned = append(outcome.Scanned, result.scanned)
@@ -471,23 +475,15 @@ func recordNotes(program *rule.Program, notes []rule.Note, printed map[string]bo
 	}
 }
 
-// withoutClaimed drops the findings whose key an earlier file claimed, and a group left without findings.
-func withoutClaimed(groups []protocol.FindingGroup, claimed map[any]bool) []protocol.FindingGroup {
-	if len(claimed) == 0 {
-		return groups
-	}
-	kept := groups[:0:0]
-	for _, group := range groups {
-		group.Findings = unclaimedFindings(group.Findings, claimed)
-		if len(group.Findings) > 0 {
-			kept = append(kept, group)
-		}
-	}
-	return kept
-}
-
 func unclaimedFindings(findings []*rule.Finding, claimed map[any]bool) []*rule.Finding {
-	return slices.DeleteFunc(slices.Clone(findings), func(finding *rule.Finding) bool {
+	if len(claimed) == 0 {
+		return findings
+	}
+	claimedEarlier := func(finding *rule.Finding) bool {
 		return finding.Claim != nil && claimed[finding.Claim]
-	})
+	}
+	if !slices.ContainsFunc(findings, claimedEarlier) {
+		return findings
+	}
+	return slices.DeleteFunc(slices.Clone(findings), claimedEarlier)
 }

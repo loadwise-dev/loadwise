@@ -35,6 +35,7 @@ type fileFacts struct {
 	functionDeclarations []*ast.Node
 	hasJsx               bool
 	hasJsxFragment       bool
+	jsxFactories         *jskit.Set[string]
 	hasDynamicScope      bool
 	// jsDocText is every `/** */` block joined, so a name is searched for in one string instead of per binding.
 	jsDocText string
@@ -117,8 +118,16 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 // factsOf: every finding of a file asks for the same facts, so one pass serves them all. The TS keeps them in a
 // WeakMap by source file; CheckUnusedBindings here passes one result to every step instead, since the Go package may
 // not hold a package-level cache.
-func factsOf(sourceFile *ast.SourceFile) *fileFacts {
-	return gatherFacts(sourceFile)
+func factsOf(sourceFile *ast.SourceFile, options *core.CompilerOptions) *fileFacts {
+	facts := gatherFacts(sourceFile)
+	if facts.hasJsx && !facts.hasDynamicScope {
+		facts.jsxFactories = maintanalysis.JsxFactoryNames(sourceFile, options, facts.hasJsxFragment)
+	}
+	return facts
+}
+
+func (facts *fileFacts) usedByJSX(name string) bool {
+	return facts.jsxFactories != nil && facts.jsxFactories.Has(name)
 }
 
 // namesMember: `order.total`, `{ total: 1 }`, `{ total: sum } = order`, `Ns.Total`, `<Row total={1} />` and member
@@ -448,17 +457,13 @@ func skippedSource(sourceFile *ast.SourceFile, file string, generated bool) bool
 // unusedImportBindings: imports whose local name is referenced nowhere in the file. Only top-level imports count, so
 // `declare module` blocks are left alone. Direct eval and `with` can read an import by name, so a file
 // using either reports none.
-func unusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOptions, known *fileFacts) []ImportBinding {
+func unusedImportBindings(known *fileFacts) []ImportBinding {
 	if known.hasDynamicScope {
 		return []ImportBinding{}
 	}
-	var keptByJsx *jskit.Set[string]
-	if known.hasJsx {
-		keptByJsx = maintanalysis.JsxFactoryNames(sourceFile, options, known.hasJsxFragment)
-	}
 	unused := []ImportBinding{}
 	for _, binding := range known.imports {
-		if keptByJsx != nil && keptByJsx.Has(binding.Name) {
+		if known.usedByJSX(binding.Name) {
 			continue
 		}
 		read := false
@@ -477,7 +482,7 @@ func unusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOpti
 
 // UnusedImportBindings is unusedImportBindings (exported by the TS module).
 func UnusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOptions) []ImportBinding {
-	return unusedImportBindings(sourceFile, options, factsOf(sourceFile))
+	return unusedImportBindings(factsOf(sourceFile, options))
 }
 
 func isAmbient(statement *ast.Node) bool {
@@ -505,7 +510,7 @@ func hasModuleScope(sourceFile *ast.SourceFile) bool {
 }
 
 // reportableLocalName: the declared name when this is a plain local nothing outside the file can read.
-func reportableLocalName(declaration *ast.Node, sourceFile *ast.SourceFile) *ast.Node {
+func reportableLocalName(declaration *ast.Node, moduleScope bool) *ast.Node {
 	list := tsx.Parent(declaration)
 	name := declaration.Name()
 	if !ast.IsIdentifier(name) || strings.HasPrefix(name.Text(), "_") {
@@ -521,9 +526,17 @@ func reportableLocalName(declaration *ast.Node, sourceFile *ast.SourceFile) *ast
 	if tsx.HasModifier(statement, ast.KindExportKeyword) {
 		return nil
 	}
-	// A script's top-level variables are globals other files may read; a module's are private.
-	if tsx.Parent(statement) == sourceFile.AsNode() && !hasModuleScope(sourceFile) {
-		return nil
+	if !moduleScope {
+		// Script globals remain visible to other files. A nested var escapes plain blocks.
+		scope := tsx.Parent(statement)
+		if list.LoadFlags()&ast.NodeFlagsBlockScoped == 0 {
+			scope = tsx.FindAncestor(scope, func(node *ast.Node) bool {
+				return ast.IsSourceFile(node) || ast.IsFunctionLike(node) || ast.IsClassStaticBlockDeclaration(node) || ast.IsModuleBlock(node)
+			})
+		}
+		if ast.IsSourceFile(scope) {
+			return nil
+		}
 	}
 	return name
 }
@@ -539,8 +552,9 @@ func unusedLocalFindings(sourceFile *ast.SourceFile, file string, facts *fileFac
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
+	moduleScope := hasModuleScope(sourceFile)
 	for _, declaration := range facts.variableDeclarations {
-		identifier := reportableLocalName(declaration, sourceFile)
+		identifier := reportableLocalName(declaration, moduleScope)
 		if identifier == nil {
 			continue
 		}
@@ -548,7 +562,7 @@ func unusedLocalFindings(sourceFile *ast.SourceFile, file string, facts *fileFac
 			continue
 		}
 		name := identifier.Text()
-		if mentionedInJsDoc(facts, name) {
+		if facts.usedByJSX(name) || mentionedInJsDoc(facts, name) {
 			continue
 		}
 		line, column := locationOf(sourceFile, identifier)
@@ -570,13 +584,9 @@ func isPrivateFunction(declaration *ast.Node, sourceFile *ast.SourceFile) bool {
 	return ast.IsBlock(scope) && ast.IsFunctionLike(tsx.Parent(scope))
 }
 
-func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, facts *fileFacts) []*rule.Finding {
+func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, facts *fileFacts) []*rule.Finding {
 	if facts.hasDynamicScope || len(facts.functionDeclarations) == 0 {
 		return []*rule.Finding{}
-	}
-	var jsxFactories *jskit.Set[string]
-	if facts.hasJsx {
-		jsxFactories = maintanalysis.JsxFactoryNames(sourceFile, options, facts.hasJsxFragment)
 	}
 	probes := typeProbeFunctions(sourceFile)
 	findings := []*rule.Finding{}
@@ -590,7 +600,7 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 		if facts.occurrences[name.Text()] > 1 {
 			continue
 		}
-		if (jsxFactories != nil && jsxFactories.Has(name.Text())) ||
+		if facts.usedByJSX(name.Text()) ||
 			mentionedInJsDoc(facts, name.Text()) ||
 			!isPrivateFunction(declaration, sourceFile) {
 			continue
@@ -609,9 +619,9 @@ func unusedFunctionFindings(sourceFile *ast.SourceFile, file string, options *co
 	return findings
 }
 
-func unusedImportFindings(sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, facts *fileFacts) []*rule.Finding {
+func unusedImportFindings(sourceFile *ast.SourceFile, file string, facts *fileFacts) []*rule.Finding {
 	findings := []*rule.Finding{}
-	for _, binding := range unusedImportBindings(sourceFile, options, facts) {
+	for _, binding := range unusedImportBindings(facts) {
 		line, column := locationOf(sourceFile, binding.Anchor)
 		findings = append(findings, rule.NewFinding(file, line, column, "unused-import",
 			"'"+binding.Name+"' is imported but never used. Remove it so readers and bundlers do not have to wonder why it is there."))
@@ -635,10 +645,10 @@ func CheckUnusedBindingsOf(sourceFile *ast.SourceFile, file string, options *cor
 		return []*rule.Finding{}
 	}
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_UNUSED_RULES, false)
-	facts := factsOf(sourceFile)
-	candidates := unusedImportFindings(sourceFile, file, options, facts)
+	facts := factsOf(sourceFile, options)
+	candidates := unusedImportFindings(sourceFile, file, facts)
 	candidates = append(candidates, unusedLocalFindings(sourceFile, file, facts)...)
-	candidates = append(candidates, unusedFunctionFindings(sourceFile, file, options, facts)...)
+	candidates = append(candidates, unusedFunctionFindings(sourceFile, file, facts)...)
 	findings := []*rule.Finding{}
 	for _, finding := range candidates {
 		if !isDisabled(finding.Line()) {

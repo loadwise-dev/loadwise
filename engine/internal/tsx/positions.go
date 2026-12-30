@@ -154,8 +154,8 @@ func Slice(text string, start int, end int) string {
 
 // SliceFrom is text.slice(start).
 func SliceFrom(text string, start int) string {
-	if start >= 0 {
-		return text[ByteOffset(text, start):]
+	if start < 0 {
+		start += UTF16Len(text)
 	}
-	return Slice(text, start, UTF16Len(text))
+	return text[ByteOffset(text, start):]
 }
