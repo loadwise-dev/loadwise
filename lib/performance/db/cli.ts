@@ -225,7 +225,7 @@ function dedupe(findings: DbFinding[]) {
   const seen = new Set<string>();
   return findings.filter((finding) => {
     const key = [
-      finding.target ?? `${finding.file}:${finding.line}`,
+      finding.target ?? `${finding.file}:${finding.line}:${finding.column}`,
       finding.ruleId,
       finding.suggestion ?? finding.message,
     ].join('\0');
