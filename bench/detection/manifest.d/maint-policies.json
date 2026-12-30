@@ -1,0 +1,15 @@
+{
+  "rules": [
+    { "ruleId": "data-access-boundary", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "deprecated-node-api", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "file-placement", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "focused-test-committed", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "folder-boundary", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "large-class", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "large-module", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "query-mutates-state", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "stray-console", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "ts-suppression-without-reason", "pillar": "maint", "projects": ["detection-maint-policies"] },
+    { "ruleId": "unreferenced-file", "pillar": "maint", "projects": ["detection-maint-policies"] }
+  ]
+}

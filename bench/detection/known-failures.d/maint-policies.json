@@ -1,0 +1,49 @@
+{
+  "failures": [],
+  "inventory": {
+    "data-access-boundary": {
+      "expect": ["detection-maint-policies/src/domain/report.controller.ts:1"],
+      "clean": ["detection-maint-policies/src/data/tickets.ts:1"]
+    },
+    "deprecated-node-api": {
+      "expect": ["detection-maint-policies/src/server.ts:11"],
+      "clean": ["detection-maint-policies/src/http/report.controller.ts:3"]
+    },
+    "file-placement": {
+      "expect": ["detection-maint-policies/src/domain/report.controller.ts:1"],
+      "clean": ["detection-maint-policies/src/http/report.controller.ts:1"]
+    },
+    "focused-test-committed": {
+      "expect": ["detection-maint-policies/src/ticket-count.test.ts:6"],
+      "clean": ["detection-maint-policies/src/ticket-count.test.ts:11"]
+    },
+    "folder-boundary": {
+      "expect": ["detection-maint-policies/src/domain/report.controller.ts:2"],
+      "clean": ["detection-maint-policies/src/domain/report.controller.ts:3"]
+    },
+    "large-class": {
+      "expect": ["detection-maint-policies/src/domain/ticket-queue.ts:2"],
+      "clean": ["detection-maint-policies/src/domain/ticket-count.ts:2"]
+    },
+    "large-module": {
+      "expect": ["detection-maint-policies/src/domain/ticket-queue.ts:1"],
+      "clean": ["detection-maint-policies/src/domain/ticket-count.ts:1"]
+    },
+    "query-mutates-state": {
+      "expect": ["detection-maint-policies/src/domain/ticket-queue.ts:12"],
+      "clean": ["detection-maint-policies/src/domain/ticket-count.ts:11"]
+    },
+    "stray-console": {
+      "expect": ["detection-maint-policies/src/server.ts:8"],
+      "clean": ["detection-maint-policies/src/ticket-count.test.ts:14"]
+    },
+    "ts-suppression-without-reason": {
+      "expect": ["detection-maint-policies/src/domain/legacy-total.ts:8"],
+      "clean": ["detection-maint-policies/src/domain/legacy-total.ts:11"]
+    },
+    "unreferenced-file": {
+      "expect": ["detection-maint-policies/src/domain/legacy-total.ts:1"],
+      "clean": ["detection-maint-policies/src/domain/ticket-count.ts:1"]
+    }
+  }
+}
