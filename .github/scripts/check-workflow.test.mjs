@@ -571,6 +571,33 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
   }
 });
 
+test('Windows process launchers and shutdown paths run the Windows PR shards', (context) => {
+  const sources = [
+    'lib/shared/agent/agent-integrations.ts',
+    'lib/shared/check-watch-process.ts',
+    'lib/shared/check-watch.ts',
+    'lib/shared/fix/fix-presentation-biome.ts',
+    'lib/shared/fix/fix-scan.ts',
+    'lib/shared/report-fp.ts',
+    'lib/shared/reporting/spawn-checker.ts',
+    'lib/shared/tui/check-tui.ts',
+  ];
+  const repository = temporaryRepository(context, sources);
+  repository.change(['lib/shared/check-watch.ts']);
+  // Run one real scope decision and ask Git to apply the same pathspec to every other launcher.
+  const listSelected =
+    'git ls-files -- "${windows_paths[@]}" | while read -r file; do echo "$file=matched"; done >> "$GITHUB_OUTPUT"';
+  const github = { event_name: 'pull_request', ref: 'refs/pull/1/merge' };
+  const outputs = repository.run(`${scopeStep.run}\n${listSelected}`, {
+    GITHUB_EVENT_NAME: github.event_name,
+    STUB_FULL_CI: 'false',
+  });
+  for (const source of sources) assert.equal(outputs[source], 'matched', source);
+  assert.equal(startedJobs(outputs, github)['check-compat'].result, 'success');
+  const systems = JSON.parse(outputs['compat-matrix']).map(({ os }) => os);
+  assert.deepEqual(systems, ['windows-latest', 'windows-latest']);
+});
+
 test('Node 22 shards cannot use a cached Node release below the engine minimum', (context) => {
   const repository = temporaryRepository(context, ['README.md']);
   repository.change([engineRule]);

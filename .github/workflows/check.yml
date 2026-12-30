@@ -167,6 +167,9 @@ jobs:
             # that no Windows job runs are left to Linux.
             windows_paths=(
               editor/ hooks/ bin/ agent/ scripts/ lib/editor/ lib/shared/system/ lib/shared/changed-lines.ts
+              lib/shared/agent/agent-integrations.ts lib/shared/check-watch-process.ts lib/shared/check-watch.ts
+              lib/shared/fix/fix-presentation-biome.ts lib/shared/fix/fix-scan.ts lib/shared/report-fp.ts
+              lib/shared/reporting/spawn-checker.ts lib/shared/tui/check-tui.ts
               package.json package-lock.json ':(top,glob)tsconfig*.json'
               .github/workflows/check.yml .github/workflows/editor-package.yml .github/actions/build-scan-engine/
               .github/actions/scan-engine/ .github/actions/prepare-engine-packaging/
