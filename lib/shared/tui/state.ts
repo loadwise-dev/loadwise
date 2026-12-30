@@ -1,56 +1,12 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { findingLevel } from '../formats/finding-location.js';
-import type { Finding } from '../types.js';
 import type { FormatPillar } from '../types/report-formats.js';
+import { severityRank, type TuiFinding, type TuiParsedReport } from './report.js';
+
+export { parseCheckJsonToTuiFindings, type TuiFinding, type TuiParsedReport } from './report.js';
 
 export type TuiMode = 'rule' | 'file' | 'flat';
 export type TuiSeverityFilter = 'all' | 'error' | 'warning' | 'note';
 export type TuiCheckerFilter = 'all' | FormatPillar;
-
-const checkerShortByPillar: Readonly<Record<FormatPillar, string>> = {
-  performance: 'perf',
-  reliability: 'rel',
-  maintainability: 'maint',
-  security: 'sec',
-  accessibility: 'a11y',
-};
-
-const knownPillars: readonly FormatPillar[] = [
-  'performance',
-  'reliability',
-  'maintainability',
-  'security',
-  'accessibility',
-];
-
-export interface TuiFinding {
-  pillar: FormatPillar;
-  checkerShort: string;
-  ruleId: string;
-  id: string;
-  level: 'error' | 'warning' | 'note';
-  impact: string;
-  file: string;
-  line?: number;
-  column?: number;
-  location: string;
-  absPath: string;
-  message: string;
-  fixDiff: string;
-  fixable: boolean;
-  fixSafety: 'safe' | 'unsafe' | 'none';
-  suggestedRecipe: string;
-  fixed: boolean;
-  searchHaystack: string;
-}
-
-export interface TuiParsedReport {
-  findings: TuiFinding[];
-  coverage: string[];
-  ran: number;
-  selected: number;
-}
 
 export interface TuiGroupRow {
   kind: 'group';
@@ -99,67 +55,9 @@ export interface TuiState {
   detailOpen: boolean;
   detailScroll: number;
   helpOpen: boolean;
+  helpOffset?: number;
   confirmUnsafeId: string | null;
   statusMessage: string;
-}
-
-function severityRank(level: 'error' | 'warning' | 'note'): number {
-  if (level === 'error') return 0;
-  if (level === 'warning') return 1;
-  return 2;
-}
-
-function formatFixDiff(fix: Finding['fix']): string {
-  if (!fix) return '';
-  const lines: string[] = [];
-  for (const [index, change] of (fix.changes ?? []).entries()) {
-    if (index > 0) lines.push('');
-    const line = change.line !== undefined ? `:${change.line}` : '';
-    if (change.file) lines.push(`--- ${change.file}${line}`);
-    if (change.before) {
-      for (const l of change.before.replaceAll('\r\n', '\n').split('\n')) lines.push(`- ${l}`);
-    }
-    if (change.after) {
-      for (const l of change.after.replaceAll('\r\n', '\n').split('\n')) lines.push(`+ ${l}`);
-    }
-  }
-  if (fix.note) {
-    if (lines.length) lines.push('');
-    lines.push(fix.note);
-  }
-  return lines.join('\n');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function parseFixChange(raw: unknown): { file: string; line: number; before: string; after: string } | undefined {
-  if (!isRecord(raw)) return undefined;
-  return {
-    file: typeof raw.file === 'string' ? raw.file : '',
-    line: typeof raw.line === 'number' ? raw.line : 0,
-    before: typeof raw.before === 'string' ? raw.before : '',
-    after: typeof raw.after === 'string' ? raw.after : '',
-  };
-}
-
-function parseFix(raw: unknown): Finding['fix'] | undefined {
-  if (!isRecord(raw)) return undefined;
-  const changes: { file: string; line: number; before: string; after: string }[] = [];
-  if (Array.isArray(raw.changes)) {
-    for (const item of raw.changes) {
-      const ch = parseFixChange(item);
-      if (ch) changes.push(ch);
-    }
-  }
-  const safety = raw.safety === 'unsafe' ? 'unsafe' : raw.safety === 'safe' ? 'safe' : undefined;
-  return {
-    changes,
-    ...(typeof raw.note === 'string' ? { note: raw.note } : {}),
-    ...(typeof raw.requiresReview === 'boolean' ? { requiresReview: raw.requiresReview } : {}),
-    ...(safety ? { safety } : {}),
-  };
 }
 
 function computeCounts(findings: readonly TuiFinding[]): TuiCounts {
@@ -178,111 +76,6 @@ function computeCounts(findings: readonly TuiFinding[]): TuiCounts {
     else notes++;
   }
   return { errors, warnings, notes, fixed, fixable, recipe };
-}
-
-function resolveFindingPath(projectDir: string, file: string, cwd = process.cwd()): string {
-  if (!file) return '';
-  if (path.isAbsolute(file)) return file;
-  const fromProject = path.resolve(projectDir, file);
-  if (fs.existsSync(fromProject)) return fromProject;
-  const fromCwd = path.resolve(cwd, file);
-  if (fs.existsSync(fromCwd)) return fromCwd;
-  return fromProject;
-}
-
-export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string): TuiParsedReport {
-  const parsed: unknown = JSON.parse(rawJson);
-  if (!isRecord(parsed)) return { findings: [], coverage: [], ran: 0, selected: 0 };
-
-  const findings: TuiFinding[] = [];
-  const coverage: string[] = [];
-  let ran = 0;
-  let selected = 0;
-
-  const coverageMap = isRecord(parsed._coverage) ? parsed._coverage : undefined;
-  if (coverageMap) {
-    for (const [key, entry] of Object.entries(coverageMap)) {
-      if (!isRecord(entry)) continue;
-      const status = typeof entry.status === 'string' ? entry.status : '';
-      const reason = typeof entry.reason === 'string' ? entry.reason : '';
-      const exitCode = typeof entry.exitCode === 'number' ? ` (exit ${entry.exitCode})` : '';
-      const detail = reason ? `: ${reason}` : exitCode;
-      coverage.push(`${key} ${status}${detail}`.trim());
-    }
-  }
-
-  for (const pillar of knownPillars) {
-    if (!(pillar in parsed)) continue;
-    selected++;
-    const report = parsed[pillar];
-    if (!isRecord(report)) continue;
-    ran++;
-    const rawFindings = Array.isArray(report.findings) ? report.findings : [];
-    for (const raw of rawFindings) {
-      if (!isRecord(raw)) continue;
-      const ruleId = typeof raw.ruleId === 'string' ? raw.ruleId : 'unknown';
-      const id = typeof raw.id === 'string' || typeof raw.id === 'number' ? String(raw.id) : '';
-      const file = typeof raw.file === 'string' ? raw.file : '';
-      const line = typeof raw.line === 'number' ? raw.line : undefined;
-      const column = typeof raw.column === 'number' ? raw.column : undefined;
-      const location = file ? [file, line, column].filter((part) => part !== undefined).join(':') : 'Project';
-      const absPath = resolveFindingPath(projectDir, file);
-      const rawLevel = raw.level === 'error' || raw.level === 'warn' ? raw.level : undefined;
-      const contextualReason = typeof raw.contextualReason === 'string' ? raw.contextualReason : undefined;
-      const message = typeof raw.message === 'string' ? raw.message : '';
-      const impact = typeof raw.impactLevel === 'string' ? raw.impactLevel : '';
-      const fix = parseFix(raw.fix);
-      const level = findingLevel(pillar, {
-        ruleId,
-        message,
-        ...(rawLevel ? { level: rawLevel } : {}),
-        ...(contextualReason ? { contextualReason } : {}),
-      });
-      const fixDiff = formatFixDiff(fix);
-      const hasChanges = Boolean(fix?.changes.length);
-      const fixable = Boolean(raw.fixable === true || hasChanges) && Boolean(id);
-      const fixSafety: 'safe' | 'unsafe' | 'none' = !fixable
-        ? 'none'
-        : fix?.safety === 'unsafe' || fix?.requiresReview
-          ? 'unsafe'
-          : 'safe';
-      const suggestedRecipe = typeof raw.suggestedRecipe === 'string' ? raw.suggestedRecipe : '';
-      const checkerShort = checkerShortByPillar[pillar];
-      const searchHaystack =
-        `${pillar} ${checkerShort} ${ruleId} ${id} ${location} ${message} ${impact} ${suggestedRecipe}`.toLowerCase();
-      findings.push({
-        pillar,
-        checkerShort,
-        ruleId,
-        id,
-        level,
-        impact,
-        file,
-        line,
-        column,
-        location,
-        absPath,
-        message,
-        fixDiff,
-        fixable,
-        fixSafety,
-        suggestedRecipe,
-        fixed: false,
-        searchHaystack,
-      });
-    }
-  }
-
-  findings.sort(
-    (a, b) =>
-      severityRank(a.level) - severityRank(b.level) ||
-      a.pillar.localeCompare(b.pillar) ||
-      a.location.localeCompare(b.location) ||
-      a.ruleId.localeCompare(b.ruleId) ||
-      a.id.localeCompare(b.id),
-  );
-
-  return { findings, coverage, ran, selected };
 }
 
 export function createInitialTuiState(projectDir: string, report: TuiParsedReport, statusMessage = ''): TuiState {
@@ -310,78 +103,93 @@ export function createInitialTuiState(projectDir: string, report: TuiParsedRepor
   };
 }
 
-export function filterFindings(state: TuiState): TuiFinding[] {
+function findingFilter(state: TuiState) {
   const needle = state.query.trim().toLowerCase();
-  return state.findings.filter((f) => {
-    if (state.sevFilter !== 'all' && f.level !== state.sevFilter) return false;
-    if (state.checkerFilter !== 'all' && f.pillar !== state.checkerFilter) return false;
-    if (state.fixableOnly && (!f.fixable || f.fixed)) return false;
-    if (needle && !f.searchHaystack.includes(needle)) return false;
-    return true;
-  });
+  if (!needle && !state.fixableOnly && state.sevFilter === 'all' && state.checkerFilter === 'all') {
+    return undefined;
+  }
+  return (finding: TuiFinding) => {
+    if (state.sevFilter !== 'all' && finding.level !== state.sevFilter) return false;
+    if (state.checkerFilter !== 'all' && finding.pillar !== state.checkerFilter) return false;
+    if (state.fixableOnly && (!finding.fixable || finding.fixed)) return false;
+    return !needle || finding.searchHaystack.includes(needle);
+  };
+}
+
+export function filterFindings(state: TuiState): readonly TuiFinding[] {
+  const matches = findingFilter(state);
+  return matches ? state.findings.filter(matches) : state.findings;
+}
+
+export function findingGroupKey(mode: TuiMode, finding: TuiFinding): string {
+  return mode === 'rule' ? `rule:${finding.pillar}/${finding.ruleId}` : `file:${finding.file}`;
+}
+
+function groupRow(state: TuiState, key: string, finding: TuiFinding): TuiGroupRow {
+  return {
+    kind: 'group',
+    key,
+    label: state.mode === 'rule' ? `${finding.pillar}/${finding.ruleId}` : finding.file || 'Project',
+    detail: state.mode === 'rule' ? finding.message.replaceAll(/[\r\n]+/g, ' ') : '',
+    level: finding.level,
+    count: 0,
+    fixableCount: 0,
+    expanded: state.expandedGroups.has(key),
+  };
 }
 
 export function buildVisibleRows(state: TuiState): TuiRow[] {
-  const filtered = filterFindings(state);
+  const matches = findingFilter(state);
   if (state.mode === 'flat') {
-    return filtered.map((finding) => ({ kind: 'finding', finding, indented: false }));
+    const rows: TuiFindingRow[] = [];
+    for (const finding of state.findings) {
+      if (!matches || matches(finding)) rows.push({ kind: 'finding', finding, indented: false });
+    }
+    return rows;
   }
 
-  const groups = new Map<
-    string,
-    { key: string; label: string; detail: string; level: 'error' | 'warning' | 'note'; items: TuiFinding[] }
-  >();
-  for (const item of filtered) {
-    const key = state.mode === 'rule' ? `rule:${item.pillar}/${item.ruleId}` : `file:${item.file || 'Project'}`;
+  const groups = new Map<string, { row: TuiGroupRow; items?: TuiFinding[] }>();
+  for (const finding of state.findings) {
+    if (matches && !matches(finding)) continue;
+    const key = findingGroupKey(state.mode, finding);
     let group = groups.get(key);
     if (!group) {
-      const label = state.mode === 'rule' ? `${item.pillar}/${item.ruleId}` : item.file || 'Project';
-      const detail = state.mode === 'rule' ? item.message.replaceAll(/[\r\n]+/g, ' ') : '';
-      group = { key, label, detail, level: item.level, items: [] };
+      group = { row: groupRow(state, key, finding) };
       groups.set(key, group);
     }
-    if (severityRank(item.level) < severityRank(group.level)) group.level = item.level;
-    group.items.push(item);
+    const { row } = group;
+    if (severityRank(finding.level) < severityRank(row.level)) row.level = finding.level;
+    row.count++;
+    if (finding.fixable && !finding.fixed) row.fixableCount++;
+    if (row.expanded) (group.items ??= []).push(finding);
   }
 
   const sortedGroups = [...groups.values()].sort(
-    (a, b) =>
-      severityRank(a.level) - severityRank(b.level) ||
-      b.items.length - a.items.length ||
-      a.label.localeCompare(b.label),
+    ({ row: left }, { row: right }) =>
+      severityRank(left.level) - severityRank(right.level) ||
+      right.count - left.count ||
+      left.label.localeCompare(right.label),
   );
 
   const rows: TuiRow[] = [];
-  for (const group of sortedGroups) {
-    const expanded = state.expandedGroups.has(group.key);
-    const fixableCount = group.items.filter((f) => f.fixable && !f.fixed).length;
-    rows.push({
-      kind: 'group',
-      key: group.key,
-      label: group.label,
-      detail: group.detail,
-      level: group.level,
-      count: group.items.length,
-      fixableCount,
-      expanded,
-    });
-    if (expanded) {
-      for (const finding of group.items) {
-        rows.push({ kind: 'finding', finding, indented: true });
-      }
+  for (const { row, items } of sortedGroups) {
+    rows.push(row);
+    if (!items) continue;
+    for (const finding of items) {
+      rows.push({ kind: 'finding', finding, indented: true });
     }
   }
   return rows;
 }
 
-export function clampCursor(state: TuiState, rows: readonly TuiRow[], listHeight: number): void {
-  const maxCursor = Math.max(0, rows.length - 1);
+export function clampCursor(state: TuiState, rowCount: number, listHeight: number): void {
+  const maxCursor = Math.max(0, rowCount - 1);
   if (state.cursor > maxCursor) state.cursor = maxCursor;
   if (state.cursor < 0) state.cursor = 0;
   const visible = Math.max(1, listHeight);
   if (state.cursor < state.scrollTop) state.scrollTop = state.cursor;
   if (state.cursor >= state.scrollTop + visible) state.scrollTop = state.cursor - visible + 1;
-  const maxScroll = Math.max(0, rows.length - visible);
+  const maxScroll = Math.max(0, rowCount - visible);
   if (state.scrollTop > maxScroll) state.scrollTop = maxScroll;
   if (state.scrollTop < 0) state.scrollTop = 0;
 }
@@ -391,7 +199,7 @@ export type TuiAction =
   | { type: 'top' }
   | { type: 'bottom' }
   | { type: 'toggle' }
-  | { type: 'cycleMode' }
+  | { type: 'cycleMode'; direction?: 1 | -1 }
   | { type: 'setMode'; mode: TuiMode }
   | { type: 'resetFilters' }
   | { type: 'cycleSeverity' }
@@ -409,7 +217,7 @@ export type TuiAction =
   | { type: 'endSearch' }
   | { type: 'clearSearch' }
   | { type: 'toggleHelp' }
-  | { type: 'markFixed'; id: string }
+  | { type: 'markFixed'; checkerShort: string; ids: ReadonlySet<string> }
   | { type: 'setStatus'; message: string }
   | { type: 'requestUnsafeConfirm'; id: string }
   | { type: 'clearConfirm' };
@@ -423,7 +231,12 @@ function resetCursor(next: TuiState): void {
   next.detailScroll = 0;
 }
 
-export function applyAction(state: TuiState, action: TuiAction, listHeight = 20): TuiState {
+export function applyAction(
+  state: TuiState,
+  action: TuiAction,
+  listHeight = 20,
+  visibleRows?: readonly TuiRow[],
+): TuiState {
   const next: TuiState = { ...state };
   if (action.type === 'clearConfirm') {
     next.confirmUnsafeId = null;
@@ -441,12 +254,31 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
   }
   if (action.type === 'markFixed') {
     next.confirmUnsafeId = null;
-    next.findings = state.findings.map((f) => {
-      if (f.id !== action.id || f.fixed) return f;
-      return { ...f, fixed: true };
-    });
-    next.counts = computeCounts(next.findings);
-    next.statusMessage = `Fixed #${action.id}.`;
+    if (!action.ids.size) return next;
+    for (const [index, finding] of state.findings.entries()) {
+      if (finding.fixed || finding.checkerShort !== action.checkerShort || !action.ids.has(finding.id)) continue;
+      if (next.findings === state.findings) {
+        next.findings = state.findings.slice();
+        next.counts = { ...state.counts };
+      }
+      next.findings[index] = { ...finding, fixed: true };
+      next.counts.fixed++;
+      if (finding.fixable) next.counts.fixable--;
+      else if (finding.suggestedRecipe) next.counts.recipe--;
+    }
+    if (next.findings === state.findings) return next;
+    if (next.fixableOnly) {
+      const selected = (visibleRows ?? buildVisibleRows(state))[state.cursor];
+      const remaining = buildVisibleRows(next);
+      const index = remaining.findIndex((row) =>
+        row.kind === 'group'
+          ? selected?.kind === 'group' && row.key === selected.key
+          : selected?.kind === 'finding' && row.finding === selected.finding,
+      );
+      if (index >= 0) next.cursor = index;
+      else next.detailScroll = 0;
+      clampCursor(next, remaining.length, listHeight);
+    }
     return next;
   }
   if (action.type === 'scrollDetail') {
@@ -455,41 +287,39 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
   }
   if (action.type === 'toggleHelp') {
     next.helpOpen = !state.helpOpen;
+    next.helpOffset = 0;
     return next;
   }
-  if (action.type === 'startSearch') {
-    next.searchActive = true;
+  if (action.type === 'startSearch' || action.type === 'endSearch') {
+    next.searchActive = action.type === 'startSearch';
     next.helpOpen = false;
+    next.statusMessage = '';
     return next;
   }
-  if (action.type === 'setQuery') {
-    next.query = action.query;
+  if (action.type === 'setMode' && action.mode === state.mode) return next;
+  if (action.type === 'jumpFinding' && state.mode !== 'flat' && !state.expandedGroups.size) return next;
+  if (action.type === 'setQuery' || action.type === 'clearSearch') {
+    next.query = action.type === 'setQuery' ? action.query : '';
+    if (action.type === 'clearSearch') next.searchActive = false;
+    if (state.query.trim().toLowerCase() !== next.query.trim().toLowerCase()) resetCursor(next);
+    return next;
+  }
+  if (changeFilters(next, action)) {
     resetCursor(next);
     return next;
   }
-  if (action.type === 'endSearch') {
-    next.searchActive = false;
-    return next;
-  }
-  if (action.type === 'clearSearch') {
-    next.query = '';
-    next.searchActive = false;
-    resetCursor(next);
-    return next;
-  }
-  if (action.type === 'cycleMode') {
-    const idx = modes.indexOf(state.mode);
-    next.mode = modes[(idx + 1) % modes.length];
-    resetCursor(next);
+  return navigate(next, action, visibleRows ?? buildVisibleRows(state), listHeight);
+}
+
+function changeFilters(next: TuiState, action: TuiAction): boolean {
+  if (action.type === 'cycleMode' || action.type === 'setMode') {
+    const index = modes.indexOf(next.mode);
+    next.mode =
+      action.type === 'cycleMode'
+        ? modes[(index + (action.direction ?? 1) + modes.length) % modes.length]
+        : action.mode;
     next.detailOpen = false;
-    return next;
-  }
-  if (action.type === 'setMode') {
-    if (state.mode === action.mode) return next;
-    next.mode = action.mode;
-    resetCursor(next);
-    next.detailOpen = false;
-    return next;
+    return true;
   }
   if (action.type === 'resetFilters') {
     next.sevFilter = 'all';
@@ -497,137 +327,124 @@ export function applyAction(state: TuiState, action: TuiAction, listHeight = 20)
     next.fixableOnly = false;
     next.query = '';
     next.searchActive = false;
-    resetCursor(next);
     next.statusMessage = 'Filters reset.';
-    return next;
+    return true;
   }
   if (action.type === 'cycleSeverity') {
-    const idx = severities.indexOf(state.sevFilter);
-    next.sevFilter = severities[(idx + 1) % severities.length];
-    resetCursor(next);
-    return next;
+    const index = severities.indexOf(next.sevFilter);
+    next.sevFilter = severities[(index + 1) % severities.length];
+    return true;
   }
   if (action.type === 'cycleChecker') {
-    const present = [...new Set(state.findings.map((f) => f.pillar))];
+    const present = new Set<FormatPillar>();
+    for (const finding of next.findings) present.add(finding.pillar);
     const options: TuiCheckerFilter[] = ['all', ...present];
-    const idx = options.indexOf(state.checkerFilter);
-    next.checkerFilter = options[(idx + 1) % options.length];
-    resetCursor(next);
-    return next;
+    const index = options.indexOf(next.checkerFilter);
+    next.checkerFilter = options[(index + 1) % options.length];
+    return true;
   }
   if (action.type === 'toggleFixable') {
-    next.fixableOnly = !state.fixableOnly;
-    resetCursor(next);
-    return next;
+    next.fixableOnly = !next.fixableOnly;
+    return true;
   }
+  return false;
+}
 
-  const rows = buildVisibleRows(next);
-  if (action.type === 'expandAll' || action.type === 'collapseAll' || action.type === 'toggleAllGroups') {
-    if (next.mode === 'flat') return next;
-    const groupRows = rows.filter((row): row is TuiGroupRow => row.kind === 'group');
-    const shouldExpand =
-      action.type === 'expandAll'
-        ? true
-        : action.type === 'collapseAll'
-          ? false
-          : groupRows.some((row) => !row.expanded);
-    const expanded = new Set(state.expandedGroups);
-    for (const group of groupRows) {
-      if (shouldExpand) expanded.add(group.key);
-      else expanded.delete(group.key);
-    }
+function parentIndex(rows: readonly TuiRow[], cursor: number): number {
+  while (cursor > 0 && rows[cursor]?.kind === 'finding') cursor--;
+  return cursor;
+}
+
+function changeAllGroups(next: TuiState, action: TuiAction, rows: readonly TuiRow[], listHeight: number): TuiState {
+  if (next.mode === 'flat' || !rows.length) return next;
+  const expand =
+    action.type === 'expandAll' ||
+    (action.type === 'toggleAllGroups' && rows.some((row) => row.kind === 'group' && !row.expanded));
+  const expanded = new Set(next.expandedGroups);
+  const groupIndex = parentIndex(rows, next.cursor);
+  const selectedGroup = rows[groupIndex];
+  let nextGroupIndex = 0;
+  for (const group of rows) {
+    if (group.kind !== 'group') continue;
+    if (expand) expanded.add(group.key);
+    else expanded.delete(group.key);
+    // Expanding earlier groups shifts the selection. Keep the same child, or its parent on collapse.
+    if (group === selectedGroup) next.cursor = nextGroupIndex + (expand ? next.cursor - groupIndex : 0);
+    nextGroupIndex += expand ? group.count + 1 : 1;
+  }
+  next.expandedGroups = expanded;
+  if (!expand) next.detailOpen = false;
+  next.detailScroll = 0;
+  clampCursor(next, nextGroupIndex, listHeight);
+  next.statusMessage = expand ? 'Expanded all groups.' : 'Collapsed all groups.';
+  return next;
+}
+
+function nextFindingIndex(rows: readonly TuiRow[], cursor: number, delta: number): number {
+  for (let step = 1; step < rows.length; step++) {
+    const index = (cursor + delta * step + rows.length) % rows.length;
+    if (rows[index]?.kind === 'finding') return index;
+  }
+  return cursor;
+}
+
+function activateRow(next: TuiState, action: TuiAction, rows: readonly TuiRow[], listHeight: number): TuiState {
+  const current = rows[next.cursor];
+  if (!current) return next;
+  if (current.kind === 'group') {
+    const expand = action.type === 'toggle' ? !current.expanded : action.type === 'expandOrDetail';
+    if (expand === current.expanded) return next;
+    const expanded = new Set(next.expandedGroups);
+    if (expand) expanded.add(current.key);
+    else expanded.delete(current.key);
     next.expandedGroups = expanded;
-    next.detailOpen = shouldExpand ? next.detailOpen : false;
+    next.detailOpen = false;
     next.detailScroll = 0;
-    clampCursor(next, buildVisibleRows(next), listHeight);
-    next.statusMessage = shouldExpand ? 'Expanded all groups.' : 'Collapsed all groups.';
+    const rowCount = rows.length + (expand ? current.count : -current.count);
+    clampCursor(next, rowCount, listHeight);
     return next;
   }
-  if (action.type === 'top') {
-    resetCursor(next);
-    return next;
-  }
-  if (action.type === 'bottom') {
-    next.cursor = Math.max(0, rows.length - 1);
+  if (action.type === 'collapseOrParent' && current.indented) {
+    next.cursor = parentIndex(rows, next.cursor);
     next.detailScroll = 0;
-    clampCursor(next, rows, listHeight);
-    return next;
+    clampCursor(next, rows.length, listHeight);
+  } else if (action.type === 'expandOrDetail') {
+    next.detailOpen = true;
+  } else if (action.type === 'toggle') {
+    next.detailOpen = !next.detailOpen;
+    next.detailScroll = 0;
   }
-  if (action.type === 'move') {
-    next.cursor = state.cursor + action.delta;
-    clampCursor(next, rows, listHeight);
-    if (next.cursor !== state.cursor) next.detailScroll = 0;
-    return next;
-  }
-  if (action.type === 'jumpFinding') {
-    if (!rows.length) return next;
-    for (let step = 1; step <= rows.length; step++) {
-      const idx = (state.cursor + action.delta * step + rows.length) % rows.length;
-      if (rows[idx]?.kind === 'finding') {
-        next.cursor = idx;
-        next.detailScroll = 0;
-        clampCursor(next, rows, listHeight);
-        return next;
-      }
-    }
-    return next;
-  }
-  if (action.type === 'collapseOrParent') {
-    const current = rows[state.cursor];
-    if (!current) return next;
-    if (current.kind === 'group' && current.expanded) {
-      const expanded = new Set(state.expandedGroups);
-      expanded.delete(current.key);
-      next.expandedGroups = expanded;
-      next.detailOpen = false;
-      next.detailScroll = 0;
-      clampCursor(next, buildVisibleRows(next), listHeight);
+  return next;
+}
+
+function navigate(next: TuiState, action: TuiAction, rows: readonly TuiRow[], listHeight: number): TuiState {
+  const cursor = next.cursor;
+  switch (action.type) {
+    case 'expandAll':
+    case 'collapseAll':
+    case 'toggleAllGroups':
+      return changeAllGroups(next, action, rows, listHeight);
+    case 'top':
+      resetCursor(next);
       return next;
-    }
-    if (current.kind === 'finding' && current.indented) {
-      for (let i = state.cursor - 1; i >= 0; i--) {
-        if (rows[i]?.kind === 'group') {
-          next.cursor = i;
-          next.detailScroll = 0;
-          clampCursor(next, rows, listHeight);
-          return next;
-        }
-      }
-    }
-    return next;
-  }
-  if (action.type === 'expandOrDetail') {
-    const current = rows[state.cursor];
-    if (!current) return next;
-    if (current.kind === 'group' && !current.expanded) {
-      const expanded = new Set(state.expandedGroups);
-      expanded.add(current.key);
-      next.expandedGroups = expanded;
-      clampCursor(next, buildVisibleRows(next), listHeight);
+    case 'bottom':
+      next.cursor = rows.length - 1;
+      break;
+    case 'move':
+      next.cursor += action.delta;
+      break;
+    case 'jumpFinding':
+      next.cursor = nextFindingIndex(rows, cursor, action.delta);
+      break;
+    case 'toggle':
+    case 'expandOrDetail':
+    case 'collapseOrParent':
+      return activateRow(next, action, rows, listHeight);
+    default:
       return next;
-    }
-    if (current.kind === 'finding') {
-      next.detailOpen = true;
-    }
-    return next;
   }
-  if (action.type === 'toggle') {
-    const current = rows[state.cursor];
-    if (!current) return next;
-    if (current.kind === 'group') {
-      const expanded = new Set(state.expandedGroups);
-      if (expanded.has(current.key)) expanded.delete(current.key);
-      else expanded.add(current.key);
-      next.expandedGroups = expanded;
-      next.detailOpen = false;
-      next.detailScroll = 0;
-      clampCursor(next, buildVisibleRows(next), listHeight);
-    } else {
-      next.detailOpen = !state.detailOpen;
-      next.detailScroll = 0;
-    }
-    return next;
-  }
+  clampCursor(next, rows.length, listHeight);
+  if (next.cursor !== cursor) next.detailScroll = 0;
   return next;
 }
 

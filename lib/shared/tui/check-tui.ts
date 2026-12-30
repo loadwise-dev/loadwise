@@ -260,7 +260,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
   };
 
   const onResize = () => {
-    clampCursor(state, getRows(), getListHeight());
+    clampCursor(state, getRows().length, getListHeight());
     render();
   };
   let onKeypress: (str: string | undefined, key: readline.Key | undefined) => void = () => {};
@@ -312,7 +312,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
         });
         if (cleanedUp) return;
         if (res.code === 0) {
-          state = applyAction(state, { type: 'markFixed', id });
+          state = applyAction(state, { type: 'markFixed', checkerShort, ids: new Set([id]) });
         } else {
           const detail = res.stderr.trim().split(/\r?\n/, 1)[0] || `exit ${res.code}`;
           state = applyAction(state, { type: 'setStatus', message: `Fix #${id} failed: ${detail}` });
@@ -363,7 +363,11 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
           });
           if (cleanedUp) return;
           if (res.code === 0) {
-            state = applyAction(state, { type: 'markFixed', id: target.id });
+            state = applyAction(state, {
+              type: 'markFixed',
+              checkerShort: target.checkerShort,
+              ids: new Set([target.id]),
+            });
             applied++;
           } else {
             failed++;
@@ -402,7 +406,7 @@ export async function runCheckTui(args: readonly string[], options: ParsedCheckO
             query: state.query,
             expandedGroups: new Set(state.expandedGroups),
           };
-          clampCursor(state, getRows(), getListHeight());
+          clampCursor(state, getRows().length, getListHeight());
         } catch {
           state = applyAction(state, { type: 'setStatus', message: 'Rescan returned invalid JSON.' });
         }

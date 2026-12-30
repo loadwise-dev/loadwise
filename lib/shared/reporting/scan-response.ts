@@ -69,3 +69,9 @@ export function scanResponse(
     ? { status: 'incomplete', exitCode, report, notes, incompleteCheckers }
     : { status: 'complete', exitCode, report, notes, incompleteCheckers };
 }
+
+export function reportedSkipCount(skipped: unknown): number | undefined {
+  if (skipped === undefined) return 0;
+  if (Array.isArray(skipped)) return skipped.length;
+  if (typeof skipped === 'number' && Number.isSafeInteger(skipped) && skipped >= 0) return skipped;
+}

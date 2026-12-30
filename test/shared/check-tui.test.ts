@@ -249,7 +249,7 @@ test('new navigation, filter reset, group toggle, and detail scroll actions work
   assert.equal(state.fixableOnly, false);
 
   // Mark fixed updates fixable and fixed counts.
-  state = applyAction(state, { type: 'markFixed', id: 'sec1' });
+  state = applyAction(state, { type: 'markFixed', checkerShort: 'sec', ids: new Set(['sec1']) });
   assert.equal(state.counts.fixed, 1);
   assert.equal(state.counts.fixable, 0);
 });
