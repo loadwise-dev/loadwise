@@ -231,12 +231,65 @@ function resetCursor(next: TuiState): void {
   next.detailScroll = 0;
 }
 
+function restoreSelection(next: TuiState, selected: TuiRow | undefined, listHeight: number): void {
+  const remaining = buildVisibleRows(next);
+  const index = remaining.findIndex((row) =>
+    row.kind === 'group'
+      ? selected?.kind === 'group' && row.key === selected.key
+      : selected?.kind === 'finding' && row.finding === selected.finding,
+  );
+  if (index >= 0) next.cursor = index;
+  else next.detailScroll = 0;
+  clampCursor(next, remaining.length, listHeight);
+}
+
+function markFixed(
+  state: TuiState,
+  action: Extract<TuiAction, { type: 'markFixed' }>,
+  listHeight: number,
+  visibleRows?: readonly TuiRow[],
+): TuiState {
+  const next: TuiState = { ...state, confirmUnsafeId: null };
+  if (!action.ids.size) return next;
+  for (const [index, finding] of state.findings.entries()) {
+    if (finding.fixed || finding.checkerShort !== action.checkerShort || !action.ids.has(finding.id)) continue;
+    if (next.findings === state.findings) {
+      next.findings = state.findings.slice();
+      next.counts = { ...state.counts };
+    }
+    next.findings[index] = { ...finding, fixed: true };
+    next.counts.fixed++;
+    if (finding.fixable) next.counts.fixable--;
+    else if (finding.suggestedRecipe) next.counts.recipe--;
+  }
+  if (next.fixableOnly && next.findings !== state.findings) {
+    restoreSelection(next, (visibleRows ?? buildVisibleRows(state))[state.cursor], listHeight);
+  }
+  return next;
+}
+
+function updateSearch(next: TuiState, action: TuiAction): boolean {
+  if (action.type === 'startSearch' || action.type === 'endSearch') {
+    next.searchActive = action.type === 'startSearch';
+    next.helpOpen = false;
+    next.statusMessage = '';
+    return true;
+  }
+  if (action.type !== 'setQuery' && action.type !== 'clearSearch') return false;
+  const query = action.type === 'setQuery' ? action.query : '';
+  if (action.type === 'clearSearch') next.searchActive = false;
+  if (next.query.trim().toLowerCase() !== query.trim().toLowerCase()) resetCursor(next);
+  next.query = query;
+  return true;
+}
+
 export function applyAction(
   state: TuiState,
   action: TuiAction,
   listHeight = 20,
   visibleRows?: readonly TuiRow[],
 ): TuiState {
+  if (action.type === 'markFixed') return markFixed(state, action, listHeight, visibleRows);
   const next: TuiState = { ...state };
   if (action.type === 'clearConfirm') {
     next.confirmUnsafeId = null;
@@ -252,35 +305,6 @@ export function applyAction(
     next.statusMessage = action.message;
     return next;
   }
-  if (action.type === 'markFixed') {
-    next.confirmUnsafeId = null;
-    if (!action.ids.size) return next;
-    for (const [index, finding] of state.findings.entries()) {
-      if (finding.fixed || finding.checkerShort !== action.checkerShort || !action.ids.has(finding.id)) continue;
-      if (next.findings === state.findings) {
-        next.findings = state.findings.slice();
-        next.counts = { ...state.counts };
-      }
-      next.findings[index] = { ...finding, fixed: true };
-      next.counts.fixed++;
-      if (finding.fixable) next.counts.fixable--;
-      else if (finding.suggestedRecipe) next.counts.recipe--;
-    }
-    if (next.findings === state.findings) return next;
-    if (next.fixableOnly) {
-      const selected = (visibleRows ?? buildVisibleRows(state))[state.cursor];
-      const remaining = buildVisibleRows(next);
-      const index = remaining.findIndex((row) =>
-        row.kind === 'group'
-          ? selected?.kind === 'group' && row.key === selected.key
-          : selected?.kind === 'finding' && row.finding === selected.finding,
-      );
-      if (index >= 0) next.cursor = index;
-      else next.detailScroll = 0;
-      clampCursor(next, remaining.length, listHeight);
-    }
-    return next;
-  }
   if (action.type === 'scrollDetail') {
     next.detailScroll = Math.max(0, state.detailScroll + action.delta);
     return next;
@@ -290,20 +314,9 @@ export function applyAction(
     next.helpOffset = 0;
     return next;
   }
-  if (action.type === 'startSearch' || action.type === 'endSearch') {
-    next.searchActive = action.type === 'startSearch';
-    next.helpOpen = false;
-    next.statusMessage = '';
-    return next;
-  }
+  if (updateSearch(next, action)) return next;
   if (action.type === 'setMode' && action.mode === state.mode) return next;
   if (action.type === 'jumpFinding' && state.mode !== 'flat' && !state.expandedGroups.size) return next;
-  if (action.type === 'setQuery' || action.type === 'clearSearch') {
-    next.query = action.type === 'setQuery' ? action.query : '';
-    if (action.type === 'clearSearch') next.searchActive = false;
-    if (state.query.trim().toLowerCase() !== next.query.trim().toLowerCase()) resetCursor(next);
-    return next;
-  }
   if (changeFilters(next, action)) {
     resetCursor(next);
     return next;

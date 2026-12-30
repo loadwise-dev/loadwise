@@ -95,14 +95,10 @@ function fixSafetyFor(id: string, fix: FindingFix | undefined): TuiFinding['fixS
   return fix.safety === 'safe' && !needsFixReview(fix) ? 'safe' : 'unsafe';
 }
 
-function parseFinding(
-  raw: Record<string, unknown>,
-  ruleId: string,
-  pillar: FormatPillar,
-  checkerShort: string,
-  file: string,
-  absPath: string,
-): TuiFinding {
+type FindingSource = Pick<TuiFinding, 'ruleId' | 'pillar' | 'checkerShort' | 'file' | 'absPath'>;
+
+function parseFinding(raw: Record<string, unknown>, source: FindingSource): TuiFinding {
+  const { ruleId, pillar, checkerShort, file, absPath } = source;
   const id = typeof raw.id === 'string' || typeof raw.id === 'number' ? String(raw.id) : '';
   const line = typeof raw.line === 'number' ? raw.line : undefined;
   const column = typeof raw.column === 'number' ? raw.column : undefined;
@@ -154,6 +150,26 @@ function coverageNotes(coverageMap: unknown = {}): string[] {
   });
 }
 
+function checkerFindings(
+  parsed: Record<string, unknown>,
+  pillar: FormatPillar,
+  coverage: string[],
+): readonly unknown[] | null {
+  const report = parsed[pillar];
+  const hasCoverage = isRecord(parsed._coverage) && Object.hasOwn(parsed._coverage, pillar);
+  if (report === null) {
+    if (!hasCoverage) coverage.push(`${pillar} incomplete: no report`);
+    return null;
+  }
+  if (!isRecord(report) || !Array.isArray(report.findings)) throw new Error(`Invalid ${pillar} report.`);
+  const skipped = reportedSkipCount(report.skippedFiles);
+  if (skipped === undefined) throw new Error(`Invalid ${pillar} skipped files.`);
+  if (skipped && !hasCoverage) {
+    coverage.push(`${pillar} skipped ${skipped} file${skipped === 1 ? '' : 's'}`);
+  }
+  return report.findings;
+}
+
 export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string): TuiParsedReport {
   const parsed: unknown = JSON.parse(rawJson);
   if (!isRecord(parsed)) throw new Error('Expected a Loadwise check report.');
@@ -168,21 +184,11 @@ export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string)
   for (const [checkerShort, pillar] of Object.entries(reportNames)) {
     if (!(pillar in parsed)) continue;
     selected++;
-    const report = parsed[pillar];
-    const hasCoverage = isRecord(parsed._coverage) && Object.hasOwn(parsed._coverage, pillar);
-    if (report === null) {
-      if (!hasCoverage) coverage.push(`${pillar} incomplete: no report`);
-      continue;
-    }
-    if (!isRecord(report) || !Array.isArray(report.findings)) throw new Error(`Invalid ${pillar} report.`);
-    const skipped = reportedSkipCount(report.skippedFiles);
-    if (skipped === undefined) throw new Error(`Invalid ${pillar} skipped files.`);
-    if (skipped && !hasCoverage) {
-      coverage.push(`${pillar} skipped ${skipped} file${skipped === 1 ? '' : 's'}`);
-    }
+    const rows = checkerFindings(parsed, pillar, coverage);
+    if (rows === null) continue;
     ran++;
-    for (let index = 0; index < report.findings.length; index++) {
-      const raw: unknown = report.findings[index];
+    for (let index = 0; index < rows.length; index++) {
+      const raw = rows[index];
       if (!isRecord(raw) || typeof raw.ruleId !== 'string' || !raw.ruleId.trim()) {
         throw new Error(`Invalid ${pillar} finding ${index + 1}. Expected a non-empty ruleId.`);
       }
@@ -192,7 +198,7 @@ export function parseCheckJsonToTuiFindings(rawJson: string, projectDir: string)
         absolutePath = resolveFindingPath(projectRoot, file, cwd);
         filePaths.set(file, absolutePath);
       }
-      findings.push(parseFinding(raw, raw.ruleId, pillar, checkerShort, file, absolutePath));
+      findings.push(parseFinding(raw, { ruleId: raw.ruleId, pillar, checkerShort, file, absPath: absolutePath }));
     }
   }
 
