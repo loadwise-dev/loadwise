@@ -60,15 +60,16 @@ const PILLAR_KEYS = {
   a11y: 'accessibility',
 } as const satisfies Record<Pillar, string>;
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/;
-// The performance scan also reads Vue and Svelte components; the other checkers do not count them.
+const DECLARATION_EXTENSION = /\.d\.[cm]?ts$/i;
+// Performance scans components. Accessibility also counts standalone HTML pages.
 const PERF_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
-// Svelte components hold markers in their script blocks too, but no checker counts them as scanned files.
-const MARKER_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
+const A11Y_SOURCE_EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte|html?)$/;
 const MARKER = /\b(expect|clean)(-next)?: ([a-z0-9-]+)/g;
 // Same tolerance as the recall runner: a finding may anchor on the statement or its first argument line.
 const LINE_TOLERANCE = 1;
-// Each scan is its own CLI process and some checkers start workers, so leave half the cores free.
-const SCAN_CONCURRENCY = Math.max(1, Math.floor(os.availableParallelism() / 2));
+// Match the recall runner's bound on simultaneous compiler processes and buffered output.
+const MAX_CONCURRENT_SCANS = 4;
+const SCAN_CONCURRENCY = Math.min(MAX_CONCURRENT_SCANS, Math.max(1, Math.floor(os.availableParallelism() / 2)));
 
 interface Options {
   ruleIds: string[];
@@ -95,6 +96,14 @@ function parseArgs(argv: readonly string[]): Options {
 
 function failureKey(ruleId: string, location: Location): string {
   return `${ruleId} ${location.project}/${location.file}:${location.line}`;
+}
+
+function compareFailures(failures: readonly string[], known: ReadonlySet<string> | undefined, evaluated: Set<string>) {
+  // A baseline entry can explain one reported failure. Extra findings at that location remain unexpected.
+  const remaining = new Set(known);
+  const unexpected = failures.filter((failure) => !remaining.delete(failure));
+  const fixed = [...remaining].filter((failure) => evaluated.has(failure.split(' ')[1]));
+  return { unexpected, fixed };
 }
 
 const CASE_KINDS: Marker['kind'][] = ['expect', 'clean'];
@@ -142,10 +151,15 @@ function inventoryChanges(
   return changes;
 }
 
-function sourceFiles(projectDir: string, extension = SOURCE_EXTENSION): string[] {
+function sourceFiles(projectDir: string, ...extensions: RegExp[]): string[] {
   return fs
     .readdirSync(projectDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && extension.test(entry.name))
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        !DECLARATION_EXTENSION.test(entry.name) &&
+        extensions.some((extension) => extension.test(entry.name)),
+    )
     .map((entry) => path.relative(projectDir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .filter((file) => !file.split('/').includes('node_modules'))
     .sort();
@@ -188,26 +202,54 @@ const COMMENT_CLOSE = /--!?>/g;
 const TAG_BOUNDARY = /[\s/>]/;
 // Template elements whose content is raw text, where comment-shaped text is not a comment.
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title']);
+const HTML_RAW_TEXT_ELEMENTS = new Set([...RAW_TEXT_ELEMENTS, 'iframe', 'xmp', 'noembed', 'noframes', 'noscript']);
 
-// The index past the `>` that closes the tag at `tagStart`, skipping quoted attribute values; -1 when it never closes.
-function openingTagEnd(text: string, tagStart: number): number {
+// Skip JavaScript strings, comments, object literals and template substitutions inside a Svelte expression.
+function svelteExpressionEnd(scanner: ts.Scanner, start: number): number {
+  scanner.resetTokenState(start + 1);
+  const nested: ts.SyntaxKind[] = [];
+  for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+    if (token === ts.SyntaxKind.OpenBraceToken || token === ts.SyntaxKind.TemplateHead) nested.push(token);
+    else if (token === ts.SyntaxKind.CloseBraceToken) {
+      const opening = nested.pop();
+      if (opening === undefined) return scanner.getTextPos();
+      if (opening === ts.SyntaxKind.TemplateHead && scanner.reScanTemplateToken(false) === ts.SyntaxKind.TemplateMiddle)
+        nested.push(opening);
+    }
+  }
+  return -1;
+}
+
+// The index past the tag's closing `>`, or -1 when it never closes.
+function openingTagEnd(text: string, tagStart: number, svelte?: ts.Scanner): number {
   let quote = '';
   for (let index = tagStart; index < text.length; index++) {
     const character = text[index];
     if (quote) {
       if (character === quote) quote = '';
     } else if (character === '"' || character === "'") quote = character;
-    else if (character === '>') return index + 1;
+    else if (character === '{' && svelte) {
+      const end = svelteExpressionEnd(svelte, index);
+      if (end < 0) return -1;
+      index = end - 1;
+    } else if (character === '>') return index + 1;
   }
   return -1;
 }
 
-// One forward pass over a Vue component, so malformed input cannot make it quadratic. Markers come from HTML
+// One forward pass over a page or component, so malformed input cannot make it quadratic. Markers come from HTML
 // comments at the top level and in the template's markup (not inside a tag, an interpolation or a raw-text
 // element) and from the comments of each script block, parsed in its declared language. Style and custom
 // blocks hold no markers. Unterminated syntax fails the run rather than silently dropping markers.
-function vueCommentRanges(file: string, text: string): TextRange[] {
-  const lowerText = text.toLowerCase();
+function markupCommentRanges(file: string, text: string): TextRange[] {
+  const standalone = /\.html?$/.test(file);
+  const svelte = file.endsWith('.svelte')
+    ? ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text)
+    : undefined;
+  const vue = file.endsWith('.vue');
+  const rawTextElements = standalone ? HTML_RAW_TEXT_ELEMENTS : RAW_TEXT_ELEMENTS;
+  // Unicode case folding can change string length and invalidate source offsets.
+  const lowerText = text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
   const fail = (reason: string) => new Error(`Cannot read markers from ${file}: ${reason}.`);
   const commentEnd = (start: number) => {
     COMMENT_CLOSE.lastIndex = start + 4;
@@ -227,7 +269,7 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
     return fallback;
   };
   const openingEnd = (start: number) => {
-    const end = openingTagEnd(text, start);
+    const end = openingTagEnd(text, start, svelte);
     if (end === -1) throw fail('unterminated tag');
     return end;
   };
@@ -243,14 +285,25 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
     throw fail(`unterminated <${name}>`);
   };
   const ranges: TextRange[] = [];
-  const readTemplate = (from: number): number => {
-    const markup = /<|\{\{/g;
-    let depth = 1;
+  const readScript = (start: number, end: number, close: number) => {
+    const language = blockLanguage(text.slice(start, end), SCRIPT_LANGUAGES, 'ts');
+    ranges.push(...scriptCommentRanges(`script.${language}`, text.slice(end, close), end));
+  };
+  const readMarkup = (from: number): number => {
+    const markup = standalone ? /</g : svelte ? /<|\{/g : /<|\{\{/g;
+    let depth = vue ? 1 : 0;
     for (markup.lastIndex = from; ;) {
       const match = markup.exec(text);
-      if (!match) throw fail('unterminated <template>');
+      if (!match) {
+        if (depth) throw fail('unterminated <template>');
+        return text.length;
+      }
       const start = match.index;
-      if (match[0] === '{{') {
+      if (match[0] === '{' && svelte) {
+        const end = svelteExpressionEnd(svelte, start);
+        if (end === -1) throw fail('unterminated interpolation');
+        markup.lastIndex = end;
+      } else if (match[0] === '{{') {
         const close = text.indexOf('}}', start + 2);
         if (close === -1) throw fail('unterminated interpolation');
         markup.lastIndex = close + 2;
@@ -259,17 +312,27 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
         ranges.push({ pos: start, end: markup.lastIndex });
       } else if (lowerText.startsWith('</template', start) && isTagBoundary(start + 10)) {
         markup.lastIndex = closingTag('template', start).end;
-        if (--depth === 0) return markup.lastIndex;
+        if (depth === 0) throw fail('unexpected </template>');
+        if (--depth === 0 && vue) return markup.lastIndex;
       } else {
         const name = TAG_NAME.exec(text.slice(start, start + 64))?.[1].toLowerCase();
         if (!name) continue;
         const end = openingEnd(start);
-        const selfClosing = text[end - 2] === '/';
+        const selfClosing = !standalone && text[end - 2] === '/';
         if (name === 'template' && !selfClosing) depth++;
-        markup.lastIndex = RAW_TEXT_ELEMENTS.has(name) && !selfClosing ? closingTag(name, end).end : end;
+        markup.lastIndex = end;
+        if (rawTextElements.has(name) && !selfClosing) {
+          const block = closingTag(name, end);
+          if (svelte && name === 'script') readScript(start, end, block.start);
+          markup.lastIndex = block.end;
+        }
       }
     }
   };
+  if (!vue) {
+    readMarkup(0);
+    return ranges;
+  }
   for (let start = text.indexOf('<'); start !== -1;) {
     let next = start + 1;
     const name = TAG_NAME.exec(text.slice(start, start + 64))?.[1].toLowerCase();
@@ -281,17 +344,10 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
       if (text[end - 2] === '/') next = end;
       else if (name === 'template') {
         blockLanguage(text.slice(start, end), TEMPLATE_LANGUAGES, 'html');
-        next = readTemplate(end);
+        next = readMarkup(end);
       } else {
         const block = closingTag(name, end);
-        if (name === 'script')
-          ranges.push(
-            ...scriptCommentRanges(
-              `script.${blockLanguage(text.slice(start, end), SCRIPT_LANGUAGES, 'ts')}`,
-              text.slice(end, block.start),
-              end,
-            ),
-          );
+        if (name === 'script') readScript(start, end, block.start);
         next = block.end;
       }
     }
@@ -301,15 +357,26 @@ function vueCommentRanges(file: string, text: string): TextRange[] {
 }
 
 function markersInSource(project: string, file: string, text: string): Marker[] {
-  const ranges = /\.(?:vue|svelte)$/.test(file)
-    ? vueCommentRanges(file, text)
+  const ranges = /\.(?:vue|svelte|html?)$/.test(file)
+    ? markupCommentRanges(file, text)
     : (templateCommentRanges(path.posix.join(project, file), text) ?? scriptCommentRanges(file, text));
   const markers: Marker[] = [];
+  // Comment ranges and their matches are in source order. Count each intervening newline once.
+  let line = 1;
+  let cursor = 0;
   for (const range of ranges) {
     for (const match of text.slice(range.pos, range.end).matchAll(MARKER)) {
       const [, kind, next, ruleId] = match;
-      const line = text.slice(0, range.pos + match.index).split('\n').length + (next ? 1 : 0);
-      markers.push({ kind: kind === 'expect' ? 'expect' : 'clean', ruleId, project, file, line });
+      for (; cursor < range.pos + match.index; cursor++) {
+        if (text[cursor] === '\n') line++;
+      }
+      markers.push({
+        kind: kind === 'expect' ? 'expect' : 'clean',
+        ruleId,
+        project,
+        file,
+        line: next ? line + 1 : line,
+      });
     }
   }
   return markers;
@@ -317,10 +384,7 @@ function markersInSource(project: string, file: string, text: string): Marker[] 
 
 function readMarkers(project: string): Marker[] {
   const projectDir = path.join(CASES_DIR, project);
-  const markerFiles = [
-    ...sourceFiles(projectDir, MARKER_SOURCE_EXTENSION),
-    ...sourceFiles(projectDir, TEMPLATE_MARKER_EXTENSION),
-  ];
+  const markerFiles = sourceFiles(projectDir, A11Y_SOURCE_EXTENSION, TEMPLATE_MARKER_EXTENSION);
   return markerFiles.flatMap((file) =>
     markersInSource(project, file, fs.readFileSync(path.join(projectDir, file), 'utf8')),
   );
@@ -342,12 +406,25 @@ interface CheckerReport {
   scannedFiles?: number;
   sourceScannedFiles?: number;
   skippedFiles?: number | unknown[];
+  skippedRules?: readonly string[];
+  partialRules?: readonly string[];
 }
 
 type CombinedReport = Partial<Record<(typeof PILLAR_KEYS)[Pillar], CheckerReport | null>> &
   Pick<ScanReport, '_coverage'>;
 
-function pillarFindings(project: string, pillar: Pillar, output: CombinedReport): Finding[] {
+function sourceFileCount(projectDir: string, pillar: Pillar): number {
+  const extension =
+    pillar === 'a11y' ? A11Y_SOURCE_EXTENSION : pillar === 'perf' ? PERF_SOURCE_EXTENSION : SOURCE_EXTENSION;
+  return sourceFiles(projectDir, extension).length;
+}
+
+function pillarFindings(
+  project: string,
+  pillar: Pillar,
+  output: CombinedReport,
+  ruleIds: ReadonlySet<string> = new Set(),
+): Finding[] {
   const projectDir = path.join(CASES_DIR, project);
   const incomplete = `Incomplete scan for ${project} (${pillar})`;
   const key = PILLAR_KEYS[pillar];
@@ -355,7 +432,15 @@ function pillarFindings(project: string, pillar: Pillar, output: CombinedReport)
     throw new Error(`${incomplete}: checker reported incomplete coverage.`);
   const report = output[key];
   if (!report || !Array.isArray(report.findings)) throw new Error(`${incomplete}: missing checker findings.`);
-  const expectedFiles = sourceFiles(projectDir, pillar === 'perf' ? PERF_SOURCE_EXTENSION : SOURCE_EXTENSION).length;
+  for (const ruleId of ruleIds) {
+    if (report.skippedRules?.includes(ruleId) || report.partialRules?.includes(ruleId))
+      throw new Error(`${incomplete}: incomplete coverage for ${ruleId}.`);
+  }
+  for (const { ruleId, line } of report.findings) {
+    if (ruleIds.has(ruleId) && line !== undefined && (!Number.isSafeInteger(line) || line < 1))
+      throw new Error(`${incomplete}: invalid finding line for ${ruleId}.`);
+  }
+  const expectedFiles = sourceFileCount(projectDir, pillar);
   // The security total also counts auxiliary files (CI, IaC, configs); compare its source-only count.
   const scannedFiles = pillar === 'sec' ? (report.sourceScannedFiles ?? report.scannedFiles) : report.scannedFiles;
   if (scannedFiles !== expectedFiles)
@@ -366,8 +451,9 @@ function pillarFindings(project: string, pillar: Pillar, output: CombinedReport)
 }
 
 // One CLI run per project covers every pillar its rules need, so no project starts the CLI twice.
-function scanProject(project: string, pillars: readonly Pillar[]): Promise<[Pillar, Finding[]][]> {
+function scanProject(project: string, rulesByPillar: Map<Pillar, Set<string>>): Promise<[Pillar, Finding[]][]> {
   const projectDir = path.join(CASES_DIR, project);
+  const pillars = [...rulesByPillar.keys()];
   const args = [CLI_PATH, 'check', projectDir, '--only', pillars.join(','), '--json', '--include-contextual'];
   return new Promise((resolve, reject) => {
     execFile(
@@ -388,7 +474,9 @@ function scanProject(project: string, pillars: readonly Pillar[]): Promise<[Pill
         }
         try {
           const output = JSON.parse(stdout);
-          resolve(pillars.map((pillar) => [pillar, pillarFindings(project, pillar, output)]));
+          resolve(
+            pillars.map((pillar) => [pillar, pillarFindings(project, pillar, output, rulesByPillar.get(pillar))]),
+          );
         } catch (parseError) {
           reject(parseError);
         }
@@ -397,13 +485,13 @@ function scanProject(project: string, pillars: readonly Pillar[]): Promise<[Pill
   });
 }
 
-async function scanProjects(pillarsByProject: Map<string, Set<Pillar>>): Promise<Map<string, Finding[]>> {
+async function scanProjects(rulesByProject: Map<string, Map<Pillar, Set<string>>>): Promise<Map<string, Finding[]>> {
   const findings = new Map<string, Finding[]>();
-  const queue = [...pillarsByProject];
+  const queue = [...rulesByProject];
   const scanNext = async (): Promise<void> => {
     for (let entry = queue.shift(); entry; entry = queue.shift()) {
-      const [project, pillars] = entry;
-      for (const [pillar, found] of await scanProject(project, [...pillars]))
+      const [project, rulesByPillar] = entry;
+      for (const [pillar, found] of await scanProject(project, rulesByPillar))
         findings.set(`${project}\0${pillar}`, found);
     }
   };
@@ -545,42 +633,47 @@ function printCheckers(summaries: CheckerSummary[]): void {
   }
 }
 
-async function main(argv: readonly string[]): Promise<number> {
-  const options = parseArgs(argv);
-  const manifest = { rules: readManifest(MANIFEST_DIRECTORY) };
-  for (const ruleId of options.ruleIds) {
-    if (!manifest.rules.some((rule) => rule.ruleId === ruleId)) throw new Error(`Unknown detection rule: ${ruleId}.`);
+function selectDetectionCases(manifest: RuleEntry[], ruleIds: readonly string[]) {
+  const owners = new Map(manifest.map((rule) => [rule.ruleId, rule]));
+  const requested = new Set(ruleIds);
+  for (const ruleId of requested) {
+    if (!owners.has(ruleId)) throw new Error(`Unknown detection rule: ${ruleId}.`);
   }
-  const rules = options.ruleIds.length
-    ? manifest.rules.filter((rule) => options.ruleIds.includes(rule.ruleId))
-    : manifest.rules;
-  const projects = [...new Set(manifest.rules.flatMap((rule) => rule.projects))];
+  const rules = requested.size ? manifest.filter((rule) => requested.has(rule.ruleId)) : manifest;
+  const projects = [...new Set(rules.flatMap((rule) => rule.projects))];
   const markers = projects.flatMap(readMarkers);
   assertUniqueMarkers(markers);
+  // A selected project can also hold markers owned by another rule in the manifest.
   for (const marker of markers) {
-    const owner = manifest.rules.find((rule) => rule.ruleId === marker.ruleId);
+    const owner = owners.get(marker.ruleId);
     if (!owner?.projects.includes(marker.project))
       throw new Error(`Marker for unlisted rule ${marker.ruleId} in ${marker.project}/${marker.file}:${marker.line}.`);
   }
-  const pillarsByProject = new Map<string, Set<Pillar>>();
+  return { rules, markers };
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const options = parseArgs(argv);
+  const { rules, markers } = selectDetectionCases(readManifest(MANIFEST_DIRECTORY), options.ruleIds);
+  const rulesByProject = new Map<string, Map<Pillar, Set<string>>>();
   for (const rule of rules) {
-    for (const project of rule.projects)
-      pillarsByProject.set(project, (pillarsByProject.get(project) ?? new Set<Pillar>()).add(rule.pillar));
+    for (const project of rule.projects) {
+      const byPillar = rulesByProject.get(project) ?? new Map<Pillar, Set<string>>();
+      byPillar.set(rule.pillar, (byPillar.get(rule.pillar) ?? new Set<string>()).add(rule.ruleId));
+      rulesByProject.set(project, byPillar);
+    }
   }
   const baseline = options.expectedPath ? readBaseline(options.expectedPath) : undefined;
   const known = baseline?.failures;
-  const findings = await scanProjects(pillarsByProject);
+  const findings = await scanProjects(rulesByProject);
   const results = rules.map((rule) => evaluateRule(rule, markers, findings));
   const failing = results.filter((result) => result.missed.length || result.falsePositives.length);
   const failures = results.flatMap((result) => [
     ...result.missed.map((miss) => `MISS ${failureKey(result.ruleId, miss)}`),
     ...result.falsePositives.map((falsePositive) => `FP ${failureKey(result.ruleId, falsePositive)}`),
   ]);
-  const unexpected = known ? failures.filter((failure) => !known.has(failure)) : failures;
   const evaluated = new Set(rules.map((rule) => rule.ruleId));
-  const fixed = known
-    ? [...known].filter((failure) => evaluated.has(failure.split(' ')[1]) && !failures.includes(failure))
-    : [];
+  const { unexpected, fixed } = compareFailures(failures, known, evaluated);
   const inventory = baseline ? inventoryChanges(results, baseline.inventory, !options.ruleIds.length) : [];
   const checkers = summarizeCheckers(results);
   const belowFloor = results
@@ -593,7 +686,7 @@ async function main(argv: readonly string[]): Promise<number> {
         rule.precision !== null && rule.precision < PRECISION_FLOOR,
     );
   const caseCount = results.reduce((sum, result) => sum + result.expected + result.negatives, 0);
-  const comparisonSet = `${rules.length} rules, ${pillarsByProject.size} projects, ${caseCount} cases`;
+  const comparisonSet = `${rules.length} rules, ${rulesByProject.size} projects, ${caseCount} cases`;
 
   if (options.json) {
     console.log(
@@ -623,7 +716,8 @@ async function main(argv: readonly string[]): Promise<number> {
       'Other rules',
       results.filter((result) => !result.highImpact),
     );
-    const mark = (failure: string) => (known?.has(failure) ? ' (known)' : '');
+    const remaining = new Set(known);
+    const mark = (failure: string) => (remaining.delete(failure) ? ' (known)' : '');
     for (const result of failing) {
       for (const miss of result.missed) {
         const failure = `MISS ${failureKey(result.ruleId, miss)}`;
@@ -672,6 +766,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
 }
 export {
   assertUniqueMarkers,
+  compareFailures,
   detectionExitCode,
   inventoryChanges,
   main,
@@ -679,4 +774,6 @@ export {
   parseArgs,
   pillarFindings,
   ratio,
+  selectDetectionCases,
+  sourceFileCount,
 };
