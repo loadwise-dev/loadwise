@@ -1,3 +1,5 @@
+import { isUtf8 } from 'node:buffer';
+
 const quotedEscapes: Readonly<Record<string, number>> = {
   a: 7,
   b: 8,
@@ -22,7 +24,7 @@ function unquoteGitPath(name: string) {
       const ch = String.fromCodePoint(codePoint);
       bytes.push(...Buffer.from(ch, 'utf8'));
       if (ch.length === 2) index += 1;
-    } else if (/[0-7]{3}/.test(body.slice(index + 1, index + 4))) {
+    } else if (/[0-3][0-7]{2}/.test(body.slice(index + 1, index + 4))) {
       bytes.push(Number.parseInt(body.slice(index + 1, index + 4), 8));
       index += 3;
     } else if (index + 1 < body.length) {
@@ -32,7 +34,8 @@ function unquoteGitPath(name: string) {
       index += 1;
     } else return name;
   }
-  return Buffer.from(bytes).toString('utf8');
+  const decoded = Buffer.from(bytes);
+  return isUtf8(decoded) ? decoded.toString('utf8') : name;
 }
 
 export { unquoteGitPath };

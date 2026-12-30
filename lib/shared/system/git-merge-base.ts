@@ -23,7 +23,7 @@ function mergeBaseSince(ref: string, cwd: string) {
   }
   let top: string;
   try {
-    top = git(['rev-parse', '--show-toplevel'], cwd).trim();
+    top = git(['rev-parse', '--show-toplevel'], cwd).replace(/\r?\n$/, '');
   } catch {
     throw new Error('--changed-since needs a git repository, and git must be on PATH.');
   }
