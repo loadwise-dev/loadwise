@@ -70,7 +70,7 @@ func WrittenValue(document *MarkupDocument, attribute *MarkupAttribute) string {
 	rest := written[len(start):]
 	switch quote := rest[0]; quote {
 	case '"', '\'':
-		value, _, closed := strings.Cut(firstLine[len(start)+1:], string(quote))
+		value, _, closed := strings.Cut(rest[1:], string(quote))
 		if !closed {
 			return ""
 		}
@@ -83,26 +83,16 @@ func WrittenValue(document *MarkupDocument, attribute *MarkupAttribute) string {
 
 // bracedContent is what the braces opening the text enclose. Braces inside a string do not count.
 func bracedContent(text string) string {
-	depth := 0
-	var quote byte
-	for index := 0; index < len(text); index++ {
-		switch character := text[index]; {
-		case quote != 0:
-			if character == '\\' {
-				index++
-			} else if character == quote {
-				quote = 0
-			}
-		case character == '"' || character == '\'' || character == '`':
-			quote = character
-		case character == '{':
-			depth++
-		case character == '}':
-			depth--
-			if depth == 0 {
-				return text[1:index]
+	// A value that exhausts the scanner's budget is unknown to the caller.
+	defer func() {
+		if failure := recover(); failure != nil {
+			if _, exhausted := failure.(*TemplateBraceBudgetError); !exhausted {
+				panic(failure)
 			}
 		}
+	}()
+	if end := SvelteBraceEnd(text, 0, len(text), nil); end > 0 {
+		return text[1:end]
 	}
 	return ""
 }

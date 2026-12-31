@@ -185,7 +185,7 @@ func runsCall(context *RuleContext, branch string, call *regexp.Regexp) bool {
 func namedByLoop(function string, element *template.MarkupElement, document *template.MarkupDocument) bool {
 	owner, _, _ := strings.Cut(function, ".")
 	name := regexp.QuoteMeta(owner)
-	loop := regexp.MustCompile(`\.map\(\s*\(?\s*(?:\{[^{}]*)?\b` + name + `\b|v-for="[^"]*\b` + name + `\b[^"]*\s(?:in|of)\s|\{#each\b[^{}]*\sas\b[^}]*\b` + name + `\b`)
+	loop := template.DynamicPattern(`\.map\(\s*\(?\s*(?:\{[^{}]*)?\b` + name + `\b|v-for="[^"]*\b` + name + `\b[^"]*\s(?:in|of)\s|\{#each\b[^{}]*\sas\b[^}]*\b` + name + `\b`)
 	after := template.TextFrom(document, element.Line, element.Column)
 	start := len(document.Text) - len(after)
 	return loop.MatchString(document.Text[max(0, start-loopReach):start] + after[:contentStart(after)])

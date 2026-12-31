@@ -83,12 +83,18 @@ func parseIndex(path string, hashSize int) ([]indexEntry, bool) {
 		previous = entry.name
 		entries = append(entries, entry)
 	}
-	for offset+8 <= end {
+	const extensionHeaderSize = 8
+	for end-offset >= extensionHeaderSize {
 		signature := string(data[offset : offset+4])
 		if signature == "link" || signature == "sdir" {
 			return nil, false
 		}
-		offset += 8 + int(binary.BigEndian.Uint32(data[offset+4:]))
+		length := binary.BigEndian.Uint32(data[offset+4:])
+		offset += extensionHeaderSize
+		if uint64(length) > uint64(end-offset) {
+			return nil, false
+		}
+		offset += int(length)
 	}
 	return entries, offset == end
 }

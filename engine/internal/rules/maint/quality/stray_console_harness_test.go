@@ -35,6 +35,8 @@ func TestStrayConsoleInTestHarnessAndRelays(t *testing.T) {
 		{"checks/remote.spec-like.ts", runner + "describe('remote', () => {}); " + message, false},
 		{"checks/remote.live.ts", message, false},
 		{"src/monitor.ts", chunk, true},
+		{"src/monitor.ts", "child.stdout.on('data', data => { save(parse(text)); console.log(data.toString()); });", true},
+		{"src/monitor.ts", "child.stdout.on('data', data => { save(parse(data)); console.log(data.toString()); });", false},
 		{"src/monitor.ts", "monitor.on('stderr', (chunk) => { console.log('Error: ' + chunk); });", true},
 		{"src/monitor.ts", "monitor.on('stdout', function (line) { console.log(`worker: ${line.toString().trim()}`); if (line.includes('done')) monitor.stop(); });", true},
 		{"src/monitor.ts", "child.stderr?.on('data', (data) => console.error(String(data)));", true},

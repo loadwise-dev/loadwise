@@ -149,7 +149,11 @@ function sourceSnippets() {
 
   function readLines(file: string) {
     const cached = files.get(file);
-    if (cached) return cached.lines;
+    if (cached) {
+      files.delete(file);
+      files.set(file, cached);
+      return cached.lines;
+    }
     const content = fs.readFileSync(file, 'utf8');
     const lines = content.split(/\r?\n/);
     if (content.length > maxCachedSourceChars || lines.length > maxCachedSourceLines) return lines;

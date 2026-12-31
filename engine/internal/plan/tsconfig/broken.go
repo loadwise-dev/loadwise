@@ -51,8 +51,8 @@ func (diagnostic *Diagnostic) lostContent() (BrokenConfig, bool) {
 	case diagnostic.lostBaseOf != "":
 		message := diagnostic.Text
 		if diagnostic.Code == diagnosticCannotReadFile.code {
-			missing := quotedName.FindStringSubmatch(message)[1]
-			message = formatMessage(diagnosticCannotReadFile, []string{filepath.FromSlash(missing)})
+			// TS5083's only slashes are in the filename, which can itself contain apostrophes.
+			message = filepath.FromSlash(message)
 		}
 		return BrokenConfig{File: filepath.FromSlash(diagnostic.lostBaseOf), Message: message}, true
 	case diagnostic.unreadable != "":

@@ -57,6 +57,8 @@ const (
 	heapOvergrowCap = 100663296
 
 	errnoBadFileDescriptor = 8
+	errnoFault             = 21
+	errnoOverflow          = 61
 	errnoIllegalSeek       = 70
 )
 
@@ -185,13 +187,23 @@ func resizeHeap(memory api.Memory, requestedSize uint32) bool {
 }
 
 // iovecTotal is the byte count of an iovec array, what doWritev reports for the TTY streams.
-func iovecTotal(memory api.Memory, iov uint32, count uint32) uint32 {
+func iovecTotal(memory api.Memory, iov uint32, count uint32) (uint32, uint64) {
+	const iovecBytes, lengthOffset = 8, 4
+	if uint64(iov)+uint64(count)*iovecBytes > uint64(memory.Size()) {
+		return 0, errnoFault
+	}
 	total := uint32(0)
 	for index := uint32(0); index < count; index++ {
-		length, _ := memory.ReadUint32Le(iov + index*8 + 4)
+		length, ok := memory.ReadUint32Le(iov + index*iovecBytes + lengthOffset)
+		if !ok {
+			return 0, errnoFault
+		}
+		if length > math.MaxUint32-total {
+			return 0, errnoOverflow
+		}
 		total += length
 	}
-	return total
+	return total, 0
 }
 
 // instantiateHost registers the import module "a": the emscripten runtime functions the build calls. Only the
@@ -272,8 +284,11 @@ func instantiateHost(ctx context.Context, runtime wazero.Runtime) error {
 			return
 		}
 		memory := module.Memory()
-		memory.WriteUint32Le(uint32(stack[3]), iovecTotal(memory, uint32(stack[1]), uint32(stack[2])))
-		stack[0] = 0
+		total, errno := iovecTotal(memory, uint32(stack[1]), uint32(stack[2]))
+		if errno == 0 && !memory.WriteUint32Le(uint32(stack[3]), total) {
+			errno = errnoFault
+		}
+		stack[0] = errno
 	}, i32Types(4), i32Types(1))
 	_, err := builder.Instantiate(ctx)
 	return err

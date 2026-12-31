@@ -1,6 +1,7 @@
 package jskit
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -28,7 +29,16 @@ func arrayIndex(key string) (uint64, bool) {
 // Known gaps: a number too large for a float64 is an error here and Infinity in JavaScript, and so is a value nested
 // deeper than maxJSONDepth.
 func JSONParse(text string) (any, error) {
-	decoder := json.NewDecoder(strings.NewReader(text))
+	return parseJSON(strings.NewReader(text))
+}
+
+// JSONParseBytes is JSONParse without copying a complete byte buffer into a string.
+func JSONParseBytes(content []byte) (any, error) {
+	return parseJSON(bytes.NewReader(content))
+}
+
+func parseJSON(input io.Reader) (any, error) {
+	decoder := json.NewDecoder(input)
 	value, err := parseJSONValue(decoder, 0)
 	if err != nil {
 		return nil, err

@@ -54,7 +54,7 @@ function isRealPathInside(root: string, filename: string): boolean {
 function hasSeparatelyListedComponent(left: string, right: string): boolean {
   let leftPart = left;
   let rightPart = right;
-  while (true) {
+  while (leftPart !== rightPart) {
     const leftParent = path.dirname(leftPart);
     const rightParent = path.dirname(rightPart);
     const leftName = path.basename(leftPart);
@@ -68,6 +68,7 @@ function hasSeparatelyListedComponent(left: string, right: string): boolean {
     leftPart = leftParent;
     rightPart = rightParent;
   }
+  return false;
 }
 
 /** Compare alternate case spellings only when both names refer to the same native file. */

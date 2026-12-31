@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 )
 
 // registry.json holds the rule tables the Node CLI builds from every checker's rule-ids module. It is generated, not
@@ -143,13 +143,27 @@ func isRuleHiddenByDefault(ruleID string) bool {
 	return data.configured[ruleID]
 }
 
+// ProofOnlyRules leaves opt-ins and every full-report mode on the complete analysis path.
+func ProofOnlyRules(options *CheckOptions, getenv func(string) string) map[string]bool {
+	if !SkipsHiddenRules(options, getenv) {
+		return nil
+	}
+	proofs := make(map[string]bool)
+	for ruleID := range ruleproof.ShownWhenConfirmed {
+		if isRuleHiddenByDefault(ruleID) && !options.Settings.MayShowHiddenRule(ruleID) {
+			proofs[ruleID] = true
+		}
+	}
+	return proofs
+}
+
 // unrunnableHiddenRules is unrunnableHiddenRules of lib/shared/review-first-rules.ts, in configuredRuleIds order.
 func unrunnableHiddenRules(mayShowHiddenRule func(ruleID string) bool) []string {
 	rules := []string{}
 	for _, ruleID := range registry().ConfiguredRuleIDs {
 		pillar := PillarOfRule(ruleID)
 		if pillar != "" && strictPillars[pillar] && isRuleHiddenByDefault(ruleID) && !secretRules[ruleID] &&
-			ruleID != dependencyRule && relevidence.ShownWhenConfirmed[ruleID] == "" && !mayShowHiddenRule(ruleID) {
+			ruleID != dependencyRule && ruleproof.ShownWhenConfirmed[ruleID] == "" && !mayShowHiddenRule(ruleID) {
 			rules = append(rules, ruleID)
 		}
 	}

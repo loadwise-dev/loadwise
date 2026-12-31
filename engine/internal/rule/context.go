@@ -44,9 +44,15 @@ type Scan struct {
 	// SkipRules are the rules the request leaves unrun, and SkippedEntries the entries that can report nothing else
 	// (see Skip). Nil runs every rule.
 	SkipRules      map[string]bool
+	ProofOnlyRules map[string]bool
 	SkippedEntries map[*Entry]bool
 
 	state sync.Map
+}
+
+// ProofOnly allows a rule to bypass work that can only yield a hidden finding.
+func (s *Scan) ProofOnly(ruleID string) bool {
+	return s != nil && s.ProofOnlyRules[ruleID]
 }
 
 // Program is one planned program as rules see it. One goroutine analyses a program, file after file in input order,
@@ -119,12 +125,19 @@ func (p *Program) NoteOnce(key string, line string) {
 	if key == "" {
 		panic("rule.Program.NoteOnce: the key is empty")
 	}
+	if !p.HasNote(key) {
+		p.notes = append(p.notes, Note{Key: key, Line: line})
+	}
+}
+
+// HasNote checks the notes still held by the program, excluding any taken for shard merging.
+func (p *Program) HasNote(key string) bool {
 	for _, note := range p.notes {
 		if note.Key == key {
-			return
+			return true
 		}
 	}
-	p.notes = append(p.notes, Note{Key: key, Line: line})
+	return false
 }
 
 // AddNotes appends notes another program took, as if they had been made here.

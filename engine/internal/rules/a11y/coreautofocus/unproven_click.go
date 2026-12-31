@@ -14,30 +14,33 @@ import (
 func unprovenClick(element *template.MarkupElement, context *RuleContext) string {
 	document := context.Document
 	handler := strings.TrimSpace(handlerSource(document, template.AttributeNamed(element, "onclick")))
+	name := handlerNameOf(handler)
 	content := writtenContent(element, document)
+	callerContent := onlyCallersContent.MatchString(content)
+	transparent := drawsNothing(element, document)
 	closes := closesSomething(handler, context, false)
 	switch {
-	case onlyCallersContent.MatchString(content) && drawsNothing(element, document) && !isOwnersHandler(handler, document):
+	case callerContent && transparent && !isOwnersHandler(handler, document):
 		return "The element only wraps content its caller supplies. Check whether that content is a control, whose keyboard activation reaches the wrapper."
 	case holdsButtonSlot(content) && !skipsButtonClicks(element, context):
 		return "The element only wraps a button: the one its caller supplies or the one written here. Its keyboard activation reaches the wrapper."
-	case drawsNothing(element, document) && rendersCallersTrigger(content, document) && !skipsButtonClicks(element, context):
+	case transparent && rendersCallersTrigger(content, document) && !skipsButtonClicks(element, context):
 		return "The element only wraps the trigger its caller supplies. Check whether that trigger is a control, whose keyboard activation reaches the wrapper."
-	case drawsNothing(element, document) && isCallersTrigger(content, document):
+	case transparent && isCallersTrigger(content, document):
 		return "The element only wraps the trigger its caller supplies. Check whether that trigger is a control, whose keyboard activation reaches the wrapper."
-	case closes && onlyCallersContent.MatchString(content):
+	case closes && callerContent:
 		return "The element closes an overlay after its content is used. Check whether that content is a link or button, whose keyboard activation reaches it."
 	case closes && !closesOnlyByPointer(element, context) && !parametersMatter(handler) && controlsFill(element, context):
 		return "The element closes an overlay after one of the links or buttons in it is used. Their keyboard activation reaches it too."
 	case closes && closesWithDialog(handler, context) && !smallControlName.MatchString(ownNames(element, document)):
 		return "The dialog around the element receives the same closing function, so Escape closes it too."
-	case onlyCallersContent.MatchString(content) && isNamedOverlay(ownNames(element, document)) && isOwnersHandler(handler, document):
+	case callerContent && isNamedOverlay(ownNames(element, document)) && isOwnersHandler(handler, document):
 		return "This component is an overlay around its caller's content that hands the click to its owner. Check that the owner offers Escape or a close button."
 	case rootOfLayerComponent(element, handler, context):
 		return "This component is a backdrop that hands the click to its owner. Check that the owner offers Escape or a close button."
-	case forwardingName.MatchString(clickHandlerName(element, document)):
+	case forwardingName.MatchString(name):
 		return "The handler's name says it passes the click on to another control. Check that the keyboard reaches that control."
-	case outsideClick.MatchString(clickHandlerName(element, document)):
+	case outsideClick.MatchString(name):
 		if outsideDismissalNeedsKeys(element, handler, context) {
 			return ""
 		}
@@ -46,11 +49,12 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The element looks like the backdrop of an overlay. Check that the overlay also closes with Escape or a button."
 	case closes && namesNotice(element, document):
 		return "Clicking the message only dismisses it. Check that it also goes away by itself or has a close button."
-	case hasAnyAttribute(element, rawHtmlAttributes) && passesEvent.MatchString(handler) && !readsTarget.MatchString(handler) && clickHandlerName(element, document) == "":
+	case hasAnyAttribute(element, rawHtmlAttributes) && passesEvent.MatchString(handler) && !readsTarget.MatchString(handler) && name == "":
 		return "The handler receives the click on injected HTML, so it can serve the links inside, which keyboard users reach."
-	case factsOf(document, handlerBody(context, clickHandlerName(element, document))).onlyStops && handlerBody(context, clickHandlerName(element, document)) != "":
+	case name != "" && handlerOnlyStops(context, name):
 		return "The handler only keeps the click from travelling further."
-	case selectsRow(selectorArguments.ReplaceAllString(handler, "$1()")) && holdsChoice(element, handler+namedBody(context, handler), context):
+	// A selection name alone cannot account for other statements in a handler. Leave those to sameCallControl.
+	case singleSelection(handler, document) && holdsChoice(element, handler+namedBody(context, handler), context):
 		return "The element holds a checkbox or switch, and the click appears to change the same selection."
 	case wrapsPageLink(element, handler, document):
 		return "The element holds nothing but a link into the same page, whose keyboard activation reaches the element."
@@ -64,6 +68,20 @@ func unprovenClick(element *template.MarkupElement, context *RuleContext) string
 		return "The suggestion row is told when it is the current one and scrolls into view then, so its owner moves that highlight, normally with arrow keys from the text field. Check that the owner does."
 	}
 	return repeatedAction(element, handler, context)
+}
+
+func handlerOnlyStops(context *RuleContext, name string) bool {
+	body := handlerBody(context, name)
+	return body != "" && factsOf(context.Document, body).onlyStops
+}
+
+type singleSelectionKey struct{ handler string }
+
+// Rows can share a handler while differing in whether a choice is reachable.
+func singleSelection(handler string, document *template.MarkupDocument) bool {
+	return document.Memo(singleSelectionKey{handler}, func() any {
+		return selectsRow(selectorArguments.ReplaceAllString(handler, "$1()")) && len(topLevelStatements(handler)) == 1
+	}).(bool)
 }
 
 // The whole content is what a caller passes in: children, a slot, projected content or a render callback.
@@ -324,17 +342,19 @@ func holdsChoice(element *template.MarkupElement, action string, context *RuleCo
 func keptFromElement(element *template.MarkupElement, document *template.MarkupDocument) map[*template.MarkupElement]bool {
 	action := calledFirst.FindString(handlerCalls(handlerSource(document, template.AttributeNamed(element, "onclick"))))
 	cutOff := map[*template.MarkupElement]bool{}
-	for _, wrapper := range template.WalkElements(element.Children) {
-		click := template.AttributeNamed(wrapper, "onclick")
-		if click == nil || !click.NonActivating {
-			continue
-		}
-		for _, inside := range template.WalkElements(wrapper.Children) {
-			cutOff[inside] = !slices.ContainsFunc(inside.Attributes, func(attribute *template.MarkupAttribute) bool {
-				return action != "" && mentionsName(handlerSource(document, attribute), action)
-			})
+	var visit func([]*template.MarkupElement, bool)
+	visit = func(children []*template.MarkupElement, stopped bool) {
+		for _, child := range children {
+			if stopped {
+				cutOff[child] = !slices.ContainsFunc(child.Attributes, func(attribute *template.MarkupAttribute) bool {
+					return action != "" && mentionsName(handlerSource(document, attribute), action)
+				})
+			}
+			click := template.AttributeNamed(child, "onclick")
+			visit(child.Children, stopped || click != nil && click.NonActivating)
 		}
 	}
+	visit(element.Children, false)
 	return cutOff
 }
 
@@ -464,9 +484,9 @@ func withoutOuterBlocks(element *template.MarkupElement, document *template.Mark
 	switch {
 	case !element.IsConditional:
 		return element
-	case strings.HasSuffix(document.File, ".svelte"):
+	case hasFileSuffix(document.File, ".svelte"):
 		dialect = template.DialectSvelte
-	case !strings.HasSuffix(document.File, ".html") && !strings.HasSuffix(document.File, ".ts"):
+	case !hasFileSuffix(document.File, ".html") && !hasFileSuffix(document.File, ".ts"):
 		return element
 	}
 	return document.Memo(withoutOuterBlocksKey{element}, func() any { return readAlone(element, document, dialect) }).(*template.MarkupElement)
@@ -477,8 +497,7 @@ func withoutOuterBlocks(element *template.MarkupElement, document *template.Mark
 // parts than the element has is dropped and the rest of the file is read instead.
 func readAlone(element *template.MarkupElement, document *template.MarkupDocument, dialect template.TemplateDialect) *template.MarkupElement {
 	source := template.TextFrom(document, element.Line, element.Column)
-	if _, closing := contentBounds(source, element.TagName); closing > 0 {
-		end := closing + strings.IndexByte(source[closing:], '>') + 1
+	if end := closingTagEnd(source, element.TagName); end > 0 {
 		roots := template.TemplateDocument(document.File, source[:end], dialect, nil).Roots
 		if len(roots) > 0 && len(template.WalkElements(roots[0].Children)) == len(template.WalkElements(element.Children)) {
 			moveTo(element.Line, element.Column, roots[:1])
@@ -492,6 +511,17 @@ func readAlone(element *template.MarkupElement, document *template.MarkupDocumen
 		return nil
 	}
 	return roots[0]
+}
+
+func closingTagEnd(source, tagName string) int {
+	_, closing := contentBounds(source, tagName)
+	if closing == 0 {
+		return 0
+	}
+	if delimiter := strings.IndexByte(source[closing:], '>'); delimiter >= 0 {
+		return closing + delimiter + 1
+	}
+	return 0
 }
 
 // moveTo turns positions in a piece of the file into positions in the file, where the piece starts at the line and column.
@@ -512,10 +542,19 @@ func moveTo(line, column int, pieces []*template.MarkupElement) {
 
 // opensOverlay: a menu or popover trigger around the button gives it an action of its own.
 func opensOverlay(button, element *template.MarkupElement) bool {
-	return slices.ContainsFunc(template.WalkElements(element.Children), func(wrapper *template.MarkupElement) bool {
-		return (!wrapper.IsIntrinsic || wrapper.TagName == "slot") && wrapper != button && slices.Contains(template.WalkElements(wrapper.Children), button) &&
-			!tooltipName.MatchString(wrapper.TagName)
-	})
+	var search func(*template.MarkupElement, bool) bool
+	search = func(parent *template.MarkupElement, insideOverlay bool) bool {
+		for _, child := range parent.Children {
+			if child == button {
+				return insideOverlay
+			}
+			if search(child, insideOverlay || (!child.IsIntrinsic || child.TagName == "slot") && !tooltipName.MatchString(child.TagName)) {
+				return true
+			}
+		}
+		return false
+	}
+	return search(element, false)
 }
 
 var navigates = regexp.MustCompile(`(?i)\b(?:navigate\w*|push|replace|go_?to\w*|open\w*|visit\w*|redirect\w*|assign)\s*\(|location(?:\.href)?\s*=`)

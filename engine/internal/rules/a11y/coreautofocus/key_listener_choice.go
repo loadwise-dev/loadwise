@@ -170,6 +170,7 @@ func choosesByEnter(element *template.MarkupElement, context *RuleContext) bool 
 // loopOver is the list that renders item and the name of its position in it, from `v-for` or the nearest `.map`.
 func loopOver(item string, click *template.MarkupAttribute, element *template.MarkupElement, context *RuleContext) (list, position string) {
 	name := regexp.QuoteMeta(item)
+	var vueLoop *regexp.Regexp
 	ancestors := context.Ancestors
 	for level := len(ancestors); level >= 0; level-- {
 		owner := element
@@ -178,7 +179,9 @@ func loopOver(item string, click *template.MarkupAttribute, element *template.Ma
 		}
 		tag := template.TextFrom(context.Document, owner.Line, owner.Column)
 		if loop := loopDirective.FindStringSubmatch(tag); loop != nil {
-			vueLoop := regexp.MustCompile(`^\s*\(?\s*` + name + `\s*,\s*([\w$]+)[^)]*?\)?\s+(?:in|of)\s+([\w$.?]+)\s*$`)
+			if vueLoop == nil {
+				vueLoop = regexp.MustCompile(`^\s*\(?\s*` + name + `\s*,\s*([\w$]+)[^)]*?\)?\s+(?:in|of)\s+([\w$.?]+)\s*$`)
+			}
 			if parts := vueLoop.FindStringSubmatch(loop[1]); parts != nil {
 				return parts[2], parts[1]
 			}

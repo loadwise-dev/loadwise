@@ -50,8 +50,11 @@ test('confidence selects JSON and rejects unsupported formats and invalid Node o
 test('opting into confidence preserves findings, IDs, fixes and exit status', async (t) => {
   const directory = tempProject(t, {
     'tsconfig.json': '{"compilerOptions":{"types":[]}}',
-    'index.ts': 'export function collect(items:string[]) {return items.reduce<string[]>((out,x)=>[...out,x],[])}\n',
-    // The rule is hidden by default; this test is about the confidence of a shown finding.
+    'index.ts': [
+      'export function collect(items:string[]) {return items.reduce<string[]>((out,x)=>[...out,x],[])}',
+      'export function twice(items:string[]) {return items.reduce<string[]>((out,x)=>[...out,x,x],[])}',
+    ].join('\n'),
+    // Show both the proven single append and a copy outside that proof.
     'loadwise.config.json': JSON.stringify({ rules: { 'reduce-copy-accumulator': 'error' } }),
   });
   const options = { directory, checkers: ['perf'], includeContextual: true } as const;
@@ -62,14 +65,23 @@ test('opting into confidence preserves findings, IDs, fixes and exit status', as
   assert.equal(plain.exitCode, detailed.exitCode);
   const findings = detailed.report.performance?.findings;
   assert.ok(findings);
-  const copy = findings.find((f) => f.ruleId === 'reduce-copy-accumulator');
-  assert.equal(copy?.confidence, 'likely');
-  assert.match(copy.verify ?? '', /iterations/);
-  for (const f of findings) {
-    assert.ok(f.confidenceReason);
-    delete f.confidence;
-    delete f.confidenceReason;
-    delete f.verify;
+  const copies = findings.filter((finding) => finding.ruleId === 'reduce-copy-accumulator');
+  assert.deepEqual(
+    copies.map((finding) => finding.confidence),
+    ['confirmed', 'likely'],
+  );
+  assert.match(copies[0].confidenceReason ?? '', /accumulated prefix/);
+  for (const copy of copies) assert.match(copy.verify ?? '', /iterations/);
+  const original = plain.report.performance?.findings;
+  assert.ok(original);
+  for (const [index, finding] of findings.entries()) {
+    assert.ok(finding.confidenceReason);
+    // Proven findings already carry their evidence in ordinary JSON.
+    if (!original[index]?.confidence) {
+      delete finding.confidence;
+      delete finding.confidenceReason;
+    }
+    delete finding.verify;
   }
-  assert.deepEqual(findings, plain.report.performance?.findings);
+  assert.deepEqual(findings, original);
 });

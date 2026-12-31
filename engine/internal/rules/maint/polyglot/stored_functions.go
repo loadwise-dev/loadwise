@@ -9,10 +9,10 @@ import (
 // calledWhereStored finds `commands[0].run(1, 2)` after `commands = []command{{run: putBranch}}`: the package calls what
 // it stored, so it decides the parameters after all. A call counts when it passes enough arguments for the function,
 // because fields of other types often share a name such as `run`.
-func calledWhereStored(sources []string, name string, isMethod bool) bool {
+func calledWhereStored(sources []goSource, name string, isMethod bool) bool {
 	places := map[string]bool{}
 	for _, source := range sources {
-		if strings.Contains(source, name) {
+		if strings.Contains(source.text, name) {
 			addPlacesOf(places, source, name, isMethod)
 		}
 	}
@@ -29,7 +29,7 @@ func calledWhereStored(sources []string, name string, isMethod bool) bool {
 }
 
 // addPlacesOf adds the fields and variables that a file puts the function in, alone or in a table.
-func addPlacesOf(places map[string]bool, source, name string, isMethod bool) {
+func addPlacesOf(places map[string]bool, source goSource, name string, isMethod bool) {
 	add := func(place, value ast.Expr) {
 		if table, isElement := place.(*ast.IndexExpr); isElement {
 			place = table.X
@@ -68,9 +68,9 @@ func holdsFunction(value ast.Expr, name string, isMethod bool) bool {
 }
 
 // requiredArguments is how many arguments every call of the function has to pass.
-func requiredArguments(sources []string, name string, isMethod bool) int {
+func requiredArguments(sources []goSource, name string, isMethod bool) int {
 	for _, source := range sources {
-		if !strings.Contains(source, name) {
+		if !strings.Contains(source.text, name) {
 			continue
 		}
 		for _, declaration := range goNodes[*ast.FuncDecl](source) {
@@ -95,8 +95,8 @@ func isVariadic(parameters *ast.FieldList) bool {
 	return variadic
 }
 
-func callsStored(source string, places map[string]bool, arguments int) bool {
-	parsed := parsedGo(source)
+func callsStored(source goSource, places map[string]bool, arguments int) bool {
+	parsed := source.parse()
 	if parsed == nil {
 		return false
 	}

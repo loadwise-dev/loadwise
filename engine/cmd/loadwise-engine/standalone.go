@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
 // commandResult is what a standalone command prints, and its exit code.
@@ -26,7 +29,24 @@ func runWhole(name, args []string, command func() commandResult) {
 			failUnexpectedly(fmt.Errorf("%v", panicked), append(name, args...))
 		}
 	}()
-	endCommand(name, args, command())
+	result := command()
+	// A run that opted in to crash reports has the launcher send one, in place of the hint about asking.
+	if result.Threw && checkrun.ReportsCrashes(args, os.Getenv) {
+		if stderr, hinted := strings.CutSuffix(result.Stderr, checkrun.UnexpectedErrorNote+"\n"); hinted {
+			result.Stderr = stderr
+			checkrun.LauncherRequest{CrashReport: true}.Send(os.Getenv)
+		}
+	}
+	endCommand(name, args, result)
+}
+
+// standaloneFailure words a thrown error as dispatch and bin/loadwise.ts print it.
+func standaloneFailure(err error) commandResult {
+	failure, isConfigError := errors.AsType[*lwconfig.Error](err)
+	if !isConfigError {
+		failure = &lwconfig.Error{Message: err.Error()}
+	}
+	return commandResult{Stderr: failure.Stderr(), Code: lwconfig.InvalidInputCode, Threw: true}
 }
 
 // endCommand prints the result of `loadwise <name...> <args>` and exits, adding the agent review prompt the Node CLI

@@ -5,7 +5,6 @@ package frontendfrontend2
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -15,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -247,7 +247,7 @@ func boundExpressions(template string) []string {
 
 // `total()` or `this.total()` for a method; any read of `total` for a getter.
 func referencePattern(name string, member *ast.Node) *jsre.Regexp {
-	escaped := strings.ReplaceAll(name, "$", `\$`)
+	escaped := system.EscapeRegExp(name)
 	call := ""
 	if ast.IsMethodDeclaration(member) {
 		call = `\s*\(`

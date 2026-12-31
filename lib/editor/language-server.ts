@@ -1,11 +1,12 @@
 // `loadwise lsp`: the language server every editor uses. It runs the checkers on each workspace
 // folder, publishes their findings as diagnostics, and offers hovers, fixes, dismissals and code
 // lenses over the Language Server Protocol on stdin and stdout.
-import fs from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cliEntryPath, packageManifest } from '../shared/package-root.js';
 import { closeEngineSession } from '../shared/system/engine-session.js';
+import { isPathInsideOrEqual } from '../shared/system/path-inside.js';
 import {
   DidChangeConfigurationNotification,
   DidChangeWatchedFilesNotification,
@@ -85,7 +86,7 @@ function startServer(connection: Connection): void {
   const openUris = new Map<string, string[]>();
   const savedVersions = new Map<string, number>();
   const pendingDiskChecks = new Map<string, number>();
-  const existingOnOpen = new Set<string>();
+  const existingOnOpen = new Map<string, Promise<boolean>>();
   let configurationVersion = 0;
   const previousScanSettings = new Map<FolderState, string>();
   const folders = new Map<string, FolderState>();
@@ -146,6 +147,7 @@ function startServer(connection: Connection): void {
   }
   const {
     dismissalStores,
+    dismissalStoreFor,
     folderFor,
     foldersFor,
     entriesFor,
@@ -236,7 +238,7 @@ function startServer(connection: Connection): void {
   async function scanWorkspace(): Promise<void> {
     const remaining = new Set(folders.values());
     for (const folder of remaining) folder.dismissals.reload();
-    republishAll();
+    republishAll({ reloadNestedStores: true });
     while (remaining.size) {
       for (const folder of remaining) {
         if (!hasFolder(folder)) {
@@ -337,7 +339,7 @@ function startServer(connection: Connection): void {
     if (!hasFolder(folder)) return;
     updateProjectWatch(folder);
     // A nested folder takes over settings for its files. Ancestor dismissals still apply.
-    republishAll();
+    republishAll({ reloadNestedStores: true });
     folder.session.schedule();
   }
   function removeFolder({ uri }: WorkspaceFolder): void {
@@ -357,10 +359,11 @@ function startServer(connection: Connection): void {
     settingsRequests.delete(folder);
     previousScanSettings.delete(folder);
     // The enclosing folders own its files again. Nested dismissal files still apply.
-    republishAll();
+    republishAll({ reloadNestedStores: true });
     updateProgress();
   }
   async function disposeAll(): Promise<void> {
+    cancelReload();
     const closing = closeEngineSession();
     disposed = true;
     progress?.done();
@@ -375,12 +378,29 @@ function startServer(connection: Connection): void {
     await Promise.all([closing, Promise.allSettled([...retiringScans, ...scans])]);
   }
 
-  const filesChanged = createFileChangeHandler({ foldersFor, settingsFor, inheritedPolicyWatches, republishAll });
+  const { filesChanged, flushDismissals, cancelReload } = createFileChangeHandler({
+    foldersFor,
+    settingsFor,
+    inheritedPolicyWatches,
+    dismissalStoreFor,
+    republishAll,
+  });
   function watchedFileEvents(events: readonly FileEvent[]): { filename: string; type: FileChangeType }[] {
     return events.flatMap(({ uri, type }) => {
       const filename = filenameOf(uri);
       return filename === undefined ? [] : [{ filename, type }];
     });
+  }
+
+  // Only the first save needs this result. Keep the probe off the message loop during tab restoration.
+  async function checkExistingFile(filename: string, owner: FolderState): Promise<boolean> {
+    try {
+      const [root, target] = await Promise.all([realpath(owner.root), realpath(filename)]);
+      return folderFor(filename) === owner && isPathInsideOrEqual(root, target);
+    } catch {
+      // New or unreadable files are not known to be in the previous scan.
+      return false;
+    }
   }
 
   // Editors can restore unsaved buffers. Check the unchanged initial version against disk when a
@@ -393,10 +413,10 @@ function startServer(connection: Connection): void {
     openUris.set(key, [...aliases.filter((uri) => uri !== document.uri), document.uri]);
     pendingDiskChecks.set(document.uri, document.version);
     existingOnOpen.delete(document.uri);
-    const owner = folderFor(filename);
-    if (owner && isRealPathInside(owner.root, filename) && fs.existsSync(filename)) existingOnOpen.add(document.uri);
     savedVersions.delete(document.uri);
     republishDocument(filename);
+    const owner = folderFor(filename);
+    if (owner && !savedVersions.has(document.uri)) existingOnOpen.set(document.uri, checkExistingFile(filename, owner));
   }
   function documentClosed(uri: string): void {
     const filename = filenameOf(uri);
@@ -474,7 +494,7 @@ function startServer(connection: Connection): void {
     if (filename === undefined || openUris.get(fileKey(filename))?.at(-1) !== document.uri) return;
     refreshAppliedFixes(filename);
   });
-  documents.onDidSave(({ document }) => {
+  documents.onDidSave(async ({ document }) => {
     const filename = filenameOf(document.uri);
     if (filename === undefined) return;
     // Another alias of the file may hold different text, so its saved record no longer matches disk.
@@ -483,10 +503,13 @@ function startServer(connection: Connection): void {
       pendingDiskChecks.delete(alias);
       savedVersions.delete(alias);
     }
-    const knownExisting = existingOnOpen.delete(document.uri) || savedVersions.has(document.uri);
+    const existing = existingOnOpen.get(document.uri);
+    existingOnOpen.delete(document.uri);
+    const previouslySaved = savedVersions.has(document.uri);
     pendingDiskChecks.delete(document.uri);
     savedVersions.set(document.uri, document.version);
-    filesChanged([{ filename, type: FileChangeType.Changed }], { knownExisting });
+    const knownExisting = previouslySaved || (existing ? await existing : false);
+    if (!disposed) filesChanged([{ filename, type: FileChangeType.Changed }], { knownExisting });
   });
   connection.onDidChangeWatchedFiles(({ changes }) => filesChanged(watchedFileEvents(changes)));
   connection.onDidChangeConfiguration(async ({ settings }) => {
@@ -578,9 +601,10 @@ function startServer(connection: Connection): void {
     const document = findings.length ? documentFor(filename) : undefined;
     return document ? codeLenses(findings, textDocument.uri, document, folder.root) : [];
   });
-  connection.onExecuteCommand(({ command, arguments: commandArguments }) =>
-    runCommand(context, command, commandArguments ?? []),
-  );
+  connection.onExecuteCommand(({ command, arguments: commandArguments }) => {
+    flushDismissals();
+    return runCommand(context, command, commandArguments ?? []);
+  });
 
   connection.onShutdown(() => {
     // The protocol is still open here, so unregister watches before dropping their handles.

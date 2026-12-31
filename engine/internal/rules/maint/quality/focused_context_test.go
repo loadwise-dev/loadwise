@@ -4,8 +4,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+type specFileSystem struct {
+	vfs.FS
+	scan rule.Scan
+}
+
+func (system *specFileSystem) LoadwiseScan() *rule.Scan { return &system.scan }
+
+func TestSpecGlobsStayWithinScan(t *testing.T) {
+	const pattern = "**/*.unit.spec.ts"
+	files := &specFileSystem{}
+	first := specGlob(files, pattern)
+	if first != specGlob(files, pattern) || first == specGlob(&specFileSystem{}, pattern) {
+		t.Fatal("expected exactly one matcher per scan")
+	}
+}
 
 const angularWorkspaceWithList = `{"projects":{"client":{"root":"","sourceRoot":"src","architect":{"test":{"builder":"@angular-devkit/build-angular:karma","options":{"include":["src/app/listed.spec.ts","**/*.unit.spec.ts"]}}}}}}`
 
@@ -28,7 +46,11 @@ func TestFocusedSpecOutsideAngularIncludeList(t *testing.T) {
 		hidden                                 bool
 	}{
 		{name: "not listed", file: "src/app/legacy.spec.ts", hidden: true},
+		{name: "Karma executor excludes spec", workspace: strings.ReplaceAll(angularWorkspaceWithList, "builder", "executor"), file: "src/app/legacy.spec.ts", hidden: true},
+		{name: "unit-test executor includes spec", workspace: strings.NewReplacer("builder", "executor", ":karma", ":unit-test").Replace(angularWorkspaceWithList), file: "src/app/listed.spec.ts"},
+		{name: "unknown executor overrides builder", workspace: strings.ReplaceAll(angularWorkspaceWithList, `"builder"`, `"executor":"custom:runner","builder"`), file: "src/app/legacy.spec.ts"},
 		{name: "listed", file: "src/app/listed.spec.ts"},
+		{name: "listed folder", workspace: strings.ReplaceAll(angularWorkspaceWithList, "src/app/listed.spec.ts", "src/app"), file: "src/app/legacy.spec.ts"},
 		{name: "matched by a glob", file: "src/app/save.unit.spec.ts"},
 		{name: "no list", workspace: `{"projects":{"client":{"architect":{"test":{"builder":"@angular-devkit/build-angular:karma","options":{}}}}}}`, file: "src/app/legacy.spec.ts"},
 		{name: "main script loads specs", workspace: `{"projects":{"client":{"architect":{"test":{"builder":"@angular-devkit/build-angular:karma","options":{"main":"src/test.ts","include":["src/app/listed.spec.ts"]}}}}}}`, file: "src/app/legacy.spec.ts"},

@@ -38,7 +38,7 @@ function parseCargoLock(
   for (const [index, textLine] of text.split(/\r?\n/).entries()) {
     const line = textLine.trim();
     if (line.startsWith('[')) {
-      pin = line === '[[package]]' ? { line: index + 1 } : undefined;
+      pin = /^\[\[package\]\]\s*(?:#.*)?$/.test(line) ? { line: index + 1 } : undefined;
       if (pin) pins.push(pin);
       continue;
     }

@@ -152,7 +152,7 @@ func clicksFoundControl(element *template.MarkupElement, statements []string, co
 		return false
 	}
 	name := regexp.QuoteMeta(found[1])
-	return regexp.MustCompile(`^(?:if\s*\(\s*` + name + `\b[^;{}|]*\)\s*)?` + name + `\??\.click\(\s*\);?$`).MatchString(statements[1])
+	return template.DynamicPattern(`^(?:if\s*\(\s*` + name + `\b[^;{}|]*\)\s*)?` + name + `\??\.click\(\s*\);?$`).MatchString(statements[1])
 }
 
 var itemCall = regexp.MustCompile(`^([\w$]+)\(\s*([\w$]+(?:\.[\w$]+)*)\s*\)$`)

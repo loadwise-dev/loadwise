@@ -428,7 +428,7 @@ func axiosInstanceLacksLimit(factory *ast.Node, target *model.HttpCallDescriptio
 		if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) == 0 || slices.ContainsFunc(tsx.Arguments(call), ast.IsSpreadElement) {
 			return false
 		}
-		request := DescribeCall(call, func(receiver *ast.Node) bool { return receiver == use }, func(argument *ast.Node) bool {
+		request := describeClientCall(call, func(receiver *ast.Node) bool { return receiver == use }, func(argument *ast.Node) bool {
 			return isUrlArgument(argument, context.Checker)
 		})
 		if request == nil || request.Library != model.HttpLibraryAxios {
@@ -482,6 +482,10 @@ func message(target *model.HttpCallDescription) string {
 
 // Check expects node to be a CallExpression.
 func Check(node *ast.Node, context *rule.Context) {
+	// The generic client check has no per-call deadline proof.
+	if context.Scan.ProofOnly(ruleID) {
+		return
+	}
 	target := DescribeTimeoutCall(node, func(identifier *ast.Node) *model.ModuleBinding {
 		return coresyntaxast.ResolveImportedBinding(identifier, context.Checker, nil)
 	})

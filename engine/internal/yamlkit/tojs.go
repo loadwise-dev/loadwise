@@ -170,10 +170,11 @@ type ToJSOptions struct {
 const defaultMaxAliasCount = 100
 
 type anchorData struct {
-	aliasCount int
-	count      int
-	res        any
-	hasRes     bool
+	aliasCount   int
+	aliasCounted bool
+	count        int
+	res          any
+	hasRes       bool
 }
 
 // toJSContext is the `ctx` of toJS.
@@ -226,7 +227,7 @@ func (ctx *toJSContext) toJS(item Item, arg any) any {
 	if !isNode || !HasAnchor(node) {
 		return ctx.toJSON(item, arg)
 	}
-	data := &anchorData{aliasCount: 0, count: 1}
+	data := &anchorData{count: 1}
 	ctx.anchors[node] = data
 	ctx.onCreate = func(res any) {
 		data.res = res
@@ -457,8 +458,9 @@ func (alias *Alias) resolve(doc *Document, ctx *toJSContext) Node {
 		}
 		if ctx.maxAliasCount >= 0 {
 			data.count++
-			if data.aliasCount == 0 {
+			if !data.aliasCounted {
 				data.aliasCount = getAliasCount(doc, found, ctx.anchors)
+				data.aliasCounted = true
 			}
 			if data.count*data.aliasCount > ctx.maxAliasCount {
 				throwJS("ReferenceError", "Excessive alias count indicates a resource exhaustion attack")

@@ -143,8 +143,12 @@ function startSession({ command, args, cwd, port, signal, maxReplyLength }: Sess
       return;
     }
     waiting.push(id);
-    engine.stdin.write(`${Buffer.byteLength(input)}\n`);
-    engine.stdin.write(input);
+    try {
+      engine.stdin.write(`${Buffer.byteLength(input)}\n`);
+      engine.stdin.write(input);
+    } catch {
+      lose('the engine session pipe failed while writing a request');
+    }
   });
   const heartbeat = setInterval(() => Atomics.add(signal, 1, 1), heartbeatMilliseconds);
   port.once('close', () => {

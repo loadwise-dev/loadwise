@@ -1,7 +1,7 @@
 // Scans a project's lockfile for packages with known vulnerabilities and reports one finding per
 // package@version.
 import path from 'node:path';
-import { findLockfile, readLockfilePackages, manifestLocation } from './lockfiles.js';
+import { findLockfile, readLockfilePackages, createManifestLocator } from './lockfiles.js';
 import { findVulnerabilities, packageKey } from './osv.js';
 import { severityLevel, highestSeverity, fixedVersion, advisoryGroups } from './advisory.js';
 import { advisoryMatchesInstalled } from './fixed-version.js';
@@ -90,6 +90,7 @@ function buildFinding(
   entry: LockfilePackage,
   vulnerabilities: OsvVulnerability[],
   lockfile: Lockfile,
+  manifestLocation: ReturnType<typeof createManifestLocator>,
 ): DependencyFinding {
   const advisories = advisoryGroups(vulnerabilities).map((group) => ({
     id: group[0].id,
@@ -108,7 +109,7 @@ function buildFinding(
   const partlyConfirmed = confirmedAdvisories.length > 0 && confirmedAdvisories.length < advisories.length;
   const fixed = fixedVersion(vulnerabilities, entry.name, entry.version, entry.ecosystem);
   const aliases = [...new Set(entry.declarations.map(({ name }) => name).filter((name) => name !== entry.name))];
-  const location = (entry.direct && manifestLocation(entry.declarations, path.dirname(lockfile.filename))) || {
+  const location = (entry.direct && manifestLocation(entry.declarations)) || {
     file: lockfile.filename,
     line: entry.line,
   };
@@ -181,10 +182,11 @@ async function scanDependencies(directory: string, options?: VulnerabilityLookup
   let skippedIdentities = 0;
   const packages = readLockfilePackages(lockfile, (count) => (skippedIdentities += count));
   const vulnerable = await findVulnerabilities(packages, options);
+  const manifestLocation = createManifestLocator(path.dirname(lockfile.filename));
   const findings = packages
     .flatMap((entry) => {
       const vulnerabilities = vulnerable.get(packageKey(entry));
-      return vulnerabilities ? [buildFinding(entry, vulnerabilities, lockfile)] : [];
+      return vulnerabilities ? [buildFinding(entry, vulnerabilities, lockfile, manifestLocation)] : [];
     })
     .sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
   return {

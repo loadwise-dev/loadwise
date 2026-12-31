@@ -113,7 +113,7 @@ func (s *Session) ReadRawUTF8(path string) (string, bool) {
 	if !content.ok {
 		return "", false
 	}
-	if content.raw == nil {
+	if content.raw == nil || content.unchangedUTF8() {
 		return content.text, true
 	}
 	return system.DecodeUTF8(content.raw), true

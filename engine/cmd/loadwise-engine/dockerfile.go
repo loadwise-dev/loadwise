@@ -37,15 +37,7 @@ var dockerfileOptions = []lwconfig.Option{
 
 func runDockerfile(args []string) {
 	runWhole([]string{"sec", "dockerfile"}, args, func() commandResult {
-		result := dockerfileCommand(workingDirectory(), args)
-		// A run that opted in to crash reports has the launcher send one, in place of the hint about asking.
-		if result.Threw && checkrun.ReportsCrashes(args, os.Getenv) {
-			if stderr, hinted := strings.CutSuffix(result.Stderr, checkrun.UnexpectedErrorNote+"\n"); hinted {
-				result.Stderr = stderr
-				checkrun.LauncherRequest{CrashReport: true}.Send(os.Getenv)
-			}
-		}
-		return result
+		return dockerfileCommand(workingDirectory(), args)
 	})
 }
 
@@ -57,19 +49,10 @@ func dockerfileCommand(cwd string, args []string) commandResult {
 	var notes []string
 	result, err := checkDockerfiles(cwd, args, &notes)
 	if err != nil {
-		result = dockerfileFailure(err)
+		result = standaloneFailure(err)
 	}
 	result.Stderr = strings.Join(notes, "") + result.Stderr
 	return result
-}
-
-// dockerfileFailure words a thrown error as dispatch and bin/loadwise.ts print it.
-func dockerfileFailure(err error) commandResult {
-	failure := &lwconfig.Error{Message: err.Error()}
-	if configError, isConfigError := errors.AsType[*lwconfig.Error](err); isConfigError {
-		failure = configError
-	}
-	return commandResult{Stderr: failure.Stderr(), Code: lwconfig.InvalidInputCode, Threw: true}
 }
 
 func checkDockerfiles(cwd string, args []string, notes *[]string) (commandResult, error) {

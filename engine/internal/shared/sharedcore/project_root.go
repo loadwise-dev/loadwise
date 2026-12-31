@@ -96,7 +96,7 @@ func realExistingPrefix(fileSystem vfs.FS, target string) string {
 // base and file use different spellings, such as a symlinked macOS temporary root.
 func RelativeToBase(fileSystem vfs.FS, base string, file string) string {
 	relativeFile := nodeRelative(base, file)
-	if strings.HasPrefix(relativeFile, "..") || nodeIsAbsolute(relativeFile) {
+	if system.IsParentRelative(relativeFile) || nodeIsAbsolute(relativeFile) {
 		realFileParent := realExistingPrefix(fileSystem, nodeDirname(file))
 		relativeFile = nodeRelative(RealDirectory(fileSystem, base), nodeJoin(realFileParent, nodeBasename(file)))
 	}

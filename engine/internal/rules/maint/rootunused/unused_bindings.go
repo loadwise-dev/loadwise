@@ -88,10 +88,6 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 		switch {
 		case ast.IsIdentifier(node):
 			name := node.Text()
-			// Direct eval and `with` can read any local by name.
-			if name == "eval" {
-				facts.hasDynamicScope = true
-			}
 			if namesMember(node) {
 				return
 			}
@@ -108,6 +104,12 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 			facts.hasJsxFragment = true
 		case ast.IsJsxElement(node) || ast.IsJsxSelfClosingElement(node):
 			facts.hasJsx = true
+		case ast.IsCallExpression(node) && !ast.IsOptionalChain(node):
+			// Only direct eval can read locals. Parentheses and TypeScript assertions preserve it.
+			target := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+			if ast.IsIdentifier(target) && target.Text() == "eval" {
+				facts.hasDynamicScope = true
+			}
 		case ast.IsWithStatement(node):
 			facts.hasDynamicScope = true
 		}

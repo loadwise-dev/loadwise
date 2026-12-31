@@ -14,7 +14,7 @@ import (
 
 var (
 	parallelReadPolicy = rule.NewKey[model.ParallelReadGroups](unitID + ".parallelReads")
-	cliReasons         = rule.NewKey[string](unitID + ".phase5CliReason")
+	phase5Checks       = rule.NewKey[*phase5ChecksForFile](unitID + ".phase5Checks")
 	packageTypeChecks  = rule.NewKey[func(*ast.Node, []string, []string) bool](unitID + ".isPackageType")
 )
 
@@ -41,10 +41,7 @@ func init() {
 	}, rule.Entry{
 		Hook: perf.HookNode, Name: "request/phase5-rules#checkPhase5PerfNode", Unit: unitID,
 		Rules: []string{"unbounded-promise-all", "mongoose-missing-lean", "mikroorm-missing-identity-map-bypass", "sequelize-missing-raw", "graphql-n-plus-one-resolver", "react-context-value-recreated", "node-event-listener-leak", "json-stringify-in-loop"},
-		Node: func(context *rule.Context, node *ast.Node) {
-			reason := cliReasons.InFile(context, func() string { return Phase5CliReason(context.File, context) })
-			CheckPhase5PerfNode(node, context.File, context, reason)
-		},
+		Node:  CheckPhase5PerfNode,
 	}, rule.Entry{
 		Hook: perf.HookFileEndFull, Name: "request/backend-mastery#checkFileRouteWebhooks", Unit: unitID,
 		Rules: []string{"webhook-missing-idempotency-check"},

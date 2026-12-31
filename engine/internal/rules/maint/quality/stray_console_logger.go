@@ -195,7 +195,11 @@ func loggerFiles(fileSystem vfs.FS, root string, listed *model.LoggerFiles) []st
 // folders directly in src. Nothing tells which other folders are ignored, so it does not search them.
 func usualLoggerFiles(fileSystem vfs.FS, root string, isListed func(folder string) bool) []string {
 	files := []string{}
+	subfolders := map[string][]string{}
 	list := func(folder string) (folders []string) {
+		if cached, known := subfolders[folder]; known {
+			return cached
+		}
 		if isListed(folder) {
 			return nil
 		}
@@ -211,6 +215,7 @@ func usualLoggerFiles(fileSystem vfs.FS, root string, isListed func(folder strin
 				folders = append(folders, tspath.CombinePaths(folder, name))
 			}
 		}
+		subfolders[folder] = folders
 		return folders
 	}
 	candidates := list(tspath.CombinePaths(root, "src"))

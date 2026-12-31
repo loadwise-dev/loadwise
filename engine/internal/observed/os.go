@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
@@ -21,6 +22,13 @@ func ReadFile(name string) ([]byte, error) {
 // Open is os.Open, of a file or of a directory to list.
 func Open(name string) (*os.File, error) {
 	file, err := os.Open(name)
+	answered(name, Entry|Content, err)
+	return file, err
+}
+
+// OpenNonBlocking allows callers to check the opened file type without waiting for a FIFO writer.
+func OpenNonBlocking(name string) (*os.File, error) {
+	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	answered(name, Entry|Content, err)
 	return file, err
 }

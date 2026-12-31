@@ -54,6 +54,15 @@ func TestPrefilterMatchesAsTheWholePatternDoes(t *testing.T) {
 	}
 }
 
+func TestPrefilterByteWindowsMaySplitUTF8(t *testing.T) {
+	for _, pattern := range []string{"ab😀xyz", "abcdefg😀xyz"} {
+		filter := newTextPrefilter(pattern)
+		if filter == nil || !filter.canMatch([]byte(" "+pattern)) || filter.canMatch([]byte(strings.ReplaceAll(pattern, "😀", "😁"))) {
+			t.Errorf("byte prefilter disagrees with literal %q", pattern)
+		}
+	}
+}
+
 func TestPatternsWithoutLiteralStartsHaveNoPrefilter(t *testing.T) {
 	for _, pattern := range []string{"needle|[a-z]+", "ab", "(?i)needle", ".*needle", "(needle)?", "("} {
 		if newTextPrefilter(pattern) != nil {

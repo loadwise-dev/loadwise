@@ -1,7 +1,8 @@
 // Groups the published findings of a document by flagged line, for the inlay hints and for the
 // structured `loadwise/recommendations` request.
 import type { InlayHint, Position, Range } from 'vscode-languageserver';
-import { currentIssueRange, examplesFor, fixLabel } from './diagnostics.js';
+import { recipePreview } from '../shared/recipe-preview.js';
+import { currentIssueRange, examplesFor } from './diagnostics.js';
 import type { PublishedFinding } from './diagnostics.js';
 import { rangeContains } from './editor-document.js';
 import type { EditorDocument } from './editor-document.js';
@@ -21,12 +22,13 @@ interface LineRecommendation {
   sections: Set<string>;
   findingCount: number;
   fixes: PublishedFinding[];
+  preview?: string;
 }
 
 interface RecommendationRow {
   line: number;
   ruleIds: string[];
-  /** The same text as the inlay label's status: Manual fix, Quick Fix, Tab to fix, Review fix or Tab to review. */
+  /** The same fix or recipe status as the inlay label. */
   status: string;
   /** The code that replaces the line; empty when the recommendation is prose. */
   replacement: string;
@@ -62,7 +64,7 @@ function recommendationsByLine(
     const markdown =
       visible && hoverMarkdown(document.languageId, entry.anchor, entry.diagnostic.codeDescription?.href, details);
     if (visible && !markdown) continue;
-    const row = existing ?? {
+    const row: LineRecommendation = existing ?? {
       position,
       recommendation,
       ruleIds: new Set<string>(),
@@ -77,10 +79,23 @@ function recommendationsByLine(
       // A single Tab action must describe the actual fix, even if a manual finding arrived first.
       if (!row.fixes.length) row.recommendation = recommendation;
       row.fixes.push(entry);
+      row.preview = undefined;
+    } else if (!row.fixes.length && !row.preview) {
+      row.preview = recipePreview(entry.anchor.suggestedRecipe);
+      if (row.preview) row.recommendation = { advice: entry.anchor.message };
     }
     if (!existing) byLine.set(line, row);
   }
   return [...byLine.values()].sort((left, right) => left.position.line - right.position.line);
+}
+
+function fixLabel(fixes: readonly PublishedFinding[], preview: string | undefined, tabAutofix: boolean): string {
+  if (!fixes.length) return preview ? 'Recipe' : 'Manual fix';
+  if (fixes.length !== 1) return 'Quick Fix';
+  const [entry] = fixes;
+  // The extension verifies the actual Quick Fix before taking over Tab.
+  if (tabAutofix) return entry.anchor.fix?.requiresExplicitSelection ? 'Tab to review' : 'Tab to fix';
+  return entry.anchor.fix?.requiresReview ? 'Review fix' : 'Quick Fix';
 }
 
 function inlayHints(
@@ -91,9 +106,13 @@ function inlayHints(
   tabAutofix = false,
 ): InlayHint[] {
   return recommendationsByLine(document, entries, root, visible).map(
-    ({ position, recommendation, sections, findingCount, fixes }) => ({
+    ({ position, recommendation, sections, findingCount, fixes, preview }) => ({
       position,
-      label: recommendationLabel(fixLabel(fixes, tabAutofix), recommendationText(recommendation), findingCount - 1),
+      label: recommendationLabel(
+        fixLabel(fixes, preview, tabAutofix),
+        recommendationText(recommendation),
+        findingCount - 1,
+      ),
       paddingLeft: true,
       paddingRight: true,
       tooltip: { kind: 'markdown', value: [...sections].join('\n\n---\n\n') },
@@ -109,12 +128,13 @@ function recommendationRows(
   tabAutofix: boolean,
 ): RecommendationRow[] {
   return recommendationsByLine(document, entries, root).map(
-    ({ position, recommendation, ruleIds, findingCount, fixes }) => {
+    ({ position, recommendation, ruleIds, findingCount, fixes, preview }) => {
       const prose = 'advice' in recommendation ? adviceSentences(recommendation.advice) : { reason: '', steps: [] };
+      if (preview) prose.steps.push(`Preview project-wide changes for review with \`${preview}\`.`);
       return {
         line: position.line,
         ruleIds: [...ruleIds],
-        status: fixLabel(fixes, tabAutofix),
+        status: fixLabel(fixes, preview, tabAutofix),
         replacement: 'replacement' in recommendation ? recommendation.replacement : '',
         ...prose,
         otherFindings: findingCount - 1,

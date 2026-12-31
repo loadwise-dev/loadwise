@@ -74,7 +74,9 @@ test('checkerTimeout defaults to 5 minutes for editor scans and honors explicit 
   assert.equal(checkerTimeout({}), 300_000);
   assert.equal(checkerTimeout({ LOADWISE_CHECKER_TIMEOUT_MS: '0' }), 0);
   assert.equal(checkerTimeout({ LOADWISE_CHECKER_TIMEOUT_MS: ' 1234 ' }), 1234);
-  assert.equal(checkerTimeout({ LOADWISE_CHECKER_TIMEOUT_MS: 'invalid' }), 0);
+  for (const invalid of ['', ' ', 'invalid', '5m', '-1', '00', '1.5']) {
+    assert.equal(checkerTimeout({ LOADWISE_CHECKER_TIMEOUT_MS: invalid }), 300_000);
+  }
 });
 
 test('editor scans release the slot when cancelled in the queue or during handoff', async (context) => {

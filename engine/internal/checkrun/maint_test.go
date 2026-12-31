@@ -14,7 +14,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
-	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 )
 
 // maintParityVariables name the corpus folders to scan (separated by the list separator) and the folder the maint
@@ -62,13 +61,6 @@ func TestMaintChildRuns(t *testing.T) {
 
 func runMaintChild(repo, packageRoot string) (*text.ChildRun, []string, error) {
 	session := engine.NewSession()
-	run := func(request []byte) ([]*protocol.Reply, error) {
-		decoded := &protocol.Request{}
-		if err := json.Unmarshal(request, decoded); err != nil {
-			return nil, err
-		}
-		return session.Run(decoded)
-	}
 	getenv := func(name string) string {
 		if name == "LOADWISE_NO_CACHE" {
 			return "1"
@@ -76,7 +68,7 @@ func runMaintChild(repo, packageRoot string) (*text.ChildRun, []string, error) {
 		return os.Getenv(name)
 	}
 	options := Options{Cwd: repo, Argv: []string{"check", "--only", "maint"}, Getenv: getenv, PackageRoot: packageRoot}
-	built, err := plan.Options{PackageRoot: packageRoot, Engine: run,
+	built, err := plan.Options{PackageRoot: packageRoot, Engine: session.Run,
 		Polyglot: polyglotScan(packageRoot)}.Build(repo, options.Argv, getenv)
 	if err != nil {
 		return nil, nil, err

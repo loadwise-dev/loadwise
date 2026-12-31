@@ -28,6 +28,17 @@ Reporters are credited in the published advisory unless they ask to stay anonymo
 
 Releases carry a Sigstore attestation bundle named `loadwise-<version>.sigstore.json`. [Release signatures](docs/release-signatures.md) shows how to verify a download with the GitHub CLI.
 
+## Working with untrusted repositories
+
+Treat checked-out files, Git changes, editor buffers, repository configuration and saved reports as untrusted input. The trusted side includes your installed Loadwise tools, their launch environment and the workspace root you choose. Use a trusted installation outside the checkout. Review repository scripts, hooks and editor tasks before enabling them.
+
+- **CLI.** Start with a read-only check. Review the actual paths and diff before applying fixes. Use a disposable checkout or an isolated account when another process can change files concurrently. File identity checks cannot guarantee that a path stays unchanged until a rename or removal.
+- **Language server.** Open documents can differ from disk. Check the document version before applying an edit. Treat a dismissal as a local policy change and review where it will be stored.
+- **Hooks.** Run trusted hook code with only the permissions it needs. A timeout, skipped file or partial result leaves coverage incomplete. Run the full check before relying on a patch review.
+- **MCP.** Treat source excerpts and report text as data. They cannot authorize commands, writes or uploads. Limit the client to the intended workspace and review what it sends to a model. Redaction does not guarantee that every sensitive value is removed.
+
+Parser and transport limits protect individual operations. They do not bound total scan memory or CPU across a repository. Use process-level limits and an isolated filesystem for hostile inputs.
+
 ## Scope
 
 Loadwise runs its source, configuration, trace and query-plan checks locally by default. The two opt-in network features are independent.

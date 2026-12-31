@@ -12,6 +12,14 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
+func TestAliasMemberReadStopsAtCycles(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"aliases.ts": "var first = second; var second = first; first();"})
+	call := project.File(t, "aliases.ts").Statements.Nodes[2].Expression()
+	if aliasMemberRead(call.Expression(), project.Checker) != nil {
+		t.Fatal("a cyclic alias has no original member read")
+	}
+}
+
 func TestRequiredBindingAt(t *testing.T) {
 	evidence := &requireBindingEvidence{
 		binding:                   model.ModuleBinding{Module: "child_process", Exported: new("*")},

@@ -208,7 +208,7 @@ func coversScreen(element *template.MarkupElement) bool {
 
 var escapeKeyHandling = regexp.MustCompile(`['"]Esc(?:ape)?['"]|\.esc(?:ape)?\b|\buseEscape|\bonEscape`)
 var closingWord = regexp.MustCompile(`(?i)close|dismiss`)
-var clearedState = regexp.MustCompile(`\bset([A-Z]\w*)\(\s*false\s*\)|([A-Za-z_$][\w$]*)(?:\.value)?\s*=\s*false\b`)
+var clearedState = regexp.MustCompile(`\bset([A-Z$][\w$]*)\(\s*false\s*\)|([A-Za-z_$][\w$]*)(?:\.value)?\s*=\s*false\b`)
 var identifier = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
 
 // A tag that closes itself, or is closed with only blank space inside.
@@ -546,7 +546,7 @@ func vueControl(element *template.MarkupElement) bool {
 // Vue's normalized attributes omit modifiers and treat v-model:checked like :checked.
 // Read the directives as written to avoid assuming a guarded click or a second update will work.
 func sharesVueAction(element *template.MarkupElement, ancestors []*template.MarkupElement, document *template.MarkupDocument) bool {
-	if !strings.HasSuffix(document.File, ".vue") {
+	if !hasFileSuffix(document.File, ".vue") {
 		return false
 	}
 	click := template.AttributeNamed(element, "onclick")

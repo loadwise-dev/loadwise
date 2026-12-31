@@ -47,3 +47,14 @@ func TestUnreadableConfigNamesTheNativePath(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestLostBasePreservesDiagnosticText(t *testing.T) {
+	const config = "/repo/tsconfig.json"
+	for _, message := range []string{"Cannot read file.", "Cannot read file ''.", "Cannot read file '/repo/owner's/base.json'."} {
+		diagnostic := Diagnostic{Code: diagnosticCannotReadFile.code, Text: message, lostBaseOf: config}
+		broken, lost := diagnostic.lostContent()
+		if !lost || broken.File != filepath.FromSlash(config) || broken.Message != filepath.FromSlash(message) {
+			t.Errorf("lostContent(%q) = %+v, %v", message, broken, lost)
+		}
+	}
+}

@@ -160,6 +160,10 @@ func TestHasRawHtmlToken(t *testing.T) {
 }
 
 func TestVueTemplateStart(t *testing.T) {
+	const blocks = "<custom-name>π</custom-name-extra><template/></CuStOm-NaMe\u00a0>\n<STYLE>λ</style \n>"
+	if start, ok := vueTemplateStart(blocks+"<template/>", true); !ok || start != len(blocks) {
+		t.Fatalf("mixed-case block endings: start = %d, ok = %v", start, ok)
+	}
 	text := "<script>x</script>\n<!-- c -->\n<template lang=\"html\"><div/></template>"
 	start, ok := vueTemplateStart(text, true)
 	if !ok || !strings.HasPrefix(text[start:], "<template") {

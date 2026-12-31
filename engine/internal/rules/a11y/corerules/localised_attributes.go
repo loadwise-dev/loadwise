@@ -135,6 +135,6 @@ func writesVisitedName(head, loop string) bool {
 		return false
 	}
 	element := regexp.QuoteMeta(visited[1])
-	write := regexp.MustCompile(`(?:^|[^\w$.])` + element + `\.(?:(?:textContent|innerText|innerHTML|ariaLabel)\s*=[^=]|setAttribute\(\s*['"\x60]aria-label['"\x60])`)
+	write := template.DynamicPattern(`(?:^|[^\w$.])` + element + `\.(?:(?:textContent|innerText|innerHTML|ariaLabel)\s*=[^=]|setAttribute\(\s*['"\x60]aria-label['"\x60])`)
 	return write.MatchString(loop)
 }

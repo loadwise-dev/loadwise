@@ -3,11 +3,20 @@ package source
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 )
 
 func TestFloatingPromiseFixRequiresAConsumerForRejections(t *testing.T) {
 	sourcetest.RunSiteCases(t, "floating-promise", floatingPromiseFix, []sourcetest.SiteCase{
+		{
+			Name: "discarded rejection still needs an ordering review", File: "jobs.ts", Target: "load()",
+			Code:          "async function run() { load(); }",
+			Want:          "async function run() { await load(); }",
+			RequireReview: true,
+			Extra:         []jsv.Member{{Key: "confidenceReason", Value: evidence.DiscardedRejection}},
+		},
 		{
 			Name: "timer", File: "jobs.ts", Target: "load()",
 			Code: `setTimeout(async () => { load(); }, 100);`,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"testing"
@@ -135,9 +136,9 @@ func TestKeepChangedFindings(t *testing.T) {
 
 func TestFilterMaintToChangedLines(t *testing.T) {
 	changes := Changes{
-		Files: []string{"src/a.ts", "src/moved.ts"},
+		Files: []string{"./src/a.ts", "src/moved.ts"},
 		Ranges: map[string][]LineRange{
-			"src/a.ts":     {{Start: 20, End: 25}},
+			"./src/a.ts":   {{Start: 20, End: 25}},
 			"src/moved.ts": {},
 		},
 	}
@@ -159,7 +160,7 @@ func TestFilterMaintToChangedLines(t *testing.T) {
 	findings := []*jsv.Object{
 		makeFinding("long-function", "src/a.ts", 10, 10, 30),
 		makeFinding("long-function", "src/a.ts", 1, 1, 15),
-		makeFinding("file-placement", "src/moved.ts", 1, 0, 0),
+		makeFinding("file-placement", "./src/moved.ts", 1, 0, 0),
 		makeFinding("other-rule", "src/moved.ts", 1, 0, 0),
 	}
 	got := FilterMaintToChangedLines(findings, changes)
@@ -168,6 +169,10 @@ func TestFilterMaintToChangedLines(t *testing.T) {
 	}
 	if got[0].Get("ruleId") != "long-function" || got[1].Get("ruleId") != "file-placement" {
 		t.Fatalf("unexpected kept findings: %v, %v", got[0].Get("ruleId"), got[1].Get("ruleId"))
+	}
+	alias := makeFinding("long-function", `SRC\A.ts`, 20, 0, 0)
+	if kept := FilterMaintToChangedLines([]*jsv.Object{alias}, changes); (len(kept) == 1) != (runtime.GOOS == "windows") {
+		t.Errorf("unexpected platform path match for %s", alias.Get("file"))
 	}
 }
 

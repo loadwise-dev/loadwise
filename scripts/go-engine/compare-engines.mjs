@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { binaryPath, repositoryRoot } from './common.mjs';
+import { binaryPath, localCommandTimeoutMs, repositoryRoot } from './common.mjs';
 import { requireProgram } from '../../.github/scripts/find-program.mjs';
 
 const handoverExitCode = 3;
@@ -264,6 +264,7 @@ async function fetchCheckouts(pins, root) {
 
 function verifyCheckout(checkout, commit) {
   const head = execFileSync(requireProgram('git'), ['-C', checkout, 'rev-parse', 'HEAD'], {
+    timeout: localCommandTimeoutMs,
     encoding: 'utf8',
     windowsHide: true,
   });

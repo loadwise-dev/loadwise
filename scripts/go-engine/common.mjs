@@ -15,6 +15,8 @@ const stampFile = path.join(cloneDirectory, '.loadwise-pin.json');
 const binaryDirectory = path.join(engineRoot, 'bin');
 const libpgQueryPinFile = path.join(engineRoot, 'libpg-query.pin.json');
 const binaryName = 'loadwise-engine';
+const localCommandTimeoutMs = 60_000;
+const buildTimeoutMs = 30 * 60_000;
 
 /** The Go and Node names of every platform a release ships. */
 const releaseTargets = [
@@ -82,12 +84,16 @@ function isPinned() {
 /** The Go command: `LOADWISE_GO` when set, otherwise `go` from PATH. Undefined when neither runs. */
 function goCommand() {
   const candidate = process.env.LOADWISE_GO || 'go';
-  const probe = spawnSync(candidate, ['version'], { encoding: 'utf8', windowsHide: true });
+  const probe = spawnSync(candidate, ['version'], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: localCommandTimeoutMs,
+  });
   return probe.status === 0 ? candidate : undefined;
 }
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true, ...options });
+  const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true, timeout: buildTimeoutMs, ...options });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${result.status}`);
   return result;
@@ -151,6 +157,7 @@ export {
   isPinned,
   libpgQueryPinFile,
   listFiles,
+  localCommandTimeoutMs,
   patchDirectory,
   readPin,
   releaseBinaryPath,

@@ -18,6 +18,7 @@ import { isRecord } from '../system/is-record.js';
 import { relativePosix } from '../system/posix-path.js';
 import { realTarget } from '../system/real-target.js';
 import { CliUsageError } from '../system/sentry.js';
+import { parseEngineJson } from '../system/parse-engine-json.js';
 import { terminalSafe } from '../system/terminal-safe.js';
 import type { Finding } from '../types.js';
 import type { ChildRun, CheckerReport, PillarDefinition } from '../types/checker-run.js';
@@ -149,7 +150,7 @@ async function scanWithEngine(
   ]);
   // A check that ends before any checker runs prints its own error.
   if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
-  const report: EngineRuns = JSON.parse(stdout);
+  const report = parseEngineJson<EngineRuns>(stdout, 'the fix scan');
   requireFixCoverage(options, report);
   if (!repeated) printEngineNotes(report);
   return {

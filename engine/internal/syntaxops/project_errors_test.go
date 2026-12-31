@@ -7,6 +7,31 @@ import (
 	"testing"
 )
 
+func TestUsesNearestInstalledTypeScript(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "packages", "web")
+	install := func(directory, manifest string) {
+		t.Helper()
+		folder := filepath.Join(directory, "node_modules", "typescript")
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "package.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install(root, `{"version":"5.9.3"}`)
+	if !newFixRun("").usesOlderTypeScript(normalized(project)) {
+		t.Fatal("missed the hoisted version")
+	}
+	for _, local := range []string{`{"version":"6.0.0"}`, "invalid"} {
+		install(project, local)
+		if newFixRun("").usesOlderTypeScript(normalized(project)) {
+			t.Fatalf("hoisted version overrode local manifest %q", local)
+		}
+	}
+}
+
 // The trials of lib/shared/fix/fix-private-types.ts: an application that checks cleanly, the same with two types made
 // private, where only the one another module's emitted declaration must name is an error, and a config the recipe
 // does not verify.

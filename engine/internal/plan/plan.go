@@ -215,7 +215,11 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	tree := options.workingTree()
 
 	var maint *maintRun
-	if slices.Contains(check.Selected, "maint") && !plan.ChangedLines.skipsMaint() {
+	runMaint := slices.Contains(check.Selected, "maint") && !plan.ChangedLines.skipsMaint()
+	// Discover emits one maint child. Its root is "." when the absolute
+	// project equals cwd, even with --workspace (selectors follow the root).
+	// For other paths let discovery resolve any links before starting work.
+	if runMaint && filepath.IsAbs(cwd) && check.Directory == cwd {
 		maint = startMaint(options, check, check.Directory, tree, getenv)
 	}
 
@@ -239,15 +243,15 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 	}
 	resources := options.machineResources()
 	isMaint := func(child workspace.Child) bool {
-		return len(child.Argv) > 0 && child.Argv[0] == "maint" && maint != nil
+		return runMaint && len(child.Argv) > 0 && child.Argv[0] == "maint"
 	}
 	planMaint := func(child workspace.Child) Child {
 		planned := Child{Pillars: child.Pillars, NotApplicable: child.NotApplicable, Argv: child.Argv}
-		root := resolvePath(cwd, child.Argv[1])
-		if root != maint.root {
-			maint = startMaint(options, check, root, tree, getenv)
+		run := maint
+		if run == nil {
+			run = startMaint(options, check, resolvePath(cwd, child.Argv[1]), tree, getenv)
 		}
-		maint.finish(&planned, timings)
+		run.finish(&planned, timings)
 		if options.StartMaint != nil && planned.Maint != nil {
 			options.StartMaint(planned)
 		}

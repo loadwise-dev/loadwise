@@ -254,6 +254,19 @@ test('falls back to DB_HOST style variables and redacts them too', () => {
   assert.equal(resolveConnection({ env: { DB_HOST: 'h' }, engine: 'postgres' }).engine, 'postgres');
 });
 
+test('discrete DB_PORT accepts only decimal TCP ports, even with an explicit engine', () => {
+  for (const engine of ['mysql', 'postgres', 'mongo'] as const) {
+    const resolvePort = (port: string) => resolveConnection({ env: { DB_HOST: 'fixture', DB_PORT: port }, engine });
+    for (const invalid of ['0', '-1', '65536', '1.5', '1e3', ' 443', 'invalid']) {
+      assert.throws(
+        () => resolvePort(invalid),
+        (error) => error instanceof DbUsageError && /DB_PORT/.test(error.message),
+      );
+    }
+    for (const valid of ['1', '65535']) assert.equal(resolvePort(valid).engine, engine);
+  }
+});
+
 test('--env-file is parsed without touching process.env', () => {
   const before = process.env.DATABASE_URL;
   const connection = resolveConnection({

@@ -510,6 +510,22 @@ test('a one-off recorded apply does not turn history on for a project that never
   assert.equal(enabled.runs.length, 1);
 });
 
+test('a failed receipt flush prevents a recorded apply from writing either file', (context) => {
+  const { root, files, directory, finding } = twoFileReversalFixture(context);
+  context.mock.method(fs, 'fsyncSync', () => {
+    throw new Error('simulated receipt flush failure');
+  });
+  assert.throws(
+    () => applyBulkFixes([finding], root, { recordReversal: true, verifyTypes: false }),
+    /simulated receipt flush failure/,
+  );
+  for (const file of files) assert.equal(fs.readFileSync(file, 'utf8'), 'original\n');
+  assert.deepEqual(
+    fs.readdirSync(directory).filter((name) => name.endsWith('.json')),
+    [],
+  );
+});
+
 test('a recorded apply that rolls back cleanly leaves no receipt behind', (context) => {
   const { root, files, directory, finding } = twoFileReversalFixture(context);
   const rename = fs.renameSync;

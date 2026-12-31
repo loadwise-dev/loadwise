@@ -14,6 +14,29 @@ func TestApplyEditsKeepsInsertionOrderAtOneOffset(t *testing.T) {
 	}
 }
 
+func TestComponentScriptsRefuseWholeFileBuilders(t *testing.T) {
+	const ruleID = "component-script-test"
+	for _, file := range []string{"View.vue", "View.svelte"} {
+		files := loadedFiles{file: "<script lang='ts'>\nconst count = 1;\n</script>\n<div/>"}
+		var calls int
+		builders := Registry{ruleID: func(Input) *Result {
+			calls++
+			return nil
+		}}
+		for _, line := range []float64{2, 4} {
+			finding := jsv.NewObject(jsv.Member{Key: "ruleId", Value: ruleID}, jsv.Member{Key: "file", Value: file},
+				jsv.Member{Key: "line", Value: line}, jsv.Member{Key: "column", Value: 1.0})
+			BuildFix(finding, files, builders, false, nil)
+			if line == 2 && calls != 0 {
+				t.Fatalf("%s: script reached a whole-file builder", file)
+			}
+		}
+		if calls != 1 {
+			t.Fatalf("%s: markup should still reach the builder", file)
+		}
+	}
+}
+
 func TestOffsetAtCountsUTF16Columns(t *testing.T) {
 	file := NewFile("a.html", "/a.html", "x\n\U0001F389é<b>\n", nil)
 	// Line 2: the emoji is two UTF-16 units and é one, so column 4 is the `<`.

@@ -219,3 +219,17 @@ func TestIsolatedRewriteCheckMatchesTypeScript(t *testing.T) {
 		t.Fatalf("checked %d files, want 2", len(files))
 	}
 }
+
+func TestHelperDeclarationHunkLimit(t *testing.T) {
+	for _, newline := range []string{"\n", "\r\n"} {
+		// The header, closing brace and separation consume four lines of a 14-line hunk.
+		for _, bodyLines := range []int{10, 11} {
+			statement := "if (flag) {" + newline + strings.Repeat("  act()"+newline, bodyLines-2) + "}"
+			file := helperFile("sample.ts", "function run() {"+newline+statement+newline+"}")
+			function := file.Source.Statements.Nodes[0]
+			if got := fitsHelperDeclaration(ownStatements(function)[0]); got != (bodyLines == 10) {
+				t.Errorf("body of %d lines with %q separator: fits = %v", bodyLines, newline, got)
+			}
+		}
+	}
+}

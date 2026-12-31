@@ -113,6 +113,7 @@ async function installEngine(runtime: string): Promise<void> {
   const destination = path.join(runtime, 'node_modules', enginePackage);
   fs.mkdirSync(destination, { recursive: true });
   // Only the two files the lookup reads. The path is relative because GNU tar reads `C:` as a remote host.
+  const extractTimeoutMs = 5 * 60_000;
   execFileSync(
     programs.requireProgram('tar'),
     [
@@ -122,7 +123,7 @@ async function installEngine(runtime: string): Promise<void> {
       'package/package.json',
       `package/bin/${engineBinaryName}`,
     ],
-    { cwd: destination, stdio: 'inherit' },
+    { cwd: destination, stdio: 'inherit', timeout: extractTimeoutMs },
   );
   const binary = path.join(destination, 'bin', engineBinaryName);
   const actual = fileDigest(binary);

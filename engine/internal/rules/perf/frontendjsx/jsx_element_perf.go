@@ -289,35 +289,32 @@ func handlerFunction(expression *ast.Node, typeChecker *checker.Checker) *ast.No
 	return nil
 }
 
-// A `fetch()` the handler itself makes; one inside a timer or another callback is deferred, not per keystroke.
-func callsFetchDirectly(handler *ast.Node, typeChecker *checker.Checker) bool {
-	calls := false
+// A nested callback may defer the request. A clock read anywhere in the handler itself
+// can indicate a hand-written rate limit, even when it follows the fetch in source order.
+func callsUnthrottledFetch(handler *ast.Node, typeChecker *checker.Checker) bool {
+	callsFetch, readsClock := false, false
 	collections.WalkSkippingFunctions(handler, func(node *ast.Node) {
-		if ast.IsCallExpression(node) && coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(node.Expression()), "fetch", typeChecker) {
-			calls = true
-		}
-	})
-	return calls
-}
-
-// `Date.now()`, `performance.now()` or `event.timeStamp`: the handler compares times, which is how a hand-written
-// rate limit (`if (now - last.current < 300) return;`) looks, so it may not fetch on every keystroke.
-func readsClock(handler *ast.Node) bool {
-	reads := false
-	collections.WalkSkippingFunctions(handler, func(node *ast.Node) {
-		if !ast.IsPropertyAccessExpression(node) {
+		if readsClock {
 			return
 		}
-		owner := ""
-		if ast.IsIdentifier(node.Expression()) {
-			owner = node.Expression().Text()
-		}
-		isNow := node.Name().Text() == "now" && (owner == "Date" || owner == "performance")
-		if isNow || node.Name().Text() == "timeStamp" {
-			reads = true
+		if ast.IsPropertyAccessExpression(node) {
+			readsClock = isClockRead(node)
+		} else if !callsFetch && ast.IsCallExpression(node) {
+			callsFetch = coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(node.Expression()), "fetch", typeChecker)
 		}
 	})
-	return reads
+	return callsFetch && !readsClock
+}
+
+func isClockRead(access *ast.Node) bool {
+	if access.Name().Text() == "timeStamp" {
+		return true
+	}
+	if access.Name().Text() != "now" || !ast.IsIdentifier(access.Expression()) {
+		return false
+	}
+	owner := access.Expression().Text()
+	return owner == "Date" || owner == "performance"
 }
 
 func isTypedField(element *ast.Node) bool {
@@ -375,7 +372,7 @@ func checkInputFetch(element *ast.Node, context *rule.Context) {
 		if expression != nil {
 			handler = handlerFunction(expression, context.Checker)
 		}
-		if handler == nil || readsClock(handler) || !callsFetchDirectly(handler, context.Checker) {
+		if handler == nil || !callsUnthrottledFetch(handler, context.Checker) {
 			continue
 		}
 		context.Report(

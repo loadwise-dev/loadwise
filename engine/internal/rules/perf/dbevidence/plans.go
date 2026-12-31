@@ -33,8 +33,8 @@ const (
 
 // PlanInspection is what inspectPlan returns: the engine the document came from and its findings.
 type PlanInspection struct {
-	Engine   string
-	Findings []*rule.Finding
+	Engine   string          `json:"engine"`
+	Findings []*rule.Finding `json:"findings"`
 }
 
 // count is the nonnegative execution statistic value, or the TypeError a malformed plan raises.

@@ -10,7 +10,21 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
+
+func TestRepositoryRelativePathWithLeadingDots(t *testing.T) {
+	files := vfstest.FromMap(map[string]string{"/app/.git/HEAD": ""}, true)
+	for path, want := range map[string]string{
+		"/app/..fixtures/key.pem": "..fixtures/key.pem",
+		"/app/../other/key.pem":   "key.pem",
+	} {
+		if got := RepositoryRelativePath(files, path, "/app", nil); got != want {
+			t.Errorf("path %q: got %q, want %q", path, got, want)
+		}
+	}
+}
 
 // The expected values below were produced by running the TypeScript (dist/lib/security/*.js) on the same inputs.
 

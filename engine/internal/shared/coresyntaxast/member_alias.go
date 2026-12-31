@@ -23,16 +23,10 @@ func MemberAliasMatcher(name string) func(text string) bool {
 			return false
 		}
 		input := jsre.NewInput(text)
-		declarations := declarationPattern.All(text)
-		nextDeclaration := 0
-		latestDeclarationEnd := -1
+		declaration := declarationPattern.ExecInput(input, 0)
 		nextSemicolon := strings.IndexByte(text, ';')
 		latestSemicolon := -1
 		for ; member != nil; member = memberPattern.ExecInput(input, member.Index+1) {
-			for nextDeclaration < len(declarations) && declarations[nextDeclaration].End() <= member.Index {
-				latestDeclarationEnd = declarations[nextDeclaration].End()
-				nextDeclaration++
-			}
 			for nextSemicolon != -1 && nextSemicolon < member.Index {
 				latestSemicolon = nextSemicolon
 				next := strings.IndexByte(text[nextSemicolon+1:], ';')
@@ -42,8 +36,14 @@ func MemberAliasMatcher(name string) func(text string) bool {
 					nextSemicolon += 1 + next
 				}
 			}
-			// When any earlier declaration reaches the read without a semicolon, the nearest one does too.
-			if latestDeclarationEnd >= 0 && latestSemicolon < latestDeclarationEnd {
+			// A newline can continue an initializer. Callers must conservatively reject possible renames.
+			for declaration != nil && declaration.End() <= latestSemicolon {
+				declaration = declarationPattern.ExecInput(input, declaration.End())
+			}
+			if declaration == nil {
+				return false
+			}
+			if declaration.End() <= member.Index {
 				return true
 			}
 			// A name such as `'a.a'` can start another read inside this one.

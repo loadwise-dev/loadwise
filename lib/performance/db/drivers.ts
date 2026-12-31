@@ -51,6 +51,7 @@ interface DriverModule extends PgDriver, MysqlDriver, MongoDriver {
 type DriverAttempt = readonly [specifier: string, select: (module: DriverModule) => DbDriver];
 
 const defaultUrlEnv = 'DATABASE_URL';
+const maxTcpPort = 65_535;
 const connectTimeoutMs = 10_000;
 // Allow the server's 30-second measurement limit to report first, but bound stalled sockets too.
 const queryTimeoutMs = 40_000;
@@ -139,6 +140,12 @@ function fromParts(source: EnvSource, requestedEngine: DbEngine | undefined): Pa
   const parts: ConnectionParts = Object.fromEntries(
     Object.entries(picked).map(([field, entry]) => [field, entry?.value]),
   );
+  if (parts.port !== undefined) {
+    const port = Number(parts.port);
+    if (!/^\d+$/.test(parts.port) || port < 1 || port > maxTcpPort) {
+      throw new DbUsageError(`DB_PORT must be a decimal integer from 1 to ${maxTcpPort}.`);
+    }
+  }
   const engine = requestedEngine ?? (parts.port === undefined ? undefined : engineByDefaultPort.get(parts.port));
   if (!engine) throw new DbUsageError('Pass --engine postgres|mysql|mongo: DB_PORT does not identify the database.');
   return {

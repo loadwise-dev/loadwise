@@ -4,7 +4,30 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
+
+func TestUnthrottledInputFetchStaysInsideHandler(t *testing.T) {
+	for handler, want := range map[string]bool{
+		"() => fetch(url)":                                     true,
+		"() => (fetch as any)(url)":                            true,
+		"() => setTimeout(() => fetch(url), 50)":               false,
+		"() => { fetch(url); later(() => Date.now()); }":       true,
+		"() => { fetch(url); Date.now(); }":                    false,
+		"event => { if (event.timeStamp > last) fetch(url); }": false,
+		"() => { performance.now(); fetch(url); }":             false,
+		"fetch => fetch(url)":                                  false,
+		"() => api.fetch(url)":                                 false,
+	} {
+		project := testprogram.New(t, map[string]string{"input.ts": "export const onChange = " + handler + ";"})
+		callback := testprogram.Find(project.File(t, "input.ts"), ast.IsArrowFunction)
+		got := callsUnthrottledFetch(callback, project.Checker)
+		if got != want {
+			t.Errorf("%s: unthrottled fetch = %v, want %v", handler, got, want)
+		}
+	}
+}
 
 func TestIsSafeInteger(t *testing.T) {
 	cases := map[string]bool{

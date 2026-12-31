@@ -438,7 +438,7 @@ func delegatesFocus(element *template.MarkupElement, ancestors []*template.Marku
 	return false
 }
 
-// The wrapper's only text field, when the elements between them cannot hide it or take it out of the Tab order.
+// FocusRepeatsClick already requires a single input or textarea. Verify its type and keyboard reachability here.
 func nestedFocusTarget(wrapper *template.MarkupElement, ancestors []*template.MarkupElement) *template.MarkupElement {
 	path := []*template.MarkupElement{}
 	var search func(element *template.MarkupElement) *template.MarkupElement
@@ -456,7 +456,7 @@ func nestedFocusTarget(wrapper *template.MarkupElement, ancestors []*template.Ma
 		return nil
 	}
 	target := search(wrapper)
-	if target == nil || target.IsConditional {
+	if target == nil || target.IsConditional || disabledAsWritten(target) {
 		return nil
 	}
 	between := path[1:]
@@ -479,7 +479,7 @@ func nestedFocusTarget(wrapper *template.MarkupElement, ancestors []*template.Ma
 		}
 	}
 	delegateAncestors := append(append([]*template.MarkupElement{}, ancestors...), path...)
-	if canDelegateActivation(&enabled, delegateAncestors) {
+	if isTextField(&enabled, delegateAncestors) {
 		return target
 	}
 	return nil

@@ -1,3 +1,4 @@
+import { recipePreview } from '../recipe-preview.js';
 import { clampCursor, type TuiFinding, type TuiGroupRow, type TuiRow, type TuiState } from './state.js';
 import { cellWidth, fit, fitTail, padRight, sanitize, wrapLine } from './text.js';
 
@@ -72,7 +73,7 @@ function detailHeader(finding: TuiFinding, cols: number, color: boolean): string
     const tag = finding.fixSafety === 'unsafe' ? ' Unsafe fix · review before applying' : ' Safe fix';
     headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else if (finding.suggestedRecipe) {
-    const tag = ` [Recipe: npx loadwise fix --all --recipe ${sanitize(finding.suggestedRecipe)}]`;
+    const tag = ` [Recipe: ${recipePreview(finding.suggestedRecipe)}]`;
     headerLines.push(formatLine(tag, cols, color ? `${CYAN}${fit(tag, cols)}${RESET}` : undefined));
   } else {
     const tag = ' Manual fix · no automatic fix';

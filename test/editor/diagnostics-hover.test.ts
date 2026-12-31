@@ -41,6 +41,40 @@ test('a manual finding on the same line cannot replace the advertised Tab fix', 
   assert.equal(hint.label, 'Tab to fix · batch(); +1');
 });
 
+test('a project recipe is visible without promising a one-line fix', (context) => {
+  const file = 'types.ts';
+  const source = 'export type SubmissionSummary = string;';
+  const root = tempProject(context, { [file]: source });
+  const document = createEditorDocument(path.join(root, file), source, { version: 1 });
+  const finding = {
+    file,
+    line: 1,
+    column: 13,
+    ruleId: 'unused-export',
+    message: 'No scanned file imports this type.',
+    suggestedRecipe: 'verified-private-types',
+    fixable: false,
+  };
+  const options = { documentFor: () => document };
+  const entries = buildDiagnostics(root, 'loadwise maint', [finding], options);
+  const preview = 'npx loadwise fix --all --recipe verified-private-types --dry-run';
+  const visible = { start: { line: 0, character: 0 }, end: { line: 1, character: 0 } };
+  for (const tab of [true, false]) {
+    const [row] = recommendationRows(document, entries, root, tab);
+    assert.equal(row.status, 'Recipe');
+    assert.equal(row.replacement, '');
+    assert.ok(row.steps.join(' ').includes(preview));
+    const [hint] = inlayHints(document, entries, visible, root, tab);
+    assert.match(String(hint.label), /^Recipe ·/);
+  }
+  const hover = hoverFor(document, entries, { line: 0, character: 13 }, root)?.markdown;
+  assert.ok(hover);
+  assert.ok(hover.includes(preview));
+  assert.doesNotMatch(hover, /Manual fix|Tab to fix/);
+  const unknown = buildDiagnostics(root, 'loadwise maint', [{ ...finding, suggestedRecipe: './local.cjs' }], options);
+  assert.equal(recommendationRows(document, unknown, root, true)[0].status, 'Manual fix');
+});
+
 test('distinct findings with identical hover text count separately but share a tooltip section', (context) => {
   const file = 'orders.ts';
   const source = 'lookup(); lookup();';
@@ -82,6 +116,10 @@ test('a mixed-ending buffer hides only the exact edit and drops the stale bulk l
   const dirty = (text: string) => createEditorDocument(filename, text, { version: 2, isDirty: true });
   assert.ok(findingFixIsApplied(entries[0], dirty(edited)));
   assert.equal(findingFixIsApplied(entries[0], dirty(edited.replace('third', 'other'))), false);
+  const secondEdit = source.replace('second', 'SECOND');
+  assert.ok(findingFixIsApplied(entries[1], dirty(secondEdit)));
+  assert.equal(findingFixIsApplied(entries[1], dirty(secondEdit.replace('first', 'other'))), false);
+  assert.equal(findingFixIsApplied(entries[1], dirty(secondEdit.replace('\r\n', '\n'))), false);
   const lenses = codeLenses(entries, entries[0].uri, dirty(edited), root);
   assert.deepEqual(
     lenses.map(({ command }) => command?.title),

@@ -101,7 +101,7 @@ func endAnchoredRegex(expression *ast.Node, scan *boundary.Scan, depth int) bool
 	text := value.Text()
 	separator := strings.LastIndexByte(text, '/')
 	// The delimiters are ASCII, so byte offsets preserve the source and flags.
-	if separator == 0 {
+	if separator <= 0 {
 		return false
 	}
 	source := text[1:separator]

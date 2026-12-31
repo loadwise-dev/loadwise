@@ -74,6 +74,26 @@ test('the round trip is the median of timed probes after warm-up, labelled measu
   assert.deepEqual(result, { medianMs: 1.5, runs: 3, kind: 'measured', measuredFrom: 'cli-host' });
 });
 
+test('snapshot replacement preserves the prior file on failure and refuses linked destinations', (context) => {
+  const directory = tempDirectory(context);
+  const filename = path.join(directory, 'snapshot.json');
+  const snapshot = buildSnapshot({ dialect: 'postgres', tables: {} });
+  fs.writeFileSync(filename, 'previous');
+  const rename = context.mock.method(fs, 'renameSync', () => {
+    throw new Error('rename failed');
+  });
+  assert.throws(() => writeSnapshot(filename, snapshot), /rename failed/);
+  rename.mock.restore();
+  assert.equal(fs.readFileSync(filename, 'utf8'), 'previous');
+  assert.deepEqual(fs.readdirSync(directory), ['snapshot.json']);
+  writeSnapshot(filename, snapshot);
+  assert.deepEqual(JSON.parse(fs.readFileSync(filename, 'utf8')), snapshot);
+  const link = path.join(directory, 'link.json');
+  if (process.platform === 'win32') fs.symlinkSync(tempDirectory(context), link, 'junction');
+  else fs.symlinkSync(filename, link);
+  assert.throws(() => writeSnapshot(link, snapshot), /symbolic link/);
+});
+
 test('a snapshot written by db is accepted by --schema', (t) => {
   const directory = tempDirectory(t, 'bpc-db-snapshot-');
   const filename = path.join(directory, 'new', 'nested', 'snapshot.json');

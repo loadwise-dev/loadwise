@@ -185,6 +185,12 @@ func TestReadsLoopVariable(t *testing.T) {
 			t.Errorf("readsLoopVariable(%q) = %v, want %v", expression, got, want)
 		}
 	}
+	dollar := frontendjsx.Attribute{Name: "v-for", Value: text("$item in items")}
+	for expression, want := range map[string]bool{"$item.id": true, "obj.$item": false, "$item2": false, "other.some($item => $item.id)": false} {
+		if got := readsLoopVariable(dollar, frontendjsx.Attribute{Name: "v-if", Value: text(expression)}); got != want {
+			t.Errorf("dollar readsLoopVariable(%q) = %v, want %v", expression, got, want)
+		}
+	}
 	destructured := frontendjsx.Attribute{Name: "v-for", Value: text("({ id: key, name = fallback }, index) in rows")}
 	for expression, want := range map[string]bool{"key.ok": true, "fallback": false, "index > 1": true, "id": false} {
 		condition := frontendjsx.Attribute{Name: "v-if", Value: text(expression)}

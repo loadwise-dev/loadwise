@@ -7,6 +7,7 @@ import { resolveAstGrepBinary } from '../../performance/polyglot.js';
 import type { AstGrepMatch } from '../../performance/types/ast-grep-match.js';
 import { parseAstGrepMatch } from '../analysis/polyglot-compatibility.js';
 import { packagePath } from '../package-root.js';
+import { childEnvironment } from '../system/child-environment.js';
 import { realTarget } from '../system/real-target.js';
 import { terminalSafe } from '../system/terminal-safe.js';
 import type { Finding } from '../types.js';
@@ -95,7 +96,7 @@ function parseSnapshot(binary: string, source: Buffer): AstGrepMatch[] {
       '--json=stream',
       '--stdin',
     ],
-    { input: source, encoding: 'utf8', windowsHide: true, timeout: parserTimeout },
+    { input: source, encoding: 'utf8', windowsHide: true, timeout: parserTimeout, env: childEnvironment() },
   );
   if (parsed.error || parsed.status !== 0) throw new Error('The Python parser did not validate the preview.');
   const matches: AstGrepMatch[] = parsed.stdout

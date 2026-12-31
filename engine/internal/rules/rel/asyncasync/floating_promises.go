@@ -1,6 +1,8 @@
 package asyncasync
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -9,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -408,7 +411,7 @@ func escapesGuard(block *ast.Node, context *rule.Context, recovery bool) bool {
 				(child.Kind == ast.KindForOfStatement && child.AsForInOrOfStatement().AwaitModifier != nil)) {
 			found = true
 		} else if child.Kind == ast.KindReturnStatement && child.Expression() != nil &&
-			coresyntaxast.SkipParentheses(expressionOf(child)).Kind != ast.KindAwaitExpression {
+			skipOuterExpressions(expressionOf(child)).Kind != ast.KindAwaitExpression {
 			returned := expressionOf(child)
 			found = !isResultConstructorCall(returned, context.Checker) &&
 				mayAdoptThenable(context.Checker.GetTypeAtLocation(returned), context)
@@ -516,11 +519,15 @@ func isEarlyExit(statement *ast.Node, context *rule.Context) bool {
 	if guard.ElseStatement != nil || escapesGuard(statement, context, true) {
 		return false
 	}
-	branch := guard.ThenStatement
-	if ast.IsBlock(branch) && len(tsx.Statements(branch)) == 1 {
-		branch = tsx.Statements(branch)[0]
-	}
+	branch := singleBranchStatement(guard.ThenStatement)
 	return ast.IsReturnStatement(branch) && branch.Expression() == nil
+}
+
+func singleBranchStatement(branch *ast.Node) *ast.Node {
+	if ast.IsBlock(branch) && len(tsx.Statements(branch)) == 1 {
+		return tsx.Statements(branch)[0]
+	}
+	return branch
 }
 
 func catchesUnlessEnabled(statement, body, option *ast.Node, context *rule.Context) bool {
@@ -538,7 +545,7 @@ func catchesUnlessEnabled(statement, body, option *ast.Node, context *rule.Conte
 	}
 	rethrow := steps[len(steps)-1].AsIfStatement()
 	test := skipOuterExpressions(expressionOf(steps[len(steps)-1]))
-	if rethrow.ElseStatement != nil || !ast.IsThrowStatement(rethrow.ThenStatement) ||
+	if rethrow.ElseStatement != nil || !ast.IsThrowStatement(singleBranchStatement(rethrow.ThenStatement)) ||
 		!ast.IsPropertyAccessExpression(test) || test.AsPropertyAccessExpression().QuestionDotToken == nil {
 		return false
 	}
@@ -758,12 +765,20 @@ func containedByCatchHandler(callee *ast.Node, context *rule.Context) bool {
 	return true
 }
 
-// calleeImplementation is the function a call resolves to when the project declares exactly one.
-func calleeImplementation(call *ast.Node, context *rule.Context) *ast.Node {
+func calleeSymbol(call *ast.Node, context *rule.Context) *ast.Symbol {
 	symbol := context.Checker.GetSymbolAtLocation(coresyntaxast.SkipParentheses(expressionOf(call)))
 	if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
 		symbol = context.Checker.GetAliasedSymbol(symbol)
 	}
+	return symbol
+}
+
+// calleeImplementation is the function a call resolves to when the project declares exactly one.
+func calleeImplementation(call *ast.Node, context *rule.Context) *ast.Node {
+	return singleImplementation(calleeSymbol(call, context))
+}
+
+func singleImplementation(symbol *ast.Symbol) *ast.Node {
 	if symbol == nil || len(symbol.Declarations) != 1 {
 		return nil
 	}
@@ -782,10 +797,54 @@ func calleeImplementation(call *ast.Node, context *rule.Context) *ast.Node {
 	return nil
 }
 
+// Overloads can reject only for particular argument shapes. Follow a direct
+// guard after excluding an alternate path gated by an omitted parameter.
+func overloadedGuard(call *ast.Node, declarations []*ast.Node) *ast.Node {
+	implementation := declarations[len(declarations)-1]
+	if !ast.IsFunctionDeclaration(implementation) || implementation.Body() == nil || !coresyntaxast.IsAsyncFunction(implementation) {
+		return nil
+	}
+	for _, signature := range declarations[:len(declarations)-1] {
+		if !ast.IsFunctionDeclaration(signature) || signature.Body() != nil || tsx.Parent(signature) != tsx.Parent(implementation) {
+			return nil
+		}
+	}
+	statements := tsx.Statements(implementation.Body())
+	if len(statements) == 2 && ast.IsIfStatement(statements[0]) {
+		branch := statements[0].AsIfStatement()
+		if branch.ElseStatement != nil || !omittedParameter(call, implementation, branch.Expression) {
+			return nil
+		}
+		statements = statements[1:]
+	}
+	if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) || !ast.IsCallExpression(statements[0].Expression()) {
+		return nil
+	}
+	return implementation
+}
+
+func omittedParameter(call, helper, condition *ast.Node) bool {
+	if !ast.IsIdentifier(condition) {
+		return false
+	}
+	for index, parameter := range tsx.Parameters(helper) {
+		if ast.IsIdentifier(parameter.Name()) && parameter.Name().Text() == condition.Text() {
+			arguments := astkit.Arguments(call)
+			return parameter.AsParameterDeclaration().DotDotDotToken == nil && parameter.Initializer() == nil &&
+				len(arguments) <= index && !slices.ContainsFunc(arguments, ast.IsSpreadElement)
+		}
+	}
+	return false
+}
+
 // Parameter evaluation precedes a helper's try/catch. Also avoid crediting
 // a mutable binding with the behavior of its initial function.
 func inspectableHelper(call *ast.Node, context *rule.Context) *ast.Node {
-	helper := calleeImplementation(call, context)
+	symbol := calleeSymbol(call, context)
+	helper := singleImplementation(symbol)
+	if symbol != nil && len(symbol.Declarations) > 1 {
+		helper = overloadedGuard(call, symbol.Declarations)
+	}
 	if helper == nil || hasAsteriskToken(helper) {
 		return nil
 	}
@@ -822,11 +881,10 @@ func isEventPublish(call *ast.Node) bool {
 	return hasName && eventBusReceiverName.Test(receiverName)
 }
 
-func contextualReason(call *ast.Node, context *rule.Context) string {
+func contextualReason(call, callee *ast.Node, context *rule.Context) string {
 	if isEventPublish(call) {
 		return "Publishing to a pub/sub or event bus is usually deliberate fire-and-forget fan-out. Confirm a failed publish may go unnoticed."
 	}
-	callee := inspectableHelper(call, context)
 	if callee == nil {
 		return ""
 	}
@@ -976,7 +1034,7 @@ func resolvesWithoutRejection(call *ast.Node, context *rule.Context) bool {
 }
 
 func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
-	if requestnode.IsTestSource(context.FS(), context.FileName()) {
+	if !isStatement(call) || requestnode.IsTestSource(context.FS(), context.FileName()) {
 		return
 	}
 	typeChecker := context.Checker
@@ -985,7 +1043,7 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	standardArrayForEach := isForEach && collections.IsStandardArrayCall(call, typeChecker)
 	if isForEach && (standardArrayForEach || isUntypedForEach(call, context)) {
 		callback := asyncCallbackAt(call, 0)
-		if callback == nil || !awaitsInside(callback) || !isStatement(call) {
+		if callback == nil || !awaitsInside(callback) {
 			return
 		}
 		if !standardArrayForEach {
@@ -1016,8 +1074,17 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	if !runsInAsyncOrHandler(call, context) {
 		return
 	}
-	if !isStatement(call) || (hasName && fireAndForgetNames(context)[name]) {
+	if hasName && fireAndForgetNames(context)[name] {
 		return
+	}
+	// A stable helper or a known rejecting operation is needed for a confirmed report.
+	var helper *ast.Node
+	proofOnly := context.Scan.ProofOnly(floatingPromiseRule)
+	if proofOnly {
+		helper = inspectableHelper(call, context)
+		if !discardedRejection(call, helper, context) {
+			return
+		}
 	}
 	if resolvesWithoutRejection(call, context) ||
 		rejectionHandled(call, context) ||
@@ -1042,12 +1109,20 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	if hasName {
 		displayName = name
 	}
+	if !proofOnly {
+		helper = inspectableHelper(call, context)
+	}
+	reason := contextualReason(call, helper, context)
+	var details *rule.Object
+	if reason == "" && (proofOnly || discardedRejection(call, helper, context)) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedRejection)
+	}
 	context.Report(
 		call,
 		floatingPromiseRule,
 		"`"+displayName+"()` returns a promise that is neither awaited nor given a rejection handler. The caller carries on before the work is done, and a rejection can go unhandled. "+
 			"Await it, return it, or add `.catch(handler)`. For deliberate background work, mark it with `void` and handle failures with `.catch`, or list the helper under `fireAndForget` in the query policy.",
-		contextualReason(call, context),
-		nil,
+		reason,
+		details,
 	)
 }

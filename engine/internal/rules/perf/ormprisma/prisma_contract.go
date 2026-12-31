@@ -105,7 +105,7 @@ type contractIndex struct {
 	Name, Type string
 	Columns    []json.RawMessage
 	Unique     bool
-	Where      json.RawMessage
+	Where      *json.RawMessage
 }
 
 type contractTable struct {
@@ -191,7 +191,7 @@ func (storage contractTable) modelTable(mapping contractMapping, name, source st
 		setRelationColumns(table, foreign.Target.TableName, columns, foreign.Target.Columns)
 	}
 	add := func(index contractIndex, unique, primary bool) {
-		if len(index.Columns) == 0 || len(index.Where) > 0 {
+		if len(index.Columns) == 0 || index.Where != nil {
 			return
 		}
 		keys := make([]model.SchemaIndexKey, len(index.Columns))

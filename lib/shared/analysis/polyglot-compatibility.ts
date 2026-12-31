@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { AstGrepMatch } from '../../performance/types/ast-grep-match.js';
 import { readBoundedSourceBytes } from '../system/component-source.js';
+import { childEnvironment } from '../system/child-environment.js';
 
 const spaceByte = 0x20;
 const maxAssignmentLookaheadBytes = 64;
@@ -487,7 +488,7 @@ async function scanInput(
       '--json=stream',
       '--stdin',
     ],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: childEnvironment() },
   );
   child.stdin.on('error', () => {});
   child.stderr.resume();

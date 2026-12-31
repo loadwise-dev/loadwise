@@ -1,11 +1,24 @@
 package polyglot
 
 import (
+	"go/ast"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestGoSourceParameterPositions(t *testing.T) {
+	source := newGoSource("package web\nfunc retry(int, fn func()) { fn() }\nfunc unnamed(int, func()) {}")
+	declarations := goNodes[*ast.FuncDecl](source)
+	if len(declarations) != 2 || parameterNameAt(declarations[0], 0) != "int" ||
+		parameterNameAt(declarations[0], 1) != "fn" || parameterNameAt(declarations[1], 1) != "" {
+		t.Fatal("expected grouped names in retry and no parameter names in unnamed")
+	}
+	if goNodes[*ast.FuncDecl](source)[0] != declarations[0] {
+		t.Fatal("reparsed a package file while checking another candidate")
+	}
+}
 
 func TestGoHandlerOnlyPassedAsValue(t *testing.T) {
 	const handler = "package web\n\nfunc putBranch(a, b, c, d, e, f int) int { return a }\n"
@@ -64,7 +77,7 @@ func TestGoFunctionCalledWhereItIsStored(t *testing.T) {
 		{"variable of another function", "var steps = []step{putBranch}\nfunc start() { for _, run := range steps { add(run) } }\nfunc other(run step) { run(1, 2, 3, 4, 5, 6) }", registeredHandlerReason},
 		{"values without variables", "var steps = []step{putBranch}\nvar one = 1, 2\nfunc start() { one = 1, 2 }", registeredHandlerReason},
 	} {
-		s := &scan{goPackages: map[string][]string{"web": {handler, "package web\n\n" + sample.code + "\n"}}}
+		s := &scan{goPackages: map[string][]goSource{"web": {newGoSource(handler), newGoSource("package web\n\n" + sample.code + "\n")}}}
 		if got := s.dictatedParameters("web/handler.go", ".go", "package web\n\nfunc putBranch", ""); got != sample.want {
 			t.Errorf("%s: got %q, want %q", sample.name, got, sample.want)
 		}
@@ -93,7 +106,7 @@ func TestRustCommandCalledInItsFile(t *testing.T) {
 }
 
 func TestExportedGoFunctionMayBeCalledElsewhere(t *testing.T) {
-	s := &scan{goPackages: map[string][]string{"web": {"package web\n\nvar table = []any{PutBranch, putBranch}\n"}}}
+	s := &scan{goPackages: map[string][]goSource{"web": {newGoSource("package web\n\nvar table = []any{PutBranch, putBranch}\n")}}}
 	if got := s.dictatedParameters("web/handler.go", ".go", "package web\n\nfunc PutBranch", ""); got != "" {
 		t.Errorf("exported: got %q", got)
 	}
@@ -103,7 +116,7 @@ func TestExportedGoFunctionMayBeCalledElsewhere(t *testing.T) {
 }
 
 func TestGoNameIsReadFromTheDeclarationLine(t *testing.T) {
-	s := &scan{goPackages: map[string][]string{"web": {"package web\n\nvar table = []any{funcFor}\n"}}}
+	s := &scan{goPackages: map[string][]goSource{"web": {newGoSource("package web\n\nvar table = []any{funcFor}\n")}}}
 	for before, want := range map[string]string{
 		"package web\n\nfunc funcFor":                    registeredHandlerReason,
 		"package web\n\nfunc other() {}\n\nvar x = func": "",
@@ -116,7 +129,7 @@ func TestGoNameIsReadFromTheDeclarationLine(t *testing.T) {
 
 func BenchmarkDictatedParametersInLargeFile(b *testing.B) {
 	const megabyte = 1 << 20
-	s := &scan{goPackages: map[string][]string{"web": {}}}
+	s := &scan{goPackages: map[string][]goSource{"web": {}}}
 	before := strings.Repeat("func other() {}\n", megabyte/16) + "func putBranch"
 	for b.Loop() {
 		s.dictatedParameters("web/handler.go", ".go", before, "")

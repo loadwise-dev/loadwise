@@ -635,7 +635,10 @@ func unshadowedMarkup(markup, dialect, name string) string {
 
 // Whether markup reads name in an expression, not just as text.
 func markupReads(markup, dialect, name string, ignoreCount ...bool) bool {
-	word := `(?<![\w$.])` + strings.ReplaceAll(name, "$", `\$`) + `(?![\w$])`
+	if !strings.Contains(markup, name) {
+		return false
+	}
+	word := `(?<![\w$.])` + system.EscapeRegExp(name) + `(?![\w$])`
 	value := jsre.MustCompile(word, "")
 	var count *jsre.Regexp
 	if len(ignoreCount) > 0 && ignoreCount[0] {

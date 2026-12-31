@@ -156,8 +156,13 @@ function measure(benchmark: string): BenchmarkSample {
 function main(reportPath: string, priorPath?: string): void {
   if (!reportPath) throw new Error('Usage: node dist/scripts/benchmark-trends.js <output.json> [prior.json]');
   const previous = readPriorSnapshot(priorPath);
+  const gitTimeoutMs = 60_000;
   const snapshot: Snapshot = {
-    revision: execFileSync(requireProgram('git'), ['rev-parse', 'HEAD'], { cwd: packageRoot, encoding: 'utf8' }).trim(),
+    revision: execFileSync(requireProgram('git'), ['rev-parse', 'HEAD'], {
+      cwd: packageRoot,
+      encoding: 'utf8',
+      timeout: gitTimeoutMs,
+    }).trim(),
     environment: {
       node: process.version,
       platform: process.platform,

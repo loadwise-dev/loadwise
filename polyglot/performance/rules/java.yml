@@ -81,23 +81,32 @@ id: java-string-concat-in-loop
 language: Java
 severity: warning
 message: Concatenating strings inside a loop allocates intermediate String objects on every iteration. Use StringBuilder instead.
+utils:
+  loop:
+    any: [{ kind: for_statement }, { kind: enhanced_for_statement }, { kind: while_statement }, { kind: do_statement }]
 rule:
   all:
     - any:
         - pattern: $ACC += $VAL
         - pattern: $ACC = $ACC + $VAL
     - inside:
-        any:
-          - kind: for_statement
-          - kind: enhanced_for_statement
-          - kind: while_statement
-          - kind: do_statement
+        matches: loop
         field: body
         stopBy:
           any:
             - kind: lambda_expression
             - kind: class_body
             - kind: method_declaration
+    - not:
+        inside:
+          stopBy: { matches: loop }
+          not: { matches: loop }
+          follows:
+            stopBy: end
+            kind: local_variable_declaration
+            has:
+              kind: variable_declarator
+              has: { field: name, pattern: $ACC }
     - any:
         - all:
             - pattern: $ACC += $LIT
@@ -158,6 +167,31 @@ rule:
             - kind: class_body
             - kind: method_declaration
     - any:
+        - all:
+            - inside:
+                kind: class_body
+                stopBy: { kind: class_body }
+                has:
+                  kind: field_declaration
+                  all:
+                    - has: { field: type, matches: jdbc-type }
+                    - has:
+                        kind: variable_declarator
+                        has: { field: name, pattern: $STMT }
+            - not:
+                inside:
+                  kind: method_declaration
+                  stopBy: { kind: class_body }
+                  has:
+                    stopBy: end
+                    any:
+                      [
+                        { kind: formal_parameter },
+                        { kind: variable_declarator },
+                        { kind: enhanced_for_statement },
+                        { kind: resource },
+                      ]
+                    has: { field: name, pattern: $STMT }
         - inside:
             kind: method_declaration
             stopBy:

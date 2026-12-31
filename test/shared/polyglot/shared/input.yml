@@ -1,0 +1,35 @@
+id: polyglot-parse-error-python
+valid:
+  - 'x = 1'
+  - 'class Child(Base): pass  # def ('
+invalid: ['def (']
+---
+id: polyglot-parse-error-go
+valid:
+  - 'package main'
+  - 'package main; type Pair[T any] struct { Left, Right T }'
+invalid: ['func (']
+---
+id: polyglot-parse-error-java
+valid:
+  - 'class Sample {}'
+  - 'class Sample<T> extends Parent implements Runnable { public void run() {} }'
+invalid: ['class { !!!']
+---
+id: polyglot-parse-error-csharp
+valid:
+  - 'class Sample {}'
+  - 'class Sample<T> : Parent, IFoo { /* class { */ }'
+invalid: ['class Sample { void Run() { target?.Value = ; } }']
+---
+id: polyglot-parse-error-rust
+valid:
+  - 'fn run() {}'
+  - 'fn id<T>(value: T) -> T { /* fn ( */ value }'
+invalid: ['fn (']
+---
+id: csharp-conditional-access-in-error
+valid:
+  - 'class A { void Run() { target.Name = name; } }'
+  - 'class A<T> : Base { object Run() => target?.Name; }'
+invalid: ['class A { void Run() { target?.Name + ; } }']

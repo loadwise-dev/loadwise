@@ -19,6 +19,12 @@ const settleMs = 1500;
 const bystanderAgeMs = 60_000;
 const leaderLifetimeMs = 30_000;
 
+function assertCleanupCompleted(cleanup: ReturnType<typeof killOrphanedDescendants>) {
+  const stages = cleanup.stdout?.match(/^(?:startup|ready|inventory|stopping) \d+ms$/gm) ?? [];
+  const reason = cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`;
+  assert.equal(cleanup.status, 0, `${reason} (${stages.join(', ') || 'no startup marker'})`);
+}
+
 // Every process in a test tree carries the marker in its command line, so survivors can be found and removed
 // without touching anything else.
 function markedProcessIds(marker: string): number[] {
@@ -103,7 +109,7 @@ test('killOrphanedDescendants stops the descendants of a process that is already
   const pids = ready.map((file) => Number(fs.readFileSync(file, 'utf8')));
   assert.deepEqual(new Set(markedProcessIds(marker)), new Set(pids));
   const cleanup = killOrphanedDescendants(leaderPid, startedAt, endedAt, nodeRoot);
-  assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
+  assertCleanupCompleted(cleanup);
   assert.deepEqual(await waitForNoMarkedProcesses(marker), []);
 });
 
@@ -194,7 +200,7 @@ test('killOrphanedDescendants stops a child that its stopped parent never resume
   const endedAt = new Date();
   assert.deepEqual(markedProcessIds(marker), [child]);
   const cleanup = killOrphanedDescendants(Number(leader.pid), startedAt, endedAt, nodeRoot);
-  assert.equal(cleanup.status, 0, cleanup.error?.message ?? `Cleanup exited with signal ${cleanup.signal}.`);
+  assertCleanupCompleted(cleanup);
   assert.deepEqual(markedProcessIds(marker), []);
 });
 
@@ -212,6 +218,12 @@ test('killOrphanedDescendants leaves a process that only shares the leader id al
   assert.deepEqual(markedProcessIds(marker), [Number(bystander.pid)]);
 });
 
+test('the cleanup script requires a positive integer process ID', () => {
+  for (const invalid of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => buildCleanupScript(invalid, new Date(0), new Date(1000), 'C:\\Git'), RangeError);
+  }
+});
+
 test('the cleanup script doubles every PowerShell single quote in the Git path', () => {
   for (const quote of "'\u2018\u2019\u201a\u201b") {
     const script = buildCleanupScript(42, new Date(0), new Date(1000), `C:\\team${quote}s Git`);
@@ -225,7 +237,7 @@ test('the cleanup script rejects children created after any parent was stopped',
   assert.match(script, /\$ended = @\{ \$leader = \$endedAt \}/);
   assert.match(
     script,
-    /Stop-Process -InputObject \$live[^\n]*\n\s*\$live\.WaitForExit\(\)[\s\S]*?\$ended\[\[int\]\$process\.ProcessId\] = Get-Date/,
+    /\$live\.Kill\(\)\s+\$live\.WaitForExit\(\)[\s\S]*?\$ended\[\[int\]\$process\.ProcessId\] = \[datetime\]::Now/,
   );
   assert.match(script, /\$parentEnded = \$ended\[\[int\]\$process\.ParentProcessId\]/);
   assert.match(script, /\$process\.CreationDate -ge \$parentEnded\) \{ continue \}/);
@@ -249,9 +261,11 @@ test(
 test('the cleanup script only selects executables under the normalised Git root, case-insensitively', () => {
   const script = buildCleanupScript(42, new Date(0), new Date(1000), 'C:\\Program Files\\Git\\');
   assert.match(script, /\$root = 'c:\\program files\\git\\'/);
-  assert.match(
-    script,
-    /\(\$executable = ImagePath \$_\) -and \$executable\.Replace\('\/', '\\'\)\.ToLowerInvariant\(\)\.StartsWith\(\$root\)/,
+  assert.ok(script.includes('    $executable = ImagePath $entry'));
+  assert.ok(
+    script.includes(
+      "if (!$executable -or !$executable.Replace('/', '\\').ToLowerInvariant().StartsWith($root)) { continue }",
+    ),
   );
 });
 

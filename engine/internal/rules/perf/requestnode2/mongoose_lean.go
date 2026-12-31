@@ -10,6 +10,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestwebhook"
@@ -255,7 +256,7 @@ func convertsReadDocument(outer *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
-func hasHydratingRepositoryRead(declarations []*ast.Node, context *rule.Context) bool {
+func hydratingRepositoryRead(declarations []*ast.Node, context *rule.Context) *ast.Node {
 	var implementation *ast.Node
 	for _, declaration := range declarations {
 		if ast.IsMethodDeclaration(declaration) && declaration.Body() != nil {
@@ -264,9 +265,10 @@ func hasHydratingRepositoryRead(declarations []*ast.Node, context *rule.Context)
 		}
 	}
 	if implementation == nil {
-		return false
+		return nil
 	}
 	sourceFile := ast.GetSourceFileOfNode(implementation)
+	var read *ast.Node
 	var findRead func(*ast.Node) bool
 	findRead = func(node *ast.Node) bool {
 		if ast.IsFunctionLike(node) {
@@ -277,13 +279,136 @@ func hasHydratingRepositoryRead(declarations []*ast.Node, context *rule.Context)
 			if ast.IsPropertyAccessExpression(callee) && isModelRead(node, callee, sourceFile, context, nil) {
 				outer, hasLean := unwrapQueryChain(node, context.Checker, true)
 				if !hasLean && convertsReadDocument(outer, context.Checker) {
+					read = node
 					return true
 				}
 			}
 		}
 		return tsx.ForEachChildUntil(node, findRead)
 	}
-	return tsx.ForEachChildUntil(implementation.Body(), findRead)
+	tsx.ForEachChildUntil(implementation.Body(), findRead)
+	return read
+}
+
+func onlyOptionReadsBefore(binding, member *ast.Node, typeChecker *checker.Checker) bool {
+	for _, use := range requestnode.BindingUses(binding, typeChecker) {
+		if use.Pos() >= member.Pos() {
+			continue
+		}
+		parent := use.Parent
+		if ast.IsVariableDeclaration(parent) && ast.IsObjectBindingPattern(parent.Name()) && parent.Initializer() == use {
+			continue
+		}
+		if ast.IsPropertyAccessExpression(parent) && parent.Expression() == use && ast.IsIfStatement(parent.Parent) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// An omitted parameter defaulted to {} cannot supply a query option or a callback.
+// Also recognise a rest binding copied from that default before the query.
+func omittedOptions(member, call, owner *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsPropertyAccessExpression(member) || !ast.IsIdentifier(member.Expression()) {
+		return false
+	}
+	declarations := perfanalysis.SymbolDeclarations(member.Expression(), typeChecker)
+	if len(declarations) != 1 {
+		return false
+	}
+	binding := declarations[0]
+	if ast.IsBindingElement(binding) && binding.AsBindingElement().DotDotDotToken != nil {
+		rest := binding.Parent.Parent
+		if !ast.IsVariableDeclaration(rest) || !ast.IsIdentifier(rest.Initializer()) {
+			return false
+		}
+		declarations = perfanalysis.SymbolDeclarations(rest.Initializer(), typeChecker)
+		if len(declarations) != 1 || !onlyOptionReadsBefore(binding, member, typeChecker) {
+			return false
+		}
+		binding = declarations[0]
+	}
+	index := slices.Index(tsx.Parameters(owner), binding)
+	if index < len(tsx.Arguments(call)) || !ast.IsObjectLiteralExpression(binding.Initializer()) || len(binding.Initializer().Properties()) != 0 {
+		return false
+	}
+	return onlyOptionReadsBefore(binding, member, typeChecker)
+}
+
+func queryIsOnlyAwaited(query, call, owner *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsAwaitExpression(query) {
+		return true
+	}
+	binding := requestwebhook.InitializedVariable(query)
+	if binding == nil {
+		return false
+	}
+	awaits := 0
+	for _, use := range requestnode.BindingUses(binding, typeChecker) {
+		if ast.IsAwaitExpression(use.Parent) {
+			awaits++
+			continue
+		}
+		if ast.IsPropertyAccessExpression(use.Parent) && use.Parent.Name().Text() == "session" &&
+			ast.IsCallExpression(use.Parent.Parent) && ast.IsExpressionStatement(use.Parent.Parent.Parent) {
+			continue
+		}
+		guard := tsx.FindAncestor(use, ast.IsIfStatement)
+		if guard == nil || !omittedOptions(guard.AsIfStatement().Expression, call, owner, typeChecker) {
+			return false
+		}
+		then := guard.AsIfStatement().ThenStatement
+		if use.Pos() < then.Pos() || use.End() > then.End() {
+			return false
+		}
+	}
+	return awaits == 1
+}
+
+// A repository that explicitly uses conversion options, schema getters or a
+// transform may depend on hydration even if no other document methods are used.
+func customConversion(node *ast.Node) bool {
+	if ast.IsCallExpression(node) {
+		method, _ := perfanalysis.CalleeName(node)
+		if method == "toObject" && len(tsx.Arguments(node)) != 0 {
+			return true
+		}
+	}
+	if ast.IsPropertyAssignment(node) || ast.IsMethodDeclaration(node) {
+		key, _ := coresyntaxast.StaticPropertyName(node.Name(), nil)
+		if key == "getters" || key == "transform" {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, customConversion)
+}
+
+func plainObjectRead(call, read *ast.Node, context *rule.Context) bool {
+	typeChecker := context.Checker
+	owner := tsx.FindAncestor(read, ast.IsMethodDeclaration)
+	if owner == nil || slices.ContainsFunc(tsx.Arguments(call), ast.IsSpreadElement) {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(read.Expression())
+	if !perfanalysis.DeclaredInPackage(context.FS(), callee, typeChecker, []string{mongooseModule}) {
+		return false
+	}
+	outer, _ := unwrapQueryChain(read, typeChecker, true)
+	if tsx.FindAncestor(outer, ast.IsBlock) != owner.Body() || !queryIsOnlyAwaited(outer, call, owner, typeChecker) {
+		return false
+	}
+	options := astkit.Argument(read, 2)
+	if options != nil && !omittedOptions(options, call, owner, typeChecker) {
+		return false
+	}
+	for node := read; node != outer; node = node.Parent {
+		if ast.IsPropertyAccessExpression(node) && node.Name().Text() != "read" && node.Name().Text() != "exec" {
+			return false
+		}
+	}
+	file := ast.GetSourceFileOfNode(read)
+	return !modelUsesVirtuals(callee, file, typeChecker) && !customConversion(file.AsNode())
 }
 
 func hasSchemaVirtuals(sourceFile *ast.SourceFile) bool {
@@ -471,16 +596,36 @@ func mongooseReadContext(callee, outer, declaration *ast.Node, typeChecker *chec
 	return ""
 }
 
+var mongooseImports = rule.NewKey[bool](unitID + ".mongooseImport")
+
 func checkMongooseMissingLean(call *ast.Node, sourceFile *ast.SourceFile, context *rule.Context) {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
 	if !ast.IsPropertyAccessExpression(callee) || !mongooseFindMethod(callee.Name().Text()) {
 		return
 	}
 	typeChecker := context.Checker
+	// A confirmed repository read requires a Mongoose import in the caller.
+	importsMongoose := func() bool {
+		return mongooseImports.InFile(context, func() bool { return hasMongooseImport(sourceFile, typeChecker) })
+	}
+	onlyProof := context.Scan.ProofOnly("mongoose-missing-lean")
+	if onlyProof && !importsMongoose() {
+		return
+	}
 	declarations := perfanalysis.SymbolDeclarations(callee, typeChecker)
 	modelRead := isModelRead(call, callee, sourceFile, context, declarations)
-	if !modelRead && (!hasMongooseImport(sourceFile, typeChecker) || !hasHydratingRepositoryRead(declarations, context)) {
+	if onlyProof && modelRead {
 		return
+	}
+	var repositoryRead *ast.Node
+	if !modelRead {
+		if !importsMongoose() {
+			return
+		}
+		repositoryRead = hydratingRepositoryRead(declarations, context)
+		if repositoryRead == nil {
+			return
+		}
 	}
 	if modelUsesVirtuals(callee, sourceFile, typeChecker) {
 		return
@@ -493,6 +638,12 @@ func checkMongooseMissingLean(call *ast.Node, sourceFile *ast.SourceFile, contex
 	declaration := requestwebhook.InitializedVariable(outer)
 	if requestwebhook.IsDirectReadReturnOrSerialize(outer) || (declaration != nil && requestwebhook.IsVariableReturnedOrSerialized(declaration, typeChecker, isArrayRead)) {
 		reason := mongooseReadContext(callee, outer, declaration, typeChecker)
-		context.Report(call, "mongoose-missing-lean", "Mongoose read query is returned or serialized without .lean(), paying full Document hydration overhead.", reason, nil)
+		var details *rule.Object
+		if reason == "" && repositoryRead != nil && plainObjectRead(call, repositoryRead, context) {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.HydratedProjection)
+		} else if onlyProof {
+			return
+		}
+		context.Report(call, "mongoose-missing-lean", "Mongoose read query is returned or serialized without .lean(), paying full Document hydration overhead.", reason, details)
 	}
 }

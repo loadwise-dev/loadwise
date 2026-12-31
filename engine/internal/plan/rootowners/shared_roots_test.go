@@ -10,6 +10,16 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
+func TestMappedSpecifierRequiresDisjointPrefixAndSuffix(t *testing.T) {
+	paths := tsconfig.NewObject()
+	paths.Set("@/foo/*/bar", []any{"./src/*"})
+	options := tsconfig.NewObject()
+	options.Set("paths", paths)
+	if mapsSpecifier(options, "@/foo/bar") || !mapsSpecifier(options, "@/foo//bar") || !mapsSpecifier(options, "@/foo/name/bar") {
+		t.Fatal("a wildcard can be empty but cannot reuse the prefix's final slash")
+	}
+}
+
 func TestInnermostConfigFolderOwnsASharedRootAndUnownedRootsStayWithEveryConfig(t *testing.T) {
 	repository := t.TempDir()
 	at := func(name string) string { return filepath.Join(repository, filepath.FromSlash(name)) }

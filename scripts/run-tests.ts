@@ -269,12 +269,16 @@ function runNodeTests(
   const tooLong =
     process.platform === 'win32' &&
     commandLineLength([process.execPath, ...leading, ...files]) > windowsCommandLineLimit;
+  const suiteTimeoutMs = 60 * 60_000;
   const run = spawnSync(process.execPath, [...leading, ...(tooLong ? folderPatterns(files) : files)], {
+    timeout: testOptions.includes('--watch') ? undefined : suiteTimeoutMs,
     stdio: 'inherit',
     env: testEnvironment(process.env),
   });
-  if (run.error) console.error(`Could not start the Node test runner: ${run.error.message}`);
-  if (run.signal) console.error(`The Node test runner terminated with signal ${run.signal}.`);
+  if (run.error && 'code' in run.error && run.error.code === 'ETIMEDOUT') {
+    console.error(`The Node test runner timed out after ${suiteTimeoutMs} ms.`);
+  } else if (run.error) console.error(`Could not start the Node test runner: ${run.error.message}`);
+  else if (run.signal) console.error(`The Node test runner terminated with signal ${run.signal}.`);
   return run.status ?? 1;
 }
 

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { applyBulkFixes } from '../../../lib/shared/fix.js';
 import { coalesceImportChanges } from '../../../lib/shared/fix/fix-imports.js';
 import { applyFixSafely } from '../../../lib/shared/fix/fix-safety.js';
-import { hunksFor, lineStartsOf } from '../../../lib/shared/fix/fix-hunks.js';
+import { applyEdits, hunksFor, lineStartsOf } from '../../../lib/shared/fix/fix-hunks.js';
 import { changeKey } from '../../../lib/shared/fix/fix-staging.js';
 import { introducedTypeErrors } from '../../../lib/shared/fix/fix-typecheck.js';
 import { projectFileAccess } from '../../../lib/shared/fix/project-file-access.js';
@@ -154,6 +154,17 @@ test('the syntax gate stages successive writes to a file against its first preim
   );
   assert.equal(result.error, undefined);
   assert.equal(files.readFile('file.ts'), 'const value = 2;');
+});
+
+test('same-position insertions keep their order before a replacement in a batch of edits', () => {
+  const edits = [
+    { start: 4, end: 5, text: '' },
+    { start: 1, end: 3, text: 'X' },
+    { start: 1, end: 1, text: 'A' },
+    { start: 1, end: 1, text: 'B' },
+    { start: 3, end: 3, text: 'Y' },
+  ];
+  assert.equal(applyEdits('abcdef', edits), 'aABXYdf');
 });
 
 test('a hunk that consumes a line break includes the joined row and matches its normalized key', () => {

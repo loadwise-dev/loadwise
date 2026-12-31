@@ -7,6 +7,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -24,6 +25,11 @@ var reviewComments = rule.NewKey[bool]("perf.has-review-comments")
 func report(context *rule.Context, reported rule.Report) {
 	node, ruleID, message := reported.Node, reported.RuleID, reported.Message
 	contextualReason, details := reported.ContextualReason, reported.Details
+	// Avoid constructing the caller graph for candidates that cannot be visible in this check.
+	if context.Scan.ProofOnly(ruleID) && (details == nil || details.String("confidence") != "confirmed" ||
+		details.String("confidenceReason") != evidence.ShownWhenConfirmed[ruleID]) {
+		return
+	}
 	start := context.Start(node)
 	line, column := context.LineAndColumn(start)
 	hasReviewComments := reviewComments.InFile(context, func() bool { return reportcontext.HasReviewMarkers(context.Text) })
@@ -84,7 +90,16 @@ func isBlockHookNode(node *ast.Node) bool {
 func accepts(hook rule.Hook, node *ast.Node) bool {
 	switch hook {
 	case HookNode:
-		return true
+		// Union of the node kinds consumed by CheckFrontendNode and CheckPhase5PerfNode.
+		// Descendants of other nodes are still visited, including arguments and callbacks.
+		switch node.Kind {
+		case ast.KindCallExpression, ast.KindImportDeclaration, ast.KindClassDeclaration,
+			ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement,
+			ast.KindFunctionDeclaration, ast.KindMethodDeclaration, ast.KindArrowFunction, ast.KindFunctionExpression,
+			ast.KindForStatement, ast.KindForOfStatement, ast.KindForInStatement, ast.KindWhileStatement, ast.KindDoStatement:
+			return true
+		}
+		return false
 	case HookBlock:
 		return isBlockHookNode(node)
 	}
@@ -98,29 +113,28 @@ func analyzeFile(context *rule.Context) {
 		return
 	}
 	context.Reporter = report
-	const mongo = "@prisma/orm-mongo"
-	for _, dependency := range context.File.Imports() {
-		if specifier := dependency.Text(); specifier == mongo || strings.HasPrefix(specifier, mongo+"/") {
-			context.Program.NoteOnce("prisma8-mongo", "Note: Prisma 8 MongoDB queries (@prisma/orm-mongo) are not checked by the Prisma performance rules.")
-			break
+	const mongo, mongoNote = "@prisma/orm-mongo", "prisma8-mongo"
+	if context.Program != nil && !context.Program.HasNote(mongoNote) {
+		for _, dependency := range context.File.Imports() {
+			if specifier := dependency.Text(); specifier == mongo || strings.HasPrefix(specifier, mongo+"/") {
+				context.Program.NoteOnce(mongoNote, "Note: Prisma 8 MongoDB queries (@prisma/orm-mongo) are not checked by the Prisma performance rules.")
+				break
+			}
 		}
 	}
 	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
+	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
 		if checksBlocks && isBlockHookNode(node) {
 			context.RunNode(HookBlock, node)
 		}
 		if hook := nodeHook(node); hook != "" {
 			context.RunNode(hook, node)
 		}
-		if runFullFileRules {
+		if runFullFileRules && accepts(HookNode, node) {
 			context.RunNode(HookNode, node)
 		}
-		tsx.ForEachChild(node, visit)
-	}
-	visit(context.File.AsNode())
+	})
 	context.RunFile(HookFileEnd)
 	if runFullFileRules {
 		context.RunFile(HookFileEndFull)

@@ -16,7 +16,7 @@ func alwaysDisabled(element *template.MarkupElement, document *template.MarkupDo
 	return disabled != nil && alwaysTrueDisabled.MatchString(template.WrittenValue(document, disabled))
 }
 
-type componentClassKey struct{}
+type componentClassKey struct{ path string }
 
 // componentClass is the text of the class behind an Angular `x.component.html`, read once per document.
 func componentClass(context *RuleContext) string {
@@ -25,8 +25,13 @@ func componentClass(context *RuleContext) string {
 	if !found || context.FileSystem == nil || !isAbsolutePath(document.File) {
 		return ""
 	}
-	return document.Memo(componentClassKey{}, func() any {
-		text, _ := context.FileSystem.ReadFile(stem + ".component.ts")
+	return adjacentScript(context, stem+".component.ts")
+}
+
+// Both cancellation checks and template ownership need the same script, even when it is missing.
+func adjacentScript(context *RuleContext, path string) string {
+	return context.Document.Memo(componentClassKey{path}, func() any {
+		text, _ := context.FileSystem.ReadFile(path)
 		return text
 	}).(string)
 }

@@ -105,13 +105,20 @@ func DescribeCall(call *ast.Node, isAxiosReceiver func(receiver *ast.Node) bool,
 	if isUrl == nil {
 		isUrl = isUrlSyntax
 	}
+	return describeClientCall(call, func(receiver *ast.Node) bool {
+		return ast.IsIdentifier(receiver) && isAxiosReceiver(receiver)
+	}, isUrl)
+}
+
+// A tracked factory can also identify its own private field by node identity.
+func describeClientCall(call *ast.Node, isAxiosReceiver func(*ast.Node) bool, isUrl func(*ast.Node) bool) *model.HttpCallDescription {
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if ast.IsIdentifier(callee) && callee.Text() == "fetch" {
 		return fetchDescription(callee)
 	}
 	receiver := callee
 	optionsIndex := 1
-	if ast.IsIdentifier(callee) && isAxiosReceiver(callee) {
+	if isAxiosReceiver(callee) {
 		arguments := tsx.Arguments(call)
 		// axios(config) and axios(url, config): a lone argument is the config unless it is a URL.
 		if len(arguments) > 0 {
@@ -138,7 +145,7 @@ func DescribeCall(call *ast.Node, isAxiosReceiver func(receiver *ast.Node) bool,
 		default:
 			return nil
 		}
-		if !ast.IsIdentifier(receiver) || !isAxiosReceiver(receiver) {
+		if !isAxiosReceiver(receiver) {
 			return nil
 		}
 	} else {
@@ -542,20 +549,34 @@ func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Co
 	return ""
 }
 
+// Keep every shape explicitRemoteURL can prove, including const aliases and
+// templates whose first substitution supplies the origin.
+func possibleRemoteURL(argument *ast.Node) bool {
+	url := sharedmisc.UnwrapExpression(argument)
+	return ast.IsIdentifier(url) || ast.IsTemplateExpression(url) ||
+		(ast.IsStringLiteralLike(url) && strings.Contains(url.Text(), "://"))
+}
+
 func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
+	proofOnly := context.Scan.ProofOnly(httpTimeoutsRule)
+	if proofOnly && awaitedRequest(node) == nil {
+		return
+	}
+	arguments := tsx.Arguments(node)
+	// Avoid resolving every awaited helper's imports and types when its
+	// arguments cannot establish a remote request.
+	if len(arguments) == 0 || (proofOnly && !possibleRemoteURL(arguments[0])) {
+		return
+	}
 	target := DescribeCall(node, func(receiver *ast.Node) bool {
 		return receiver.Text() == "axios" || requestsql.ImportsDefaultAxios(receiver, context.Checker)
 	}, func(argument *ast.Node) bool {
 		return isUrlSyntax(argument) || mayBeUrlType(context.Checker.GetTypeAtLocation(argument), context.Checker, 0)
 	})
-	if target == nil {
+	if target == nil || (proofOnly && !directRequest(node, target, context)) {
 		return
 	}
 	sourceFile := ast.GetSourceFileOfNode(node)
-	arguments := tsx.Arguments(node)
-	if len(arguments) == 0 {
-		return
-	}
 	for _, argument := range arguments {
 		if ast.IsSpreadElement(tsx.Unreparse(argument)) {
 			return
@@ -608,8 +629,10 @@ func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 	}
 	reason := contextualReason(node, evidence, context)
 	var details *rule.Object
-	if reason == "" && holdsUserRequest(node, target.Library, context) {
-		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", handlerCallEvidence)
+	if reason == "" {
+		if confirmation := deadlineEvidence(node, target, runtime, context); confirmation != "" {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", confirmation)
+		}
 	}
 	context.Report(node, httpTimeoutsRule, httpTimeoutsMessage(target), reason, details)
 }
@@ -642,7 +665,8 @@ func privateFieldUses(classNode *ast.Node, name string) []*ast.Node {
 	}
 	uses := []*ast.Node{}
 	tsx.ForEachDescendant(classNode, func(node *ast.Node) {
-		if ast.IsPropertyAccessExpression(node) && tsx.Unreparse(node.Expression()).Kind == ast.KindThisKeyword && tsx.Text(file, node.Name()) == name {
+		if ast.IsPropertyAccessExpression(node) && tsx.Unreparse(node.Expression()).Kind == ast.KindThisKeyword &&
+			tsx.Text(file, node.Name()) == name && tsx.FindAncestor(node, ast.IsClassLike) == classNode {
 			uses = append(uses, node)
 		}
 	})
@@ -766,6 +790,9 @@ func everySendHasDeadline(node *ast.Node, typeChecker *checker.Checker) bool {
 
 // AWS SDK v3 clients default to no request or connection timeout, so a hung endpoint holds the caller.
 func CheckAwsClient(node *ast.Node, context *rule.Context) {
+	if context.Scan.ProofOnly(httpTimeoutsRule) {
+		return
+	}
 	callee := tsx.Unreparse(node.Expression())
 	name := callee
 	if ast.IsPropertyAccessExpression(callee) {

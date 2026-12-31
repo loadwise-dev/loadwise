@@ -16,6 +16,19 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestFindPackageRootKeepsDirectoryBoundary(t *testing.T) {
+	files := vfstest.FromMap(map[string]string{
+		"/repo/app-2/package.json":   "{}",
+		"/repo/app/sub/package.json": "{}",
+	}, true)
+	if got := findPackageRoot(files, "/repo/app-2/src/main.ts", "/repo/app"); got != "/repo/app" {
+		t.Errorf("package outside scan root: %q", got)
+	}
+	if got := findPackageRoot(files, "/repo/app/sub/src/main.ts", "/repo/app"); got != "/repo/app/sub" {
+		t.Errorf("missed nested package: %q", got)
+	}
+}
+
 // graphScanFS counts tsconfig reads: every graph build reads the package's tsconfig once.
 type graphScanFS struct {
 	vfs.FS

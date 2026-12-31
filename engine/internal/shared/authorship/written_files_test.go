@@ -16,6 +16,8 @@ func TestWrittenFiles(t *testing.T) {
 		{"yaml", "codegen.yml", "schema: ./api.graphql\ngenerates:\n  # types\n  ./src/types.ts:\n    plugins:\n      - typescript\n", "src/types.ts", true},
 		{"yaml after generates", "codegen.yml", "generates:\n  src/out.ts:\n    plugins: []\nhooks:\n  src/hook.ts:\n", "src/hook.ts", false},
 		{"write", "scripts/generate-icons.js", "fs.writeFileSync('src/icons.ts', icons.join())", "src/icons.ts", true},
+		{"mixed bare and qualified outputs", "scripts/generate-icons.js", "writeFile('src/icon.mjs', x); const output = 'logo.tsx'; join('views', output)", "views/logo.tsx", true},
+		{"qualified output ignores unrelated folder", "scripts/generate-icons.js", "const folder = 'views'; writeFile('src/icon.cts', x)", "views/src/icon.cts", false},
 		{"write through join", "scripts/generate-icons.js", "await fs.writeFile(path.join(__dirname, '../src/icons.ts'), icons)", "src/icons.ts", true},
 		{"named output", "scripts/generate-icons.js", "const OUTPUT_FILE = path.resolve(__dirname, '..', 'src/icons.ts');\nwrite(OUTPUT_FILE)", "src/icons.ts", true},
 		{"copy", "tools/copy-libs.mjs", "copyFile(path.join(root, 'node_modules/a/a.js'), 'static/a.js')", "static/a.js", true},

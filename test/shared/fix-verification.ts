@@ -1,5 +1,5 @@
 // Proves that a fix's output still compiles and really removes the finding it was built for.
-// `verifyFix` writes a sample project, scans it with `loadwise check`, applies one fix with
+// `verifyFix` writes a sample project, scans it with `loadwise check`, applies each automatic fix with
 // `loadwise fix`, type-checks before and after, rescans, and throws an assertion error when the
 // sample does not behave. Each sample is its own project, so suites run many of them at once.
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ const ambientDeclarations = [
   'declare function setTimeout<Values extends unknown[]>(callback: (...values: Values) => void, milliseconds?: number, ...values: Values): unknown;',
   '',
 ].join('\n');
-const sourcePattern = /\.[cm]?[jt]sx?$/;
+const sourcePattern = /\.[cm]?[jt]sx?$/i;
 
 const checkerByReportKey: Record<string, string> = {
   performance: 'perf',
@@ -80,9 +80,10 @@ async function loadwise(root: string, args: string[]): Promise<string> {
   }
 }
 
-async function scan(root: string, checkers: string): Promise<ReportedFinding[]> {
+async function scan(root: string, checkers: string, pillar: string): Promise<ReportedFinding[]> {
   const stdout = await loadwise(root, ['check', '--only', checkers, '--json', '--all-findings']);
   const report: Record<string, { findings?: Finding[] } | null> = JSON.parse(stdout);
+  assert.ok(Array.isArray(report[pillar]?.findings), `${pillar} did not return a findings list`);
   return Object.entries(report).flatMap(([key, pillar]) =>
     (pillar?.findings ?? []).map((finding) => ({ ...finding, checker: checkerByReportKey[key] })),
   );
@@ -103,6 +104,7 @@ const compilerOptions: ts.CompilerOptions = {
   // JavaScript samples are only checked for syntax errors.
   allowJs: true,
   checkJs: false,
+  jsx: ts.JsxEmit.Preserve,
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -128,6 +130,7 @@ compilerHost.getSourceFile = (fileName, ...args) => {
 function diagnosticKeys(root: string) {
   const names = walkFiles(root).filter((file) => sourcePattern.test(path.basename(file)));
   const program = ts.createProgram(names, compilerOptions, compilerHost);
+  // Includes syntactic diagnostics for JS/JSX even with checkJs disabled.
   return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
     const file = diagnostic.file ? path.relative(root, diagnostic.file.fileName) : '';
     return `${file} TS${diagnostic.code} ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`;
@@ -172,29 +175,45 @@ async function verifyFix(request: VerifyFixRequest) {
   const root = createTempDirectory('loadwise-fix-verification-');
   try {
     writeProject(root, request);
-    const findingsBefore = await scan(root, checkers);
-    const reported = findingsBefore.filter((finding) => finding.ruleId === ruleId);
-    assert.ok(reported.length > 0, `${ruleId} should be reported for the sample`);
-    const fixable = reported.find((finding) => finding.fix);
-    assert.ok(fixable, `${ruleId} should come with an automatic fix`);
-    const diagnosticsBefore = countBy(diagnosticKeys(root), (key) => key);
-    await applyFinding(root, fixable);
-    const newDiagnostics = newEntries(
-      countBy(diagnosticKeys(root), (key) => key),
-      diagnosticsBefore,
-    );
-    assert.deepEqual(newDiagnostics, [], `the fixed ${ruleId} code has new type errors`);
-    const findingsAfter = await scan(root, checkers);
-    const rulesBefore = countBy(findingsBefore, (finding) => finding.ruleId);
-    const rulesAfter = countBy(findingsAfter, (finding) => finding.ruleId);
-    const includeContextual = reportedCount(findingsBefore, ruleId, { includeContextual: false }) === 0;
-    const countBefore = reportedCount(findingsBefore, ruleId, { includeContextual });
-    const countAfter = reportedCount(findingsAfter, ruleId, { includeContextual });
-    assert.ok(
-      countAfter < countBefore,
-      `${ruleId} is still reported after its fix (${countBefore} before, ${countAfter} after)`,
-    );
-    assert.deepEqual(newEntries(rulesAfter, rulesBefore), [], `the fix of ${ruleId} introduced other findings`);
+    let findingsBefore = await scan(root, checkers, pillar);
+    let diagnosticsBefore = countBy(diagnosticKeys(root), (key) => key);
+    const automatic = (finding: ReportedFinding) =>
+      finding.fix &&
+      !finding.fix.requiresReview &&
+      finding.fix.safety !== 'unsafe' &&
+      !finding.fix.requiresExplicitSelection;
+    // Use fresh IDs after each edit. A strict decrease bounds the loop even when every offset moves.
+    for (;;) {
+      const reported = findingsBefore.filter((finding) => finding.ruleId === ruleId);
+      const fixable = reported.find(automatic) ?? reported.find((finding) => finding.fix);
+      assert.ok(fixable, `${ruleId} should come with a fix`);
+      await applyFinding(root, fixable);
+      const diagnosticsAfter = countBy(diagnosticKeys(root), (key) => key);
+      assert.deepEqual(
+        newEntries(diagnosticsAfter, diagnosticsBefore),
+        [],
+        `the fixed ${ruleId} code has new syntax or type errors`,
+      );
+      const findingsAfter = await scan(root, checkers, pillar);
+      const rulesBefore = countBy(findingsBefore, (finding) => finding.ruleId);
+      const rulesAfter = countBy(findingsAfter, (finding) => finding.ruleId);
+      const includeContextual =
+        automatic(fixable) || reportedCount(findingsBefore, ruleId, { includeContextual: false }) === 0;
+      const countBefore = reportedCount(findingsBefore, ruleId, { includeContextual });
+      const countAfter = reportedCount(findingsAfter, ruleId, { includeContextual });
+      assert.ok(
+        countAfter < countBefore,
+        `${ruleId} is still reported after its fix (${countBefore} before, ${countAfter} after)`,
+      );
+      assert.deepEqual(newEntries(rulesAfter, rulesBefore), [], `the fix of ${ruleId} introduced other findings`);
+      if (!automatic(fixable) || countAfter === 0) break;
+      assert.ok(
+        findingsAfter.some((finding) => finding.ruleId === ruleId && automatic(finding)),
+        `${ruleId} still reported after automatic fixes`,
+      );
+      findingsBefore = findingsAfter;
+      diagnosticsBefore = diagnosticsAfter;
+    }
   } finally {
     removeTempDirectory(root);
   }

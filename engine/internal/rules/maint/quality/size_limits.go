@@ -73,21 +73,19 @@ func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
 	tokenScanner.SetText(sourceFile.Text())
 	tokenScanner.SetLanguageVariant(sourceFile.LanguageVariant)
 	// gapTokens is addSyntheticNodes of getChildren: the tokens between pos and end, which the parser keeps no node for.
-	gapTokens := func(position int, end int) []tokenSpan {
-		var tokens []tokenSpan
+	gapTokens := func(position int, end int) {
 		tokenScanner.ResetPos(position)
 		for position < end {
 			token := tokenScanner.Scan()
 			textPosition := tokenScanner.TokenEnd()
 			if textPosition <= end {
-				tokens = append(tokens, tokenSpan{start: tokenScanner.TokenStart(), end: textPosition})
+				codeLines.add(tokenScanner.TokenStart(), textPosition)
 			}
 			position = textPosition
 			if token == ast.KindEndOfFile {
 				break
 			}
 		}
-		return tokens
 	}
 	for len(pending) > 0 {
 		node := pending[len(pending)-1]
@@ -107,38 +105,16 @@ func linesOfCode(sourceFile *ast.SourceFile, root *ast.Node) int {
 			codeLines.add(tsx.Start(sourceFile, node), node.End())
 			continue
 		}
-		// Collect the children in order, then push them reversed so the walk keeps the source order of the TS stack.
-		// Tokens between the children are not nodes in typescript-go: scan them.
-		var children []childOrToken
+		// Mark the gaps now. The order in which we visit children does not affect the set of marked lines.
 		position := node.Pos()
 		tsx.ForEachChild(node, func(child *ast.Node) {
-			for _, token := range gapTokens(position, child.Pos()) {
-				children = append(children, childOrToken{token: token, isToken: true})
-			}
-			children = append(children, childOrToken{node: child})
+			gapTokens(position, child.Pos())
+			pending = append(pending, child)
 			position = child.End()
 		})
-		for _, token := range gapTokens(position, node.End()) {
-			children = append(children, childOrToken{token: token, isToken: true})
-		}
-		// A node of a kind that has children but none present (an empty block) still holds its tokens.
-		for _, child := range children {
-			if child.isToken {
-				codeLines.add(child.token.start, child.token.end)
-			} else {
-				pending = append(pending, child.node)
-			}
-		}
+		gapTokens(position, node.End())
 	}
 	return codeLines.count
-}
-
-type tokenSpan struct{ start, end int }
-
-type childOrToken struct {
-	node    *ast.Node
-	token   tokenSpan
-	isToken bool
 }
 
 func literalRows(initializer *ast.Node) *ast.Node {
@@ -498,11 +474,11 @@ func largeModuleContext(source *ast.SourceFile, file string, lines int, limit in
 // isGenerated is nil when the caller has not decided. It reads the file system (test-path probes), so it takes the
 // leading fileSystem parameter.
 func CheckSizeLimits(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
-	return CheckSizeLimitsIn(analysis.TestProbe{FileSystem: fileSystem}, sourceFile, file, limits, isGenerated)
+	return CheckSizeLimitsIn(analysis.TestProbe{FileSystem: fileSystem}, sourceFile, file, limits, analysis.DeclarationFacts{Generated: isGenerated})
 }
 
 // CheckSizeLimitsIn is CheckSizeLimits that answers its test-path probe through probe.
-func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, isGenerated *bool) []model.LocatedFinding {
+func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, file string, limits *model.AnalysisLimits, facts analysis.DeclarationFacts) []model.LocatedFinding {
 	limitValues := model.AnalysisLimits{SizeLimits: DefaultLimits}
 	if limits != nil {
 		limitValues = *limits
@@ -511,8 +487,8 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		return []model.LocatedFinding{}
 	}
 	generated := false
-	if isGenerated != nil {
-		generated = *isGenerated
+	if facts.Generated != nil {
+		generated = *facts.Generated
 	} else {
 		generated = analysis.GeneratedSource(sourceFile, file)
 	}
@@ -546,7 +522,7 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 		}
 	}
 
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	checkDeclaration := func(node *ast.Node) {
 		if ast.IsClassLike(node) {
 			count := behaviourMembers(node)
 			anchor := node
@@ -602,6 +578,13 @@ func CheckSizeLimitsIn(probe analysis.TestProbe, sourceFile *ast.SourceFile, fil
 				reason,
 			)
 		}
-	})
+	}
+	if facts.Declarations == nil {
+		maintanalysis.WalkNodes(sourceFile.AsNode(), checkDeclaration)
+	} else {
+		for _, declaration := range facts.Declarations {
+			checkDeclaration(declaration)
+		}
+	}
 	return findings
 }

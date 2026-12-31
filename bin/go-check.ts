@@ -1,5 +1,5 @@
-// `loadwise check`, with or without the word, the standalone checkers, `rel contracts`, `rel migrations` and
-// `sec dockerfile` run as one Go process, before the CLI loads any command. Only node: built-ins and small modules are
+// `loadwise check`, standalone checkers and the specialist commands listed below
+// run as one Go process, before the CLI loads any command. Only node: built-ins and small modules are
 // imported here, so a scan starts without the rest of the CLI.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,6 +24,8 @@ const watchedCheckers = new Set(['perf', 'rel', 'a11y']);
 
 // Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
 const standaloneCommands = new Map([
+  ['perf plan', 'evidence-plan'],
+  ['perf traces', 'evidence-traces'],
   ['rel contracts', 'contracts'],
   ['rel migrations', 'migrations'],
   ['sec dockerfile', 'dockerfile'],

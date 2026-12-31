@@ -96,8 +96,11 @@ var heldAt = `([A-Za-z_$][\w$]*)\s*=\s*([\w$]+(?:\??\.[\w$]+)*)\[\s*`
 
 // picksAt lists the calls of the function that take the highlighted position or the entry that stands there.
 func picksAt(code, function, cursor string) []keyPick {
+	if !strings.Contains(code, function) || !strings.Contains(code, cursor) {
+		return nil
+	}
 	at := `(?:this\.)?` + regexp.QuoteMeta(cursor) + `(?:\.value)?\s*`
-	call := `\b` + regexp.QuoteMeta(function) + `(?:\?\.)?\(\s*`
+	call := `(?:^|[^\w$])` + regexp.QuoteMeta(function) + `(?:\?\.)?\(\s*`
 	var picks []keyPick
 	for _, found := range regexp.MustCompile(call+at+restOfCall).FindAllStringSubmatch(code, -1) {
 		picks = append(picks, keyPick{byPosition: true, further: furtherArguments(found[1])})
@@ -106,10 +109,20 @@ func picksAt(code, function, cursor string) []keyPick {
 	for _, found := range direct.FindAllStringSubmatch(code, -1) {
 		picks = append(picks, keyPick{list: listName(found[1]), property: found[2], further: furtherArguments(found[3])})
 	}
-	for _, held := range regexp.MustCompile(heldAt+at+`\]`).FindAllStringSubmatch(code, -1) {
-		passed := regexp.MustCompile(call + regexp.QuoteMeta(held[1]) + `\b((?:\??\.[\w$]+)*)` + restOfCall).FindStringSubmatch(code)
-		if passed != nil {
-			picks = append(picks, keyPick{list: listName(held[2]), property: passed[1], further: furtherArguments(passed[2])})
+	heldEntries := regexp.MustCompile(heldAt+at+`\]`).FindAllStringSubmatch(code, -1)
+	if len(heldEntries) == 0 {
+		return picks
+	}
+	passed := regexp.MustCompile(call + `([\w$]+)((?:\??\.[\w$]+)*)` + restOfCall)
+	firstCall := map[string][]string{}
+	for _, match := range passed.FindAllStringSubmatch(code, -1) {
+		if firstCall[match[1]] == nil {
+			firstCall[match[1]] = match
+		}
+	}
+	for _, held := range heldEntries {
+		if match := firstCall[held[1]]; match != nil {
+			picks = append(picks, keyPick{list: listName(held[2]), property: match[2], further: furtherArguments(match[3])})
 		}
 	}
 	return picks

@@ -14,7 +14,9 @@ const root = realpathSync.native(path.resolve(import.meta.dirname, '..'));
 const resolved = process.env.npm_package_resolved;
 if (resolved && path.isAbsolute(resolved) && path.relative(root, resolved) === '') {
   const compiler = path.join(root, 'node_modules/typescript/bin/tsc');
+  const buildTimeoutMs = 10 * 60_000;
   const build = spawnSync(process.execPath, [compiler, '-p', 'tsconfig.json'], {
+    timeout: buildTimeoutMs,
     cwd: root,
     stdio: 'inherit',
     windowsHide: true,
@@ -26,7 +28,9 @@ if (resolved && path.isAbsolute(resolved) && path.relative(root, resolved) === '
 // An install without git has no hooks to set up.
 const gitProgram = findProgram('git');
 if (!gitProgram) process.exit(0);
-const git = (...args) => spawnSync(gitProgram, args, { cwd: root, encoding: 'utf8', windowsHide: true });
+const gitTimeoutMs = 60_000;
+const git = (...args) =>
+  spawnSync(gitProgram, args, { cwd: root, encoding: 'utf8', windowsHide: true, timeout: gitTimeoutMs });
 const gitPath = (result) => realpathSync.native(result.stdout.replace(/\r?\n$/, ''));
 
 // Changing hooksPath redirects every hook, including unrelated ones installed in .git/hooks.

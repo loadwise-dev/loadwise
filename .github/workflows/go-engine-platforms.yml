@@ -39,6 +39,7 @@ on:
       - 'engine/internal/plan/workspace/**'
       - 'engine/internal/rules/rel/contracts/**'
       - 'engine/internal/rules/maint/polyglot/**'
+      - 'engine/internal/changes/changes_test.go'
       - 'engine/internal/changes/repository_cases_test.go'
       - 'engine/internal/engine/fs_realpath_test.go'
       - 'engine/internal/engine/fs_snapshot_test.go'
@@ -53,6 +54,7 @@ on:
       - 'engine/internal/finish/sitefix/source/golden_test.go'
       - 'engine/internal/finish/sitefix/source/shapes/indexes.go'
       - 'engine/internal/finish/sitefix/source/shapes/parity_test.go'
+      - 'engine/internal/plan/maint_polyglot_test.go'
       - 'engine/internal/plan/paths.go'
       - 'engine/internal/plan/source_engine.go'
       - 'engine/internal/plan/standalone_exclusions_test.go'
@@ -202,6 +204,18 @@ jobs:
         # The detector takes several times the memory, so two packages at a time. The recorded cases repeat thousands of
         # small scans that go-engine.yml runs, too many for it.
         run: bash .github/actions/prepare-go-tests/go-test.sh -p=2 -timeout=30m -skip=TestReplayRecordedCases
+      # These packages also test wall-clock budgets, which do not hold under race instrumentation.
+      - name: Race-test concurrent cache access
+        if: matrix.shard == 'checkrun'
+        env:
+          CGO_ENABLED: '1'
+          RACE: 'true'
+          PACKAGES: >-
+            internal/jsre internal/shared/system internal/shared/sharedmisc
+            internal/shared/architecture internal/shared/secexposure
+        run: >-
+          bash .github/actions/prepare-go-tests/go-test.sh -p=2 -timeout=30m
+          -run='Concurrent|Parallel|PreparedInputAcrossFlags|PatternMemoStopsStoring'
       # checkrun links nearly the whole engine, so its compiled packages serve both shards.
       - name: Keep the compiled packages
         if: ${{ !cancelled() && matrix.shard == 'checkrun' && steps.tests.outputs.compiled == 'true' && steps.go.outputs.cache-hit != 'true' }}

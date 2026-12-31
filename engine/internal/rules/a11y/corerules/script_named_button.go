@@ -154,7 +154,7 @@ func readPageScript(fileSystem vfs.FS, path string) *pageScript {
 		return nil
 	}
 	kind := core.ScriptKindJS
-	if strings.HasSuffix(path, ".ts") {
+	if strings.EqualFold(tspath.GetAnyExtensionFromPath(path, nil, false), ".ts") {
 		kind = core.ScriptKindTS
 	}
 	parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/page-script", Path: tspath.Path("/page-script")}, source, kind)

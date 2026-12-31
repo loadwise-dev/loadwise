@@ -2,6 +2,7 @@
 // engine/internal/checkrun), and the apply loops here ask, write and report.
 import path from 'node:path';
 import { checkerSubcommands } from '../system/checker-subcommands.js';
+import { parseEngineJson } from '../system/parse-engine-json.js';
 import type { Finding, SkippedFile } from '../types.js';
 import { fixPresentation } from './fix-presentation.js';
 import { sourceHistoryProject } from './fix-history.js';
@@ -100,7 +101,7 @@ async function runCheckerFix(command: string | undefined, args: readonly string[
     return code;
   }
   process.stderr.write(stderr);
-  const { fixScan }: { fixScan: FixScan } = JSON.parse(stdout);
+  const { fixScan } = parseEngineJson<{ fixScan: FixScan }>(stdout, `${command} --fix`);
   requireSafeTuiFixes(fixScan.findings, fixScan.options.only);
   const exitCode =
     command === 'maint'

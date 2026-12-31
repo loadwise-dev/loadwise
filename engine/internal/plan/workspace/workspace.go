@@ -347,16 +347,14 @@ func (p *planner) planSource(source *Source) {
 	}
 	markupOnly := withPerformance && len(p.options.Files) == 0 && workspace == nil && source.InferredFiles == nil &&
 		p.isConfiglessDirectory(source.Project) && p.mayHavePerfMarkup(source.Directory)
-	securityProjectScope := markupOnly && slices.Contains(commands, "sec") && primary == "a11y" &&
-		!p.isConfiglessDirectory(source.Project)
-	source.SkipProgram = markupOnly && !securityProjectScope || source.FilesOnly && source.InferredFiles == nil ||
+	source.SkipProgram = markupOnly || source.FilesOnly && source.InferredFiles == nil ||
 		slices.Equal(commands, []string{"a11y"}) && p.lacksFrontend(source, workspace)
 	// A scan that skips the program still leaves those components unread.
 	if workspace != nil {
 		source.ComponentsLeftOut = workspace.componentsLeftOut
 	}
 	if source.SkipProgram {
-		if markupOnly && !securityProjectScope {
+		if markupOnly {
 			source.ScriptsLeftOut = p.noteMarkupOnly(input)
 		}
 		if coverage == nil && workspace == nil && len(p.options.Files) == 0 && slices.Contains(commands, "a11y") &&

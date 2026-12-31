@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { releaseTargets } from './common.mjs';
+import { localCommandTimeoutMs, releaseTargets } from './common.mjs';
 import { checkRelease, injectPins, packedManifest, tarballName } from './engine-pins.mjs';
 import { enginePackageName, engineBinaryRelativePath } from './platform-binary.mjs';
 
@@ -188,7 +188,11 @@ test('a packed child that is not the pinned, executable binary of its platform f
 });
 
 function run(...args) {
-  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true });
+  return spawnSync(process.execPath, [script, ...args], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: localCommandTimeoutMs,
+  });
 }
 
 test('the command injects into the named package.json and reports a failed check', (context) => {

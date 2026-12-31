@@ -109,17 +109,49 @@ func declaresBodyType(node *ast.Node) bool {
 	return declared.Kind != ast.KindAnyKeyword && declared.Kind != ast.KindUnknownKeyword
 }
 
-var axiosImportByFile = rule.NewKey[bool]("R-rel-core-boundary.axiosImportByFile")
-var axiosImport = jsre.MustCompile(`['"]axios['"]`, "")
+type axiosBindings struct {
+	imported bool
+	ambient  bool
+}
+
+var axiosImportByFile = rule.NewKey[axiosBindings]("R-rel-core-boundary.axiosImportByFile")
 
 // Cached because every .data read in the file asks.
-func importsAxios(context *rule.Context) bool {
-	return axiosImportByFile.InFile(context, func() bool { return axiosImport.Test(context.Text) })
+func axiosClients(context *rule.Context) axiosBindings {
+	return axiosImportByFile.InFile(context, func() axiosBindings {
+		var clients axiosBindings
+		if !strings.Contains(context.Text, "axios") {
+			return clients
+		}
+		relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
+			if ast.IsVariableDeclaration(node) && node.LoadFlags()&ast.NodeFlagsAmbient != 0 &&
+				ast.IsIdentifier(node.Name()) && node.Name().Text() == "axios" {
+				clients.ambient = true
+			}
+			if !ast.IsImportOrImportEqualsDeclaration(node) && !ast.IsRequireCall(node, true) && !ast.IsImportCall(node) {
+				return false
+			}
+			module := ast.GetExternalModuleName(node)
+			if module == nil || !ast.IsStringLiteralLike(module) || module.Text() != "axios" {
+				return false
+			}
+			if ast.IsImportDeclaration(node) && node.ImportClause() != nil && node.ImportClause().IsTypeOnly() {
+				return false
+			}
+			clients.imported = !ast.IsTypeOnlyImportDeclaration(node)
+			return clients.imported
+		}, nil)
+		return clients
+	})
 }
 
 // axios resolves await axios.get(url) to a response whose data is any.
 func isAxiosData(node *ast.Node, context *rule.Context) bool {
-	if node.Name().Text() != "data" || !importsAxios(context) {
+	if node.Name().Text() != "data" {
+		return false
+	}
+	clients := axiosClients(context)
+	if !clients.imported && !clients.ambient {
 		return false
 	}
 	receiver := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
@@ -127,7 +159,33 @@ func isAxiosData(node *ast.Node, context *rule.Context) bool {
 	if ast.IsIdentifier(receiver) {
 		awaited = coreresource.ConstInitializer(receiver, context.Checker)
 	}
-	return awaited != nil && ast.IsAwaitExpression(ast.SkipOuterExpressions(awaited, ast.OEKAll))
+	if awaited == nil {
+		return false
+	}
+	awaited = ast.SkipOuterExpressions(awaited, ast.OEKAll)
+	if !ast.IsAwaitExpression(awaited) {
+		return false
+	}
+	if clients.imported {
+		return true
+	}
+	// An ambient Axios client can supply its own response type without an
+	// import. Only follow the declared client, never other awaits in the file.
+	call := ast.SkipOuterExpressions(awaited.Expression(), ast.OEKAll)
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	callee := ast.SkipOuterExpressions(call.Expression(), ast.OEKAll)
+	if !ast.IsPropertyAccessExpression(callee) {
+		return false
+	}
+	client := ast.SkipOuterExpressions(callee.Expression(), ast.OEKAll)
+	if !ast.IsIdentifier(client) || client.Text() != "axios" {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(client)
+	return symbol != nil && len(symbol.Declarations) == 1 && ast.IsVariableDeclaration(symbol.Declarations[0]) &&
+		symbol.Declarations[0].LoadFlags()&ast.NodeFlagsAmbient != 0
 }
 
 func isImportDeclaration(declaration *ast.Node) bool {

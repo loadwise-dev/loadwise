@@ -10,6 +10,166 @@ async function matches(directory: string, ruleId: string) {
   return result.findings.filter((finding) => finding.ruleId === ruleId);
 }
 
+test('Go and Java accumulators must survive the loop iteration', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'join.go': `package example
+func join(items []string, outer string) {
+  for _, item := range items {
+    local := ""
+    local += "x"
+    if item != "" { local = local + "x" }
+    outer += "x"
+  }
+}`,
+    'Join.java': `class Join {
+  void join(String[] items, String outer) {
+    for (String item : items) {
+      String local = "";
+      local += "x";
+      if (!item.isEmpty()) { local = local + "x"; }
+      outer += "x";
+    }
+  }
+}`,
+  });
+  for (const language of ['go', 'java']) {
+    const found = await matches(directory, language + '-string-concat-in-loop');
+    assert.deepEqual(
+      found.map(({ line }) => line),
+      [7],
+    );
+  }
+});
+
+test('JDBC fields respect local shadowing', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'Updates.java': `import java.sql.Statement;
+class Updates {
+  private Statement query;
+  void apply(String[] rows) throws Exception {
+    for (String row : rows) query.execute(row);
+  }
+  void skip(Other query, String[] rows) {
+    for (String row : rows) query.execute(row);
+  }
+}`,
+  });
+  const found = await matches(directory, 'java-jdbc-query-in-loop');
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [5],
+  );
+});
+
+test('EF async queries still require typed receivers without a local import', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'Rows.cs': `class Rows {
+  async Task Load(AppDbContext db, Cache cache, int[] ids) {
+    foreach (var id in ids) {
+      await db.Rows.FirstAsync(row => row.Id == id);
+      await cache.Rows.FirstAsync(row => row.Id == id);
+    }
+  }
+}`,
+  });
+  const found = await matches(directory, 'csharp-ef-query-in-loop');
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [4],
+  );
+});
+
+test('Eloquent grouped imports and executed filters preserve model and key evidence', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'orders.php': `<?php
+use Illuminate\\Database\\Eloquent\\{Model, HasFactory};
+use App\\Models\\{User, Order as Purchase};
+class Product extends Model {}
+foreach ($ids as $id) {
+  Product::where('id', $id)->first();
+  User::where('id', '=', $id)->get();
+  Purchase::where('id', $id)->value('name');
+  Order::find($id);
+  Product::where('id', $id);
+  User::where('id', $other)->get();
+}`,
+  });
+  const found = await matches(directory, 'php-eloquent-query-in-loop');
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [6, 7, 8],
+  );
+});
+
+test('Active Record lookups track scoped models and non-first iterator parameters', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'user.rb': `class Admin::User < ApplicationRecord
+  class << self
+    def unrelated; end
+  end
+end`,
+    'orders.rb': `ids.reduce({}) { |result, id| result[id] = Admin::User.find(id) }
+ids.each_with_index { |id, index| Admin::User.find(id) }
+while id = ids.shift; Admin::User.find(id); end
+ids.select { |id| Admin::User.find(other) }
+ids.select { |id| Other::User.find(id) }`,
+  });
+  const found = await matches(directory, 'ruby-active-record-query-in-loop');
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [1, 2, 3],
+  );
+});
+
+test('Python recognizes database receivers and list growth among other statements', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'db.py': `import sqlite3
+def read(self, ids, cur):
+    rows = []
+    for key in ids:
+        cur.execute(sql, key)
+        self.session.query(key)
+        rows = rows + [key]
+    reset = []
+    for key in ids:
+        reset = []
+        reset = reset + [key]`,
+    'other.py': `def run(session, ids):
+    for key in ids:
+        session.execute(key)
+def lookup(ids):
+    session = SearchClient()
+    for key in ids:
+        session.query(key)`,
+  });
+  const queries = await matches(directory, 'python-n-plus-one-orm-loop');
+  assert.deepEqual(
+    queries.map(({ line }) => line),
+    [5, 6],
+  );
+  const copies = await matches(directory, 'python-copy-growing-list');
+  assert.deepEqual(
+    copies.map(({ line }) => line),
+    [7],
+  );
+});
+
+test('A typed database parameter supplies local query evidence', nativeOnly, async (context) => {
+  const directory = tempProject(context, {
+    'typed.py': `def read(conn: sqlite3.Connection, ids):
+    for key in ids:
+        conn.execute(sql, key)
+def ignore(conn: HttpClient, ids):
+    for key in ids:
+        conn.execute(sql, key)`,
+  });
+  const found = await matches(directory, 'python-n-plus-one-orm-loop');
+  assert.deepEqual(
+    found.map(({ line }) => line),
+    [3],
+  );
+});
+
 test('requests HEAD and OPTIONS follow visible module aliases', nativeOnly, async (context) => {
   const directory = tempProject(context, {
     'service.py': `import requests

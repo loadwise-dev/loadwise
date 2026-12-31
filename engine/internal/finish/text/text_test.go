@@ -25,6 +25,26 @@ func loadReference(t *testing.T) *jsv.Object {
 	return objectOf(value)
 }
 
+func TestFindingGroupsUseRootOnlyAsFallback(t *testing.T) {
+	report, err := jsv.Parse(`{
+		"packages":[{"name":"root","directory":"."},{"name":"child","directory":"a"}],
+		"findings":[{"file":"a/index.ts"},{"file":"about.ts"}]
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := objectOf(report)
+	findings := findingsOf(result)
+	groups := findingGroups(result.Get("packages"), findings)
+	want := []findingGroup{
+		{title: "root (.)", findings: findings[1:]},
+		{title: "child (a)", findings: findings[:1]},
+	}
+	if !reflect.DeepEqual(groups, want) {
+		t.Fatalf("groups = %+v, want %+v", groups, want)
+	}
+}
+
 func TestFindingsPrintOnlyAvailablePositionsAndActions(t *testing.T) {
 	report, err := jsv.Parse(`{"findings":[
 		{"ruleId":"other","message":"Review."},

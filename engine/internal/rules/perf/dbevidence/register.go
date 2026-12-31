@@ -111,7 +111,7 @@ func replayPlanFinding(call *rule.DirectCall) ([]*rule.Finding, error) {
 	if !ok {
 		return nil, rule.Unsupported("planFinding input is not an object")
 	}
-	finding, err := planFinding(input)
+	finding, err := PlanFinding(input)
 	if err != nil {
 		return nil, err
 	}

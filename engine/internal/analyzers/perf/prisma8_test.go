@@ -23,8 +23,11 @@ func TestPrisma8Coverage(t *testing.T) {
 	if notes := project.Engine.TakeNotes(); len(notes) != 0 {
 		t.Fatalf("unexpected note %v", notes)
 	}
-	analyzeFile(rule.NewContext(scan, project.Engine, project.File(t, "app.ts"), "performance"))
-	if notes := project.Engine.TakeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "@prisma/orm-mongo") {
-		t.Fatalf("missing Prisma 8 coverage note %v", notes)
+	// A shard can take the program's notes before the next file is analysed.
+	for range 2 {
+		analyzeFile(rule.NewContext(scan, project.Engine, project.File(t, "app.ts"), "performance"))
+		if notes := project.Engine.TakeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "@prisma/orm-mongo") {
+			t.Fatalf("missing Prisma 8 coverage note %v", notes)
+		}
 	}
 }

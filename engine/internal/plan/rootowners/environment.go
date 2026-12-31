@@ -237,7 +237,7 @@ func mapsSpecifier(options *tsconfig.Object, specifier string) bool {
 			}
 			continue
 		}
-		if strings.HasPrefix(specifier, pattern[:star]) && strings.HasSuffix(specifier, pattern[star+1:]) {
+		if len(specifier) >= len(pattern)-1 && strings.HasPrefix(specifier, pattern[:star]) && strings.HasSuffix(specifier, pattern[star+1:]) {
 			return true
 		}
 	}

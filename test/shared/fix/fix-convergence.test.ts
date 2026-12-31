@@ -1045,6 +1045,35 @@ test('a fix is not refused for the error that a refused fix of another file caus
   assert.match(fs.readFileSync(path.join(root, 'route.ts'), 'utf8'), /label = 'new'[^]*title = 'new'/);
 });
 
+test('a stale import refuses its entire finding and retries unrelated files', (context) => {
+  const original = "import { current } from './names.js';\n";
+  const root = tempProject(context, { 'values.ts': original, 'paired.txt': 'one', 'other.txt': 'two' });
+  const result = applyBulkFixes(
+    [
+      convergenceFinding('stale', [
+        {
+          file: 'values.ts',
+          line: 1,
+          before: "import { old } from './names.js';",
+          after: "import { old, extra } from './names.js';",
+        },
+        { file: 'paired.txt', line: 1, before: 'one', after: 'changed' },
+      ]),
+      convergenceFinding('valid', [{ file: 'other.txt', line: 1, before: 'two', after: 'changed' }]),
+    ],
+    root,
+    { verifyTypes: false },
+  );
+  assert.deepEqual(
+    result.applied.map(({ id }) => id),
+    ['valid'],
+  );
+  assert.equal(fs.readFileSync(path.join(root, 'values.ts'), 'utf8'), original);
+  assert.match(result.refused[0].reason, /imports changed since the scan/);
+  assert.equal(fs.readFileSync(path.join(root, 'paired.txt'), 'utf8'), 'one');
+  assert.equal(fs.readFileSync(path.join(root, 'other.txt'), 'utf8'), 'changed');
+});
+
 test('a fix that cannot be staged without the others does not stop a type-error split', (context) => {
   const root = tempProject(context, {
     'tsconfig.json': typedProjectConfig,

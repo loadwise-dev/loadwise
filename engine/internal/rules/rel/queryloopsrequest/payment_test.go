@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -35,6 +36,29 @@ func TestPaymentEndpoint(t *testing.T) {
 	} {
 		if got := moneyEndpoint(paymentExpression(test.url), nil); got != test.want {
 			t.Errorf("%s: got %q, want %q", test.url, got, test.want)
+		}
+	}
+}
+
+func TestFetchTupleHeadersFollowOnlyUnsharedConstants(t *testing.T) {
+	const source = `const headers = [['Content-Type', 'application/json']];
+const named = [['Accept', 'application/json']];
+const keyed = [['Idempotency-Key', key]];
+const mutable = [['Accept', 'application/json']];
+mutable.push(['Idempotency-Key', key]);
+send({ headers });
+send({ headers: named });
+send({ headers: keyed });
+send({ headers: mutable });`
+	project := testprogram.New(t, map[string]string{"payment.ts": source})
+	file := project.File(t, "payment.ts")
+	want := []keyHeaderKind{absentHeader, absentHeader, unknownHeader, unknownHeader}
+	calls := file.Statements.Nodes[len(file.Statements.Nodes)-len(want):]
+	for index, statement := range calls {
+		options := statement.Expression().Arguments()[0]
+		got := idempotencyHeader(&stripePostDetails{transport: fetchTransport, options: options}, project.Checker)
+		if got.kind != want[index] {
+			t.Errorf("%s: got %d, want %d", testprogram.Text(file, options), got.kind, want[index])
 		}
 	}
 }

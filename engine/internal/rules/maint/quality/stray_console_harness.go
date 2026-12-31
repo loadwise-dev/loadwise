@@ -203,37 +203,32 @@ func isChunkText(expression *ast.Node, chunk string) bool {
 // handsChunkElsewhere is true when a logger or a parser also gets the chunk or it is collected, as in
 // `output += chunk`, so the console call may repeat it.
 func handsChunkElsewhere(listener *ast.Node, chunk string) bool {
+	// A search of an argument or stored value covers all nested uses, including other calls.
+	values := map[*ast.Node]bool{}
 	return maintanalysis.SearchNodes(listener, func(node *ast.Node) model.WalkStep {
-		if storesChunk(node, chunk) {
-			return model.WalkStepStop
+		if values[node] {
+			if mentionsChunk(node, chunk) {
+				return model.WalkStepStop
+			}
+			return model.WalkStepSkipChildren
 		}
-		if !ast.IsCallExpression(node) {
-			return model.WalkStepContinue
-		}
-		callee := tsx.Unreparse(node.Expression())
-		if ast.IsIdentifier(callee) && callee.Text() == "String" || ast.IsPropertyAccessExpression(callee) &&
-			ast.IsIdentifier(callee.Expression()) && callee.Expression().Text() == "console" {
-			return model.WalkStepContinue
-		}
-		given := slices.ContainsFunc(tsx.Arguments(node), func(argument *ast.Node) bool {
-			return mentionsChunk(argument, chunk)
-		})
-		if given {
-			return model.WalkStepStop
+		switch {
+		case ast.IsVariableDeclaration(node) && node.Initializer() != nil:
+			values[tsx.Unreparse(node.Initializer())] = true
+		case ast.IsBinaryExpression(node) && ast.IsAssignmentOperator(node.AsBinaryExpression().OperatorToken.Kind):
+			values[tsx.Unreparse(node.AsBinaryExpression().Right)] = true
+		case ast.IsCallExpression(node):
+			callee := tsx.Unreparse(node.Expression())
+			if ast.IsIdentifier(callee) && callee.Text() == "String" || ast.IsPropertyAccessExpression(callee) &&
+				ast.IsIdentifier(callee.Expression()) && callee.Expression().Text() == "console" {
+				return model.WalkStepContinue
+			}
+			for _, argument := range tsx.Arguments(node) {
+				values[tsx.Unreparse(argument)] = true
+			}
 		}
 		return model.WalkStepContinue
 	})
-}
-
-func storesChunk(node *ast.Node, chunk string) bool {
-	var stored *ast.Node
-	switch {
-	case ast.IsVariableDeclaration(node):
-		stored = node.Initializer()
-	case ast.IsBinaryExpression(node) && ast.IsAssignmentOperator(node.AsBinaryExpression().OperatorToken.Kind):
-		stored = node.AsBinaryExpression().Right
-	}
-	return stored != nil && mentionsChunk(stored, chunk)
 }
 
 func mentionsChunk(node *ast.Node, chunk string) bool {

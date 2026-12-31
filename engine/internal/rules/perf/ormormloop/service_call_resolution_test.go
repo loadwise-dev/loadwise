@@ -42,6 +42,7 @@ func TestSignatureDeclarationMatchesChecker(t *testing.T) {
 			choose("row");
 			declare const dynamic: any;
 			dynamic(1);
+			dynamic.lookup("row");
 		`,
 	}, true)
 	config := tsoptions.NewParsedCommandLine(&core.CompilerOptions{NoLib: core.TSTrue}, []string{source, library},
@@ -59,11 +60,18 @@ func TestSignatureDeclarationMatchesChecker(t *testing.T) {
 		}
 		label := scanner.GetTextOfNode(call)
 		got := SignatureDeclaration(call, typeChecker)
+		direct, known := directCallDeclaration(call, typeChecker)
 		resolved := typeChecker.GetResolvedSignature(call)
-		if label == "dynamic(1)" {
+		if label == "dynamic(1)" || label == `dynamic.lookup("row")` {
 			dynamicCalls++
-			if got == nil || !ast.IsVariableDeclaration(got) {
+			if !known || direct != got || resolved != nil && resolved.Declaration() != nil {
+				t.Errorf("%s should bypass argument checking for a declarationless signature", label)
+			}
+			if label == "dynamic(1)" && (got == nil || !ast.IsVariableDeclaration(got)) {
 				t.Error("untyped call should fall back to the variable symbol")
+			}
+			if label == `dynamic.lookup("row")` && got != nil {
+				t.Error("untyped member should have no declaration")
 			}
 			continue
 		}
@@ -73,18 +81,18 @@ func TestSignatureDeclarationMatchesChecker(t *testing.T) {
 		switch got.Name().Text() {
 		case "load":
 			singleCalls++
-			if singleCallDeclaration(call, typeChecker) != got {
+			if !known || direct != got {
 				t.Errorf("%s missed the single signature", label)
 			}
 		case "choose":
 			overloads++
 			implementation := ServiceSignatureDeclaration(call, typeChecker)
-			if singleCallDeclaration(call, typeChecker) != nil || got.Body() != nil || !IsProjectFunction(implementation) {
+			if known || got.Body() != nil || !IsProjectFunction(implementation) {
 				t.Errorf("%s should resolve the overload then select its implementation", label)
 			}
 		}
 	}
-	if singleCalls != 4 || overloads != 2 || dynamicCalls != 1 {
+	if singleCalls != 4 || overloads != 2 || dynamicCalls != 2 {
 		t.Fatalf("checked %d single, %d overloaded and %d untyped calls", singleCalls, overloads, dynamicCalls)
 	}
 }

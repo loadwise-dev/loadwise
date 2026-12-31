@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
@@ -15,6 +16,92 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestEscapedRejectionEvidence(t *testing.T) {
+	const source = `
+async function read() { throw new Error("failed") }
+async function direct() { try { return read() } catch { return 0 } }
+async function dynamic(flag: boolean) { try { return flag ? import("./a") : import("./b") } catch { return 0 } }
+async function network() { try { return fetch("/items") } catch { return 0 } }
+async function decode(response: Response) { try { return response.json() } catch { return 0 } }
+async function custom(response: { json(): Promise<string> }) { try { return response.json() } catch { return 0 } }
+async function shadow(fetch: () => Promise<string>) { try { return fetch() } catch { return 0 } }
+async function explicit() { try { return Promise.reject("failed") } catch { return 0 } }
+async function retry() { try { return read() } catch { return read() } }
+async function cleanup() { try { return read() } finally { lease.release() } }
+declare const lease: { release(): void };
+`
+	project := testprogram.New(t, map[string]string{"read.ts": source, "a.ts": "export {}", "b.ts": "export {}"}, func(options *core.CompilerOptions) {
+		options.Lib = append(options.Lib, "lib.dom.d.ts")
+	})
+	file := project.File(t, "read.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	var reported, confirmed []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		name := tsx.FindAncestor(report.Node, ast.IsFunctionDeclaration).Name().Text()
+		reported = append(reported, name)
+		if report.Details != nil && report.Details.String("confidence") == "confirmed" &&
+			report.Details.String("confidenceReason") == evidence.EscapedRejection {
+			confirmed = append(confirmed, name)
+		}
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsReturnStatement(node) {
+			CheckPromiseReturnEscapesCatch(node, context)
+		}
+	}
+	if !slices.Equal(reported, []string{"direct", "dynamic", "network", "decode", "custom", "shadow", "explicit", "retry", "cleanup"}) ||
+		!slices.Equal(confirmed, []string{"direct", "dynamic", "network", "decode"}) {
+		t.Fatalf("reported %v, confirmed %v", reported, confirmed)
+	}
+}
+
+func TestEscapedRejectionEvidenceFromEvents(t *testing.T) {
+	const source = `
+declare const stream: { on(name: string, listener: (error: unknown) => void): void }
+async function reader() { try {
+  return new Promise((resolve, reject) => {
+    const input = new FileReader()
+    input.onload = () => resolve(input.result)
+    input.onerror = reject
+  })
+} catch { return null } }
+async function streaming() { try {
+  return new Promise((resolve, reject) => { stream.on("error", err => { reject(err) }) })
+} catch { return null } }
+async function resolved() { try {
+  return new Promise((resolve, reject) => { resolve(1); stream.on("error", reject) })
+} catch { return null } }
+async function hidden() { try {
+  return new Promise((resolve, reject) => { stream.on("error", (reject: any) => reject()) })
+} catch { return null } }
+async function ignores() { try {
+  return new Promise((resolve, reject) => { stream.on("error", () => resolve(1)) })
+} catch { return null } }
+`
+	project := testprogram.New(t, map[string]string{"events.ts": source}, func(options *core.CompilerOptions) {
+		options.Lib = append(options.Lib, "lib.dom.d.ts")
+	})
+	file := project.File(t, "events.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	for _, proofOnly := range []bool{false, true} {
+		context.Scan.ProofOnlyRules = map[string]bool{promiseReturnRuleID: proofOnly}
+		var confirmed []string
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			if report.Details != nil && report.Details.String("confidenceReason") == evidence.EscapedRejection {
+				confirmed = append(confirmed, tsx.FindAncestor(report.Node, ast.IsFunctionDeclaration).Name().Text())
+			}
+		}
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsReturnStatement(node) {
+				CheckPromiseReturnEscapesCatch(node, context)
+			}
+		}
+		if !slices.Equal(confirmed, []string{"reader", "streaming"}) {
+			t.Fatalf("proofOnly %t confirmed %q", proofOnly, confirmed)
+		}
+	}
+}
 
 func TestPromiseReturnedBeforeCleanup(t *testing.T) {
 	const source = `

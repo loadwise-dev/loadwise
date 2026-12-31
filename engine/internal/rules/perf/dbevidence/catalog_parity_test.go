@@ -20,7 +20,7 @@ func TestPlanFindingUsesMeasuredGain(t *testing.T) {
 			"candidate":{"table":{"schema":"public","name":"orders","rowEstimate":2400000},"columns":["customer_id"]},
 			"fix":"CREATE INDEX ...;","hypothetical":{"before":48210.5,"after":8.44,"used":true},
 			"measured":{"kind":"measured","before":5,"after":%g,"unit":"ms","method":"median"}}`, measurement.after)))
-		finding, err := planFinding(input)
+		finding, err := PlanFinding(input)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -90,11 +90,19 @@ func TestMysqlUnusedIndexKeepsForeignKeyBacking(t *testing.T) {
 	}
 }
 
+func TestPlanFindingRequiresCandidateTable(t *testing.T) {
+	for _, document := range []string{`null`, `{}`, `{"candidate":{"table":[]}}`} {
+		if _, err := PlanFinding(parse(t, document)); err == nil {
+			t.Fatalf("accepted invalid plan finding input %s", document)
+		}
+	}
+}
+
 func TestPlanFindingHypotheticalImpact(t *testing.T) {
 	input, _ := asRecord(parse(t, `{"subject":"This query","location":{"file":"queries.sql","line":3},
 		"candidate":{"table":{"schema":"public","name":"orders","rowEstimate":2400000},"columns":["customer_id"]},
 		"fix":"CREATE INDEX ...;","hypothetical":{"before":48210.5,"after":8.44,"used":true}}`))
-	finding, err := planFinding(input)
+	finding, err := PlanFinding(input)
 	if err != nil {
 		t.Fatal(err)
 	}

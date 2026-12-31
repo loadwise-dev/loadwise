@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
@@ -176,6 +177,27 @@ func mayCarryCause(thrown *ast.Node, constructorName string) bool {
 	return false
 }
 
+// A try that reads a result can lose the underlying read or parse failure. A
+// standalone check (for example a credential test) may intentionally mask it.
+func readsFallibleResult(node *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsFunctionLike(node) || ast.IsTryStatement(node) {
+		return false
+	}
+	if ast.IsAwaitExpression(node) && !ast.IsExpressionStatement(tsx.Parent(sharedmisc.OutermostExpression(node))) {
+		return ast.IsCallExpression(sharedmisc.UnwrapExpression(node.Expression()))
+	}
+	if ast.IsCallExpression(node) {
+		access, ok := coresyntaxast.MemberAccess(sharedmisc.UnwrapExpression(node.Expression()))
+		if ok && access.Name == "parse" && ast.IsIdentifier(access.Receiver) &&
+			coresyntaxast.IsGlobalNamed(access.Receiver, "JSON", typeChecker) {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool {
+		return readsFallibleResult(child, typeChecker)
+	})
+}
+
 func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file string, supportsErrorOptions bool) *rule.Finding {
 	caught := caughtError(clause, context.Checker)
 	// An underscore name says the value is unused on purpose; any other use in the block means the code looked at it.
@@ -198,6 +220,11 @@ func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file stri
 	}
 	finding := coreresource.FindingAt(context.File, file, statement, "error-rethrown-without-cause",
 		"This throws a new "+created+" from a catch block without the caught error, so the original message and stack are lost. Pass it as `{ cause: "+caught.name+" }`.")
+	constructor := sharedmisc.UnwrapExpression(thrown)
+	if created == "Error" && context.Checker != nil && caught.symbol != nil && ast.IsNewExpression(constructor) &&
+		len(tsx.Arguments(constructor)) == 1 && readsFallibleResult(tsx.Parent(clause).AsTryStatement().TryBlock, context.Checker) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedCause)
+	}
 	if created == "Error" && supportsErrorOptions && context.Checker != nil {
 		if edit := coreresource2.PlanErrorCause(thrown, caught.name, context.Checker); edit != nil {
 			// Keep the catch binding in the same hunk so application rejects a rename after the scan.
@@ -344,7 +371,8 @@ func isFailureLog(node *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	callee := tsx.Unreparse(node.Expression())
-	if !ast.IsPropertyAccessExpression(callee) || !failureLogMethods(callee.Name().Text()) {
+	method, known := coresyntaxast.StaticMemberName(callee)
+	if !known || !failureLogMethods(method) {
 		return false
 	}
 	if typeChecker != nil {
@@ -591,6 +619,46 @@ func isShadowedByNestedCatch(node *ast.Node, name string, outer *ast.Node) bool 
 	return false
 }
 
+// Keep deliberate validation failures, recovery logic and terse console output
+// contextual. A direct application log followed by a bare return drops the error.
+func dropsStackAfterAwait(clause, logged *ast.Node) bool {
+	statements := tsx.Statements(clause.AsCatchClause().Block)
+	if len(statements) == 2 && ast.IsReturnStatement(statements[1]) && statements[1].Expression() == nil {
+		statements = statements[:1]
+	}
+	if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) || statements[0].Expression() != logged {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(logged.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "error" {
+		return false
+	}
+	receiver := sharedmisc.UnwrapExpression(callee.Expression())
+	if !(ast.IsIdentifier(receiver) && receiver.Text() == "logger") &&
+		!(ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "logger") {
+		return false
+	}
+	attempt := tsx.Parent(clause).AsTryStatement()
+	if attempt.FinallyBlock != nil {
+		return false
+	}
+	awaited := false
+	var ambiguous func(*ast.Node) bool
+	ambiguous = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
+			return false
+		}
+		if ast.IsThrowStatement(node) || ast.IsTryStatement(node) {
+			return true
+		}
+		if ast.IsAwaitExpression(node) && ast.IsCallExpression(sharedmisc.UnwrapExpression(node.Expression())) {
+			awaited = true
+		}
+		return tsx.ForEachChildUntil(node, ambiguous)
+	}
+	return !ambiguous(attempt.TryBlock) && awaited
+}
+
 func checkLoggedWithoutStack(clause *ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
 	caught := caughtError(clause, context.Checker)
 	if caught == nil {
@@ -613,18 +681,24 @@ func checkLoggedWithoutStack(clause *ast.Node, context *rule.Context, file strin
 			logReads = append(logReads, reference)
 		}
 	}
-	var logged *ast.Node
+	checked := map[*ast.Node]bool{}
 	for _, reference := range logReads {
-		current := enclosingFailureLog(reference, block, context.Checker)
-		if logged == nil {
-			logged = current
+		logged := enclosingFailureLog(reference, block, context.Checker)
+		if logged == nil || checked[logged] {
+			continue
 		}
-	}
-	if logged == nil || exitsOrThrows(block, context, logged) {
+		checked[logged] = true
+		if exitsOrThrows(block, context, logged) {
+			continue
+		}
+		finding := coreresource.FindingAt(context.File, file, logged, "error-logged-without-stack",
+			"This catch block logs only "+caught.name+".message and carries on, so the stack trace and any cause are lost. Log the error itself (for example `logger.error({ err: "+caught.name+" }, ...)`) or rethrow it.")
+		if dropsStackAfterAwait(clause, logged) {
+			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.DroppedStack)
+		}
+		*findings = append(*findings, finding)
 		return
 	}
-	*findings = append(*findings, coreresource.FindingAt(context.File, file, logged, "error-logged-without-stack",
-		"This catch block logs only "+caught.name+".message and carries on, so the stack trace and any cause are lost. Log the error itself (for example `logger.error({ err: "+caught.name+" }, ...)`) or rethrow it."))
 }
 
 // The logged argument that carries reference: the reference itself, or an object or array

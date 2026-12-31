@@ -234,13 +234,19 @@ func allSimpleColumns(callArguments []*ast.Node) bool {
 
 // `save(rows)` or `delete(ids)` already writes a whole list in one statement, typically one group
 // per iteration.
-func writesList(call *ast.Node, context *rule.Context) bool {
-	for _, argument := range astkit.Arguments(call) {
-		if isArrayType(argument, context) {
-			return true
-		}
+func writesList(call *ast.Node, owner, name string, context *rule.Context) bool {
+	// Document updates can take an aggregation pipeline. Only a create payload
+	// represents a document list here. The filter checks already cover $in.
+	if owner == "MongoDB" || owner == "Mongoose Document" || (owner == "Mongoose Model" && name != "create") {
+		return false
 	}
-	return false
+	first := astkit.Argument(call, 0)
+	if first != nil && isArrayType(first, context) {
+		return true
+	}
+	// Manager overloads can name the entity before the payload or criteria.
+	second := astkit.Argument(call, 1)
+	return (owner == "TypeORM EntityManager" || owner == "MikroORM") && second != nil && isArrayType(second, context)
 }
 
 // Without the ORM's types a written value of unknown shape may already be a whole list.
@@ -428,7 +434,7 @@ func reportLoopQuery(call *ast.Node, facts loopQueryFacts, context *rule.Context
 	if facts.writeCall != nil {
 		writeTarget = facts.writeCall
 	}
-	if (write && name != "query" && !sqlTextOwners[owner] && isCall && writesList(writeTarget, context)) ||
+	if (write && name != "query" && !sqlTextOwners[owner] && isCall && writesList(writeTarget, owner, name, context)) ||
 		ormorm.IsSequentialByDesign(call, collections.FindRepeatOwner(call, context.Checker)) ||
 		(strings.HasPrefix(owner, "TypeORM") && isCall && ormresolverslibrary.PassesInBatch(call, context.Checker)) ||
 		!queryloopsquery.ShouldReportLoopQuery(call, context.Checker, model.LoopQueryOptions{Family: owner, Method: name}) {

@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
+import { MAX_EVIDENCE_BYTES } from '../evidence/read-evidence-file.js';
 import { localStatements } from '../sql/local-statements.js';
 import { isSqliteSelect, sqliteTokens } from '../sql/sqlite-tokens.js';
 import { createPositionIndex } from '../sql/locations.js';
@@ -54,11 +56,14 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
   const filename = path.resolve(directory, databaseFile);
   if (!fs.statSync(filename, { throwIfNoEntry: false })?.isFile())
     throw new Error('SQLite needs an existing database file.');
-  let text: string;
+  let text: string | undefined;
   try {
-    text = fs.readFileSync(path.resolve(directory, queryFile), 'utf8');
+    text = readBoundedFixText(path.resolve(directory, queryFile), MAX_EVIDENCE_BYTES);
   } catch {
     throw new SqliteReadError('Could not read the --queries file.');
+  }
+  if (text === undefined) {
+    throw new SqliteReadError(`Pass a regular UTF-8 --queries file of at most ${MAX_EVIDENCE_BYTES} bytes.`);
   }
   const { DatabaseSync } = await import('node:sqlite');
   let database: DatabaseSync;

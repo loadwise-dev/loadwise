@@ -309,7 +309,7 @@ test('the parallel group takes its concurrency from LOADWISE_TEST_CONCURRENCY', 
   assert.match(invalid.stderr, /LOADWISE_TEST_CONCURRENCY must be a positive whole number/);
 });
 
-test('the runner explains child launch errors and termination signals', (context) => {
+test('the runner explains child launch errors, timeouts and termination signals', (context) => {
   const { directory, fixtures } = runnerFixture(context);
   const preload = path.join(directory, 'simulate-child-failure.mjs');
   // Inject the child result in an isolated runner process so the control also works on Windows.
@@ -317,13 +317,18 @@ test('the runner explains child launch errors and termination signals', (context
     preload,
     `import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-childProcess.spawnSync = () => process.env.RUNNER_CHILD_FAILURE === 'signal'
-  ? { status: null, signal: 'SIGTERM' }
-  : { status: null, error: new Error('fixture could not spawn') };
+childProcess.spawnSync = () => {
+  if (process.env.RUNNER_CHILD_FAILURE === 'signal') return { status: null, signal: 'SIGTERM' };
+  if (process.env.RUNNER_CHILD_FAILURE === 'timeout') {
+    return { status: null, signal: 'SIGTERM', error: Object.assign(new Error(), { code: 'ETIMEDOUT' }) };
+  }
+  return { status: null, error: new Error('fixture could not spawn') };
+};
 syncBuiltinESMExports();`,
   );
   for (const [failure, diagnostic] of [
     ['launch', /Could not start the Node test runner: fixture could not spawn/],
+    ['timeout', /^The Node test runner timed out after 3600000 ms\.\s*$/],
     ['signal', /The Node test runner terminated with signal SIGTERM/],
   ] as const) {
     const run = spawnSync(

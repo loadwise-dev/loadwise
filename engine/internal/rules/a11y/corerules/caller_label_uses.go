@@ -13,6 +13,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -44,12 +45,12 @@ func newCallerPatterns(name, extension string) callerPatterns {
 		`|\bexport\s+(?:async\s+)?(?:function|const|let)\s+` + name + `\b` +
 		`|\b(?:function|const|let)\s+` + name + `\b`
 	return callerPatterns{
-		harmless: regexp.MustCompile(harmless),
-		renamed:  regexp.MustCompile(`\b` + name + `\s+as\b`),
-		tags:     regexp.MustCompile(`<` + either + `[\s/>]`),
-		mention:  regexp.MustCompile(either + `\b`),
-		imported: regexp.MustCompile(`\bimport\b[^;'"]*\b` + name + `\b[^;'"]*from\s*['"]([^'"\n]+)['"]`),
-		defined:  regexp.MustCompile(`\b(?:function|const|let|var|class)\s+` + name + `\b`),
+		harmless: template.DynamicPattern(harmless),
+		renamed:  template.DynamicPattern(`\b` + name + `\s+as\b`),
+		tags:     template.DynamicPattern(`<` + either + `[\s/>]`),
+		mention:  template.DynamicPattern(either + `\b`),
+		imported: template.DynamicPattern(`\bimport\b[^;'"]*\b` + name + `\b[^;'"]*from\s*['"]([^'"\n]+)['"]`),
+		defined:  template.DynamicPattern(`\b(?:function|const|let|var|class)\s+` + name + `\b`),
 	}
 }
 

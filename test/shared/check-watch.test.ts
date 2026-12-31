@@ -252,7 +252,7 @@ test('a source checker watch starts the engine without --watch and hands it the 
     syncBuiltinESMExports();
   });
   const existing = new Set(process.rawListeners('SIGTERM'));
-  const scanner = { command: 'rel', env: { LOADWISE_MARKER: '1' }, input: () => 'context' };
+  const scanner = { command: 'rel', env: { LOADWISE_NO_CACHE: '1', UNLISTED: 'ignored' }, input: () => 'context' };
   const args = ['--watch', '-p', 'tsconfig.json', '--', '--watch'];
   const stopped = watchCheck({ args, directory: root, format: 'text', dependencyFiles: [], scanner });
   const close = process.rawListeners('SIGTERM').find((listener) => !existing.has(listener));
@@ -262,7 +262,8 @@ test('a source checker watch starts the engine without --watch and hands it the 
     binary,
     ['checker', 'rel', '-p', 'tsconfig.json', '--', '--watch'],
   ]);
-  assert.equal(environment.LOADWISE_MARKER, '1');
+  assert.equal(environment.LOADWISE_NO_CACHE, '1');
+  assert.equal(environment.UNLISTED, undefined);
   assert.equal(String(engine.stdin.read()), 'context');
   engine.emit('close', 0, null);
   await new Promise<void>((resolve) => setImmediate(resolve));

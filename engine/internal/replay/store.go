@@ -130,17 +130,20 @@ func evict(directory string, kept string) {
 	var entries []candidate
 	var total int64
 	for _, item := range listed {
+		temporary := temporaryName.MatchString(item.Name())
+		if !temporary && !entryName.MatchString(item.Name()) {
+			continue
+		}
 		path := filepath.Join(directory, item.Name())
 		info, err := os.Lstat(path)
 		if err != nil || !ownPrivateFile(info) {
 			continue
 		}
-		switch {
-		case temporaryName.MatchString(item.Name()):
+		if temporary {
 			if time.Since(info.ModTime()) > abandonedAfter {
 				os.Remove(path)
 			}
-		case entryName.MatchString(item.Name()):
+		} else {
 			entries = append(entries, candidate{path, info})
 			total += info.Size()
 		}

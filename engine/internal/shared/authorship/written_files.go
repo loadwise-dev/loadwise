@@ -103,10 +103,12 @@ func findWrittenFiles(inventory []string, read func(file string) string) *writte
 			written.add(file, yamlTargets(text))
 			written.addFolders(file, yamlFolders(text))
 		default:
-			written.add(file, scriptOutputs(text, config))
+			outputs := scriptOutputs(text, config)
+			written.add(file, outputs)
 			if config {
 				written.addFolders(file, configFolders(text))
-			} else {
+			} else if slices.ContainsFunc(outputs, func(name string) bool { return !strings.Contains(name, "/") }) {
+				// Only bare output names need a directory from elsewhere in the script.
 				written.directories[file] = quotedDirectories(text)
 			}
 		}
@@ -221,6 +223,10 @@ const contextBytes = 200
 // writes first and a later task reads is an intermediate result.
 func scriptOutputs(text string, config bool) []string {
 	outputs := []string{}
+	// Both quotedScript and joinedOutputs require a JS or TS extension, including .mjs, .cts and JSX.
+	if !strings.Contains(text, "js") && !strings.Contains(text, "ts") {
+		return outputs
+	}
 	inputs := make(map[string]bool)
 	for _, read := range readVariable.FindAllStringSubmatch(text, -1) {
 		inputs[read[1]] = true
@@ -241,7 +247,9 @@ func scriptOutputs(text string, config bool) []string {
 			inputs[name] = true
 		}
 	}
-	outputs = append(outputs, joinedOutputs(text)...)
+	if strings.Contains(text, "concat(") || strings.Contains(text, "filename") {
+		outputs = append(outputs, joinedOutputs(text)...)
+	}
 	return slices.DeleteFunc(outputs, func(name string) bool { return inputs[name] })
 }
 

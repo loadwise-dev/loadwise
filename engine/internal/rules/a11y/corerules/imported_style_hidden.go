@@ -153,12 +153,12 @@ func hiddenByStyleConstant(element *template.MarkupElement, document *template.M
 	}
 	name := regexp.QuoteMeta(named[1])
 	source := withoutComments(document.Text)
-	declared := regexp.MustCompile(`(?m)^(?:export\s+)?const\s+`+name+`(?:\s*:\s*[\w.<>, ]+)?\s*=\s*(\{[^{}]*\})`).FindAllStringSubmatch(source, -1)
+	declared := template.DynamicPattern(`(?m)^(?:export\s+)?const\s+`+name+`(?:\s*:\s*[\w.<>, ]+)?\s*=\s*(\{[^{}]*\})`).FindAllStringSubmatch(source, -1)
 	if len(declared) != 1 || !undisplayedStyleObject.MatchString(declared[0][1]) {
 		return false
 	}
-	mentions := regexp.MustCompile(`(?:^|[^\w$])`+name+`(?:[^\w$]|$)`).FindAllString(source, -1)
-	uses := regexp.MustCompile(`(?:=\{\s*|[?:]\s*)`+name+`\s*[}:;\n]`).FindAllString(source, -1)
+	mentions := template.DynamicPattern(`(?:^|[^\w$])`+name+`(?:[^\w$]|$)`).FindAllString(source, -1)
+	uses := template.DynamicPattern(`(?:=\{\s*|[?:]\s*)`+name+`\s*[}:;\n]`).FindAllString(source, -1)
 	return len(mentions) == len(uses)+1
 }
 

@@ -13,6 +13,21 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+func TestConfiguredPagePattern(t *testing.T) {
+	scan := &rule.Scan{}
+	const directory = "site/pages.v2"
+	pattern := configuredPagePattern(scan, directory)
+	if pattern != configuredPagePattern(scan, directory) ||
+		pattern == configuredPagePattern(scan, "other") ||
+		pattern == configuredPagePattern(&rule.Scan{}, directory) {
+		t.Fatal("expected one matcher per scan and directory")
+	}
+	match := pattern.Exec("SITE/pages.v2/index.vue")
+	if match == nil || match.Groups[1] != "index" || pattern.Test("site/pagesXv2/index.vue") {
+		t.Fatal("custom page matching lost case folding, escaping or the route capture")
+	}
+}
+
 func TestNormalizeNuxtSubdir(t *testing.T) {
 	for _, test := range []struct{ input, want string }{
 		{"\ufeff ././content\\pages///  ", "content/pages"},

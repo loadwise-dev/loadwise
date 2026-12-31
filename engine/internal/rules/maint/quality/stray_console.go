@@ -1003,6 +1003,9 @@ func playwrightReportOutput(sourceFile *ast.SourceFile, method *ast.Node) bool {
 		return false
 	}
 	reporter := playwrightReporterName(sourceFile)
+	if reporter == "" {
+		return false
+	}
 	for _, clause := range clauses.Nodes {
 		heritage := clause.AsHeritageClause()
 		if heritage.Token == ast.KindImplementsKeyword && slices.ContainsFunc(heritage.Types.Nodes, func(base *ast.Node) bool {
@@ -1105,48 +1108,68 @@ func importedBindingNames(sourceFile *ast.SourceFile) map[string]bool {
 	return names
 }
 
-func moduleLevelNames(sourceFile *ast.SourceFile, call *ast.Node) map[string]bool {
-	names := importedBindingNames(sourceFile)
+type loggerBindingCache struct {
+	visibleFrom map[string]int
+	logMethods  map[string]bool
+}
+
+func loggerBindings(sourceFile *ast.SourceFile) map[string]int {
+	names := map[string]int{}
+	for name := range importedBindingNames(sourceFile) {
+		names[name] = 0
+	}
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if !ast.IsVariableStatement(statement) {
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			if declaration.Initializer() != nil && declaration.End() <= call.Pos() && ast.IsIdentifier(declaration.Name()) {
-				names[declaration.Name().Text()] = true
+			if declaration.Initializer() == nil || !ast.IsIdentifier(declaration.Name()) {
+				continue
+			}
+			name := declaration.Name().Text()
+			if _, known := names[name]; !known {
+				names[name] = declaration.End()
 			}
 		}
 	}
 	return names
 }
 
-func usesMethodOn(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, objectName string, methods map[string]bool) bool {
-	found := false
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if !found &&
-			ast.IsPropertyAccessExpression(node) &&
+func (bindings *loggerBindingCache) usesLogMethod(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, method string) bool {
+	if used, known := bindings.logMethods[method]; known {
+		return used
+	}
+	used := maintanalysis.SearchNodes(sourceFile.AsNode(), func(node *ast.Node) model.WalkStep {
+		if ast.IsPropertyAccessExpression(node) &&
 			ast.IsIdentifier(tsx.Unreparse(node.Expression())) &&
-			tsx.Unreparse(node.Expression()).Text() == objectName &&
-			methods[node.Name().Text()] &&
-			!hasLocalBinding(hoisted, node, objectName, sourceFile.AsNode()) {
-			found = true
+			tsx.Unreparse(node.Expression()).Text() == "log" &&
+			node.Name().Text() == method &&
+			!hasLocalBinding(hoisted, node, "log", sourceFile.AsNode()) {
+			return model.WalkStepStop
 		}
+		return model.WalkStepContinue
 	})
-	return found
+	if bindings.logMethods == nil {
+		bindings.logMethods = map[string]bool{}
+	}
+	bindings.logMethods[method] = used
+	return used
 }
 
 // plainLoggerName is "" where the TS returns undefined.
-func plainLoggerName(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, call *ast.Node, mappedMethod string) string {
-	names := moduleLevelNames(sourceFile, call)
+func (bindings *loggerBindingCache) plainLoggerName(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, call *ast.Node, mappedMethod string) string {
+	if bindings.visibleFrom == nil {
+		bindings.visibleFrom = loggerBindings(sourceFile)
+	}
 	visible := func(name string) bool {
-		return names[name] && !hasLocalBinding(hoisted, call, name, sourceFile.AsNode())
+		start, known := bindings.visibleFrom[name]
+		return known && start <= call.Pos() && !hasLocalBinding(hoisted, call, name, sourceFile.AsNode())
 	}
 	if visible("logger") {
 		return "logger"
 	}
 	// `log` may be a plain function, so it only counts when the file already calls the same method on it.
-	hasLog := visible("log") && usesMethodOn(hoisted, sourceFile, "log", map[string]bool{mappedMethod: true})
-	if hasLog {
+	if visible("log") && bindings.usesLogMethod(hoisted, sourceFile, mappedMethod) {
 		return "log"
 	}
 	return ""
@@ -1218,10 +1241,11 @@ func LoggerReplacementOf(sourceFile *ast.SourceFile, callNode *ast.Node) *Logger
 	if !ok {
 		return nil
 	}
-	return replacementForConsoleMethod(hoisted, sourceFile, callNode, method)
+	var bindings loggerBindingCache
+	return bindings.replacementForConsoleMethod(hoisted, sourceFile, callNode, method)
 }
 
-func replacementForConsoleMethod(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, callNode *ast.Node, method string) *LoggerReplacement {
+func (bindings *loggerBindingCache) replacementForConsoleMethod(hoisted hoistedBindingCache, sourceFile *ast.SourceFile, callNode *ast.Node, method string) *LoggerReplacement {
 	plainMethod := fixableMethods(method)
 	if plainMethod == "" {
 		return nil
@@ -1229,7 +1253,7 @@ func replacementForConsoleMethod(hoisted hoistedBindingCache, sourceFile *ast.So
 	if enclosingNestClassHasLogger(callNode) {
 		return &LoggerReplacement{Replacement: "this.logger." + nestMethods(method)}
 	}
-	loggerName := plainLoggerName(hoisted, sourceFile, callNode, plainMethod)
+	loggerName := bindings.plainLoggerName(hoisted, sourceFile, callNode, plainMethod)
 	if loggerName == "" {
 		return nil
 	}
@@ -1237,16 +1261,19 @@ func replacementForConsoleMethod(hoisted hoistedBindingCache, sourceFile *ast.So
 }
 
 // Read actual leading comment trivia so a directive embedded in a string cannot hide a console call.
-func oxlintConsoleExceptions(sourceFile *ast.SourceFile) map[int]bool {
-	lines := map[int]bool{}
+func oxlintConsoleExceptions(sourceFile *ast.SourceFile, lines map[int]bool) func(*ast.Node) {
 	text := sourceFile.Text()
-	if !strings.Contains(text, "oxlint-disable-next-line") {
-		return lines
+	lastDirective := strings.LastIndex(text, "oxlint-disable-next-line")
+	if lastDirective == -1 {
+		return nil
 	}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if !ast.IsStatement(node) && !ast.IsCallExpression(node) && !ast.IsMethodDeclaration(node) {
+	lastPosition := -1
+	return func(node *ast.Node) {
+		if node.Pos() > lastDirective || node.Pos() == lastPosition ||
+			(!ast.IsStatement(node) && !ast.IsCallExpression(node) && !ast.IsMethodDeclaration(node)) {
 			return
 		}
+		lastPosition = node.Pos()
 		for comment := range scanner.GetLeadingCommentRanges(nil, text, node.Pos()) {
 			if comment.Kind != ast.KindSingleLineCommentTrivia {
 				continue
@@ -1264,8 +1291,7 @@ func oxlintConsoleExceptions(sourceFile *ast.SourceFile) map[int]bool {
 				lines[tsx.ECMALine(sourceFile, comment.Pos())+2] = true
 			}
 		}
-	})
-	return lines
+	}
 }
 
 // `console.log()` prints an empty line, which carries nothing a logger would record. `trace`, `dir` and `table`
@@ -1393,7 +1419,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		return []*rule.Finding{}
 	}
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, true)
-	oxlintExceptions := oxlintConsoleExceptions(sourceFile)
+	oxlintExceptions := map[int]bool{}
+	collectOxlint := oxlintConsoleExceptions(sourceFile, oxlintExceptions)
 	isTooling := architecture.ToolingConsoleContext(fileSystem, sourceFile)
 	utilityReason := consoleUtilityReason(hoisted, sourceFile, normalized)
 	desktop := sync.OnceValue(func() bool { return electronDesktopPackage(fileSystem, sourceFile, normalized) })
@@ -1401,13 +1428,18 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 	hasNodeEnv := strings.Contains(sourceFile.Text(), "NODE_ENV")
 	debugAliases := map[*ast.Node]bool{}
 	levelLoggers := levelLoggerCache{}
+	switches := consoleSwitchCache{}
+	var bindings loggerBindingCache
 	fileReason := sync.OnceValue(func() string { return fileContextReason(fileSystem, sourceFile, normalized) })
 	hasLoggerImport := sync.OnceValue(func() bool { return importsLogger(sourceFile) })
 	lacksLogger := sync.OnceValue(func() bool { return lacksProjectLogger(fileSystem, sourceFile.FileName(), policy.LoggerFiles) })
 	findings := []*rule.Finding{}
 	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+		if collectOxlint != nil {
+			collectOxlint(node)
+		}
 		method, ok := consoleMethodOf(hoisted, node)
-		if !ok || slices.Contains(policy.AllowedMethods, method) || !isReportable(hoisted, levelLoggers, node, sourceFile, method) {
+		if !ok || slices.Contains(policy.AllowedMethods, method) {
 			return
 		}
 		// A console call before process.exit or console.error before throw reports why the program is stopping.
@@ -1416,7 +1448,8 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			return
 		}
 		line, character := tsx.ECMALineAndCharacter(sourceFile, tsx.Start(sourceFile, node))
-		if isDisabled(line+1) || oxlintExceptions[line+1] || isTooling(node) {
+		if isDisabled(line+1) || oxlintExceptions[line+1] || isTooling(node) ||
+			!isReportable(hoisted, levelLoggers, node, sourceFile, method) {
 			return
 		}
 		finding := rule.NewFinding(file, line+1, character+1, "stray-console", messageFor(method))
@@ -1444,7 +1477,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 			finding.Set("contextualReason", debugConsoleReason)
 		} else if hasNodeEnv && returnsInProduction(hoisted, node) {
 			finding.Set("contextualReason", "This function returns before this console call when process.env.NODE_ENV is production.")
-		} else if reason := switchedOutputReason(node); reason != "" {
+		} else if reason := switches.switchedOutputReason(node); reason != "" {
 			finding.Set("contextualReason", reason)
 		} else if method == "log" && switchedLogWrapper(node) {
 			finding.Set("contextualReason", "This logging wrapper forwards its parameters under a matching logging switch.")
@@ -1464,7 +1497,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 				(utilityReason == testRunnerReason && nodeTestCallback(hoisted, sourceFile, owner)) {
 				finding.Set("contextualReason", utilityReason)
 			}
-		} else if problemReportMethods[method] && !hasLoggerImport() && replacementForConsoleMethod(hoisted, sourceFile, node, method) == nil && lacksLogger() {
+		} else if problemReportMethods[method] && !hasLoggerImport() && bindings.replacementForConsoleMethod(hoisted, sourceFile, node, method) == nil && lacksLogger() {
 			finding.Set("contextualReason", noLoggerReason)
 		} else if method == "error" && isGuardedEntryCatch(node, sourceFile) {
 			finding.Set("contextualReason", guardedEntryReason)

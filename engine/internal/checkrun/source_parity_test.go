@@ -56,18 +56,18 @@ func TestSourceChildParity(t *testing.T) {
 	packageRoot := os.Getenv("LOADWISE_PACKAGE_ROOT")
 	session := engine.NewSession()
 	var requests atomic.Int32
-	run := func(request []byte) ([]*protocol.Reply, error) {
+	run := func(request *protocol.Request) ([]*protocol.Reply, error) {
 		if folder := os.Getenv("LOADWISE_SOURCE_PARITY_REQUESTS"); folder != "" {
 			name := fmt.Sprintf("go-%03d.json", requests.Add(1))
-			if err := os.WriteFile(filepath.Join(folder, name), request, 0o644); err != nil {
+			encoded, err := json.Marshal(request)
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(folder, name), encoded, 0o644); err != nil {
 				return nil, err
 			}
 		}
-		decoded := &protocol.Request{}
-		if err := json.Unmarshal(request, decoded); err != nil {
-			return nil, err
-		}
-		return session.Run(decoded)
+		return session.Run(request)
 	}
 	built, err := plan.Options{PackageRoot: packageRoot, Engine: run, Polyglot: polyglotScan(packageRoot)}.Build(directory, argv, os.Getenv)
 	if err != nil {

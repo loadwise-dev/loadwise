@@ -143,7 +143,8 @@ func objectProperty(object *ast.Node, name string) *ast.Node {
 }
 
 func isFalse(property *ast.Node) bool {
-	return property != nil && property.Initializer().Kind == ast.KindFalseKeyword
+	value, ok := literalBoolean(property)
+	return ok && !value
 }
 
 // compilerOptionsOf returns nil where the TS returns undefined. requireUnique is false in the TS default.
@@ -201,7 +202,11 @@ func literalBoolean(property *ast.Node) (value bool, ok bool) {
 	if property == nil {
 		return false, false
 	}
-	switch property.Initializer().Kind {
+	initializer := property.Initializer()
+	if initializer == nil {
+		return false, false
+	}
+	switch initializer.Kind {
 	case ast.KindTrueKeyword:
 		return true, true
 	case ast.KindFalseKeyword:

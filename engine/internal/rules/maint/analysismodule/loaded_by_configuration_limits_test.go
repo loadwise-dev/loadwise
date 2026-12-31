@@ -91,6 +91,23 @@ func TestAutoImportLeavesOutExcludedFolders(t *testing.T) {
 	})
 }
 
+func TestComponentFoldersDefaultToVueOnlyWhenExtensionsOmitted(t *testing.T) {
+	t.Parallel()
+	expectHidden(t, map[string]string{
+		"vite.config.ts": "import Components from 'unplugin-vue-components/vite'\nimport more from './more'\n" +
+			"export default {plugins: [more, Components({dirs: ['src/cards']}), Components({dirs: ['src/empty'], extensions: []}), Components({dirs: ['src/custom'], extensions: names})]}",
+		"more.ts": "import Components from 'unplugin-vue-components/vite'\n" +
+			"export default [Components({dirs: ['src/more']}), Components({dirs: ['src/other'], extensions})]",
+	}, nil, map[string]bool{
+		"src/cards/nested/Card.vue": true,
+		"src/cards/Card.tsx":        false,
+		"src/empty/Panel.vue":       false,
+		"src/custom/Button.vue":     false,
+		"src/more/Panel.vue":        true,
+		"src/other/Panel.vue":       false,
+	})
+}
+
 func TestOnlyAnAliasEntryIsAnAlias(t *testing.T) {
 	t.Parallel()
 	expectHidden(t, map[string]string{

@@ -5,6 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -395,6 +396,107 @@ func isGlobalPromiseConstructor(receiver *ast.Node, context *rule.Context) bool 
 	return true
 }
 
+// A reject parameter alone is insufficient. The executor must wire it to an
+// error event, without settling the promise directly before the event fires.
+func rejectsOnErrorEvent(value *ast.Node, context *rule.Context) bool {
+	constructor := expressionOf(value)
+	first := argumentAt(value, 0)
+	if !ast.IsIdentifier(constructor) || constructor.Text() != "Promise" || first == nil ||
+		!isGlobalPromiseConstructor(constructor, context) {
+		return false
+	}
+	executor := skipOuterExpressions(first)
+	if !isArrowOrFunctionExpression(executor) || hasAsteriskToken(executor) || !ast.IsBlock(executor.Body()) {
+		return false
+	}
+	parameters := tsx.Parameters(executor)
+	if len(parameters) != 2 || !ast.IsIdentifier(parameters[1].Name()) {
+		return false
+	}
+	reject := parameters[1]
+	connected := false
+	for _, statement := range tsx.Statements(executor.Body()) {
+		if ast.IsVariableStatement(statement) {
+			continue
+		}
+		if !ast.IsExpressionStatement(statement) {
+			return false
+		}
+		expression := skipOuterExpressions(statement.Expression())
+		if ast.IsBinaryExpression(expression) {
+			assignment := expression.AsBinaryExpression()
+			if assignment.OperatorToken.Kind != ast.KindEqualsToken || !ast.IsPropertyAccessExpression(assignment.Left) {
+				return false
+			}
+			if assignment.Left.Name().Text() == "onerror" {
+				connected = forwardsEventToReject(assignment.Right, reject, context)
+			}
+			continue
+		}
+		if !coresyntaxast.IsMemberCall(expression) {
+			return false
+		}
+		method := tsx.Unreparse(expression.Expression()).Name().Text()
+		event := argumentAt(expression, 0)
+		if (method == "on" || method == "once") && event != nil && ast.IsStringLiteralLike(event) && event.Text() == "error" {
+			connected = connected || forwardsEventToReject(argumentAt(expression, 1), reject, context)
+		}
+	}
+	return connected
+}
+
+func forwardsEventToReject(handler, reject *ast.Node, context *rule.Context) bool {
+	if handler == nil {
+		return false
+	}
+	if ast.IsIdentifier(handler) {
+		symbol := context.Checker.GetSymbolAtLocation(handler)
+		return symbol != nil && symbol.ValueDeclaration == reject
+	}
+	if !isArrowOrFunctionExpression(handler) || hasAsteriskToken(handler) {
+		return false
+	}
+	body := handler.Body()
+	if ast.IsBlock(body) {
+		statements := tsx.Statements(body)
+		if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) {
+			return false
+		}
+		body = statements[0].Expression()
+	}
+	return ast.IsCallExpression(body) && callsResolver(body, reject, context)
+}
+
+// Unlike an arbitrary promise-returning helper, these platform operations
+// expose failure through rejection, including network and JSON decode errors.
+func escapingRejection(value, helper *ast.Node, context *rule.Context) bool {
+	if ast.IsNewExpression(value) {
+		return rejectsOnErrorEvent(value, context)
+	}
+	if ast.IsConditionalExpression(value) {
+		choice := value.AsConditionalExpression()
+		return escapingRejection(skipOuterExpressions(choice.WhenTrue), nil, context) &&
+			escapingRejection(skipOuterExpressions(choice.WhenFalse), nil, context)
+	}
+	if !ast.IsCallExpression(value) || isExplicitRejection(value, context) {
+		return false
+	}
+	callee := skipOuterExpressions(expressionOf(value))
+	if callee.Kind == ast.KindImportKeyword || discardedRejection(value, helper, context) {
+		return true
+	}
+	if name, ok := coresyntaxast.StaticMemberName(callee); !ok || name != "json" {
+		return false
+	}
+	signature := context.Checker.GetResolvedSignature(value)
+	if signature == nil || signature.Declaration() == nil {
+		return false
+	}
+	owner := tsx.Parent(signature.Declaration())
+	return owner != nil && ast.IsInterfaceDeclaration(owner) && owner.Name() != nil && owner.Name().Text() == "Body" &&
+		reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(owner))
+}
+
 // CheckPromiseReturnEscapesCatch is checkPromiseReturnEscapesCatch.
 func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) {
 	if statement.Expression() == nil {
@@ -408,15 +510,20 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	if !caught && cleanup == "" {
 		return
 	}
+	if context.Scan.ProofOnly(promiseReturnRuleID) && (!caught ||
+		(!ast.IsCallExpression(value) && !ast.IsNewExpression(value) && !ast.IsConditionalExpression(value))) {
+		return
+	}
 	if isResolveOnlyNewPromise(value, context) || isFulfilledPromise(value, context) {
 		return
 	}
 	if !isStandardPromise(context.Checker.GetTypeAtLocation(value), context) {
 		return
 	}
+	var helper *ast.Node
 	handled := false
 	if caught && ast.IsCallExpression(value) {
-		helper := inspectableHelper(value, context)
+		helper = inspectableHelper(value, context)
 		handled = helper != nil && containedByTryCatch(helper, context)
 	}
 	reason := ""
@@ -442,11 +549,15 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	} else if handled {
 		reason = "The returned helper catches its own awaited failures. Check whether recovery itself can reject before changing the caller."
 	}
+	var details *rule.Object
+	if reason == "" && escapingRejection(value, helper, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.EscapedRejection)
+	}
 	context.Report(
 		statement,
 		promiseReturnRuleID,
 		"A rejection from this returned promise bypasses the local catch because the try does not await it. Use `return await` inside the try if the catch should handle the rejection.",
 		reason,
-		nil,
+		details,
 	)
 }

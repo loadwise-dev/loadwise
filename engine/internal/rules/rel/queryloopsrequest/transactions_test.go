@@ -16,6 +16,19 @@ func transactionStatement(source string) *ast.Node {
 	return file.Statements.Nodes[0]
 }
 
+func TestWriteMethodsExcludeObjectPrototype(t *testing.T) {
+	for _, library := range []string{"Knex", "Objection", "Drizzle", "Kysely", "Sequelize", "Mongoose", "MongoDB"} {
+		for _, method := range []string{"hasOwnProperty", "valueOf", "constructor", "isPrototypeOf"} {
+			if _, known := writeMethod(library, method); known {
+				t.Errorf("%s.%s is not a database write", library, method)
+			}
+		}
+	}
+	if index, known := writeMethod("MongoDB", "insertOne"); !known || index != 1 {
+		t.Error("lost insertOne options")
+	}
+}
+
 func TestDependenciesInPropertyOrder(t *testing.T) {
 	row := transactionStatement("({ owner_id: (owner).id, ignored: item.id, maybeId: other?.id, 'userId': user.id, name });").Expression().Expression()
 	references := dependencies(row)

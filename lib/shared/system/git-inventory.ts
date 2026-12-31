@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { fileKey } from './file-key.js';
 import { runGit } from './git.js';
+import { isPathInsideOrEqual, relativeInside } from './path-inside.js';
 import { toPosixPath } from './posix-path.js';
 import type { GitEntries, GitEntrySource } from '../types/git-entry-source.js';
 
@@ -137,12 +138,9 @@ function workspaceGitEntries(workspace: string): GitEntrySource {
     if (!directory) return;
     const root = repositoryCandidate(directory);
     if (!root) return;
-    const relative = path.relative(root, scope);
-    const scopeInRepository = !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
-    const listingRoot = scopeInRepository ? scope : root;
-    const underListingRoot = path.relative(listingRoot, directory);
-    if (path.isAbsolute(underListingRoot) || underListingRoot === '..' || underListingRoot.startsWith('..' + path.sep))
-      return;
+    const listingRoot = isPathInsideOrEqual(root, scope) ? scope : root;
+    const underListingRoot = relativeInside(listingRoot, directory);
+    if (underListingRoot === undefined) return;
     if (!repositories.has(root)) repositories.set(root, repositoryEntries(root, listingRoot));
     const inventory = repositories.get(root);
     if (!inventory) return;

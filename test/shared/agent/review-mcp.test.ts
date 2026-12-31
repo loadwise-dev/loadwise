@@ -738,6 +738,17 @@ test('paginated handoffs, history and verification retain partial outcomes and c
   assert.ok(current.failedApplications.some(({ reason }: { reason: string }) => reason === failed.reason));
 });
 
+test('MCP processes mixed line endings within a single chunk in order', async () => {
+  const messages = [1, 2, 3, 4].map((id) => JSON.stringify(request(id, 'ping')));
+  const replies = await exchange(process.cwd(), [
+    messages[0] + '\r' + messages[1] + '\n' + messages[2] + '\r\n' + messages[3],
+  ]);
+  assert.deepEqual(
+    replies.map(({ id }) => id),
+    [1, 2, 3, 4],
+  );
+});
+
 test('MCP rejects an oversized line before its newline, drains it and accepts a split UTF-8 message', async () => {
   const input = new PassThrough();
   let transcript = '';

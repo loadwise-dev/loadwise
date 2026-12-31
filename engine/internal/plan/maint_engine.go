@@ -25,7 +25,7 @@ func (run *maintRun) answer(options Options, planned *maintPlanned) {
 	var err error
 	if run.unsupported == "" && run.err == nil {
 		started := time.Now()
-		replies, err = options.Engine([]byte(run.request))
+		replies, err = options.Engine(run.request)
 		scan.Timings.Engine = time.Since(started)
 	}
 	// Before anything of the scan is read: a failed analysis wins over it, and its notes precede the engine's.

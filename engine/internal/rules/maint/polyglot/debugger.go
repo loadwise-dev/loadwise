@@ -117,19 +117,35 @@ func isDebuggerSwitchedOn(lines []string, call int) bool {
 	if debuggerSwitch.MatchString(strings.TrimSpace(lines[call])) {
 		return true
 	}
-	indentation := func(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
-	depth := indentation(lines[call])
+	depth := pythonIndentation(lines[call])
 	for index := call - 1; index >= 0 && depth > 0; index-- {
 		code := strings.TrimSpace(lines[index])
-		if code == "" || strings.HasPrefix(code, "#") || indentation(lines[index]) >= depth {
+		width := pythonIndentation(lines[index])
+		if code == "" || strings.HasPrefix(code, "#") || width >= depth {
 			continue
 		}
 		if debuggerSwitch.MatchString(code) {
 			return true
 		}
-		depth = indentation(lines[index])
+		depth = width
 	}
 	return false
+}
+
+func pythonIndentation(line string) int {
+	const tabWidth = 8
+	column := 0
+	for _, character := range line {
+		switch character {
+		case ' ':
+			column++
+		case '\t':
+			column += tabWidth - column%tabWidth
+		default:
+			return column
+		}
+	}
+	return column
 }
 
 func containsMatch(matches []*match, test func(*match) bool) bool {

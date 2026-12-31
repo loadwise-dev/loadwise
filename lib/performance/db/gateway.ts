@@ -68,7 +68,12 @@ function postgresExplainPrefix({ generic, analyze }: ExplainOptions) {
 
 function firstPlanDocument(rows: PlanRow[]): PlanDocument {
   const value = rows?.[0]?.['QUERY PLAN'] ?? rows?.[0]?.EXPLAIN;
-  return typeof value === 'string' ? JSON.parse(value) : value;
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new GatewayRefusal('The database returned invalid JSON for EXPLAIN.');
+  }
 }
 
 /**

@@ -410,7 +410,7 @@ func spreadMayChange(control *template.MarkupElement, handler *template.MarkupAt
 	}
 	// Vue runs the spread's listeners beside the written one.
 	if !isScriptFile(document.File) {
-		return !strings.HasSuffix(document.File, ".vue")
+		return !hasFileSuffix(document.File, ".vue")
 	}
 	after := template.TextFrom(document, handler.Line, handler.Column)
 	tag := template.TextFrom(document, control.Line, control.Column)

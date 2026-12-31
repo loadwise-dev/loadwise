@@ -6,17 +6,28 @@ rule:
   all:
     - kind: scoped_call_expression
     - has: { field: scope, kind: name, pattern: $MODEL }
-    - has:
-        field: name
-        all:
-          - pattern: $LOOKUP
-          - regex: '^(find|findOrFail|findOr)$'
-    - has:
-        field: arguments
-        has:
-          kind: argument
-          nthChild: 1
-          has: { kind: variable_name, pattern: $ITEM }
+    - has: { field: name, pattern: $LOOKUP }
+    - any:
+        - all:
+            - has: { field: name, regex: '^(find|findOrFail|findOr)$' }
+            - has:
+                field: arguments
+                has:
+                  kind: argument
+                  nthChild: 1
+                  has: { kind: variable_name, pattern: $ITEM }
+        - all:
+            - has: { field: name, regex: '^where$' }
+            - inside:
+                kind: member_call_expression
+                field: object
+                has: { field: name, regex: '^(first|get|value)$' }
+            - has:
+                field: arguments
+                has:
+                  kind: argument
+                  any: [{ nthChild: 2 }, { nthChild: 3 }]
+                  has: { kind: variable_name, pattern: $ITEM }
     - inside:
         kind: foreach_statement
         field: body
@@ -67,17 +78,29 @@ rule:
 utils:
   laravel-model-import:
     kind: namespace_use_declaration
-    has:
-      kind: namespace_use_clause
-      all:
-        - has: { kind: qualified_name, regex: '^\\?App\\Models\\' }
-        - any:
-            - has: { field: alias, pattern: $MODEL }
-            - all:
-                - not: { has: { field: alias, kind: name } }
-                - has:
-                    kind: qualified_name
-                    has: { kind: name, pattern: $MODEL }
+    any:
+      - has:
+          kind: namespace_use_clause
+          all:
+            - has: { kind: qualified_name, regex: '^\\?App\\Models\\' }
+            - any:
+                - has: { field: alias, pattern: $MODEL }
+                - all:
+                    - not: { has: { field: alias, kind: name } }
+                    - has:
+                        kind: qualified_name
+                        has: { kind: name, pattern: $MODEL }
+      - all:
+          - has: { kind: namespace_name, regex: '^App\\Models$' }
+          - has:
+              kind: namespace_use_group
+              has:
+                kind: namespace_use_clause
+                any:
+                  - has: { field: alias, pattern: $MODEL }
+                  - all:
+                      - not: { has: { field: alias, kind: name } }
+                      - has: { kind: name, pattern: $MODEL }
   global-program:
     kind: program
     not: { has: { kind: namespace_definition } }
@@ -156,14 +179,28 @@ utils:
           has: { matches: lookup-method }
   eloquent-import:
     kind: namespace_use_declaration
-    has:
-      kind: namespace_use_clause
-      all:
-        - has: { kind: qualified_name, regex: '^\\?Illuminate\\Database\\Eloquent\\Model$' }
-        - any:
-            - has: { field: alias, pattern: $BASE }
-            - all:
-                - not: { has: { field: alias, kind: name } }
-                - has:
-                    kind: qualified_name
-                    has: { kind: name, pattern: $BASE }
+    any:
+      - has:
+          kind: namespace_use_clause
+          all:
+            - has: { kind: qualified_name, regex: '^\\?Illuminate\\Database\\Eloquent\\Model$' }
+            - any:
+                - has: { field: alias, pattern: $BASE }
+                - all:
+                    - not: { has: { field: alias, kind: name } }
+                    - has:
+                        kind: qualified_name
+                        has: { kind: name, pattern: $BASE }
+      - all:
+          - has: { kind: namespace_name, regex: '^Illuminate\\Database\\Eloquent$' }
+          - has:
+              kind: namespace_use_group
+              has:
+                kind: namespace_use_clause
+                all:
+                  - has: { kind: name, regex: '^Model$' }
+                  - any:
+                      - has: { field: alias, pattern: $BASE }
+                      - all:
+                          - not: { has: { field: alias, kind: name } }
+                          - has: { kind: name, pattern: $BASE }

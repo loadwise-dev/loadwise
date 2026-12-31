@@ -12,6 +12,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -34,35 +35,44 @@ func listedPaths(listFile string) ([]string, error) {
 }
 
 func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+}
+
+func run(arguments []string) error {
 	var paths []string
-	output := os.Stdout
-	arguments := os.Args[1:]
+	var outputPath *string
 	for index := 0; index < len(arguments); index++ {
 		if arguments[index] == "--list" && index+1 < len(arguments) {
 			index++
 			listed, err := listedPaths(arguments[index])
 			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
+				return err
 			}
 			paths = append(paths, listed...)
 			continue
 		}
 		if arguments[index] == "--out" && index+1 < len(arguments) {
 			index++
-			created, err := os.Create(arguments[index])
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(2)
-			}
-			defer created.Close()
-			output = created
+			outputPath = &arguments[index]
 			continue
 		}
 		paths = append(paths, arguments[index])
 	}
+	if outputPath == nil {
+		return dumpPaths(os.Stdout, paths)
+	}
+	output, err := os.Create(*outputPath)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dumpPaths(output, paths), output.Close())
+}
+
+func dumpPaths(output *os.File, paths []string) error {
 	writer := bufio.NewWriterSize(output, 1<<20)
-	defer writer.Flush()
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -75,4 +85,5 @@ func main() {
 		}
 		fmt.Fprintf(writer, "%s\t%s\n", path, dumpSource(string(content)))
 	}
+	return writer.Flush()
 }

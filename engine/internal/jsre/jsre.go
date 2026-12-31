@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
@@ -93,6 +94,8 @@ func validFlags(flags string) bool {
 	return !(strings.Contains(flags, "u") && strings.Contains(flags, "v"))
 }
 
+const matchTimeout = 2 * time.Second
+
 func compile(pattern string, flags string) (*Regexp, error) {
 	options := regexp2.RegexOptions(regexp2.ECMAScript)
 	if strings.Contains(flags, "u") {
@@ -113,6 +116,7 @@ func compile(pattern string, flags string) (*Regexp, error) {
 	if err != nil {
 		return nil, err
 	}
+	inner.MatchTimeout = matchTimeout
 	compiled := &Regexp{
 		source:     pattern,
 		inner:      inner,
@@ -125,7 +129,9 @@ func compile(pattern string, flags string) (*Regexp, error) {
 	compiled.anchored, compiled.head = anchoring(pattern, flags)
 	if strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`) {
 		compiled.asciiBoundaries = sync.OnceValue(func() *regexp2.Regexp {
-			return regexp2.MustCompile(withJavaScriptLines(pattern, dotAll, multiline, true), options)
+			boundaries := regexp2.MustCompile(withJavaScriptLines(pattern, dotAll, multiline, true), options)
+			boundaries.MatchTimeout = matchTimeout
+			return boundaries
 		})
 	}
 	return compiled, nil
@@ -323,8 +329,7 @@ func (r *Regexp) Test(text string) bool {
 
 func (r *Regexp) testWithoutFilter(text string) bool {
 	if len(text) > maxPooledTextBytes {
-		matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text)))
-		return matched
+		return checkedMatch(r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text))))
 	}
 	buffer := matchBuffers.Get().(*[]rune)
 	if cap(*buffer) < len(text) {
@@ -334,9 +339,9 @@ func (r *Regexp) testWithoutFilter(text string) bool {
 	for _, character := range text {
 		runes = append(runes, character)
 	}
-	matched, _ := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
+	matched, err := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
 	matchBuffers.Put(buffer)
-	return matched
+	return checkedMatch(matched, err)
 }
 
 // Exec is `pattern.exec(text)` from the start of the text; nil when there is no match.
@@ -400,6 +405,15 @@ func (r *Regexp) prepared(input *Input, start int) (*regexp2.Regexp, []rune) {
 	return engine, input.runes
 }
 
+// Fail the scan instead of reporting an incomplete search as a non-match.
+// regexp2 includes the entire source in timeout errors, so never forward them.
+func checkedMatch[T bool | *regexp2.Match](match T, err error) T {
+	if err != nil {
+		panic("JavaScript regular expression match failed or timed out")
+	}
+	return match
+}
+
 // ExecInput is ExecFrom over a prepared text. It skips the literal prefilter, which reads the whole text.
 func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 	if r.cannotStartAt(input.text, byteOffset) || !r.possibleAtStart(input.text) {
@@ -410,7 +424,7 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 	if input.starts != nil {
 		from, _ = slices.BinarySearch(input.starts, byteOffset)
 	}
-	found, _ := engine.FindRunesMatchStartingAt(characters, from)
+	found := checkedMatch(engine.FindRunesMatchStartingAt(characters, from))
 	if found == nil {
 		return nil
 	}
@@ -434,7 +448,7 @@ func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
 	for byteOffset < len(text) && splitsCharacter(text, byteOffset) {
 		byteOffset++
 	}
-	found, _ := r.engineFor(text).FindRunesMatchStartingAt(r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset]))
+	found := checkedMatch(r.engineFor(text).FindRunesMatchStartingAt(r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset])))
 	if found == nil {
 		return nil
 	}
@@ -530,14 +544,14 @@ func (r *Regexp) allWithoutFilter(text string) []*Match {
 	runes := []rune(text)
 	var matches []*Match
 	engine := r.engineFor(text)
-	found, _ := engine.FindRunesMatch(r.engineInput(text, runes))
+	found := checkedMatch(engine.FindRunesMatch(r.engineInput(text, runes)))
 	// Matches advance in rune order. Recounting the entire prefix for each line makes large splits quadratic.
 	runeOffset, byteOffset := 0, 0
 	for found != nil {
 		byteOffset += byteLength(text[byteOffset:], found.Index-runeOffset)
 		runeOffset = found.Index
 		matches = append(matches, r.matchOf(byteOffset, text, len(runes), found))
-		found, _ = engine.FindNextMatch(found)
+		found = checkedMatch(engine.FindNextMatch(found))
 	}
 	return matches
 }

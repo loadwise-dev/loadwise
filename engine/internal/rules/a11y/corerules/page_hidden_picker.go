@@ -86,6 +86,8 @@ func linkedStyleDeclarations(context *RuleContext) []styleDeclaration {
 	return declarations
 }
 
+var pickerClick = regexp.MustCompile(`([\w$]+)[?!]?\.click\(`)
+
 // opensHiddenFilePicker checks that the script clicks the element with this id (directly or through a variable holding
 // getElementById(id)) and never writes style or class changes to that element.
 func opensHiddenFilePicker(id, source string) bool {
@@ -94,13 +96,17 @@ func opensHiddenFilePicker(id, source string) bool {
 	}
 	quoted := regexp.QuoteMeta(id)
 	aliases := elementAliases(quoted, source)
-	directClick := regexp.MustCompile(`getElementById\(\s*['"]` + quoted + `['"]\s*\)[^;\n]{0,40}\.click\(`).MatchString(source)
-	clicked := directClick
+	aliasSet := make(map[string]bool, len(aliases))
 	for _, alias := range aliases {
-		name := regexp.QuoteMeta(alias)
-		if regexp.MustCompile(`(?:^|[^\w$])` + name + `[?!]?\.click\(`).MatchString(source) {
-			clicked = true
-			break
+		aliasSet[alias] = true
+	}
+	clicked := regexp.MustCompile(`getElementById\(\s*['"]` + quoted + `['"]\s*\)[^;\n]{0,40}\.click\(`).MatchString(source)
+	if !clicked && len(aliasSet) > 0 {
+		for _, match := range pickerClick.FindAllStringSubmatch(source, -1) {
+			if aliasSet[match[1]] {
+				clicked = true
+				break
+			}
 		}
 	}
 	if !clicked {
@@ -109,10 +115,6 @@ func opensHiddenFilePicker(id, source string) bool {
 	directShow := regexp.MustCompile(`getElementById\(\s*['"]` + quoted + `['"]\s*\)[^;\n]{0,40}\.(?:style|classList|className|hidden\s*=|(?:addClass|removeClass|toggleClass|setStyle|css|show)\(|(?:set|remove)Attribute\b)`)
 	if directShow.MatchString(source) {
 		return false
-	}
-	aliasSet := make(map[string]bool, len(aliases))
-	for _, alias := range aliases {
-		aliasSet[alias] = true
 	}
 	for _, match := range scriptShowsElement.FindAllStringSubmatch(source, -1) {
 		if aliasSet[match[1]] {

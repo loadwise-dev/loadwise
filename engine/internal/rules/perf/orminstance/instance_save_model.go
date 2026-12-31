@@ -564,10 +564,38 @@ func hasGlobalMongoosePlugins(context *rule.Context) bool {
 	})
 }
 
+// A field descriptor can be declared outside the schema, including in another file.
+func referencedDescriptor(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if typeChecker == nil {
+		return nil
+	}
+	if ast.IsShorthandPropertyAssignment(node) {
+		return sharedmisc.ConstInitializer(node.Name(), typeChecker)
+	}
+	var value *ast.Node
+	if ast.IsPropertyAssignment(node) {
+		value = sharedmisc.UnwrapExpression(node.Initializer())
+	} else if tsx.Parent(node) != nil && ast.IsArrayLiteralExpression(tsx.Parent(node)) {
+		value = sharedmisc.UnwrapExpression(node)
+	}
+	if value == nil || (!ast.IsIdentifier(value) && !ast.IsPropertyAccessExpression(value)) {
+		return nil
+	}
+	return perfanalysis.InitializerOf(value, typeChecker)
+}
+
 func hasDocumentValidation(fields *ast.Node, typeChecker *checker.Checker) bool {
 	visited := make(map[*ast.Node]bool)
 	var findRequired func(*ast.Node) bool
 	findRequired = func(node *ast.Node) bool {
+		if referenced := referencedDescriptor(node, typeChecker); referenced != nil &&
+			(ast.IsObjectLiteralExpression(referenced) || ast.IsArrayLiteralExpression(referenced) || ast.IsNewExpression(referenced)) {
+			if visited[referenced] {
+				return false
+			}
+			visited[referenced] = true
+			return findRequired(referenced)
+		}
 		if ast.IsSpreadAssignment(node) {
 			spread := spreadAttributes(node.Expression(), typeChecker)
 			if spread == nil || visited[spread] {

@@ -125,11 +125,15 @@ func findingGroups(packages jsv.Value, findings []*jsv.Object) []findingGroup {
 		return jskit.Length(byLength[left].directory) > jskit.Length(byLength[right].directory)
 	})
 	unowned := &findingGroup{title: "other files"}
+	fallback := groupByDirectory["."]
+	if fallback == nil {
+		fallback = unowned
+	}
 	for _, finding := range findings {
 		file, isText := finding.Get("file").(string)
-		target := unowned
+		target := fallback
 		for _, current := range byLength {
-			if current.directory == "." || (isText && strings.HasPrefix(file, current.directory+"/")) {
+			if isText && current.directory != "." && strings.HasPrefix(file, current.directory+"/") {
 				target = groupByDirectory[current.directory]
 				break
 			}

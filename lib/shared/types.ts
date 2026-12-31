@@ -70,6 +70,7 @@ export interface Finding {
   verify?: string;
   fix?: FindingFix;
   fixable?: boolean;
+  suggestedRecipe?: string;
   trace?: TraceStep[];
   hotPath?: HotPath;
   /** The analyzer that produced the finding, set when several analyzers ran in one pass. */

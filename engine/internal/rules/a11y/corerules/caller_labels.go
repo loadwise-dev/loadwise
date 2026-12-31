@@ -112,10 +112,10 @@ func jsxComponent(before, text string, declarations [][]int) (name string, local
 		return "", false
 	}
 	// A default export has another name wherever a file imports it by one.
-	if regexp.MustCompile(`\bexport\s+default\s+(?:async\s+)?(?:function\s+)?` + name + `\b`).MatchString(text) {
+	if template.DynamicPattern(`\bexport\s+default\s+(?:async\s+)?(?:function\s+)?` + name + `\b`).MatchString(text) {
 		return "", false
 	}
-	exported := regexp.MustCompile(`\bexport\s+(?:async\s+)?(?:function|const|let)\s+` + name + `\b|\bexport\s*\{[^}]*\b` + name + `\b`)
+	exported := template.DynamicPattern(`\bexport\s+(?:async\s+)?(?:function|const|let)\s+` + name + `\b|\bexport\s*\{[^}]*\b` + name + `\b`)
 	return name, !exported.MatchString(text)
 }
 

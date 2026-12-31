@@ -1,0 +1,150 @@
+id: go-error-discarded
+valid:
+  - 'func read() ([]byte, error) { return os.ReadFile(path) }'
+  - 'func read() string { value, _ := os.LookupEnv(key); return value }'
+invalid:
+  - 'func read() []byte { value, _ := os.ReadFile(path); return value }'
+  - 'func read() { later(func() { value, _ := os.ReadFile(path); consume(value) }) }'
+---
+id: go-defer-before-error-check
+valid:
+  - |
+    func read() {
+        resp, err := fetch()
+        if err != nil { return }
+        defer resp.Body.Close()
+    }
+  - |
+    func read() {
+        rows, err := db.Query(query)
+        if err != nil { return }
+        defer rows.Close()
+    }
+invalid:
+  - |
+    func read() {
+        resp, err := fetch()
+        defer resp.Body.Close()
+        if err != nil { return }
+    }
+  - |
+    func (store *Store[T]) read() {
+        rows, err := store.db.Query(query)
+        defer rows.Close()
+        if err != nil { return }
+    }
+---
+id: go-http-response-body-not-closed
+valid:
+  - |
+    package main
+    import ("net/http"; "io")
+    func read() ([]byte, error) {
+        resp, err := http.Get(url)
+        if err != nil { return nil, err }
+        defer resp.Body.Close()
+        return io.ReadAll(resp.Body)
+    }
+  - |
+    package main
+    import ("net/http"; "io")
+    func read(io Reader) ([]byte, error) {
+        resp, err := http.Get(url)
+        if err != nil { return nil, err }
+        return io.ReadAll(resp.Body)
+    }
+invalid:
+  - |
+    package main
+    import ("net/http"; "io")
+    func read() ([]byte, error) {
+        resp, err := http.Get(url)
+        if err != nil { return nil, err }
+        return io.ReadAll(resp.Body)
+    }
+---
+id: go-http-call-without-deadline
+valid:
+  - |
+    import "net/http"
+    func load(req *http.Request) { client.Do(req) }
+  - |
+    import "net/http"
+    func load(req *http.Request) { later(func() { http.Get(url) }) }
+invalid:
+  - |
+    import "net/http"
+    func load(req *http.Request) { http.Get(url) }
+  - |
+    import web "net/http"
+    func load(req *web.Request) { web.Get(url) }
+---
+id: go-sql-rows-leaked
+valid:
+  - |
+    import "database/sql"
+    func first(db *sql.DB) (bool, error) {
+        rows, err := db.Query(query)
+        if err != nil { return false, err }
+        defer rows.Close()
+        for rows.Next() { return true, nil }
+        return false, rows.Err()
+    }
+  - |
+    import "database/sql"
+    func first(db *sql.DB) (bool, error) {
+        rows, err := db.Query(query)
+        if err != nil { return false, err }
+        for rows.Next() { rows.Close(); return true, nil }
+        return false, rows.Err()
+    }
+invalid:
+  - |
+    import "database/sql"
+    func (store *Store[T]) first(db *sql.DB) (bool, error) {
+        rows, err := db.Query(query)
+        if err != nil { return false, err }
+        for rows.Next() { return true, nil }
+        return false, rows.Err()
+    }
+---
+id: go-sql-rows-unchecked-err
+valid:
+  - |
+    import "database/sql"
+    func load(db *sql.DB) (int, error) {
+        rows, err := db.Query(query)
+        if err != nil { return 0, err }
+        count := 0
+        for rows.Next() { count++ }
+        return count, rows.Err()
+    }
+  - |
+    import "database/sql"
+    func load(db *sql.DB) (int, error) {
+        rows, err := db.Query(query)
+        if err != nil { return 0, err }
+        defer rows.Close()
+        count := 0
+        for rows.Next() { count++; if count >= limit { break } }
+        return count, nil
+    }
+invalid:
+  - |
+    import "database/sql"
+    func load(db *sql.DB) (int, error) {
+        rows, err := db.Query(query)
+        if err != nil { return 0, err }
+        count := 0
+        for rows.Next() { count++ }
+        return count, nil
+    }
+  - |
+    import "database/sql"
+    func load(db *sql.DB) (int, error) {
+        rows, err := db.Query(query)
+        if err != nil { return 0, err }
+        count := 0
+        for rows.Next() { for ready() { count++; break } }
+        return count, nil
+    }

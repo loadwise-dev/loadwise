@@ -89,3 +89,46 @@ func TestHasOneSpelling(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingModuleTreeUsesKnownAncestor(t *testing.T) {
+	root := tspath.NormalizeSlashes(t.TempDir())
+	if err := os.WriteFile(root+"/index.ts", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileSystem := newDiskScanFS()
+	questions := &directoryQuestions{FS: fileSystem.listed, asked: map[string]int{}}
+	fileSystem.listed = questions
+	job := newJobFS(fileSystem, nil)
+	if !job.FileExists(root + "/index.ts") {
+		t.Fatal("missing source file")
+	}
+	// A nested package may be probed before or after the node_modules listing itself.
+	for _, suffix := range []string{"/@types/a", "/b", "/@scope/c/subpath"} {
+		path := root + "/node_modules" + suffix
+		if job.DirectoryExists(path) || job.FileExists(path+"/package.json") {
+			t.Errorf("unexpected package at %s", path)
+		}
+		if _, recorded := job.probed[path]; !recorded {
+			t.Errorf("package probe missing from job inputs at %s", path)
+		}
+	}
+	if len(questions.asked) != 1 || questions.asked[root] != 1 {
+		t.Errorf("asked about %v, want only %s", questions.asked, root)
+	}
+}
+
+func TestExistingModuleTreeStillProbesUnknownDescendant(t *testing.T) {
+	root := tspath.NormalizeSlashes(t.TempDir())
+	scope := root + "/node_modules/@example"
+	if err := os.MkdirAll(scope+"/pkg", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fileSystem := newDiskScanFS()
+	fileSystem.GetAccessibleEntries(root)
+	if !fileSystem.DirectoryExists(scope + "/pkg") {
+		t.Fatal("lost nested package under a listed ancestor")
+	}
+	if fileSystem.DirectoryExists(scope + "/missing/child") {
+		t.Fatal("a known ancestor cannot establish a descendant exists")
+	}
+}

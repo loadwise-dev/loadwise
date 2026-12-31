@@ -26,6 +26,18 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
+// Standalone database, plan and trace rules are registered in Go outside the source scan registry.
+function evidenceRuleIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const file of ['dbevidence/register.go', 'evidencefrontendseo/traces.go']) {
+    const source = fs.readFileSync(path.join(root, 'engine/internal/rules/perf', file), 'utf8');
+    for (const list of source.matchAll(/^\s*Rules:\s*\[\]string\{([^}]*)\}/gm)) {
+      for (const id of list[1].matchAll(/"([a-z][a-z0-9-]+)"/g)) ids.add(id[1]);
+    }
+  }
+  return ids;
+}
+
 test('the README has a performance section', () => {
   assert.ok(section.length > 1000, 'missing "# Performance checker" before "# Reliability checker"');
 });
@@ -43,8 +55,13 @@ test('every rule-like README entry exists in the code', () => {
   ]
     .map((file) => fs.readFileSync(file, 'utf8'))
     .join('\n');
+  const evidenceRules = evidenceRuleIds();
   const stale = [...readRuleTokens(section)].filter(
-    (token) => !knownRules.has(token) && !codeText.includes(`'${token}'`) && !codeText.includes(`id: ${token}`),
+    (token) =>
+      !knownRules.has(token) &&
+      !evidenceRules.has(token) &&
+      !codeText.includes(`'${token}'`) &&
+      !codeText.includes(`id: ${token}`),
   );
   assert.deepEqual(stale, [], `README rule entries with no matching rule: ${stale.join(', ')}`);
 });

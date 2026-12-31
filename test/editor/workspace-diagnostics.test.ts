@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import type { Connection } from 'vscode-languageserver/node';
+import { FileChangeType, TextDocumentSyncKind, type Connection } from 'vscode-languageserver/node';
+import { serverCapabilities } from '../../lib/editor/server-protocol.js';
 import { createDismissals } from '../../lib/editor/dismissals.js';
 import { createEditorDocument, readDiskDocument, type EditorDocument } from '../../lib/editor/editor-document.js';
 import { createWorkspaceDiagnostics } from '../../lib/editor/workspace-diagnostics.js';
+import { createFileChangeHandler } from '../../lib/editor/workspace-changes.js';
 import { fileKey } from '../../lib/editor/workspace-paths.js';
 import type { FolderState } from '../../lib/editor/language-server.js';
 import type { CheckerReport, LoadwiseSettings } from '../../lib/editor/scan-session.js';
@@ -57,7 +59,7 @@ function workspaceFixture(
       sendRequest: () => Promise.reject(new Error('The fixture client has no refresh support.')),
       languages: { inlayHint: { refresh: async () => {} } },
     },
-    folders: new Map([[root, folder]]),
+    folders: new Map([[fileKey(root), folder]]),
     capabilities: () => ({}),
     settingsFor: () => settings,
     documentFor(filename) {
@@ -70,6 +72,12 @@ function workspaceFixture(
   return { folder, reports, reads, openFiles, openUris, workspace };
 }
 
+test('the language server advertises incremental document changes', () => {
+  const sync = serverCapabilities({}).textDocumentSync;
+  assert.ok(typeof sync === 'object');
+  assert.equal(sync.change, TextDocumentSyncKind.Incremental);
+});
+
 test('an editor report retains the engine occurrence even when only one matching line is visible', (context) => {
   const root = tempProject(context, { 'repeat.ts': 'run();\nrun();' });
   const { folder, reports, workspace } = workspaceFixture(root);
@@ -79,6 +87,78 @@ test('an editor report retains the engine occurrence even when only one matching
   reports.set('first', checker);
   workspace.republish(folder);
   assert.equal(folder.entries[0].anchor.dismissal.occurrence, dismissalOccurrence);
+});
+
+test('republishing settings reuses nested stores while an external reload discovers new dismissals', (context) => {
+  const root = tempProject(context, { 'src/repeat.ts': 'run();' });
+  const { folder, reports, workspace } = workspaceFixture(root);
+  reports.set('first', report('loadwise perf', 'src/repeat.ts'));
+  workspace.republish(folder);
+  const nested = [...workspace.dismissalStores()][1].store;
+  workspace.republishAll();
+  assert.equal([...workspace.dismissalStores()][1].store, nested);
+  assert.equal(folder.entries.length, 1);
+  const directory = path.join(root, 'src', '.loadwise');
+  fs.mkdirSync(directory);
+  fs.writeFileSync(
+    path.join(directory, 'dismissed.json'),
+    JSON.stringify([{ file: 'repeat.ts', ruleId: 'await-in-loop' }]),
+  );
+  assert.equal(workspace.dismissalStoreFor(path.join(directory, 'dismissed.json')), nested);
+  workspace.republishAll({ reloadNestedStores: true });
+  assert.equal(folder.entries.length, 0);
+});
+
+test('dismissal notifications debounce across batches and reload before publishing', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const root = tempProject(context, { '.loadwise/dismissed.json': '[]' });
+  const { folder, workspace } = workspaceFixture(root);
+  const published = Promise.withResolvers<void>();
+  const reads = context.mock.method(folder.dismissals, 'reloadAsync');
+  const { filesChanged, flushDismissals } = createFileChangeHandler({
+    foldersFor: () => [folder],
+    settingsFor: () => settings,
+    inheritedPolicyWatches: new Map(),
+    dismissalStoreFor: workspace.dismissalStoreFor,
+    republishAll: published.resolve,
+  });
+  const filename = path.join(root, '.loadwise', 'dismissed.json');
+  filesChanged([
+    { filename, type: FileChangeType.Created },
+    { filename, type: FileChangeType.Changed },
+  ]);
+  filesChanged([{ filename, type: FileChangeType.Changed }]);
+  fs.writeFileSync(filename, JSON.stringify([{ file: 'repeat.ts', ruleId: 'await-in-loop' }]));
+  assert.equal(reads.mock.callCount(), 0);
+  context.mock.timers.runAll();
+  await published.promise;
+  assert.equal(reads.mock.callCount(), 1);
+  assert.equal(folder.dismissals.entries().length, 1);
+  fs.unlinkSync(filename);
+  filesChanged([{ filename, type: FileChangeType.Deleted }]);
+  flushDismissals();
+  assert.equal(folder.dismissals.entries().length, 0);
+  context.mock.timers.runAll();
+  assert.equal(reads.mock.callCount(), 1);
+});
+
+test('an explicit dismissal reload takes precedence over a watcher read already in flight', async (context) => {
+  const root = tempProject(context, { '.loadwise/dismissed.json': '[]' });
+  const { folder } = workspaceFixture(root);
+  const filename = path.join(root, '.loadwise', 'dismissed.json');
+  const stale = await fs.promises.open(filename, 'r');
+  const resumed = Promise.withResolvers<void>();
+  context.mock.method(fs.promises, 'open', async () => {
+    await resumed.promise;
+    return stale;
+  });
+  const pending = folder.dismissals.reloadAsync(new AbortController().signal);
+  fs.renameSync(filename, filename + '.previous');
+  fs.writeFileSync(filename, JSON.stringify([{ file: 'new.ts', ruleId: 'await-in-loop' }]));
+  folder.dismissals.reload();
+  resumed.resolve();
+  await pending;
+  assert.equal(folder.dismissals.entries().length, 1);
 });
 
 test('a missing syntax helper leaves repeated diagnostics visible on each republish path', (context) => {
@@ -91,10 +171,24 @@ test('a missing syntax helper leaves repeated diagnostics visible on each republ
   });
   const errors: string[] = [];
   const { folder, reports, workspace } = workspaceFixture(root, (message) => errors.push(message));
+  const repeated = [...report('', 'repeat.ts', 1).findings, ...report('', 'repeat.ts', 2).findings];
   reports.set('first', {
     source: 'loadwise perf',
-    findings: [...report('', 'repeat.ts', 1).findings, ...report('', 'repeat.ts', 2).findings],
+    findings: repeated.map((finding, index) => ({
+      ...finding,
+      dismissalOccurrence: index + 1 + '/2#' + 'a'.repeat(64),
+    })),
   });
+  workspace.republish(folder);
+  assert.deepEqual(errors, [], 'engine occurrences avoid a synchronous scope request');
+  reports.set('first', {
+    source: 'loadwise perf',
+    findings: repeated.map((finding) => ({ ...finding, ruleId: 'pg-transaction-on-pool' })),
+  });
+  workspace.republish(folder);
+  assert.deepEqual(errors, [], 'protected rules never need a dismissal scope');
+  assert.equal(folder.entries.length, 2);
+  reports.set('first', { source: 'loadwise perf', findings: repeated });
   workspace.republish(folder);
   workspace.republishAll();
   workspace.republishDocument(path.join(root, 'repeat.ts'));

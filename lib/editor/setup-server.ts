@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { childEnvironment } from '../shared/system/child-environment.js';
 import fs from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -214,7 +215,7 @@ export async function ensureEditorServer(): Promise<EditorServerCommand> {
         packageRoot,
       ],
       // A stalled npm can trap SIGTERM and leave setup waiting instead of falling back to the running CLI.
-      { cwd: stage, windowsHide: true, timeout: installTimeoutMs, killSignal: 'SIGKILL' },
+      { cwd: stage, windowsHide: true, timeout: installTimeoutMs, killSignal: 'SIGKILL', env: childEnvironment() },
     );
     await stageCheckoutEngine(packageRoot, path.join(stage, serverPackage));
     if (editorServerStatus(stage).status !== 'available')

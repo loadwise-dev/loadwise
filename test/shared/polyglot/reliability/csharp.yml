@@ -1,0 +1,20 @@
+id: csharp-async-void
+valid:
+  - 'class Jobs { async Task Load() { await Read(); } }'
+  - 'class UI { async void OnClick(object sender, EventArgs args) { await Read(); } }'
+invalid:
+  - 'class Jobs<T> : IJobs { public async void Load() { await Read(); } }'
+---
+id: csharp-disposable-without-using
+valid:
+  - 'class Reader { void Run() { using var stream = new StreamReader(path); } }'
+  - 'class Reader { StreamReader Open() { var stream = new StreamReader(path); return stream; } }'
+invalid:
+  - 'class Reader { void Run() { var stream = new StreamReader(path); /* stream.Dispose(); */ stream.Read(); } }'
+---
+id: csharp-sync-task-wait-in-async
+valid:
+  - 'using System.Threading.Tasks; class Jobs { async Task Run(Task work) { await work; } }'
+  - 'using System.Threading.Tasks; class Jobs { async Task Run(Task<int> work) { await work; Log(work.Result); } }'
+invalid:
+  - 'using System.Threading.Tasks; class Jobs { async Task Run(Task work) { work.Wait(); await Next(); } }'

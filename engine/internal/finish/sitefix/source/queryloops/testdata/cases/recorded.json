@@ -1439,7 +1439,7 @@
        "after": "import { Repository, In } from 'typeorm';\nexport async function run(items: Item[]) {\n  const userCounts = await userRepository\n    .createQueryBuilder('row')\n    .select('row.teamId', 'groupKey')\n    .addSelect('COUNT(*)', 'total')\n    .where({ teamId: In(items.map((item) => item.teamId)) })\n    .groupBy('row.teamId')\n    .getRawMany();\n  const userCountByTeamId = new Map(userCounts.map((row) => [row.groupKey, Number(row.total)] as const));\n  for (const item of items) {\n    // Loadwise orm-query-in-loop: One batched operation for all the items replaces\n    // one operation per loop iteration.\n    const result = userCountByTeamId.get(item.teamId) ?? 0;"
       }
      ],
-     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer).",
+     "note": "Rows are matched through a Map, so the key must be a string or number value (not a Date, Decimal or Buffer). Check the grouping column before applying this rewrite. A custom transformer may receive In(...) instead of a scalar, and raw group keys must match the input values.",
      "requiresReview": true,
      "safety": "unsafe",
      "safetyReason": "It batches lookups and matches results by key in JavaScript, which differs on numeric, case-insensitive or cross-slot keys."

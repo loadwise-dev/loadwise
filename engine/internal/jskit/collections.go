@@ -145,6 +145,19 @@ func (s *Set[K]) Values() []K {
 	return s.members.Keys()
 }
 
+// All iterates in insertion order without a snapshot. As with Map.Each,
+// new entries are visited and deleted entries are skipped.
+func (s *Set[K]) All(yield func(K) bool) {
+	members := s.members
+	members.iterations++
+	defer func() { members.iterations-- }()
+	for position := 0; position < len(members.entries); position++ {
+		if entry := members.entries[position]; !entry.removed && !yield(entry.key) {
+			return
+		}
+	}
+}
+
 // SetOf is the plain set of the names, for tables that are only asked about membership.
 func SetOf(names ...string) map[string]bool {
 	set := make(map[string]bool, len(names))

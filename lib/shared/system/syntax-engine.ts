@@ -1,13 +1,8 @@
 // The Go engine's `syntax` scan kind (engine/internal/syntaxops): the parser, binder and checker questions Node asks
 // about texts it holds. Operations are sent in batches to one engine session, which keeps the programs of a fix run.
 // Offsets are UTF-16 code units, as JavaScript counts them.
-import { engineBinary } from './go-binary.js';
-import { scanOnce, startEngineRun } from './engine-session.js';
-import { packageRoot } from '../package-root.js';
+import { requestEngineScan } from './engine-scan.js';
 import type { TextEdit } from '../types.js';
-
-// The request shape of engine/internal/protocol, as go-engine.ts sends it.
-const protocolVersion = 4;
 
 interface ImportEdit {
   moduleSpecifier: string;
@@ -120,49 +115,20 @@ interface Answer<Result> {
   error?: string;
 }
 
-interface Reply<Result> {
-  kind: string;
-  version?: number;
-  scan?: string;
-  message?: string;
-  result?: { answers: Answer<Result>[] };
-}
-
 // Asked once or twice by a command that then ends, so they get a process that has exited when they return: a session
 // left behind keeps the project folder in use for a moment after the command, which Windows will not delete.
 const oneShotOperations: ReadonlySet<string> = new Set(['anchors', 'importedCalls', 'reviewDirectives', 'tsconfig']);
 
 function requestAnswers<Result>(name: string, ops: readonly object[]): Answer<Result>[] {
-  const request = (input: string) =>
-    oneShotOperations.has(name) ? scanOnce(engineBinary(), input) : startEngineRun(engineBinary(), input).wait();
-  const run = request(
-    JSON.stringify({
-      version: protocolVersion,
-      currentDirectory: process.cwd(),
-      pillars: [],
-      omitInputs: true,
-      packageRoot,
-      jobs: [],
-      scans: [{ kind: 'syntax', payload: { ops } }],
-    }),
+  const answer = requestEngineScan<{ answers: Answer<Result>[] }>(
+    'syntax',
+    name,
+    { ops },
+    oneShotOperations.has(name) ? 'once' : 'session',
   );
-  if (run.error) throw new Error(`The Go engine did not start (${run.error.message}).`);
-  const replies: Reply<Result>[] =
-    run.status === 0
-      ? run.stdout
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => JSON.parse(line))
-      : [];
-  const answer = replies.find((reply) => reply.scan === 'syntax');
-  if (
-    replies[0]?.version !== protocolVersion ||
-    answer?.kind !== 'scan' ||
-    answer.result?.answers.length !== ops.length
-  )
-    throw new Error(
-      answer?.message ?? `The Go engine stopped early (exit ${run.status}): ${run.stderr.trim()} Rebuild the engine.`,
-    );
+  if ('error' in answer) throw new Error(answer.error);
+  if (answer.result.answers?.length !== ops.length)
+    throw new Error(`The Go engine returned incomplete answers for ${name}. Rebuild the engine.`);
   return answer.result.answers;
 }
 

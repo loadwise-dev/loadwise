@@ -12,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -96,6 +97,7 @@ func (c builderCall) run(t *testing.T) *builderResult {
 	if result == nil {
 		return nil
 	}
+	sourcetest.CheckAutomaticFix(t, file, loader, result)
 	edits := result.Edits
 	for _, target := range result.Targets {
 		edits = append(edits, target.Edits...)

@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/ormdrizzle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -403,10 +404,19 @@ func checkReactContextValueRecreated(node *ast.Node, context *rule.Context) {
 	}
 	// Module-level elements are evaluated once, so their literal is not recreated per render.
 	owner := tsx.FindAncestor(node, ast.IsFunctionLike)
-	if owner == nil || !isReactContextExpression(target, context) || memoizedContextElement(owner, context) {
+	if owner == nil {
 		return
 	}
-	context.Report(valueAttribute, "react-context-value-recreated", "Inline object or array literal in Context.Provider value creates a new reference on every render; wrap it in useMemo.", "", nil)
+	var details *rule.Object
+	if forwardsContextProps(node, target, owner, expression, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.FreshProviderValue)
+	} else if context.Scan.ProofOnly("react-context-value-recreated") {
+		return
+	}
+	if !isReactContextExpression(target, context) || memoizedContextElement(owner, context) {
+		return
+	}
+	context.Report(valueAttribute, "react-context-value-recreated", "Inline object or array literal in Context.Provider value creates a new reference on every render; wrap it in useMemo.", "", details)
 }
 
 // Phase5CliReason returns "" where the TS returns undefined.
@@ -418,23 +428,62 @@ func Phase5CliReason(sourceFile *ast.SourceFile, context *rule.Context) string {
 	return ""
 }
 
-// CheckPhase5PerfNode: cliReason "" is the TS's undefined.
-func CheckPhase5PerfNode(node *ast.Node, sourceFile *ast.SourceFile, context *rule.Context, cliReason string) {
+type phase5ChecksForFile struct {
+	promiseAll, mongoose, mikroORM, sequelize, listener, stringify, graphql, provider bool
+	cliReason                                                                         string
+}
+
+func phase5FileChecks(context *rule.Context) *phase5ChecksForFile {
+	skipped := context.Scan.SkipRules
+	checks := &phase5ChecksForFile{
+		promiseAll: !skipped["unbounded-promise-all"],
+		mongoose:   !skipped["mongoose-missing-lean"],
+		mikroORM:   !skipped["mikroorm-missing-identity-map-bypass"],
+		sequelize:  !skipped["sequelize-missing-raw"],
+		listener:   !skipped["node-event-listener-leak"],
+		stringify:  !skipped["json-stringify-in-loop"],
+		graphql:    !skipped["graphql-n-plus-one-resolver"],
+		provider:   !skipped["react-context-value-recreated"],
+	}
+	if checks.promiseAll || checks.stringify {
+		checks.cliReason = Phase5CliReason(context.File, context)
+	}
+	return checks
+}
+
+func CheckPhase5PerfNode(context *rule.Context, node *ast.Node) {
+	checks := phase5Checks.InFile(context, func() *phase5ChecksForFile { return phase5FileChecks(context) })
 	switch node.Kind {
 	case ast.KindCallExpression:
-		var reason *string
-		if cliReason != "" {
-			reason = &cliReason
+		if checks.promiseAll {
+			var reason *string
+			if checks.cliReason != "" {
+				reason = &checks.cliReason
+			}
+			ormdrizzle.CheckUnboundedPromiseAll(node, context, reason)
 		}
-		ormdrizzle.CheckUnboundedPromiseAll(node, context, reason)
-		checkMongooseMissingLean(node, sourceFile, context)
-		checkMikroOrmIdentityMap(node, context)
-		checkSequelizeMissingRaw(node, sourceFile, context)
-		checkNodeEventListenerLeak(node, context)
-		checkJsonStringifyInLoop(node, context, cliReason)
+		if checks.mongoose {
+			checkMongooseMissingLean(node, context.File, context)
+		}
+		if checks.mikroORM {
+			checkMikroOrmIdentityMap(node, context)
+		}
+		if checks.sequelize {
+			checkSequelizeMissingRaw(node, context.File, context)
+		}
+		if checks.listener {
+			checkNodeEventListenerLeak(node, context)
+		}
+		if checks.stringify {
+			checkJsonStringifyInLoop(node, context, checks.cliReason)
+		}
 	case ast.KindMethodDeclaration, ast.KindFunctionExpression, ast.KindArrowFunction:
-		checkGraphqlNPlusOneResolver(node, context)
+		if checks.graphql {
+			checkGraphqlNPlusOneResolver(node, context)
+		}
 	case ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement:
-		checkReactContextValueRecreated(node, context)
+		if checks.provider {
+			checkReactContextValueRecreated(node, context)
+		}
 	}
 }

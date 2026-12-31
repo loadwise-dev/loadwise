@@ -23,7 +23,7 @@ var rawTextCloserNames = []string{"script", "style", "textarea", "title"}
 var undefinedShadow = jsre.MustCompile(`\bundefined\b|\\u`, "")
 var scopedStyleBlock = jsre.MustCompile(`^<style\s+scoped\s*>([^<]*)<\/style>$`, "")
 var classRule = jsre.MustCompile(`^\.([a-zA-Z_][\w-]*)\s*\{([^{}]*)\}\s*`, "")
-var hiddenDisplayDeclaration = jsre.MustCompile(`^display\s*:\s*none\s*;?$`, "")
+var hiddenDisplayDeclaration = jsre.MustCompile(`^display\s*:\s*none\s*;?$`, "i")
 var displayOverrideDeclaration = jsre.MustCompile(`(?:^|;)\s*(?:display|all)\s*:`, "i")
 
 // asciiEqualFold is the case-insensitive comparison of the `i` flag for ASCII letters.
@@ -167,6 +167,7 @@ type templateParser struct {
 	svelteMayShadowUndefined bool
 	angularBlocks            *angularBlockTracker
 	nextRawTextCloser        int
+	dynamicClosers           map[int]int
 }
 
 // templateRegion is the part of a file a parser reads: text from start to end, in one dialect.
@@ -435,27 +436,48 @@ func (p *templateParser) skipDynamicTag(at int) int {
 // matchingDynamicCloser is the `</{` that closes the dynamic tag opened just before `from`, stepping over balanced
 // dynamic tags inside.
 func (p *templateParser) matchingDynamicCloser(from int) int {
-	depth := 1
-	for cursor := from; ; {
-		opener := p.source.indexWithin("<{", cursor)
-		closer := p.source.indexWithin("</{", cursor)
-		if closer == -1 {
-			return -1
-		}
-		if opener == -1 || closer < opener {
-			depth--
-			if depth == 0 {
-				return closer
-			}
-			cursor = closer + 3
-			continue
-		}
-		nested := p.attributes.parse(opener+1, "")
-		if !nested.isSelfClosing {
-			depth++
-		}
-		cursor = nested.next
+	if closer, known := p.dynamicClosers[from]; known {
+		return closer
 	}
+	if p.source.indexWithin("</{", from) == -1 {
+		return -1
+	}
+	// An unclosed outer tag leaves its children for the main parser. Record
+	// their answers now, including unmatched tags, to avoid rescanning suffixes.
+	if p.dynamicClosers == nil {
+		p.dynamicClosers = make(map[int]int)
+	}
+	stack := []int{from}
+	text := p.source.Text[:p.source.End]
+	for cursor := from; cursor < len(text); {
+		offset := strings.IndexByte(text[cursor:], '<')
+		if offset < 0 {
+			break
+		}
+		start := cursor + offset
+		switch {
+		case strings.HasPrefix(text[start:], "</{"):
+			last := len(stack) - 1
+			if last == 0 {
+				return start
+			}
+			p.dynamicClosers[stack[last]] = start
+			stack = stack[:last]
+			cursor = start + 3
+		case strings.HasPrefix(text[start:], "<{"):
+			nested := p.attributes.parse(start+1, "")
+			if !nested.isSelfClosing {
+				stack = append(stack, nested.next)
+			}
+			cursor = nested.next
+		default:
+			cursor = start + 1
+		}
+	}
+	for _, unmatched := range stack {
+		p.dynamicClosers[unmatched] = -1
+	}
+	return -1
 }
 
 // isSnippetShadowingUndefined is `/^#snippet\s+(?:undefined\b|\\u)/.test(content)`.
@@ -1012,7 +1034,7 @@ func openingTagIndex(text string, name string) int {
 // vueClassDisplay: only infer visibility from a single scoped block of flat class selectors. Conditional, nested and
 // repeated rules can change the cascade, so leave their visibility unknown. nil is the TS `undefined`.
 func vueClassDisplay(suffix string) *ScopedDisplay {
-	if !strings.Contains(suffix, "display") {
+	if !strings.Contains(strings.ToLower(suffix), "display") {
 		return nil
 	}
 	block := scopedStyleBlock.Exec(jskit.Trim(suffix))

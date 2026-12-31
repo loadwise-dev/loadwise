@@ -11,6 +11,20 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 )
 
+func TestDynamicQueryWithTemplateDelimiter(t *testing.T) {
+	sourcetest.RunSiteCases(t, "pg-dynamic-query-text", pgDynamicQueryTextFix, []sourcetest.SiteCase{
+		{
+			Name: "escaped backtick", File: "query.ts", Target: "userId",
+			Code: "pool.query(`SELECT '\\`' FROM users\nWHERE id = ${userId}`);",
+		},
+		{
+			Name: "ordinary multiline query", File: "query.ts", Target: "userId",
+			Code: "pool.query(`SELECT 'ok' FROM users\nWHERE id = ${userId}`);",
+			Want: "pool.query(`SELECT 'ok' FROM users\nWHERE id = $1`, [userId]);",
+		},
+	})
+}
+
 func TestDeletePreflightWithAnArrayHole(t *testing.T) {
 	text := "async function remove(id: string) {\n  const [, row] = await db.select().from(items);\n  if (!row) throw new Error('missing');\n  await db.delete(items).where(eq(items.id, id));\n}\n"
 	files := sourcetest.NewProject(t, Builders(), map[string]string{"a.ts": text})

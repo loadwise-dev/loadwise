@@ -119,7 +119,8 @@ func summarizeBcryptjs(context *rule.Context) bcryptjsSummary {
 			if summary.first == nil {
 				summary.first = call
 			}
-			if name := exportedName(call, context.Checker); name == "hash" || name == "genSalt" {
+			// A separate genSalt call need not supply the salt used by this hash.
+			if exportedName(call, context.Checker) == "hash" {
 				summary.cost, summary.knownCost = costOf(call, context.Checker)
 			}
 			return summary.knownCost

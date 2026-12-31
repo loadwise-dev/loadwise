@@ -20,11 +20,12 @@ const sensitiveFileName =
   /^(?:\.env(?:\..+)?|\.npmrc|\.pypirc|\.netrc|\.htpasswd|credentials(?:\.json)?|id_(?:rsa|dsa|ecdsa|ed25519))$|\.(?:pem|key|p12|pfx|jks|keystore|ppk|tfvars)$/i;
 // A credential-like name assigned a value, quoted or not (`.env`, YAML, compose, properties, shell `export`).
 const secretAssignment =
-  /(?:secret|pass(?:w(?:or)?d|phrase)?(?![a-z])|pwd|token|api[_-]?key|private[_-]?key|(?:signing|hmac|encryption|master|access|client)[_-]?key|credential|auth)[\w-]*["'`]?\s*[:=]\s*(["'`]?)([^"'`\s]{6,})/gi;
+  /(?:secret|pass(?:w(?:or)?d|phrase)?(?![a-z])|pwd|token|api[_-]?key|private[_-]?key|(?:signing|hmac|encryption|master|access|client)[_-]?key|credential|auth)[\w-]*["'`]?\s*[:=]\s*(?:(["'`])|([^"'`\s]{6,}))/gi;
 // Unquoted values that are code rather than a literal: a call, a variable reference or a type annotation.
 const codeValue =
   /^(?:\$|process\.env\b|os\.environ\b|[\w$.]*\(|(?:string|number|boolean|undefined|null|unknown|any|never)\b[;,)]?$)/;
-const urlCredentials = /\/\/[^\s/:@]+:[^\s/@]+@/;
+// Password-only Redis URLs have an empty username.
+const urlCredentials = /\/\/[^\s/:@]*:[^\s/@]+@/;
 const keyMaterialLine = /^[\s"'`]*[A-Za-z0-9+/=_-]{40,}[\s"'`,;]*$/;
 // A long base64 or hex run with letters and digits anywhere in a line, such as a key under an unknown name. Paths
 // start with a slash or dot, so a long route does not count.
@@ -36,7 +37,7 @@ const redactedLine = '<redacted: possible credential>';
 /** Why a finding's excerpt is withheld entirely, or undefined when a redacted excerpt is safe to show. */
 function withheldExcerptReason(ruleId: string, file: string): string | undefined {
   if (credentialRules.has(ruleId)) return 'Excerpt withheld: the flagged line holds a credential.';
-  if (sensitiveFileName.test(path.basename(file))) return 'Excerpt withheld: the file holds credentials.';
+  if (sensitiveFileName.test(path.win32.basename(file))) return 'Excerpt withheld: the file holds credentials.';
   return undefined;
 }
 

@@ -48,7 +48,6 @@ const expressModule = "express"
 
 // Express's Application and Router types are declared in the serve-static-core typings, not in `express/`.
 var expressTypePackages = []string{expressModule, "@types/express", "@types/express-serve-static-core"}
-var workerThreadsModule = jsre.MustCompile(`['"](?:node:)?worker_threads['"]`, "")
 
 // The caches below are the module-level WeakMaps of the TypeScript, keyed by checker: one checker serves one program.
 var helperContainmentCache = rule.NewKey[map[*ast.Node]helperContainment]("asyncasync.helperContainmentByChecker")
@@ -994,7 +993,46 @@ func registeredCallback(node, callee *ast.Node, method string, context *rule.Con
 // never comes.
 func isWorkerPortHandler(callee *ast.Node, context *rule.Context) bool {
 	receiver := skipOuterExpressions(expressionOf(callee))
-	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "parentPort" && workerThreadsModule.Test(context.Text)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "parentPort" {
+		return false
+	}
+	binding := coresyntaxast.ImportedMember(receiver, context.Checker)
+	if binding != nil {
+		return binding.Exported != nil && *binding.Exported == "parentPort" && workerThreadsModule(binding.Module)
+	}
+	return ambientWorkerPort(receiver, context)
+}
+
+func workerThreadsModule(module string) bool {
+	return module == "worker_threads" || module == "node:worker_threads"
+}
+
+// Projects without Node typings may declare require in the worker source.
+// Accept that ambient declaration, but never a runtime replacement or parameter.
+func ambientWorkerPort(receiver *ast.Node, context *rule.Context) bool {
+	symbol := context.Checker.GetSymbolAtLocation(receiver)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return false
+	}
+	element := symbol.Declarations[0]
+	if !ast.IsBindingElement(element) || !ast.IsObjectBindingPattern(element.Parent) ||
+		element.PropertyName() != nil || element.AsBindingElement().DotDotDotToken != nil || element.Initializer() != nil {
+		return false
+	}
+	variable := element.Parent.Parent
+	if !ast.IsVariableDeclaration(variable) || variable.Initializer() == nil || !coresyntaxast.IsImmutableVariable(variable) {
+		return false
+	}
+	call := skipOuterExpressions(variable.Initializer())
+	if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || call.Expression().Text() != "require" {
+		return false
+	}
+	args := astkit.Arguments(call)
+	if len(args) != 1 || !ast.IsStringLiteralLike(args[0]) || !workerThreadsModule(args[0].Text()) {
+		return false
+	}
+	loader := context.Checker.GetSymbolAtLocation(call.Expression())
+	return loader != nil && len(loader.Declarations) == 1 && loader.Declarations[0].LoadFlags()&ast.NodeFlagsAmbient != 0
 }
 
 // Probot awaits its webhook handlers. An ordinary emitter with the same event names

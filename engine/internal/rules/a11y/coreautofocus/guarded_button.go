@@ -44,7 +44,7 @@ func idleWhile(body, flag string) bool {
 	}
 	code := strings.TrimSpace(comment.ReplaceAllString(body[len(head):], ""))
 	name := `(?:props\??\.|this\.)?` + regexp.QuoteMeta(flag)
-	returnsFirst := regexp.MustCompile(`^if\s*\(\s*` + name + `(?:\.value)?\s*\)\s*(?:return\b\s*(?:;|\n)|\{\s*return\s*;?\s*\})`)
-	onlyBranch := regexp.MustCompile(`^if\s*\(\s*!\s*` + name + `(?:\.value)?\s*(?:&&[^()|?]*)?\)\s*\{[^{}]*\}[\s;}]*$`)
+	returnsFirst := template.DynamicPattern(`^if\s*\(\s*` + name + `(?:\.value)?\s*\)\s*(?:return\b\s*(?:;|\n)|\{\s*return\s*;?\s*\})`)
+	onlyBranch := template.DynamicPattern(`^if\s*\(\s*!\s*` + name + `(?:\.value)?\s*(?:&&[^()|?]*)?\)\s*\{[^{}]*\}[\s;}]*$`)
 	return returnsFirst.MatchString(code) || onlyBranch.MatchString(code)
 }

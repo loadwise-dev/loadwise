@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
@@ -13,6 +14,12 @@ func TestLoggedWithoutStackSelectsFirstLogAfterCheckingAllReads(t *testing.T) {
 		line int
 	}{
 		{"logger.error(error.message)\nlogger.error(error.message)", 2},
+		{"if (fatal) { logger.error(error.message); throw error }\nlogger.error(error.message)", 3},
+		{"if (fatal) { logger.error(error.message); throw error }", 0},
+		{"logger['error'](error.message)", 2},
+		{"logger[method](error.message)", 0},
+		{"logger['info'](error.message)", 0},
+		{"cache['error'](error.message)", 0},
 		{"const reason = error.message\nlogger.error(error.message)", 3},
 		{"logger.error(error.message)\nlogger.error(error)", 0},
 		{"logger.error(error.message)\nthrow error", 0},
@@ -27,6 +34,14 @@ func TestLoggedWithoutStackSelectsFirstLogAfterCheckingAllReads(t *testing.T) {
 		if len(findings) != 1 || findings[0].Line() != sample.line {
 			t.Errorf("for %q expected log on line %d, got %v", sample.body, sample.line, findings)
 		}
+	}
+}
+
+func TestComputedFailureLogWithChecker(t *testing.T) {
+	project := testprogram.New(t, map[string]string{"app.ts": "declare const logger: { error(message: string): void }; logger['error']('failed')"})
+	call := project.File(t, "app.ts").Statements.Nodes[1].Expression()
+	if !isFailureLog(call, project.Checker) {
+		t.Fatal("expected the static error method of logger")
 	}
 }
 

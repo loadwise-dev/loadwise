@@ -48,12 +48,11 @@ func swallowsSubmit(button, form *template.MarkupElement, click *template.Markup
 		return false
 	}
 	class := templateOwner(context)
-	if class == "" || submitReaction.MatchString(document.Text) || submitReaction.MatchString(class) ||
-		submitListener.MatchString(class) || !hasKnownAttributesOnly(form, document) || submitIsHeardAbove(form, context) {
+	if class == "" || !hasKnownAttributesOnly(form, document) || submitIsHeardAbove(form, context) {
 		return false
 	}
 	if !isMainAction(button, click, document) &&
-		(!followsSubmitControl(button, form, document) && !standsWithoutFields(button, form, document) || showsErrorsElsewhere(form, context)) {
+		(!followsSubmitControl(button, form, context) && !standsWithoutFields(button, form, document) || showsErrorsElsewhere(form, context)) {
 		return false
 	}
 	return hasFormDirective(form, class, context)
@@ -61,17 +60,21 @@ func swallowsSubmit(button, form *template.MarkupElement, click *template.Markup
 
 type templateOwnerKey struct{}
 
-// templateOwner is the code of the one component that names this template, or "" when it is not beside it.
+// templateOwner returns the adjacent component only when neither it nor the template reacts to submit.
+// These checks cover the whole document and are identical for every button.
 func templateOwner(context *RuleContext) string {
 	document := context.Document
 	return document.Memo(templateOwnerKey{}, func() any {
-		stem, found := strings.CutSuffix(document.File, ".html")
-		if !found || context.FileSystem == nil || !isAbsolutePath(document.File) {
+		extension := tspath.GetAnyExtensionFromPath(document.File, nil, false)
+		if !strings.EqualFold(extension, ".html") || context.FileSystem == nil || !isAbsolutePath(document.File) {
 			return ""
 		}
-		text, _ := context.FileSystem.ReadFile(stem + ".ts")
-		source := withoutComments(text)
+		stem := strings.TrimSuffix(document.File, extension)
+		source := withoutComments(adjacentScript(context, stem+".ts"))
 		if strings.Count(source, "@Component(") != 1 || !namesTemplate(source, tspath.GetBaseFileName(tspath.NormalizeSlashes(document.File))) {
+			return ""
+		}
+		if submitReaction.MatchString(document.Text) || submitReaction.MatchString(source) || submitListener.MatchString(source) {
 			return ""
 		}
 		return source
@@ -112,7 +115,7 @@ func showsErrorsElsewhere(form *template.MarkupElement, context *RuleContext) bo
 func readOutsideReaction(context *RuleContext) outsideReaction {
 	var reaction outsideReaction
 	file := tspath.NormalizeSlashes(context.Document.File)
-	stem := strings.TrimSuffix(tspath.GetBaseFileName(file), ".html")
+	stem := withoutExtension(tspath.GetBaseFileName(file))
 	directory := tspath.GetDirectoryPath(file)
 	for range packageSearchDepth {
 		for _, name := range context.FileSystem.GetAccessibleEntries(directory).Files {
@@ -135,22 +138,29 @@ func isComponentElement(element *template.MarkupElement) bool {
 }
 
 // followsSubmitControl: an earlier submit button that is rendered whenever this one is takes Enter instead of it.
-func followsSubmitControl(button, form *template.MarkupElement, document *template.MarkupDocument) bool {
-	conditions := conditionalAncestors(button, form, document)
-	for _, control := range template.WalkElements(form.Children) {
+func followsSubmitControl(button, form *template.MarkupElement, context *RuleContext) bool {
+	ancestors := make(map[*template.MarkupElement]bool, len(context.Ancestors))
+	for _, ancestor := range context.Ancestors {
+		ancestors[ancestor] = true
+	}
+	found := false
+	var visit func(*template.MarkupElement) bool
+	visit = func(control *template.MarkupElement) bool {
 		if control == button {
-			return false
-		}
-		if !surelySubmits(control) || hasStructuralDirective(control, document) || !sharesBlock(control, button, document) {
-			continue
-		}
-		if !slices.ContainsFunc(conditionalAncestors(control, form, document), func(condition *template.MarkupElement) bool {
-			return !slices.Contains(conditions, condition)
-		}) {
 			return true
 		}
+		conditional := hasStructuralDirective(control, context.Document)
+		if !conditional && surelySubmits(control) && sharesBlock(control, button, context.Document) {
+			found = true
+			return true
+		}
+		// A tab or structural directive may omit its children unless it also contains the button.
+		if !ancestors[control] && (conditional || isComponentElement(control)) {
+			return false
+		}
+		return slices.ContainsFunc(control.Children, visit)
 	}
-	return false
+	return slices.ContainsFunc(form.Children, visit) && found
 }
 
 // surelySubmits leaves out a computed type, which may be "button", and a control that belongs to another form.
@@ -163,18 +173,6 @@ func surelySubmits(control *template.MarkupElement) bool {
 func hasStructuralDirective(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	return element.TagName == "ng-template" ||
 		structuralDirective.MatchString(writtenTag.FindString(template.TextFrom(document, element.Line, element.Column)))
-}
-
-// conditionalAncestors are the elements between the form and the target that may not be rendered. A component, such as a
-// tab, decides itself whether it renders its content.
-func conditionalAncestors(target, form *template.MarkupElement, document *template.MarkupDocument) []*template.MarkupElement {
-	var conditional []*template.MarkupElement
-	for _, candidate := range template.WalkElements(form.Children) {
-		if candidate != target && (isComponentElement(candidate) || hasStructuralDirective(candidate, document)) && slices.Contains(template.WalkElements(candidate.Children), target) {
-			conditional = append(conditional, candidate)
-		}
-	}
-	return conditional
 }
 
 // sharesBlock is false when an `@if` or `@for` block that holds the earlier element closes before the later one.
@@ -226,11 +224,11 @@ func declaringModuleImportsForms(class string, context *RuleContext) bool {
 	if name == nil {
 		return false
 	}
-	declared := regexp.MustCompile(`(?:^|[^\w$])` + regexp.QuoteMeta(name[1]) + `(?:[^\w$]|$)`)
+	declared := template.DynamicPattern(`(?:^|[^\w$])` + regexp.QuoteMeta(name[1]) + `(?:[^\w$]|$)`)
 	directory := tspath.GetDirectoryPath(tspath.NormalizeSlashes(context.Document.File))
 	for range moduleSearchDepth {
 		for _, file := range context.FileSystem.GetAccessibleEntries(directory).Files {
-			if !strings.HasSuffix(file, ".module.ts") {
+			if !strings.HasSuffix(strings.ToLower(file), ".module.ts") {
 				continue
 			}
 			text, _ := context.FileSystem.ReadFile(tspath.CombinePaths(directory, file))

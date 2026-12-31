@@ -203,8 +203,8 @@ func (run *sourceRun) startMarkup(markup *workspace.MarkupPayload) func() *Marku
 }
 
 // markupReply is the engine's answer to a markup request.
-func (run *sourceRun) markupReply(request string) (*protocol.Reply, error) {
-	replies, err := run.options.Engine([]byte(request))
+func (run *sourceRun) markupReply(request *protocol.Request) (*protocol.Reply, error) {
+	replies, err := run.options.Engine(request)
 	if err != nil {
 		return nil, err
 	}
@@ -498,32 +498,14 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 
 // checkStandalone is checkStandaloneInGoEngine of go-engine.ts.
 func (run *sourceRun) checkStandalone(files []string) []protocol.StandaloneFile {
-	request := map[string]any{
-		"version":          engineProtocolVersion,
-		"currentDirectory": run.cwd,
-		"pillars":          []string{},
-		"omitInputs":       true,
-		"packageRoot":      run.options.PackageRoot,
-		"jobs":             []any{},
-		"standalone":       files,
-		// The engine reads each file as checkStandaloneFile would, so no file is left to Node.
-		"readStandaloneSources": true,
+	request := &protocol.Request{Version: engineProtocolVersion, CurrentDirectory: run.cwd,
+		Pillars: []string{}, OmitInputs: true, PackageRoot: run.options.PackageRoot,
+		Jobs: []protocol.Job{}, Standalone: files, ReadStandaloneSources: true,
+		Only: onlyFilter(run.getenv), SkipRules: run.skipRules()}
+	if standalone := run.check.Standalone; standalone != nil {
+		request.Snapshot = standalone.Snapshot
 	}
-	if standalone := run.check.Standalone; standalone != nil && standalone.Snapshot != nil {
-		request["snapshot"] = standalone.Snapshot
-	}
-	units, rules := listed(run.getenv(onlyEngineUnitsVariable)), listed(run.getenv(onlyEngineRulesVariable))
-	if len(units) > 0 || len(rules) > 0 {
-		request["only"] = map[string][]string{"units": units, "rules": rules}
-	}
-	if skip := run.skipRules(); len(skip) > 0 {
-		request["skipRules"] = skip
-	}
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		stopDefect("a standalone request (%v)", err)
-	}
-	replies, err := run.options.Engine(encoded)
+	replies, err := run.options.Engine(request)
 	message := "the engine returned no standalone reply"
 	if err != nil {
 		message = err.Error()

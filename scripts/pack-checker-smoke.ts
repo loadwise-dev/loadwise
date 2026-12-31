@@ -53,7 +53,8 @@ function checkComparisonCommands(project: string, run: Run): void {
   };
   const executable = gitExecutable(cwd);
   assert.ok(executable, 'Package smoke requires Git');
-  const git = (...args: string[]) => execFileSync(executable, args, { cwd, env, stdio: 'pipe' });
+  const gitTimeoutMs = 60_000;
+  const git = (...args: string[]) => execFileSync(executable, args, { cwd, env, stdio: 'pipe', timeout: gitTimeoutMs });
   git('init', '--quiet');
   git('add', 'openapi.json');
   git('-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', 'commit', '-qm', 'Add API baseline');

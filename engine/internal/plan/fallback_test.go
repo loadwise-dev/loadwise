@@ -24,7 +24,7 @@ func TestAstroCompilerFailureSendsNoDocument(t *testing.T) {
 	run.options.AstroDocument = func(string, string) (json.RawMessage, error) { return nil, errors.New("panicked") }
 	request, err := run.markupRequest(&workspace.MarkupPayload{Mode: "a11y", Files: []string{"a.astro"},
 		AstroSources: map[string]string{"a.astro": "---\n---\n"}})
-	if err != nil || !strings.Contains(request, `"file":"a.astro","document":null`) {
-		t.Fatalf("request = %s, error = %v", request, err)
+	if err != nil || !strings.Contains(dumpScan(request), `"file":"a.astro","document":null`) {
+		t.Fatalf("request = %+v, error = %v", request, err)
 	}
 }

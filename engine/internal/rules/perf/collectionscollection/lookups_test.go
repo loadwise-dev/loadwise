@@ -203,6 +203,8 @@ func TestFindDestructuredKeyIsManual(t *testing.T) {
 func TestLookupFindKeySides(t *testing.T) {
 	for _, example := range []struct{ source, path, probe string }{
 		{"rows.find(𝒙 => 𝒙.info?.id === wanted)", ".info?.id", "wanted"},
+		{"rows.find(item => (item).id === wanted)", ".id", "wanted"},
+		{"rows.find(item => ((item).info) ?. id === wanted)", ".info?.id", "wanted"},
 		{"rows.find(item => { return probe.id === item.key })", ".key", "probe.id"},
 		{"rows.find(item => item.left === item.right)", ".left", "item.right"},
 		{"rows.find(item => item.id == probe)", "", ""},

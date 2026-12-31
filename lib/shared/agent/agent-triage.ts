@@ -11,6 +11,7 @@ import { verification } from '../reporting/confidence.js';
 import { decisionCriteria } from '../reporting/triage-criteria.js';
 import { isDefaultHidingReason } from '../review-first-rules.js';
 import { isRecord } from '../system/is-record.js';
+import { parseEngineJson } from '../system/parse-engine-json.js';
 import { forgetReviewOutcomes } from '../fix/fix-history.js';
 import { findProjectRoot } from '../fix/history-store.js';
 import { primeVerdictContexts, reasonPrefix, rememberedVerdicts, sourceFingerprint } from './remembered-verdicts.js';
@@ -396,7 +397,7 @@ async function runAgentTriage(args: string[]): Promise<number> {
       .filter((pillar) => checkers.includes(pillar.name))
       .map((pillar) => [pillar.name, pillar.findingRoot(scanned)]),
   );
-  const triage = buildTriage(JSON.parse(scan.stdout), {
+  const triage = buildTriage(parseEngineJson(scan.stdout, 'agent triage'), {
     checkers,
     includeReviewFirst,
     fileBase: process.cwd(),

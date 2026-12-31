@@ -3,7 +3,6 @@ package requestnode
 import (
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -449,7 +448,7 @@ func computeRootRelativePath(fileSystem vfs.FS, fileName string) (string, bool) 
 		return rule.RelativePosix(repositoryRoot, absolute), true
 	}
 	fromWorkingDirectory := rule.RelativePosix(currentDirectory, absolute)
-	if !strings.HasPrefix(fromWorkingDirectory, "..") && !isAbsolutePath(fromWorkingDirectory) {
+	if !system.IsParentRelative(fromWorkingDirectory) && !isAbsolutePath(fromWorkingDirectory) {
 		return fromWorkingDirectory, true
 	}
 	root, found := ancestorWith(fileSystem, directory, projectRootMarkers)
@@ -462,10 +461,26 @@ func computeRootRelativePath(fileSystem vfs.FS, fileName string) (string, bool) 
 	return "", false
 }
 
-// scopedRelativePath is the file's path inside its repository (or the directory being scanned), so the folders above
-// the project never count. The TypeScript memoizes it per file name (and per working directory).
+type scopedPath struct {
+	relative string
+	found    bool
+}
+
+// Each program records its own marker reads for replay and has one working directory.
+var scopedPaths = rule.NewKey[map[string]scopedPath]("requestnode.scopedPaths")
+
 func scopedRelativePath(fileSystem vfs.FS, fileName string) (string, bool) {
-	return computeRootRelativePath(fileSystem, fileName)
+	program := rule.ProgramOfFS(fileSystem)
+	if program == nil {
+		return computeRootRelativePath(fileSystem, fileName)
+	}
+	paths := scopedPaths.InProgram(program, func() map[string]scopedPath { return map[string]scopedPath{} })
+	result, known := paths[fileName]
+	if !known {
+		result.relative, result.found = computeRootRelativePath(fileSystem, fileName)
+		paths[fileName] = result
+	}
+	return result.relative, result.found
 }
 
 // RootRelativePath is rootRelativePath. It probes the file system (project markers) and reads the working

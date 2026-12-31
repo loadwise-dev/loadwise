@@ -41,7 +41,10 @@ const firstCurrentMajor = 6
 
 // usesOlderTypeScript says whether the project installed a TypeScript with the defaults of version 5.
 func (run *fixRun) usesOlderTypeScript(directory string) bool {
-	text, ok := run.disk.ReadFile(tspath.CombinePaths(directory, "node_modules/typescript/package.json"))
+	// Workspaces may hoist TypeScript. The closest manifest wins even when malformed.
+	text, ok := tspath.ForEachAncestorDirectory(directory, func(parent string) (string, bool) {
+		return run.disk.ReadFile(tspath.CombinePaths(parent, "node_modules/typescript/package.json"))
+	})
 	if !ok {
 		return false
 	}

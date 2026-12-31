@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readBoundedFixText } from '../../shared/fix/read-fix-text.js';
 import { writeFileAtomic } from '../../shared/system/atomic-write.js';
 import { isRecord } from '../../shared/system/is-record.js';
 import type {
@@ -23,6 +24,7 @@ const maxAttempts = 3;
 const retryBackoffMs = 250;
 const millisecondsPerSecond = 1000;
 const maxCacheLifetimeSeconds = 24 * 60 * 60;
+const maxCacheBytes = 32 * 1024 * 1024;
 const retryStatuses = new Set([429, 500, 502, 503, 504]);
 const retryNetworkCodes = new Set([
   'ECONNRESET',
@@ -155,7 +157,9 @@ function readCache(cachePath: string | undefined, now: number, lifetime: number)
   if (!cachePath) return empty;
   let cache: Partial<OsvCache> | null;
   try {
-    cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    const text = readBoundedFixText(cachePath, maxCacheBytes);
+    if (!text) return empty;
+    cache = JSON.parse(text);
   } catch {
     // A missing, corrupt or unreadable cache only costs speed: every package is looked up again.
     return empty;

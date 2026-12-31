@@ -119,10 +119,35 @@ func isKnownStreamUse(use *ast.Node) bool {
 	return false
 }
 
+var commandLineUse = rule.NewKey[bool](unitID + ".commandLineUse")
+
+func readsCommandLine(context *rule.Context) bool {
+	if !strings.Contains(context.Text, "argv") && !strings.Contains(context.Text, "parseArgs") {
+		return false
+	}
+	for _, node := range tsx.Preorder(context.File) {
+		if ast.IsPropertyAccessExpression(node) && node.Name().Text() == "argv" {
+			receiver := sharedmisc.UnwrapExpression(node.Expression())
+			if coresyntaxast.IsUnshadowedGlobal(receiver, "process", context.Checker) {
+				return true
+			}
+			if origin := importedReference(receiver, context.Checker); origin != nil && origin.moduleName == "process" {
+				return true
+			}
+		}
+		if ast.IsCallExpression(node) {
+			if name, _ := coresyntaxast.CalleeName(node, nil); name == "parseArgs" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // A Vite or Storybook hook and a file that reads its command line serve a developer's own machine.
 func isDevelopmentServer(node *ast.Node, context *rule.Context) bool {
 	if strings.Contains(system.NormalizeSlashes(context.File.FileName()), "/.storybook/") ||
-		strings.Contains(context.Text, "process.argv") || strings.Contains(context.Text, "parseArgs(") ||
+		commandLineUse.InFile(context, func() bool { return readsCommandLine(context) }) ||
 		sharedmisc.ClassifyExecutionContextOf(context, context.File, context.Program.TS).Runtime == sharedmisc.RuntimeCLITooling {
 		return true
 	}

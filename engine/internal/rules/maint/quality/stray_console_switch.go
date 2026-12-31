@@ -26,12 +26,19 @@ var (
 	falseTexts    = jskit.NewSet("", "0")
 )
 
+type consoleSwitchKey struct {
+	name  string
+	holds bool
+}
+
+type consoleSwitchCache map[consoleSwitchKey]string
+
 // switchReason is why a condition with this outcome lets a message through only sometimes, or "" when its names do
 // not say so: a switch for diagnostics that is on, such as isDev or options.verbose, or a silent option that is off.
-func switchReason(condition *ast.Node, holds bool) string {
+func (switches consoleSwitchCache) switchReason(condition *ast.Node, holds bool) string {
 	condition = unwrapParentheses(tsx.Unreparse(condition))
 	if ast.IsPrefixUnaryExpression(condition) && condition.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
-		return switchReason(condition.AsPrefixUnaryExpression().Operand, !holds)
+		return switches.switchReason(condition.AsPrefixUnaryExpression().Operand, !holds)
 	}
 	if ast.IsBinaryExpression(condition) {
 		binary := condition.AsBinaryExpression()
@@ -42,19 +49,25 @@ func switchReason(condition *ast.Node, holds bool) string {
 		if binary.OperatorToken.Kind != joined {
 			return ""
 		}
-		return cmp.Or(switchReason(binary.Left, holds), switchReason(binary.Right, holds))
+		return cmp.Or(switches.switchReason(binary.Left, holds), switches.switchReason(binary.Right, holds))
 	}
 	if ast.IsCallExpression(condition) && len(tsx.Arguments(condition)) == 0 {
 		condition = tsx.Unreparse(condition.Expression())
 	}
 	name := assignedName(condition)
+	key := consoleSwitchKey{name: name, holds: holds}
+	if reason, known := switches[key]; known {
+		return reason
+	}
+	reason := ""
 	switch {
 	case holds && namesDiagnostics(name) && !isTurnedOnByFile(ast.GetSourceFileOfNode(condition), name):
-		return diagnosticReason
+		reason = diagnosticReason
 	case !holds && consistsOf(name, quietWords) && !isNeverSilent(ast.GetSourceFileOfNode(condition), name):
-		return silenceReason
+		reason = silenceReason
 	}
-	return ""
+	switches[key] = reason
+	return reason
 }
 
 func namesDiagnostics(name string) bool {
@@ -132,30 +145,30 @@ func isTruthyLiteral(value *ast.Node) bool {
 }
 
 // switchedOutputReason is the reason of the switch around a console call, or of a return before it.
-func switchedOutputReason(node *ast.Node) string {
+func (switches consoleSwitchCache) switchedOutputReason(node *ast.Node) string {
 	for child, parent := node, tsx.Parent(node); parent != nil; child, parent = parent, tsx.Parent(parent) {
-		if reason := reasonOfParent(parent, child); reason != "" {
+		if reason := switches.reasonOfParent(parent, child); reason != "" {
 			return reason
 		}
 	}
 	return ""
 }
 
-func reasonOfParent(parent, child *ast.Node) string {
+func (switches consoleSwitchCache) reasonOfParent(parent, child *ast.Node) string {
 	switch {
 	case ast.IsIfStatement(parent) && child != tsx.Unreparse(parent.Expression()):
-		return switchReason(parent.Expression(), child == parent.AsIfStatement().ThenStatement)
+		return switches.switchReason(parent.Expression(), child == parent.AsIfStatement().ThenStatement)
 	case ast.IsBinaryExpression(parent) && child == parent.AsBinaryExpression().Right &&
 		parent.AsBinaryExpression().OperatorToken.Kind == ast.KindAmpersandAmpersandToken:
-		return switchReason(parent.AsBinaryExpression().Left, true)
+		return switches.switchReason(parent.AsBinaryExpression().Left, true)
 	case ast.IsBlock(parent):
-		return reasonOfEarlierReturn(parent, child)
+		return switches.reasonOfEarlierReturn(parent, child)
 	}
 	return ""
 }
 
 // reasonOfEarlierReturn: `if (!debug) return;` before the statement.
-func reasonOfEarlierReturn(block, before *ast.Node) string {
+func (switches consoleSwitchCache) reasonOfEarlierReturn(block, before *ast.Node) string {
 	for _, statement := range tsx.Statements(block) {
 		if statement == before {
 			return ""
@@ -170,7 +183,7 @@ func reasonOfEarlierReturn(block, before *ast.Node) string {
 		if !ast.IsReturnStatement(then) {
 			continue
 		}
-		if reason := switchReason(statement.Expression(), false); reason != "" {
+		if reason := switches.switchReason(statement.Expression(), false); reason != "" {
 			return reason
 		}
 	}

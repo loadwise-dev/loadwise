@@ -6,10 +6,100 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestRepeatedSearch(t *testing.T) {
+	const source = `
+	type Row = { id: string }
+	function join(items: Row[], records: Row[]) {
+		return items.map(item => ({ id: records.find(row => row.id === item.id)?.id }));
+	}
+	function guarded(items: Row[], records: Row[]) {
+		return items.map(item => item.id && records.find(row => row.id === item.id));
+	}
+	function short(items: Row[], records: Row[]) {
+		return items.some(item => records.find(row => row.id === item.id));
+	}`
+	project := testprogram.New(t, map[string]string{"probe.ts": source})
+	file := project.File(t, "probe.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	var confirmed []int
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		if report.Details != nil && report.Details.String("confidenceReason") == evidence.RepeatedSearch {
+			confirmed = append(confirmed, tsx.ECMALine(file, report.Node.Pos())+1)
+		}
+	}
+	tsx.ForEachDescendant(file.AsNode(), func(call *ast.Node) {
+		if ast.IsCallExpression(call) && ast.IsPropertyAccessExpression(call.Expression()) {
+			CheckFind(call, context)
+		}
+	})
+	if fmt.Sprint(confirmed) != "[4]" {
+		t.Fatalf("expected only the direct projection to be confirmed, got %v", confirmed)
+	}
+}
+
+func TestCollectionProofOnlyMatchesFullPass(t *testing.T) {
+	const source = `
+	type Row = { id: string; parts: string[] };
+	export const lookup = (rows: Row[], records: Row[]) =>
+		rows.map(item => { return records.find(row => row.id === item.id)!.id; });
+	export function flatten(rows: Row[]) {
+		return rows.reduce<string[]>((acc, row) => [...acc, ...row.parts], []);
+	}
+	export function enumerate(rows: Record<string, string>[]) {
+		return rows.reduce<string[]>((acc, row) => acc.concat(Object.values(row)), []);
+	}
+	export function guarded(rows: Row[], records: Row[]) {
+		return rows.map(item => item.id && records.find(row => row.id === item.id));
+	}
+	export function unrelated(rows: Row[], other: string[]) {
+		return rows.reduce<string[]>((acc, row) => [...acc, ...other], []);
+	}
+	export function columns(rows: Row[]) {
+		return rows.reduce<string[]>((acc, row) => { const names = Object.keys(row); return acc.concat(names); }, []);
+	}
+	export function nested(rows: Row[]) {
+		return rows.reduce<string[]>((acc, row) => { const names = Object.keys(row.parts); return [...acc, ...names]; }, []);
+	}
+	export function emptied(rows: Row[]) {
+		return rows.reduce<string[]>((acc, row) => { const names = Object.keys(row); names.length = 0; return acc.concat(names); }, []);
+	}
+	export function constant(rows: Row[], other: Row) {
+		return rows.reduce<string[]>((acc, row) => { const names = Object.keys(other); return acc.concat(names); }, []);
+	}`
+	project := testprogram.New(t, map[string]string{"probe.ts": source})
+	file := project.File(t, "probe.ts")
+	for _, proofOnly := range []bool{false, true} {
+		context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+		context.Scan.ProofOnlyRules = map[string]bool{findRuleID: proofOnly, reduceRuleID: proofOnly}
+		var confirmed []int
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			if report.Details != nil {
+				switch report.Details.String("confidenceReason") {
+				case evidence.RepeatedSearch, evidence.CopiedPrefix:
+					confirmed = append(confirmed, tsx.ECMALine(file, report.Node.Pos())+1)
+					return
+				}
+			}
+			if proofOnly {
+				t.Errorf("proof-only path emitted %s without proof", report.RuleID)
+			}
+		}
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsCallExpression(node) {
+				checkCollectionCall(context, node)
+			}
+		})
+		if fmt.Sprint(confirmed) != "[4 6 9 18 21]" {
+			t.Errorf("proofOnly=%t: expected projection and four copies, got %v", proofOnly, confirmed)
+		}
+	}
+}
 
 func TestFindReturnExpressionDoesNotRepeat(t *testing.T) {
 	const source = `

@@ -622,15 +622,22 @@ func (encoder *keyEncoder) canonicalKey(function *ast.Node) (string, bool) {
 	return "", false
 }
 
+// DeclarationFacts holds optional results from earlier checks on the same file.
+// A nil slice requests a walk, while an empty slice means the walk found no declarations.
+type DeclarationFacts struct {
+	Generated    *bool
+	Declarations []*ast.Node
+}
+
 // ExtractImplementations reads one parsed file into plain data (safe to send between threads); nil (undefined in
 // TypeScript) for files that are never compared. isGenerated is nil when the caller has not decided;
 // minimumBodyNodes is nil for the default (30).
 func ExtractImplementations(fileSystem vfs.FS, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
-	return ExtractImplementationsIn(TestProbe{FileSystem: fileSystem}, file, relativePath, isGenerated, minimumBodyNodes)
+	return ExtractImplementationsIn(TestProbe{FileSystem: fileSystem}, file, relativePath, minimumBodyNodes, DeclarationFacts{Generated: isGenerated})
 }
 
 // ExtractImplementationsIn is ExtractImplementations that answers its test-path probe through probe.
-func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePath string, isGenerated *bool, minimumBodyNodes *int) *model.ExtractedImplementations {
+func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePath string, minimumBodyNodes *int, facts DeclarationFacts) *model.ExtractedImplementations {
 	minimum := defaultMinimumBodyNodes
 	if minimumBodyNodes != nil {
 		minimum = *minimumBodyNodes
@@ -639,8 +646,8 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 		return nil
 	}
 	generated := false
-	if isGenerated != nil {
-		generated = *isGenerated
+	if facts.Generated != nil {
+		generated = *facts.Generated
 	} else {
 		generated = GeneratedSource(file, relativePath)
 	}
@@ -650,21 +657,13 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 	implementations := []model.Implementation{}
 	var encoder *keyEncoder
 	testSource := probe.Paths.Kind(probe.FileSystem, file.FileName(), relativePath) != sharedmisc.TestPathNone
-	// Long operator chains can nest thousands deep.
-	pending := []*ast.Node{file.AsNode()}
-	for len(pending) > 0 {
-		node := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		// Closures declared inside a test callback belong to that test's setup.
-		if !testSource || !ast.IsFunctionLike(node) {
-			pending = pushChildren(pending, node, false)
-		}
+	inspect := func(node *ast.Node) {
 		if !isBlockBodiedFunction(node) || testSource && isFixtureCallback(node) {
-			continue
+			return
 		}
 		name := functionName(node, tsx.Parent(node))
 		if name == nil || !qualifies(node.Body(), minimum) {
-			continue
+			return
 		}
 		if encoder == nil {
 			encoder = newKeyEncoder(file, false)
@@ -672,6 +671,22 @@ func ExtractImplementationsIn(probe TestProbe, file *ast.SourceFile, relativePat
 		if key, ok := encoder.canonicalKey(node); ok && key != "" {
 			line, character := tsx.ECMALineAndCharacter(file, tsx.Start(file, name))
 			implementations = append(implementations, model.Implementation{Key: key, Line: line + 1, Column: character + 1})
+		}
+	}
+	if facts.Declarations != nil && !testSource {
+		for _, declaration := range facts.Declarations {
+			inspect(declaration)
+		}
+	} else {
+		// Test setup excludes closures inside callbacks, which a flat list cannot prune.
+		pending := []*ast.Node{file.AsNode()}
+		for len(pending) > 0 {
+			node := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if !testSource || !ast.IsFunctionLike(node) {
+				pending = pushChildren(pending, node, false)
+			}
+			inspect(node)
 		}
 	}
 	distributed := len(implementations) != 0 && distributedScript(file, relativePath)

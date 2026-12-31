@@ -423,10 +423,24 @@ rule:
             func check() {
               $ROWS, $ERROR := $DB.$QUERY($$$ARGS)
               if $ERROR != nil { return $FAILURE, $ERROR }
-              for $ROWS.Next() { return $SUCCESS, nil }
+              for $ROWS.Next() { $$$BEFORE; return $SUCCESS, nil }
               $$$TAIL
             }
           selector: block
+    # Permit local row processing, but not a close, reassignment or transfer of the iterator.
+    - not:
+        inside:
+          kind: statement_list
+          has:
+            kind: for_statement
+            has:
+              field: body
+              has:
+                stopBy: end
+                kind: identifier
+                pattern: $ROWS
+                not:
+                  inside: { kind: selector_expression, field: operand, has: { field: field, regex: '^Scan$' } }
     - inside:
         any: [{ kind: function_declaration }, { kind: method_declaration }, { kind: func_literal }]
         stopBy: { kind: func_literal }
@@ -459,7 +473,6 @@ rule:
         has: { kind: import_spec, regex: '^["`]database/sql["`]$', stopBy: end }
 constraints:
   QUERY: { regex: '^Query(Context)?$' }
-  SUCCESS: { regex: '^(true|false)$' }
 
 ---
 id: go-sql-rows-unchecked-err
@@ -636,16 +649,14 @@ rule:
                 - has: { field: path, regex: '^["`]net/http["`]$' }
     - not:
         inside:
-          kind: block
           stopBy: end
-          has:
-            kind: statement_list
-            has:
-              any:
-                - kind: short_var_declaration
-                  has: { field: left, has: { kind: identifier, pattern: $PKG } }
-                - kind: var_declaration
-                  has: { kind: var_spec, stopBy: end, has: { field: name, pattern: $PKG } }
+          inside: { kind: statement_list }
+          follows:
+            stopBy: end
+            any:
+              - matches: request-package-short-binding
+              - kind: var_declaration
+                has: { kind: var_spec, stopBy: end, has: { field: name, pattern: $PKG } }
     - not:
         inside:
           kind: for_statement

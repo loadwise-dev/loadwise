@@ -6,6 +6,7 @@ import { incompleteDependencyCoverage } from '../security/deps/scan.js';
 import { pruneBaseline } from './reporting/baseline.js';
 import { CliUsageError } from './system/sentry.js';
 import { isRecord } from './system/is-record.js';
+import { parseEngineJson } from './system/parse-engine-json.js';
 import type { CheckerReport } from './types/checker-run.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import path from 'node:path';
@@ -75,7 +76,7 @@ async function scanWithEngine(options: CheckOptions, args: readonly string[]) {
     ...scanFlags(args),
   ]);
   if (code !== 0) throw new CliUsageError(stderr.replace(/\r?\n$/, ''));
-  const report: EngineRuns = JSON.parse(stdout);
+  const report = parseEngineJson<EngineRuns>(stdout, 'the baseline scan');
   printEngineNotes(report);
   return options.selected.map(({ name }) => report.runs.find(({ checker }) => checker === name));
 }

@@ -160,7 +160,7 @@ func (run *sourceRun) plan(child *Child) {
 			child.Err = &Error{Message: err.Error(), ExitCode: invalidInputCode}
 			return
 		}
-		child.Requests = append(child.Requests, []byte(request))
+		child.Requests = append(child.Requests, []byte(dumpScan(request)))
 		run.allowNoSources = true
 	}
 	if source.SkipProgram {

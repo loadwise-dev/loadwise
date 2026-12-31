@@ -11,7 +11,7 @@ import (
 // prefilter is a necessary condition for a match: every match of the pattern contains one of the literals, so a text
 // that contains none of them has no match and the regexp2 engine need not run. With the i flag the literals are lower
 // case and are compared ASCII-case-insensitively; because the regexp2 engine folds a few non-ASCII letters onto
-// ASCII ones (see the package comment), a literal with letters is then only trusted on ASCII text.
+// ASCII ones, leave texts containing those letters to the engine.
 type prefilter struct {
 	literals []string
 	// anchors holds anchorOffset of each literal, when ignoreCase.
@@ -63,7 +63,7 @@ func newPrefilter(pattern string, flags string) *prefilter {
 // verdict says whether the text can match: false means it cannot. decided is true when the answer is the match
 // itself (an exact literal pattern).
 func (f *prefilter) verdict(text string) (possible bool, decided bool) {
-	if f.ignoreCase && f.hasLetters && !isASCII(text) {
+	if f.ignoreCase && f.hasLetters && !isASCII(text) && mayFoldToASCII(text) {
 		return true, false
 	}
 	for index, literal := range f.literals {
@@ -72,6 +72,12 @@ func (f *prefilter) verdict(text string) (possible bool, decided bool) {
 		}
 	}
 	return false, true
+}
+
+// These are the only non-ASCII runes with an ASCII simple fold, upper or lower case.
+func mayFoldToASCII(text string) bool {
+	return strings.ContainsRune(text, kelvinSign) || strings.ContainsRune(text, 'ſ') ||
+		strings.ContainsRune(text, dottedCapitalI) || strings.ContainsRune(text, dotlessSmallI)
 }
 
 // isASCII tests eight bytes at a time: it runs over the whole text before every case-insensitive prefilter.
@@ -395,10 +401,12 @@ func (p *literalParser) sequence() (literalSet, bool) {
 	}
 	for p.more() && p.peek() != '|' && p.peek() != ')' {
 		atoms++
+		start := p.position
 		literal, group, isLiteral, ok := p.atom()
 		if !ok {
 			return literalSet{}, false
 		}
+		atom := p.pattern[start:p.position]
 		minimum, quantified, ok := p.quantifier()
 		if !ok {
 			return literalSet{}, false
@@ -414,6 +422,11 @@ func (p *literalParser) sequence() (literalSet, bool) {
 			flush()
 		default:
 			onlyRun = false
+			// A required horizontal separator rules out longer words sharing a short prefix.
+			if minimum > 0 && len(run) > 0 && atom == `[ \t]` {
+				prefix := string(run)
+				consider(literalSet{literals: []string{prefix + " ", prefix + "\t"}})
+			}
 			flush()
 			if minimum > 0 && group.literals != nil {
 				consider(group)

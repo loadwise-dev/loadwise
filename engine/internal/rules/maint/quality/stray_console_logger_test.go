@@ -65,6 +65,21 @@ func TestStrayConsoleIsContextualOnlyForProblemReportsWithoutALogger(test *testi
 	}
 }
 
+func TestStrayConsoleLoggerVisibilityAtEachCall(test *testing.T) {
+	const path = "/repo/src/route.ts"
+	const text = "import 'node:http'; console.warn(first); const log = makeLogger(); log.warn(job); console.warn(second); console.error(last);"
+	files := vfstest.FromMap(map[string]string{path: text, "/repo/package.json": `{"dependencies":{"next":"16"}}`}, true)
+	got := CheckStrayConsole(files, parseTypeScript(text, path), "src/route.ts", ConsolePolicy{Options: &core.CompilerOptions{}})
+	if len(got) != 3 {
+		test.Fatalf("got %d findings, want 3", len(got))
+	}
+	for index, expected := range []bool{true, false, true} {
+		if contextual := got[index].String("contextualReason") != ""; contextual != expected {
+			test.Errorf("call %d contextual = %v, want %v", index, contextual, expected)
+		}
+	}
+}
+
 func TestStrayConsoleStaysDefaultWithoutAnyManifest(test *testing.T) {
 	const path = "/repo/src/route.ts"
 	const text = "import 'node:http';\nconsole.error('failed');"

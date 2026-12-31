@@ -38,6 +38,31 @@ func jsonParseReports(t *testing.T, source string) map[int]bool {
 	return contextual
 }
 
+func TestJSONParseBindingsAndWrappers(t *testing.T) {
+	const source = `import { readFileSync } from "node:fs";
+export function read(path: string, schema: any) {
+  { const data = readFileSync("package.json", "utf8"); }
+  const data = readFileSync(path, "utf8");
+  const parsed = JSON.parse(data);
+  { const parsed = {}; schema.parse(parsed); }
+  const checked = JSON.parse(data) as unknown;
+  schema.parse(checked satisfies unknown);
+  schema.parse(JSON.parse(data) as unknown);
+}
+export async function run(path: string, work: any) {
+  try { await (work((() => JSON.parse(readFileSync(path, "utf8"))) as Function) as Promise<void>); } catch {}
+}
+app.get("/", async (req: any, res: any) => {
+  { const data = readFileSync("package.json", "utf8"); }
+  const data = req.body.raw;
+  JSON.parse(data);
+});`
+	want := map[int]bool{5: false, 7: true, 9: true, 12: true, 17: false}
+	if got := jsonParseReports(t, source); !maps.Equal(got, want) {
+		t.Errorf("contextual by line = %v, want %v", got, want)
+	}
+}
+
 func TestJSONParseInSWRFetchers(t *testing.T) {
 	const source = `import loadData from "swr";
 import {useCallback as memo} from "react";

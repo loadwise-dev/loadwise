@@ -107,6 +107,23 @@ var classListRead = regexp.MustCompile(`\.classList\.contains\(`)
 var namedProperty = regexp.MustCompile(`\.style\[\s*['"]([\w-]+)['"]\s*\]`)
 var showingProperty = regexp.MustCompile(`(?i)^(?:display|visibility|all|cssText)$`)
 
+func withoutUnrelatedProperties(source string) string {
+	var kept strings.Builder
+	copied := 0
+	for _, write := range namedProperty.FindAllStringSubmatchIndex(source, -1) {
+		if !showingProperty.MatchString(source[write[2]:write[3]]) {
+			kept.WriteString(source[copied:write[0]])
+			kept.WriteByte(' ')
+			copied = write[1]
+		}
+	}
+	if copied == 0 {
+		return source
+	}
+	kept.WriteString(source[copied:])
+	return kept.String()
+}
+
 // A write to the style of an element that a name holds, or a Vue template reference, directly and not through what is
 // inside it.
 var namedStyle = regexp.MustCompile(`(?:^|[^\w$.])([A-Za-z_$][\w$]*)(\.value)?[?!]*\.(?:style|classList|className|setAttribute)\b`)
@@ -118,12 +135,7 @@ var writtenReference = regexp.MustCompile(`\sref\s*=\s*["']([A-Za-z_$][\w$]*)["'
 // of the picker.
 func withoutOtherElements(source string, element *template.MarkupElement, document *template.MarkupDocument) string {
 	source = classListRead.ReplaceAllString(source, " ")
-	source = namedProperty.ReplaceAllStringFunc(source, func(write string) string {
-		if showingProperty.MatchString(namedProperty.FindStringSubmatch(write)[1]) {
-			return write
-		}
-		return " "
-	})
+	source = withoutUnrelatedProperties(source)
 	others := map[string]bool{}
 	if strings.HasSuffix(document.File, ".vue") {
 		for _, reference := range writtenReference.FindAllStringSubmatch(source, -1) {

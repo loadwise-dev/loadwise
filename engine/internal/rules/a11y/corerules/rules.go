@@ -370,11 +370,12 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		return []*rule.Finding{result}
 	}
 	if !template.HasAttribute(element, "form") {
-		if reason := submitEffectReason(element, form, click, context); reason != "" {
+		defaultClick := enterRunsClick(form, click, document)
+		if reason := submitEffectReason(element, form, click, context, defaultClick); reason != "" {
 			result.Set("contextualReason", reason)
 			return []*rule.Finding{result}
 		}
-		if enterRunsClick(form, click, document) {
+		if defaultClick {
 			result.Set("message", enterRunsClickMessage)
 		}
 		if runsTwice(form, click, document) {

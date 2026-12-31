@@ -1,0 +1,27 @@
+id: csharp-fixed-regex-in-loop
+valid:
+  - 'class X { void Run() { new System.Text.RegularExpressions.Regex("abc"); } }'
+  - 'class X<T> : Parent { void Run() { foreach (var s in items) { new System.Text.RegularExpressions.Regex(s); } } }'
+invalid:
+  - 'class X { void Run() { foreach (var s in items) { new System.Text.RegularExpressions.Regex("abc"); } } }'
+---
+id: csharp-string-concat-in-loop
+valid:
+  - 'class X { void Run() { int count = 0; foreach (var n in items) { count += n; } } }'
+invalid:
+  - 'class X { void Run() { string msg = ""; foreach (var s in items) { msg += s; } } }'
+  - 'class X<T> : Parent, IWorker { public void Run() { string msg = ""; foreach (var s in items) { msg += s; } } }'
+---
+id: csharp-ef-count-materialized
+valid:
+  - 'using Microsoft.EntityFrameworkCore; class X { int Run(List<Order> orders) => orders.ToList().Count; }'
+invalid:
+  - 'using Microsoft.EntityFrameworkCore; class X : DbContext { DbSet<Order> orders; int Run() => orders.ToList().Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class X : DbContext { public DbSet<Order> Orders { get; set; } int Run() => Orders.ToArray().Length; }'
+---
+id: csharp-ef-query-in-loop
+valid:
+  - 'using Microsoft.EntityFrameworkCore; class X { void Run(List<Order> rows) { foreach (var id in ids) { rows.FirstOrDefault(row => row.Id == id); } } }'
+invalid:
+  - 'using Microsoft.EntityFrameworkCore; class X : DbContext { DbSet<Order> rows; void Run() { foreach (var id in ids) { rows.FirstOrDefault(row => row.Id == id); } } }'
+  - 'using Microsoft.EntityFrameworkCore; class X : DbContext { public DbSet<Order> Orders { get; set; } void Run() { foreach (var id in ids) { Orders.FirstOrDefault(row => row.Id == id); } } }'

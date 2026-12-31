@@ -88,7 +88,8 @@ export function checkerTimeout(env: NodeJS.ProcessEnv): number {
   const raw = env[timeoutVariable];
   if (raw === undefined) return defaultCheckerTimeoutMs;
   const value = raw.trim();
-  return /^\d+$/.test(value) ? Math.min(Number(value), maxTimerMilliseconds) : 0;
+  if (value === '0') return 0;
+  return /^0*[1-9]\d*$/.test(value) ? Math.min(Number(value), maxTimerMilliseconds) : defaultCheckerTimeoutMs;
 }
 
 let editorScanActive = false;

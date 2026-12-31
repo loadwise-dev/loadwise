@@ -159,6 +159,7 @@ function publishRecord(file: string, data: object, assertCurrent?: () => void): 
   try {
     try {
       fs.writeFileSync(fd, JSON.stringify(data));
+      fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
     }

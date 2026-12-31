@@ -381,11 +381,16 @@ test('failed rollback preserves complete original copies and reports their locat
   const removed = path.join(root, 'removed.txt');
   fs.writeFileSync(replaced, 'first original');
   fs.writeFileSync(removed, 'second original');
+  fs.chmodSync(replaced, 0o755);
+  fs.chmodSync(removed, 0o644);
   const updates = [
     { file: replaced, before: 'first original', after: 'replacement' },
     { file: removed, before: 'second original', after: undefined },
   ];
   const failCommit = () => {
+    for (const name of fs.readdirSync(root).filter((entry) => entry.endsWith('.tmp'))) {
+      if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(root, name)).mode & 0o777, 0o600);
+    }
     fs.writeFileSync(removed, 'owner edit');
     context.mock.method(fs, 'renameSync', () => {
       throw new Error('rollback failed');
@@ -403,7 +408,10 @@ test('failed rollback preserves complete original copies and reports their locat
         'first original',
         'second original',
       ]);
-      for (const backup of backups) assert.ok(error.message.includes(backup));
+      for (const backup of backups) {
+        assert.ok(error.message.includes(backup));
+        if (process.platform !== 'win32') assert.equal(fs.statSync(backup).mode & 0o777, 0o600);
+      }
       return true;
     },
   );

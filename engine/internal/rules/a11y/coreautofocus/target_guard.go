@@ -59,7 +59,7 @@ func actsOnlyOnFoundControl(body string) bool {
 	}
 	// With `?.` a comparison to a variable also holds when both sides are undefined, so it has to be to a written value.
 	hit := regexp.QuoteMeta(found[1])
-	asksForIt := regexp.MustCompile(`^` + hit + `(?:\s*&&[^!|]*|\.[^!|]*|(?:\??\.[\w$]+)+(?:\([^()]*\))?(?:\s*===?\s*(?:['"][^'"]*['"]|\d+))?(?:\s*&&[^!|]*)?)?$`)
+	asksForIt := template.DynamicPattern(`^` + hit + `(?:\s*&&[^!|]*|\.[^!|]*|(?:\??\.[\w$]+)+(?:\([^()]*\))?(?:\s*===?\s*(?:['"][^'"]*['"]|\d+))?(?:\s*&&[^!|]*)?)?$`)
 	// An `else` on its own line or after a brace belongs to the chain that starts above it.
 	return branchesAllAsk(strings.Join(statements[1:], "\n"), asksForIt)
 }

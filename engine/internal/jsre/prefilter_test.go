@@ -5,8 +5,30 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 )
+
+func TestNonASCIIFolds(t *testing.T) {
+	for character := rune(utf8.RuneSelf); character <= unicode.MaxRune; character++ {
+		if unicode.ToLower(character) < utf8.RuneSelf || unicode.ToUpper(character) < utf8.RuneSelf || unicode.SimpleFold(character) < utf8.RuneSelf {
+			if !mayFoldToASCII(string(character)) {
+				t.Errorf("missing ASCII fold for %U", character)
+			}
+		}
+	}
+	for _, flags := range []string{"i", "iu"} {
+		pattern := MustCompile("kiosk", flags)
+		for _, text := range []string{"café", "東京 KIOSK", "Kiosk", "kİosk", "kıosk", "kioſk", "\xffkiosk"} {
+			if pattern.Test(text) != pattern.testWithoutFilter(text) {
+				t.Errorf("prefilter changed match for %q with flags %s", text, flags)
+			}
+		}
+		if possible, decided := pattern.filter.verdict("café"); possible || !decided {
+			t.Error("expected to rule out unrelated accented text")
+		}
+	}
+}
 
 func TestPrefilterLiterals(t *testing.T) {
 	cases := []struct {
@@ -15,6 +37,8 @@ func TestPrefilterLiterals(t *testing.T) {
 		exact          bool
 	}{
 		{`PRIVATE KEY`, "", []string{"PRIVATE KEY"}, true},
+		{`(?:open|go[ \t]+-x)`, "", []string{"open", "go ", "go\t"}, false},
+		{`go[ \t]*-x`, "", []string{"go"}, false},
 		{`md5|sha-?1`, "i", []string{"md5", "sha"}, false},
 		{`before|\.pre\b`, "i", []string{"before", ".pre"}, false},
 		{`\baction|\bexport\s*\*`, "", []string{"action", "export"}, false},

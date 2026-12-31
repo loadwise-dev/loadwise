@@ -140,7 +140,10 @@ function visibilityFor(ruleId: string): string | undefined {
   if (reviewFirstRules.has(ruleId)) return visibilityText.reviewFirst;
   if (defaultAdmittedRules.has(ruleId)) return visibilityText.admitted;
   if (!isRuleHiddenByDefault(ruleId)) return undefined;
-  return shownWhenConfirmed.has(ruleId) ? visibilityText.confirmedShown : visibilityText.unproven;
+  const proof = shownWhenConfirmed.get(ruleId);
+  if (!proof) return visibilityText.unproven;
+  if (ruleId === 'stream-pipe-unhandled-error') return visibilityText.confirmedShown;
+  return `This rule is hidden by default except when Loadwise confirms the following behavior. ${proof} Other findings appear with \`--all-findings\`. See ${HIDDEN_BY_DEFAULT_LINK}.`;
 }
 
 /** The page text with its visibility paragraph regenerated; `text` uses LF line endings. */

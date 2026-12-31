@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -391,17 +392,20 @@ func definesFocusedVariant(node *ast.Node) bool {
 // onlyCalledInFile is whether the file declares the receiver of the member and otherwise just calls it, so that no other
 // place can reach the member.
 func onlyCalledInFile(member *ast.Node) bool {
-	declared, escapes := false, false
-	maintanalysis.WalkNodes(ast.GetSourceFileOfNode(member).AsNode(), func(node *ast.Node) {
+	declared := false
+	escapes := maintanalysis.SearchNodes(ast.GetSourceFileOfNode(member).AsNode(), func(node *ast.Node) model.WalkStep {
 		if !ast.IsIdentifier(node) || node.Text() != member.Expression().Text() || node.Parent == member {
-			return
+			return model.WalkStepContinue
 		}
 		if (ast.IsVariableDeclaration(node.Parent) || ast.IsFunctionDeclaration(node.Parent)) && node.Parent.Name() == node {
 			declared = true
-			escapes = escapes || ast.GetCombinedModifierFlags(node.Parent)&ast.ModifierFlagsExport != 0
+			if ast.GetCombinedModifierFlags(node.Parent)&ast.ModifierFlagsExport != 0 {
+				return model.WalkStepStop
+			}
 		} else if !ast.IsCallExpression(node.Parent) || node.Parent.Expression() != node {
-			escapes = true
+			return model.WalkStepStop
 		}
+		return model.WalkStepContinue
 	})
 	return declared && !escapes
 }

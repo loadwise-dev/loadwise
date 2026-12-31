@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { redactExcerpt, redactedLine } from '../../../lib/shared/agent/excerpt-redaction.js';
+import { redactExcerpt, redactedLine, withheldExcerptReason } from '../../../lib/shared/agent/excerpt-redaction.js';
 
 // Synthetic values, split so the test source itself holds no credential-shaped literal.
 const password = 'hunter2' + 'hunter2';
@@ -24,9 +24,43 @@ test('credential names beyond password, secret and token are redacted', () => {
     assert.ok(redacts(`${name}: "${password}"`), name);
 });
 
+test('quoted passphrases are hidden even when the first word is short', () => {
+  for (const quote of ['"', "'", '`']) {
+    assert.ok(redacts(`const passphrase = ${quote}my ${password}${quote};`));
+    assert.ok(redacts(`"password": ${quote}  two words  ${quote}`));
+  }
+});
+
+test('connection strings hide credentials and preserve ordinary service URLs', () => {
+  for (const connection of [
+    `postgres://sample:${password}@db.example.test/demo`,
+    `redis://:${password}@cache.example.test/0`,
+    `Server=db.example.test;User ID=sample;Pwd=${password};`,
+    `host=db.example.test password='two words' dbname=demo`,
+  ]) {
+    assert.ok(redacts(`const connection = "${connection}";`));
+  }
+  assert.ok(!redacts('const endpoint = "https://service.example.test:8443/status";'));
+});
+
+test('sensitive filenames are recognized with either path separator on every host', () => {
+  for (const file of ['C:\\app\\.env', 'app\\.npmrc', 'app/credentials.json']) {
+    assert.ok(withheldExcerptReason('large-module', file));
+  }
+  assert.equal(withheldExcerptReason('large-module', 'app\\.env\\config.ts'), undefined);
+});
+
 test('a long base64 key under an unknown name is redacted', () => {
   assert.ok(redacts(`  "signingKey": "${base64Key}",`));
   assert.ok(redacts(`  "material": "${base64Key}",`));
+});
+
+test('private key blocks hide their markers and short body lines, even when the window ends early', () => {
+  const before = 'const before = 1;';
+  const after = 'const after = 2;';
+  const block = ['-----BEGIN ENCRYPTED PRIVATE KEY-----', 'Zm9v', 'YmFy', '-----END ENCRYPTED PRIVATE KEY-----'];
+  assert.deepEqual(redactExcerpt([before, ...block, after]), [before, ...block.map(() => redactedLine), after]);
+  assert.deepEqual(redactExcerpt([before, ...block.slice(0, 2)]), [before, redactedLine, redactedLine]);
 });
 
 test('a window that opens inside a private key block hides every line up to its end', () => {

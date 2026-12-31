@@ -6,6 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -28,15 +29,16 @@ func castsGlobalObject(sourceFile *ast.SourceFile, assertion *ast.Node) bool {
 
 // declaresValue reports whether the file gives the name its own value. `declare const self: ...` only types the global.
 func declaresValue(sourceFile *ast.SourceFile, name string) bool {
-	declared := false
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
-		if declared || !bindsValue(node) || node.LoadFlags()&ast.NodeFlagsAmbient != 0 {
-			return
+	return maintanalysis.SearchNodes(sourceFile.AsNode(), func(node *ast.Node) model.WalkStep {
+		if !bindsValue(node) || node.LoadFlags()&ast.NodeFlagsAmbient != 0 {
+			return model.WalkStepContinue
 		}
 		binding := node.Name()
-		declared = binding != nil && ast.IsIdentifier(binding) && binding.Text() == name && !receivesGlobal(node, name)
+		if binding != nil && ast.IsIdentifier(binding) && binding.Text() == name && !receivesGlobal(node, name) {
+			return model.WalkStepStop
+		}
+		return model.WalkStepContinue
 	})
-	return declared
 }
 
 // receivesGlobal accepts the parameter of `(window => { ... })(window)`, which holds the global object itself.

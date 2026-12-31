@@ -1,6 +1,7 @@
 // `loadwise report-fp`: builds a privacy-safe, pre-filled GitHub false-positive issue URL.
 // Never sends telemetry automatically and never embeds user source code or local file paths.
 import { spawn } from 'node:child_process';
+import { childEnvironment } from './system/child-environment.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { packageManifest } from './package-root.js';
@@ -81,8 +82,8 @@ function openUrlInBrowser(url: string): void {
           path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe'),
           ['url.dll,FileProtocolHandler', url],
         ]
-      : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
-  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      : [process.platform === 'darwin' ? '/usr/bin/open' : '/usr/bin/xdg-open', [url]];
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true, env: childEnvironment() });
   child.on('error', (error: Error) => {
     console.error(`Could not open browser: ${error.message}`);
   });

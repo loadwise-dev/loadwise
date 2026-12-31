@@ -5,11 +5,11 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
-	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/relevidence"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 )
 
 func TestAHiddenRuleSetByAnyConfigLayerOrOverrideRunsAndSecretRulesAlwaysDo(t *testing.T) {
-	const unproven = "array-repeated-find"
+	const unproven = "array-repeated-membership"
 	skipped := func(configs ...string) []string {
 		input := SettingsInput{}
 		for _, text := range configs {
@@ -71,6 +71,26 @@ func TestOnlyRulesWithEveryFindingHiddenAreLeftUnrun(t *testing.T) {
 	}
 }
 
+func TestHiddenRulesRequireTheirOwnProof(t *testing.T) {
+	skipped := UnrunnableHiddenRules(NewSettings(&Env{}, SettingsInput{}).MayShowHiddenRule)
+	for ruleID, reason := range ruleproof.ShownWhenConfirmed {
+		if !IsRuleHiddenByDefault(ruleID) || slices.Contains(skipped, ruleID) {
+			t.Errorf("%s must run to check individual findings", ruleID)
+		}
+		finding := jsv.NewObject()
+		finding.Set("ruleId", ruleID)
+		finding.Set("confidence", "confirmed")
+		finding.Set("confidenceReason", reason)
+		if reason == "" || !isFactualConfirmation(finding) {
+			t.Errorf("%s failed to recognize its evidence", ruleID)
+		}
+		finding.Set("confidenceReason", "other")
+		if isFactualConfirmation(finding) {
+			t.Errorf("%s accepted a different confirmation", ruleID)
+		}
+	}
+}
+
 func TestAConfirmedStreamCrashShowsAndOtherFindingsOfItsRuleStayHidden(t *testing.T) {
 	const ruleID = "stream-pipe-unhandled-error"
 	if !IsRuleHiddenByDefault(ruleID) {
@@ -83,11 +103,11 @@ func TestAConfirmedStreamCrashShowsAndOtherFindingsOfItsRuleStayHidden(t *testin
 		name, ruleID, confidence, evidence string
 		shown                              bool
 	}{
-		{"proven crash", ruleID, "confirmed", relevidence.ServerCrash, true},
+		{"proven crash", ruleID, "confirmed", ruleproof.ServerCrash, true},
 		{"no proof", ruleID, "", "", false},
-		{"likely", ruleID, "likely", relevidence.ServerCrash, false},
+		{"likely", ruleID, "likely", ruleproof.ServerCrash, false},
 		{"other evidence", ruleID, "confirmed", "Another reason.", false},
-		{"other rule", "http-call-without-timeout", "confirmed", relevidence.ServerCrash, false},
+		{"other rule", "http-call-without-timeout", "confirmed", ruleproof.ServerCrash, false},
 	} {
 		finding := jsv.NewObject()
 		finding.Set("ruleId", test.ruleID)

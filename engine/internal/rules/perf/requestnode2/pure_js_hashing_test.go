@@ -34,8 +34,8 @@ func TestBcryptFirstCallUsesFirstKnownCost(t *testing.T) {
 	const path = "/repo/src/auth.ts"
 	const declarations = "/repo/node_modules/@types/bcryptjs/index.d.ts"
 	fileSystem := vfstest.FromMap(map[string]string{
-		path:                 `const rounds = 1.25; compare("message", "hash"); hash("a", rounds); hash("b", 10);`,
-		declarations:         `declare function compare(text:string, hash:string):boolean; declare function hash(text:string, rounds:number):string;`,
+		path:                 `genSalt(8); const rounds = 1.25; compare("message", "hash"); hash("a", rounds); hash("b", 10);`,
+		declarations:         `declare function genSalt(rounds:number):string; declare function compare(text:string, hash:string):boolean; declare function hash(text:string, rounds:number):string;`,
 		"/repo/package.json": "{}",
 	}, true)
 	host := compiler.NewCompilerHost("/repo", fileSystem, "/lib", nil, nil)

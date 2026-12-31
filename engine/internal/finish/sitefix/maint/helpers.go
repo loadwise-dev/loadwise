@@ -248,6 +248,14 @@ func collectsComment(text string, pos int) bool {
 	return false
 }
 
+func nextToken(text string, offset int) (ast.Kind, int) {
+	scan := scanner.NewScanner()
+	scan.SetText(text[offset:])
+	scan.SetSkipTrivia(true)
+	kind := scan.Scan()
+	return kind, offset + scan.TokenStart()
+}
+
 // skipTriviaAndToken moves past the trivia at offset and the token after it, inside a gap that holds no node.
 func skipTriviaAndToken(text string, offset int, end int) int {
 	offset = scanner.SkipTrivia(text, offset)

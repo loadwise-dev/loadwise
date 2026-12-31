@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { errorCode } from './system/error-code.js';
+import { childEnvironment } from './system/child-environment.js';
 
 // Descendants must stay in the worker's process group so a forced stop reaches the entire scan.
 const checkerGroupVariable = 'LOADWISE_CHECKER_GROUP';
@@ -37,7 +38,12 @@ async function stopProcessGroup(pid: number, immediate = false): Promise<boolean
 }
 
 const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-const taskkillOptions = { stdio: 'ignore', windowsHide: true, timeout: windowsTreeShutdownMilliseconds } as const;
+const taskkillOptions = {
+  stdio: 'ignore',
+  windowsHide: true,
+  timeout: windowsTreeShutdownMilliseconds,
+  env: childEnvironment(),
+} as const;
 
 function taskkillArgs(pid: number): string[] {
   return ['/pid', String(pid), '/t', '/f'];

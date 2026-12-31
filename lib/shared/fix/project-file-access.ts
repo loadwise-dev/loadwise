@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renameWithRetry, unlinkWithRetry } from '../system/atomic-write.js';
 import { errorCode, errorMessage } from '../system/error-code.js';
+import { matchesOpenFile } from '../system/exclusive-file.js';
 import { isPathInside, isPathInsideOrEqual } from '../system/path-inside.js';
 import { currentText, readBoundedFixText, readFixText } from './read-fix-text.js';
 import { realTarget } from '../system/real-target.js';
@@ -107,7 +108,7 @@ function writeStagedFile(temporary: string, text: string, creationMode: number, 
   }
 }
 
-type StagedUpdate = ProjectEdit & { temporary: string; backup: string; keepBackup?: boolean };
+type StagedUpdate = ProjectEdit & { temporary: string; backup: string; mode?: number; keepBackup?: boolean };
 
 // A hard link makes the complete staged file appear at once and never replaces an existing one. The exclusive copy
 // used where links are unavailable does not replace one either. Returns whether the file was linked.
@@ -215,12 +216,32 @@ function stageUpdates(
     // A fixed-length name also fits when the target name is near the filesystem limit.
     const temporary = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
     const backup = path.join(path.dirname(file), '.loadwise-' + randomUUID() + '.tmp');
-    staged.push({ ...update, temporary, backup });
-    const mode = before === undefined ? undefined : fs.statSync(file).mode;
+    const mode = before === undefined ? undefined : fs.statSync(file).mode & 0o7777;
+    staged.push({ ...update, temporary, backup, mode });
     if (update.after !== undefined)
-      writeStagedFile(temporary, update.after, before === undefined ? 0o666 : 0o600, mode);
+      writeStagedFile(temporary, update.after, before === undefined ? 0o644 : 0o600, mode);
     // A concurrent edit or a full disk can prevent us from recreating the original during rollback.
-    if (before !== undefined) writeStagedFile(backup, before, 0o600, mode);
+    if (before !== undefined) writeStagedFile(backup, before, 0o600, 0o600);
+  }
+}
+
+// The backup doubles as the replacement when the disk is full. Keep it private if publication fails.
+function restoreBackup(update: StagedUpdate, assertStillApplied: () => void): void {
+  const { backup, before, after, file, mode } = update;
+  const descriptor = fs.openSync(backup, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    if (!matchesOpenFile(backup, descriptor)) throw new Error('Backup changed while restoring fixes: ' + backup);
+    assertCurrentTarget(backup, before);
+    if (mode !== undefined) fs.fchmodSync(descriptor, mode);
+    try {
+      if (after === undefined) publishNewFile(backup, file);
+      else renameWithRetry(backup, file, assertStillApplied);
+    } catch (error) {
+      fs.fchmodSync(descriptor, 0o600);
+      throw error;
+    }
+  } finally {
+    fs.closeSync(descriptor);
   }
 }
 
@@ -233,11 +254,7 @@ function restoreWrittenUpdates(written: StagedUpdate[]): string[] {
       withTargetClaim(file, () => {
         assertStillApplied();
         if (before === undefined) unlinkWithRetry(file, assertStillApplied);
-        else {
-          assertCurrentTarget(backup, before);
-          if (after === undefined) publishNewFile(backup, file);
-          else renameWithRetry(backup, file, assertStillApplied);
-        }
+        else restoreBackup(update, assertStillApplied);
       });
     } catch {
       update.keepBackup = before !== undefined;

@@ -129,7 +129,13 @@ func TestMaintFixCommandKeepsOptionLikePaths(t *testing.T) {
 }
 
 func TestPrismaFileUnderStopsAtTheFolderName(t *testing.T) {
-	scope := &changedFiles{map[string][]changes.LineRange{system.FileKey("/repo/app2/schema.prisma"): nil}}
+	scope := &changedFiles{map[string][]changes.LineRange{
+		system.FileKey("/repo/app2/schema.prisma"):       nil,
+		system.FileKey("/repo/other/schema") + ".Prisma": nil,
+	}}
+	if !scope.hasPrismaFileUnder("/repo/other") {
+		t.Error("mixed-case Prisma extension was ignored")
+	}
 	for root, want := range map[string]bool{"/repo/app": false, "/repo/app2": true, "/repo": true} {
 		if got := scope.hasPrismaFileUnder(root); got != want {
 			t.Errorf("%s: got %v, want %v", root, got, want)

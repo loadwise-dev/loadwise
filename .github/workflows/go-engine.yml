@@ -117,6 +117,10 @@ jobs:
         env:
           GOFLAGS: -mod=readonly
         run: go vet ./...
+      - name: Check per-file rule latency and allocation budgets
+        env:
+          GOMAXPROCS: 2
+        run: node scripts/go-engine/pgo-profile.mjs --profile-rules
       - name: Keep the compiled packages
         if: steps.go.outputs.cache-hit != 'true'
         uses: ./.github/actions/prepare-go-tests/keep

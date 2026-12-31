@@ -52,6 +52,18 @@ test('source scans never load the db module', (context) => {
   assert.doesNotMatch(result.stderr, /fake loaded/);
 });
 
+test('perf plan prints the measured metrics in report order', (context) => {
+  const plan = snapshotFile(context, {
+    Plan: { 'Node Type': 'Seq Scan', 'Actual Rows': 2, 'Actual Loops': 5, 'Rows Removed by Filter': 198 },
+  });
+  const result = run(['plan', plan]);
+  assert.equal(result.status, 1, result.stderr);
+  const [finding, summary] = result.stdout.trim().split(/\r?\n/);
+  assert.match(finding, /^Plan \[pg-sequential-scan\]/);
+  assert.ok(finding.endsWith('{"node":"Seq Scan","examined":1000,"returned":10,"loops":5}'), finding);
+  assert.equal(summary, 'postgresql execution plan, 1 finding(s).');
+});
+
 // The messages themselves are asserted in evidence-file.test.ts; this proves the command reports them.
 test('perf traces exits 2 with the reader message for an oversized export', (context) => {
   const oversized = path.join(tempDirectory(context, 'loadwise-evidence-cli-'), 'trace.json');

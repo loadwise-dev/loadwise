@@ -19,19 +19,20 @@ const major = process.versions.node.split('.')[0];
 const pnpmSpec = major === '22' ? 'pnpm@10.34.4' : 'pnpm@12.30.1';
 const yarnClassicPrefix = path.join(runnerTemp, 'yarn-classic');
 const yarnBerryPrefix = path.join(runnerTemp, 'yarn-berry');
+const installOptions = { stdio: 'inherit', timeout: 5 * 60_000 };
 
-execFileSync(process.execPath, [npmCli, 'install', '--global', '--ignore-scripts', pnpmSpec], { stdio: 'inherit' });
+execFileSync(process.execPath, [npmCli, 'install', '--global', '--ignore-scripts', pnpmSpec], installOptions);
 // pnpm 12 puts its native binary in place with an install script, so that one package's scripts run by name.
-execFileSync(process.execPath, [npmCli, 'rebuild', '--global', 'pnpm'], { stdio: 'inherit' });
+execFileSync(process.execPath, [npmCli, 'rebuild', '--global', 'pnpm'], installOptions);
 execFileSync(
   process.execPath,
   [npmCli, 'install', '--no-save', '--ignore-scripts', '--prefix', yarnClassicPrefix, 'yarn@1.22.22'],
-  { stdio: 'inherit' },
+  installOptions,
 );
 execFileSync(
   process.execPath,
   [npmCli, 'install', '--no-save', '--ignore-scripts', '--prefix', yarnBerryPrefix, '@yarnpkg/cli-dist@4.19.0'],
-  { stdio: 'inherit' },
+  installOptions,
 );
 
 const lines = [

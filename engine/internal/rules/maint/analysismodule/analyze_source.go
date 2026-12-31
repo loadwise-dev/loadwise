@@ -55,6 +55,12 @@ func ReadSourceFiles(fileSystem vfs.FS, root string, files []string) []model.Sou
 }
 
 func readSourceFile(fileSystem vfs.FS, filename string) model.SourceRead {
+	if reader, ok := fileSystem.(interface{ ReadRegularUTF8(string) (string, bool) }); ok {
+		if text, unchanged := reader.ReadRegularUTF8(filename); unchanged {
+			size := len(text)
+			return model.SourceRead{Text: &text, Size: &size}
+		}
+	}
 	// Reading first lets the engine's file system answer the stat from the read.
 	contents, readable := rule.ReadFileBytes(fileSystem, filename)
 	info := fileSystem.Stat(filename)
@@ -323,11 +329,13 @@ func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file strin
 		functionLimits = &architecturequalitydata.FunctionLimits{MaxDepth: limits.MaxDepth, MaxComplexity: limits.MaxComplexity}
 	}
 	bundled := maintanalysis.IsAttributedBundle(source, file)
-	duplicates := analysis.ExtractImplementationsIn(probe, source, file, &generated, minimumBodyNodes)
-	functionFindings := architecturequalitydata.AnalyzeFunctions(source, file, functionLimits)
+	declarations := []*ast.Node{}
+	functionFindings := architecturequalitydata.AnalyzeFunctionsWithDeclarations(source, file, functionLimits, &declarations)
+	facts := analysis.DeclarationFacts{Generated: &generated, Declarations: declarations}
+	duplicates := analysis.ExtractImplementationsIn(probe, source, file, minimumBodyNodes, facts)
 	sizeFindings := []*rule.Finding{}
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
-	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, &generated)...)
+	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, facts)...)
 	hygieneFindings := []*rule.Finding{}
 	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApisIn(source, file, generated)...)
 	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(probe.FileSystem, source, file, isolatedChecker)...)

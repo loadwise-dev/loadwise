@@ -17,4 +17,5 @@ export interface Dismissals {
   remove(removed: readonly DismissalEntry[]): Promise<void>;
   /** Re-reads the file after another editor or a checkout changed it. */
   reload(): void;
+  reloadAsync(signal: AbortSignal): Promise<void>;
 }

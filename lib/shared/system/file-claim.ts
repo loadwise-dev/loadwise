@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { errorCode } from './error-code.js';
+import { matchesOpenFile, withExclusiveFile } from './exclusive-file.js';
 
-const claimName = /^(\d+)-[0-9a-f-]{36}\.lock$/;
+const claimName = /^([1-9]\d*)-[0-9a-f-]{36}\.lock$/;
 
 export class FileClaimBusy extends Error {}
 
@@ -30,7 +31,7 @@ export function assertDeadOwner(name: string, claim: string): void {
 
 const maxOwnerBytes = 64;
 
-function currentOwner(claim: string): string | undefined {
+function readOrReleaseClaim(claim: string, releaseIfOwnedBy?: string): string | undefined {
   const info = fs.lstatSync(claim, { throwIfNoEntry: false });
   if (!info) return;
   if (!info.isFile() || info.size > maxOwnerBytes || info.nlink !== 1) throw busy(claim);
@@ -41,7 +42,9 @@ function currentOwner(claim: string): string | undefined {
     const buffer = Buffer.alloc(maxOwnerBytes + 1);
     const count = fs.readSync(descriptor, buffer, 0, buffer.length, 0);
     if (count !== info.size || count !== opened.size) throw busy(claim);
-    return buffer.toString('utf8', 0, count);
+    const owner = buffer.toString('utf8', 0, count);
+    if (owner === releaseIfOwnedBy && matchesOpenFile(claim, descriptor)) fs.rmSync(claim, { force: true });
+    return owner;
   } finally {
     fs.closeSync(descriptor);
   }
@@ -49,20 +52,19 @@ function currentOwner(claim: string): string | undefined {
 
 function acquire(claim: string): string {
   const owner = `${process.pid}-${randomUUID()}.lock`;
-  fs.writeFileSync(claim, owner, { flag: 'wx', mode: 0o600 });
+  withExclusiveFile(claim, 0o600, (descriptor, assertCurrent) => {
+    fs.writeFileSync(descriptor, owner);
+    assertCurrent();
+  });
   return owner;
-}
-
-function release(claim: string, owner: string): void {
-  if (currentOwner(claim) === owner) fs.rmSync(claim, { force: true });
 }
 
 function removeDeadClaim(claim: string, owner: string, recovery: string): void {
   const collector = acquire(recovery);
   try {
-    if (currentOwner(claim) === owner) fs.unlinkSync(claim);
+    readOrReleaseClaim(claim, owner);
   } finally {
-    release(recovery, collector);
+    readOrReleaseClaim(recovery, collector);
   }
 }
 
@@ -71,7 +73,7 @@ function reclaimDeadOwner(claim: string): void {
   const stale = new Map<string, { claim: string; recovery: string }>();
   let target = claim;
   for (;;) {
-    const owner = currentOwner(target);
+    const owner = readOrReleaseClaim(target);
     if (owner === undefined) break;
     assertDeadOwner(owner, target);
     if (stale.has(owner)) throw busy(target);
@@ -103,6 +105,6 @@ export function withFileClaim<Result>(directory: string, filename: string, run: 
   try {
     return run();
   } finally {
-    release(claim, owner);
+    readOrReleaseClaim(claim, owner);
   }
 }

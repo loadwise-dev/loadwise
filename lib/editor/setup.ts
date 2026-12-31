@@ -110,7 +110,12 @@ async function setupWithoutExtension(requestedEditor: string | undefined): Promi
     const { projectCli, setupWorkspaceTask, workspaceTaskServer } = await import('./workspace-task.js');
     const directory = process.cwd();
     // Release the task claim before npm runs, then check for a project install again under the claim.
-    const file = setupWorkspaceTask(directory, null) ?? setupWorkspaceTask(directory, await perUserTaskCli());
+    const { retryEditorWrite } = await import('./retry-editor-write.js');
+    let file = await retryEditorWrite(() => setupWorkspaceTask(directory, null));
+    if (!file) {
+      const fallback = await perUserTaskCli();
+      file = await retryEditorWrite(() => setupWorkspaceTask(directory, fallback));
+    }
     const localCli = projectCli(directory);
     const taskFile = terminalSafe(file).replaceAll(/[\r\n\t]/g, ' ');
     const runner = localCli ? undefined : workspaceTaskServer(directory);

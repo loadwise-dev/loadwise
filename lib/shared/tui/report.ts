@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { recipePreview } from '../recipe-preview.js';
 import { findingLevel } from '../formats/finding-location.js';
 import { formatFixDiff } from '../formats/fix-diff.js';
 import { needsFixReview } from '../fix/review-fix-mode.js';
@@ -114,7 +115,10 @@ function parseFinding(raw: Record<string, unknown>, source: FindingSource): TuiF
   });
   const fixDiff = formatFixDiff(fix);
   const fixSafety = raw.fixable === false ? 'none' : fixSafetyFor(id, fix);
-  const suggestedRecipe = typeof raw.suggestedRecipe === 'string' ? raw.suggestedRecipe : '';
+  const suggestedRecipe =
+    fixSafety === 'none' && typeof raw.suggestedRecipe === 'string' && recipePreview(raw.suggestedRecipe)
+      ? raw.suggestedRecipe
+      : '';
   const searchHaystack =
     `${pillar} ${checkerShort} ${ruleId} #${id} ${location} ${message} ${impact} ${suggestedRecipe}`.toLowerCase();
   return {

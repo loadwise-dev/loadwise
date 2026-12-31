@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -17,6 +18,62 @@ import (
 func errorValueStatement(source string) *ast.Node {
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/app.ts", Path: "/app.ts"}, source, core.ScriptKindTS)
 	return file.Statements.Nodes[0]
+}
+
+func TestDroppedStackEvidence(t *testing.T) {
+	const file = "worker.ts"
+	const source = `declare function write(): Promise<void>;
+declare const logger: { error(message: string): void };
+export async function run() {
+  try { await write() } catch (err) { logger.error(err.message) }
+  try { await write() } catch (err) { logger.error(err.message); return }
+  try { await write() } catch (err) { console.error(err.message) }
+  try { await write(); throw new Error("invalid") } catch (err) { logger.error(err.message) }
+  try { const later = async () => await write() } catch (err) { logger.error(err.message) }
+  try { await write() } catch (err) { logger.error(err.message); await write() }
+  try { await write() } catch (err) { logger.error(err.message) } finally { cleanup() }
+  try { await write() } catch (err) { logger.error(err.stack) }
+}`
+	project := testprogram.New(t, map[string]string{file: source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	findings := CheckErrorValues(context, file, true, true)
+	if len(findings) != 7 {
+		t.Fatalf("got %d findings, want 7", len(findings))
+	}
+	for index, finding := range findings {
+		confirmed := finding.String("confidence") == "confirmed" && finding.String("confidenceReason") == evidence.DroppedStack
+		if finding.RuleID() != "error-logged-without-stack" || confirmed != (index < 2) {
+			t.Errorf("line %d: %s confirmed = %t", finding.Line(), finding.RuleID(), confirmed)
+		}
+	}
+}
+
+func TestDiscardedCauseEvidence(t *testing.T) {
+	const file = "reader.ts"
+	const source = `declare function read(): Promise<string>;
+export async function run(input: string, options: ErrorOptions) {
+  try { return await read() } catch (err) { throw new Error("read failed") }
+  try { return JSON.parse(input) } catch (err) { throw new Error("parse failed") }
+  try { await read() } catch (err) { throw new Error("validation failed") }
+  try { const later = () => JSON.parse(input) } catch (err) { throw new Error("setup failed") }
+  try { return await read() } catch (err) { throw new Error("read failed", options) }
+  try { return await read() } catch (err) { throw new Error("read failed", { cause: err }) }
+}
+export function shadow(JSON: { parse(text: string): string }, input: string) {
+  try { return JSON.parse(input) } catch (err) { throw new Error("unknown parser") }
+}`
+	project := testprogram.New(t, map[string]string{file: source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	findings := CheckErrorValues(context, file, true, true)
+	if len(findings) != 6 {
+		t.Fatalf("got %d findings, want 6", len(findings))
+	}
+	for index, finding := range findings {
+		confirmed := finding.String("confidence") == "confirmed" && finding.String("confidenceReason") == evidence.DiscardedCause
+		if finding.RuleID() != "error-rethrown-without-cause" || confirmed != (index < 2) {
+			t.Errorf("line %d: %s confirmed = %t", finding.Line(), finding.RuleID(), confirmed)
+		}
+	}
 }
 
 func TestErrorValuesBuiltInsAndCausePositions(t *testing.T) {

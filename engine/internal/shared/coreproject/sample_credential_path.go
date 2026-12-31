@@ -64,7 +64,7 @@ func RepositoryRelativePath(fileSystem vfs.FS, absoluteFile string, scanRoot str
 		root = *repository
 	}
 	relative, inside := relativeInside(root, file, fileSystem.UseCaseSensitiveFileNames())
-	if !inside || relative == "" || strings.HasPrefix(relative, "..") {
+	if !inside || relative == "" {
 		return tspath.GetBaseFileName(file)
 	}
 	return relative

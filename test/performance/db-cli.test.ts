@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import { run } from '../../lib/performance/db/cli.js';
+import { MAX_EVIDENCE_BYTES } from '../../lib/performance/evidence/read-evidence-file.js';
 import { DbUsageError } from '../../lib/performance/db/drivers.js';
 import * as mysqlCatalog from '../../lib/performance/db/mysql-catalog.js';
 import { indexDefinition, measureControl } from '../../lib/performance/db/pg-catalog.js';
@@ -193,6 +194,24 @@ test('SQLite reports a large scan whose plan also sorts, and a missing --queries
   assert.deepEqual(errors, ['Could not read the --queries file.']);
 });
 
+test('SQLite rejects non-files and oversized --queries inputs before opening the database', async (context) => {
+  const root = tempDirectory(context);
+  const filename = path.join(root, 'sample.sqlite');
+  const oversized = path.join(root, 'oversized.sql');
+  fs.writeFileSync(filename, '');
+  fs.writeFileSync(oversized, '');
+  fs.truncateSync(oversized, MAX_EVIDENCE_BYTES + 1);
+  for (const queries of [root, oversized]) {
+    const errors: string[] = [];
+    const code = await run(['--engine', 'sqlite', '--sqlite-file', filename, '--queries', queries], {
+      stdout: () => {},
+      stderr: (line) => errors.push(line),
+    });
+    assert.equal(code, 2);
+    assert.match(errors.join('\n'), /--queries file/);
+  }
+});
+
 test('--analyze without --queries is a usage error before connecting', async () => {
   const { code, stderr, connected } = await runDb(['--analyze']);
   assert.equal(code, 2);
@@ -374,6 +393,23 @@ test('MySQL still explains a concrete query through its catalog driver', async (
   assert.ok(adapter.sent.some(({ text }) => text.startsWith('EXPLAIN FORMAT=JSON SELECT')));
   assert.ok(adapter.sent.some(({ text }) => text.startsWith('EXPLAIN FORMAT=JSON WITH')));
   assert.equal(JSON.parse(result.stdout).findings[0].ruleId, 'db-slow-query-plan');
+});
+
+test('missing Go catalog checker stops PostgreSQL and MySQL before connecting', async (context) => {
+  const previous = process.env.LOADWISE_ENGINE_BINARY;
+  context.after(() => {
+    if (previous === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
+    else process.env.LOADWISE_ENGINE_BINARY = previous;
+  });
+  process.env.LOADWISE_ENGINE_BINARY = path.join(temporaryDirectory(context), 'missing-engine');
+  for (const engine of ['postgres', 'mysql']) {
+    const env = { ...discreteEnv, DB_PORT: engine === 'postgres' ? '5432' : '3306' };
+    const result = await runDb(['--engine', engine], { env });
+    assert.equal(result.code, 2);
+    assert.equal(result.connected(), 0);
+    assert.match(result.stderr, /needs the Go engine binary at .*missing-engine/);
+    assertNoSentinels(result.stderr);
+  }
 });
 
 test('DB text and JSON redact credentials echoed in server versions and findings', async () => {

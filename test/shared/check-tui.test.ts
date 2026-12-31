@@ -399,7 +399,8 @@ test('renderFrame surfaces suggestedRecipe in the detail pane', () => {
   );
 
   const frame = renderFrame(state, buildVisibleRows(state), { cols: 110, termRows: 20, color: false });
-  assert.ok(frame.includes('[Recipe: npx loadwise fix --all --recipe verified-private-types'));
+  assert.ok(frame.includes('[Recipe: npx loadwise fix --all --recipe verified-private-types --dry-run]'));
+  assert.ok(!frame.includes('Manual fix'));
 });
 
 test('parseCheckJsonToTuiFindings resolves both projectDir-relative and cwd-relative paths', () => {
@@ -513,6 +514,6 @@ test('renderFrame displays source context, recipe badge, and sub-bar counts, and
 
   const copied = formatFindingForClipboard(report.findings[0], snippet);
   assert.ok(copied.includes('maintainability/unused-export'));
-  assert.ok(copied.includes('npx loadwise fix --all --recipe verified-private-types'));
+  assert.ok(copied.includes('npx loadwise fix --all --recipe verified-private-types --dry-run'));
   assert.ok(copied.includes('▶ 3 │ export type Foo = string;'));
 });

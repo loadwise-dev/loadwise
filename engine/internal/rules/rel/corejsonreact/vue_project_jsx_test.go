@@ -42,6 +42,8 @@ export default {
 		wantHide bool
 	}{
 		{"vue mixin component in vue-only project", vueComponentWithMixin, `{"dependencies":{"vue":"^2.6.11"}}`, true},
+		{"props then dynamic mixins", `export default { props: ['rows'], mixins: other, render() { return this.rows.map(row => <span>{row}</span>) } }`, `{"dependencies":{"vue":"^2.6.11"}}`, true},
+		{"mixins then dynamic props", `export default { mixins: [other], props: fields, render() { return this.rows.map(row => <span>{row}</span>) } }`, `{"dependencies":{"vue":"^2.6.11"}}`, true},
 		{"vue directive component in vue-only project", vueComponentWithDirective, `{"dependencies":{"vue":"^2.6.11"}}`, true},
 		{"vue mixin component in project with react stays visible", vueComponentWithMixin, `{"dependencies":{"vue":"^2.6.11","react":"^18.0.0"}}`, false},
 		{"vue mixin component importing react stays visible", vueWithReactImport, `{"dependencies":{"vue":"^2.6.11"}}`, false},

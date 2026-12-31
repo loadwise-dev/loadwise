@@ -364,7 +364,7 @@ func joinParts(parts []*finishedOutcome) *finishedOutcome {
 // and mergeOutcome of each job in planned order.
 func (run *sourceRun) executePending(jobs []*programJob) {
 	request, planned := run.programRequest(jobs)
-	replies, err := run.options.Engine([]byte(request))
+	replies, err := run.options.Engine(request)
 	// A program without an outcome is left out of the report; why says why, by the program's index.
 	why := map[int]*protocol.Reply{}
 	byIndex := map[int]*protocol.Reply{}

@@ -8,14 +8,19 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-const unitID = "R-perf-collections-collection"
+const (
+	unitID        = "R-perf-collections-collection"
+	findRuleID    = "array-repeated-find"
+	reduceRuleID  = "reduce-copy-accumulator"
+	rebuildRuleID = "rebuild-lookup-in-loop"
+)
 
 func init() {
 	rule.Register(rule.Entry{
 		Hook:  perf.HookCall,
 		Name:  "collections/collections#checkCollectionCall",
 		Unit:  unitID,
-		Rules: []string{"array-repeated-find", membershipRuleID, "rebuild-lookup-in-loop", "reduce-copy-accumulator"},
+		Rules: []string{findRuleID, membershipRuleID, rebuildRuleID, reduceRuleID},
 		Node:  checkCollectionCall,
 	}, rule.Entry{
 		Hook:  perf.HookAssignment,
@@ -55,18 +60,22 @@ func checkCollectionCall(context *rule.Context, call *ast.Node) {
 	if !coresyntaxast.IsMemberCall(call) || ast.IsOptionalChain(call) {
 		return
 	}
-	switch tsx.Unreparse(call.Expression()).Name().Text() {
+	switch method := tsx.Unreparse(call.Expression()).Name().Text(); method {
 	case "has", "get":
-		CheckRebuiltLookup(call, context)
+		if !context.Scan.SkipRules[rebuildRuleID] {
+			CheckRebuiltLookup(call, context)
+		}
 	case "find", "findIndex":
-		CheckFind(call, context)
-	case "includes":
-		CheckMembership(call, context)
-	case "indexOf":
-		if isMembershipTest(call, context) {
+		if !context.Scan.SkipRules[findRuleID] {
+			CheckFind(call, context)
+		}
+	case "includes", "indexOf":
+		if !context.Scan.SkipRules[membershipRuleID] && (method == "includes" || isMembershipTest(call, context)) {
 			CheckMembership(call, context)
 		}
 	case "reduce", "reduceRight":
-		CheckReducer(call, context)
+		if !context.Scan.SkipRules[reduceRuleID] {
+			CheckReducer(call, context)
+		}
 	}
 }

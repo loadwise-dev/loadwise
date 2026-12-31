@@ -16,6 +16,7 @@ test('heap increases fit a constrained process even on a large host', (context) 
 });
 
 test('an explicit percentage heap limit takes precedence', () => {
+  assert.equal(userSetHeapLimit('', ['--max-old-space-size']), false);
   assert.equal(userSetHeapLimit('--max-old-space-size-percentage=35', []), true);
   assert.equal(userSetHeapLimit('', ['--max-old-space-size-percentage', '35.5']), true);
   assert.equal(userSetHeapLimit('--max-old-space-size-percentage-other=35', []), false);

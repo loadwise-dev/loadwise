@@ -208,13 +208,18 @@ func idempotencyHeader(post *stripePostDetails, typeChecker *checker.Checker) ke
 	if headers == nil {
 		return keyHeader{}
 	}
-	if !ast.IsPropertyAssignment(headers) {
+	var values *ast.Node
+	switch {
+	case ast.IsPropertyAssignment(headers):
+		values = ast.SkipOuterExpressions(headers.Initializer(), ast.OEKAll)
+	case post.transport == fetchTransport && ast.IsShorthandPropertyAssignment(headers):
+		values = headers.Name()
+	default:
 		return keyHeader{kind: unknownHeader}
 	}
-	values := ast.SkipOuterExpressions(headers.Initializer(), ast.OEKAll)
 	if post.transport == fetchTransport {
 		resolved := values
-		if ast.IsIdentifier(values) {
+		if ast.IsIdentifier(values) && typeChecker != nil {
 			if initializer := sharedmisc.ConstInitializer(values, typeChecker); initializer != nil {
 				resolved = initializer
 			}
@@ -222,8 +227,12 @@ func idempotencyHeader(post *stripePostDetails, typeChecker *checker.Checker) ke
 		if ast.IsVoidExpression(resolved) || coresyntaxast.IsUnshadowedGlobal(resolved, "undefined", typeChecker) {
 			return keyHeader{}
 		}
-		if ast.IsArrayLiteralExpression(values) {
-			if slices.ContainsFunc(values.Elements(), tupleMayCarryKey) {
+		if ast.IsArrayLiteralExpression(resolved) {
+			// A const array can gain a header through another reference before fetch runs.
+			if resolved != values && sharedmisc.SingleUseConstValue(values, typeChecker, nil) == nil {
+				return keyHeader{kind: unknownHeader}
+			}
+			if slices.ContainsFunc(resolved.Elements(), tupleMayCarryKey) {
 				return keyHeader{kind: unknownHeader}
 			}
 			return keyHeader{}

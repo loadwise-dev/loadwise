@@ -97,9 +97,6 @@ async function keptSubcommand(command: string, args: string[]): Promise<CommandM
     return async () => (await import('./agent/agent-init.js')).runAgentCommand(rest);
   if (name === 'perf migrations' || name === 'perf contracts') return () => runRenamedCommand(args);
   if (name === 'perf db') return async () => (await import('../performance/db/cli.js')).run(rest);
-  if (name === 'perf traces')
-    return async () => (await import('../performance/evidence/commands.js')).checkTraces(rest);
-  if (name === 'perf plan') return async () => (await import('../performance/evidence/commands.js')).checkPlan(rest);
   if (name === 'perf polyglot')
     return async () => (await import('../performance/polyglot-command.js')).runPolyglot(rest);
   if (name === 'rel polyglot')

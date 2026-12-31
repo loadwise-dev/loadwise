@@ -9,7 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-var displayingClass = regexp.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|table|contents)$`)
+var displayingClass = regexp.MustCompile(`(?::|^d-(?:\w+-)?)!?(?:block|flex|inline|inline-block|inline-flex|grid|inline-grid|flow-root|list-item|inline-table|table(?:-row|-cell|-column|-caption|-(?:row|column|header|footer)-group)?|contents)$`)
 
 // The prefix UnoCSS or Tailwind is configured to put on utility classes, ahead of or behind a variant.
 var utilityPrefix = regexp.MustCompile(`(^|:)(?:uno|tw)-`)
@@ -20,6 +20,11 @@ var moduleClass = regexp.MustCompile(`^\s*([A-Za-z_$][\w$]*)\.([A-Za-z_][\w]*)\s
 var scriptRemovesHidden = regexp.MustCompile(`classList\.(?:remove|toggle)\(\s*['"](?:hidden|d-none)['"]`)
 
 type moduleClassKey struct{ binding, class string }
+
+type moduleImportsKey struct{}
+
+var moduleImport = regexp.MustCompile(`(?m)^\s*import\s+([A-Za-z_$][\w$]*)\s+from\s+['"](\.{1,2}/[^'"]*\.module\.s?css)['"]`)
+var moduleComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
 type scriptRemovesHiddenKey struct{}
 
@@ -76,26 +81,53 @@ func moduleHidesClass(document *MarkupDocument, fileSystem vfs.FS, binding strin
 	if fileSystem == nil || document.SourcePath == "" {
 		return false
 	}
-	imported := regexp.MustCompile(`(?m)^\s*import\s+` + regexp.QuoteMeta(binding) + `\s+from\s+['"](\.{1,2}/[^'"]*\.module\.s?css)['"]`).
-		FindStringSubmatch(document.Text)
-	if imported == nil {
+	imports := document.Memo(moduleImportsKey{}, func() any {
+		paths := make(map[string]string)
+		for _, match := range moduleImport.FindAllStringSubmatch(document.Text, -1) {
+			paths[match[1]] = match[2]
+		}
+		return paths
+	}).(map[string]string)
+	if imports[binding] == "" {
 		return false
 	}
 	directory := tspath.GetDirectoryPath(document.SourcePath)
-	styles, ok := fileSystem.ReadFile(tspath.NormalizePath(tspath.CombinePaths(directory, imported[1])))
+	styles, ok := fileSystem.ReadFile(tspath.NormalizePath(tspath.CombinePaths(directory, imports[binding])))
 	if !ok {
 		return false
 	}
-	selector := regexp.MustCompile(`\.` + regexp.QuoteMeta(class) + `(?:[^\w-]|$)`)
-	if len(selector.FindAllStringIndex(styles, -1)) != 1 {
+	selector := "." + class
+	start := uniqueSelector(styles, selector)
+	if start < 0 {
 		return false
 	}
-	rule := regexp.MustCompile(`(?:^|\}|;|\*/)\s*\.` + regexp.QuoteMeta(class) + `\s*\{([^{}]*)\}`).FindStringSubmatchIndex(styles)
-	if rule == nil {
+	before := strings.TrimRight(styles[:start], " \t\r\n\f")
+	if before != "" && !strings.HasSuffix(before, "}") && !strings.HasSuffix(before, ";") && !strings.HasSuffix(before, "*/") {
 		return false
 	}
-	before := styles[:rule[2]]
-	return strings.Count(before, "{") == strings.Count(before, "}")+1 && moduleDisplayNone.MatchString(styles[rule[2]:rule[3]])
+	body, ok := strings.CutPrefix(strings.TrimLeft(styles[start+len(selector):], " \t\r\n\f"), "{")
+	if !ok || strings.Count(before, "{") != strings.Count(before, "}") {
+		return false
+	}
+	declarations, _, closed := strings.Cut(body, "}")
+	return closed && hiddenByDeclarations(moduleComment.ReplaceAllString(declarations, " "), false, HiddenStyleDescendants)
 }
 
-var moduleDisplayNone = regexp.MustCompile(`(?:^|;|\*/)\s*display\s*:\s*none\s*(?:!important\s*)?(?:;|$)`)
+func uniqueSelector(styles, selector string) int {
+	found := -1
+	for cursor := 0; ; {
+		offset := strings.Index(styles[cursor:], selector)
+		if offset < 0 {
+			return found
+		}
+		start := cursor + offset
+		cursor = start + len(selector)
+		if next := charAt(styles, cursor); isWordCharacter(next) || next == '-' {
+			continue
+		}
+		if found >= 0 {
+			return -1
+		}
+		found = start
+	}
+}

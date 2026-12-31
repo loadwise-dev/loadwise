@@ -132,8 +132,7 @@ func (stored *entry) encodeBody(body *encoder) {
 	}
 }
 
-// decoder reads an entry's body. Every length is checked against the bytes that remain, so a damaged or hostile
-// file cannot make it allocate more than the file holds.
+// decoder reads an entry's body. Counts are checked against the remaining bytes before decoding the items.
 type decoder struct {
 	rest   []byte
 	failed bool
@@ -164,9 +163,16 @@ func (in *decoder) text() string {
 }
 
 func (in *decoder) texts() []string {
-	values := make([]string, 0, in.number())
-	for range cap(values) {
-		values = append(values, in.text())
+	// A count alone does not prove that the entry contains that many strings.
+	const maxInitialTexts = 1024
+	count := in.number()
+	values := make([]string, 0, min(count, maxInitialTexts))
+	for range count {
+		value := in.text()
+		if in.failed {
+			return nil
+		}
+		values = append(values, value)
 	}
 	return values
 }
@@ -198,16 +204,26 @@ func decodeEntry(file []byte) (*entry, error) {
 	stored.outcome.Stdout = in.text()
 	stored.outcome.Stderr = in.text()
 	for range in.number() {
-		stored.manifest.effects = append(stored.manifest.effects, observed.Effect{Name: in.text(), Argument: in.text()})
+		effect := observed.Effect{Name: in.text(), Argument: in.text()}
+		if in.failed {
+			return nil, errCorrupt
+		}
+		stored.manifest.effects = append(stored.manifest.effects, effect)
 	}
 	for range in.number() {
 		query := observed.Query{Runner: in.text(), Directory: in.text(), Args: in.texts(), Options: in.text()}
 		query.Answer = in.digest()
+		if in.failed {
+			return nil, errCorrupt
+		}
 		stored.manifest.queries = append(stored.manifest.queries, query)
 	}
 	for range in.number() {
 		file := parsedFile{directory: in.text(), name: in.text(), digester: in.text(), option: in.text()}
 		file.stamp, file.content = in.digest(), in.digest()
+		if in.failed {
+			return nil, errCorrupt
+		}
 		stored.manifest.parsed = append(stored.manifest.parsed, file)
 	}
 	for range in.number() {
@@ -215,6 +231,9 @@ func decodeEntry(file []byte) (*entry, error) {
 		record.depth = depth(in.number())
 		record.names, record.absent = in.texts(), in.texts()
 		record.digest = in.digest()
+		if in.failed {
+			return nil, errCorrupt
+		}
 		stored.manifest.directories = append(stored.manifest.directories, record)
 	}
 	if in.failed || len(in.rest) != 0 {

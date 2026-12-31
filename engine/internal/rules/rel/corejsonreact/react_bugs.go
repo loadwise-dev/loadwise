@@ -24,6 +24,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -64,7 +65,6 @@ const (
 )
 
 var (
-	jsxImportSourcePragma = jsre.MustCompile(`@jsxImportSource\s+(\S+)`, "")
 	// JSX runtimes where list items are not reconciled by key.
 	keylessJsxModules = jsre.MustCompile(`^(?:solid-js|@solidjs\/|vue|@vue\/|@builder\.io\/qwik|@stencil\/core)`, "")
 	// Next.js inlines these into the browser bundle.
@@ -1030,17 +1030,37 @@ func checkListKeys(context *rule.Context, file, project string, findings *[]*rul
 
 // A @jsxImportSource pragma wins over the project setting, and either can name a runtime without keys.
 func usesKeylessJsx(sourceFile *ast.SourceFile, projectJsxImportSource string) bool {
-	runtime := projectJsxImportSource
-	if match := jsxImportSourcePragma.Exec(sourceFile.Text()); match != nil {
-		runtime = match.Groups[1]
-	}
+	runtime := jsxImportSource(sourceFile, projectJsxImportSource)
 	return (runtime != "" && keylessJsxModules.Test(runtime)) || importsKeylessJsx(sourceFile)
+}
+
+func jsxImportSource(file *ast.SourceFile, project string) string {
+	if pragma := ast.GetPragmaFromSourceFile(file, "jsximportsource"); pragma != nil {
+		return ast.GetPragmaArgument(pragma, "factory")
+	}
+	// The bundled compiler only separates pragma arguments on ASCII spaces
+	// and tabs. Keep JavaScript whitespace support in leading block comments.
+	text := file.Text()
+	for comment := range scanner.GetLeadingCommentRanges(nil, text, 0) {
+		if comment.Kind != ast.KindMultiLineCommentTrivia {
+			continue
+		}
+		body := strings.TrimLeft(text[comment.Pos():comment.End()], "/* \t\r\n")
+		if !strings.HasPrefix(body, "@jsxImportSource") {
+			continue
+		}
+		fields := strings.Fields(strings.TrimSuffix(body, "*/"))
+		if len(fields) >= 2 && fields[0] == "@jsxImportSource" {
+			project = fields[1]
+		}
+	}
+	return project
 }
 
 func importsKeylessJsx(sourceFile *ast.SourceFile) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if ast.IsImportDeclaration(statement) && ast.IsStringLiteral(statement.ModuleSpecifier()) &&
-			keylessJsxModules.Test(statement.ModuleSpecifier().Text()) {
+			keylessJsxModules.Test(statement.ModuleSpecifier().Text()) && importsRuntimeValue(statement) {
 			return true
 		}
 	}

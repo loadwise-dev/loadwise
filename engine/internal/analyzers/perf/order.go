@@ -19,7 +19,7 @@ const (
 	// HookBlock runs on every block and on the source file, before the node's own hook, when the policy sets
 	// parallelReads.
 	HookBlock rule.Hook = "perf.block"
-	// HookNode runs on every node after the node's own hook, except in test sources.
+	// HookNode runs after the node's own hook on the kinds listed in accepts, except in test sources.
 	HookNode rule.Hook = "perf.node"
 	// HookFileEnd runs once after the walk.
 	HookFileEnd rule.Hook = "perf.file-end"

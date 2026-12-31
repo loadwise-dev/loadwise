@@ -83,7 +83,13 @@ func loggerPackageOf(declaration *ast.Node) string {
 // declaration agrees.
 func LoggerLibraryOf(access *ast.Node, checker *checker.Checker) (string, bool) {
 	var declarations []*ast.Node
-	if symbol := checker.GetSymbolAtLocation(access.Name()); symbol != nil {
+	var member *ast.Node
+	if ast.IsElementAccessExpression(access) {
+		member = access.AsElementAccessExpression().ArgumentExpression
+	} else {
+		member = access.Name()
+	}
+	if symbol := checker.GetSymbolAtLocation(member); symbol != nil {
 		declarations = symbol.Declarations
 	}
 	if len(declarations) > 0 {

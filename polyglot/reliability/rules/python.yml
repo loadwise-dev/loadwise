@@ -229,7 +229,31 @@ rule:
               - has: { field: name, pattern: $PARAM }
               - has:
                   field: value
-                  any: [{ kind: list }, { kind: dictionary }, { kind: set }]
+                  any:
+                    - kind: list
+                    - kind: dictionary
+                    - kind: set
+                    - kind: call
+                      all:
+                        - has: { field: function, pattern: $BUILTIN, regex: '^(list|dict|set)$' }
+                        - not:
+                            inside:
+                              stopBy: end
+                              kind: module
+                              has:
+                                stopBy: end
+                                any:
+                                  - any:
+                                      [
+                                        { kind: function_definition },
+                                        { kind: class_definition },
+                                        { kind: aliased_import },
+                                      ]
+                                    has: { field: name, pattern: $BUILTIN }
+                                  - kind: assignment
+                                    has: { field: left, pattern: $BUILTIN }
+                                  - any: [{ kind: import_statement }, { kind: import_from_statement }]
+                                    has: { field: name, pattern: $BUILTIN }
     - not:
         inside:
           stopBy: { matches: scope-boundary }
