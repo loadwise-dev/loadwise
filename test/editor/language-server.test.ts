@@ -3106,7 +3106,7 @@ test('partial checker output publishes healthy findings and surfaces skipped cov
   const uri = fileUri(workspace, 'orders.ts');
   const hasFinding = () => codes(client.diagnostics.get(uri)).includes('pg-dynamic-query-text');
   await until(hasFinding, 'findings from healthy files in a partial report');
-  assert.ok(client.logs().some((line) => line.includes('Skipped a sibling file.')));
+  await until(() => client.logs().some((line) => line.includes('Skipped a sibling file.')), 'the skipped coverage');
 
   for (const [code, stdout, message] of [
     [2, '{', 'Malformed partial report.'],

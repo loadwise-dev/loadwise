@@ -284,7 +284,7 @@ Loadwise is precision-first: a false alarm costs more than a missed detection. T
 
 Before updating demonstrations, rerun the documented commands on the release build and record `loadwise --version` and the `engine` from `loadwise perf --json`. Compare the screenshots, browser sample, README and Quickstart against the new output. Keep historical versions visible until their corresponding samples are refreshed.
 
-1. In a pull request, bump the root and editor package versions and their lockfiles. Verify the editor accepts the release version and add the new minor line to `SECURITY.md`. After the first stable release is live on npm, update the unsupported cutoff in a follow-up pull request. Keep any previous line still promised fixes, including 0.12 until 0.14.
+1. In a pull request, bump the root and editor package versions and their lockfiles. Verify the editor accepts the release version and add the new minor line to `SECURITY.md`. After the first stable release is live on npm, update the unsupported cutoff in a follow-up pull request. Keep any previous line still promised fixes.
 
    For the final release after a candidate, fetch the tags and rename the candidate's `## [X.Y.Z-rc.N] - date` heading to `## [X.Y.Z]` in `CHANGELOG.md` first. Otherwise the candidate's notes will be missing from the final version. Run `npm run changelog -- X.Y.Z` to fold in the fragments in `changes/`, move the `[Unreleased]` notes, and update the date and compare link.
 
