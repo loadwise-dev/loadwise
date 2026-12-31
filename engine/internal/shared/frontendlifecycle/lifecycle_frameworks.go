@@ -85,7 +85,7 @@ func IsTimerGlobal(callee *ast.Node, checkerAdapter *checker.Checker) bool {
 	if collections.IsBrowserGlobal(callee, checkerAdapter) {
 		return true
 	}
-	return requestsql.ImportsModule(ast.GetSourceFileOfNode(callee), reactNativeModule) && isAmbientGlobal(callee, checkerAdapter)
+	return requestsql.MayImport(ast.GetSourceFileOfNode(callee), reactNativeModule, checkerAdapter) && isAmbientGlobal(callee, checkerAdapter)
 }
 
 // `onMount(...)` from svelte, `onMount`/`createEffect`/`createRenderEffect` from solid-js.

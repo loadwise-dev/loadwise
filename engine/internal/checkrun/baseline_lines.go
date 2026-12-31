@@ -1,6 +1,6 @@
 package checkrun
 
-// normalizedBaselineLines of lib/shared/reporting/baseline-lines.ts and the context fingerprints a baseline records.
+// The normalized source lines and context fingerprints a baseline records.
 
 import (
 	"slices"

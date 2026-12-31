@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -38,10 +37,7 @@ var (
 	wordCharacter             = jsre.MustCompile(`[\p{L}\p{N}]`, "u")
 	watchedDirective          = jsre.MustCompile(`@ts-(?:ignore|expect-error|nocheck)`, "")
 	canonicalInteger          = jsre.MustCompile(`^(?:0|[1-9]\d*)$`, "")
-	focusedTestHint           = jsre.MustCompile(`\bonly\b|\bf(?:it|describe)\b`, "")
 	vitestOrMochaImport       = jsre.MustCompile(`(["'`+"`"+`])(?:vitest|mocha)\1`, "")
-	doubleAssertionOpening    = jsre.MustCompile(`\bas\b|<`, "")
-	doubleAssertionTypeName   = jsre.MustCompile(`\b(?:unknown|any)\b`, "")
 	blockCommentEnd           = jsre.MustCompile(`\*\/\s*$`, "")
 )
 
@@ -972,33 +968,11 @@ func isTestFile(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) bool
 	return sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file }) != sharedmisc.TestPathNone
 }
 
-// The hints use literal words bounded by \b. Keep one rune on either side
-// so the same expression checks both boundaries without converting the file
-// to runes for every occurrence of e.g. "only" within "readonly".
-func hasWordHint(text string, pattern *jsre.Regexp, words ...string) bool {
-	for _, word := range words {
-		for offset := 0; offset < len(text); {
-			index := strings.Index(text[offset:], word)
-			if index < 0 {
-				break
-			}
-			start := offset + index
-			offset = start + len(word)
-			_, before := utf8.DecodeLastRuneInString(text[:start])
-			_, after := utf8.DecodeRuneInString(text[offset:])
-			if pattern.Test(text[start-before : offset+after]) {
-				return true
-			}
-		}
-	}
-	return false
-}
+// The nodes that read a member of a runner or call one.
+var focusedTestKinds = maintanalysis.KindsOf(ast.KindPropertyAccessExpression, ast.KindElementAccessExpression, ast.KindCallExpression)
 
-func hasFocusedTestHint(text string) bool {
-	return hasWordHint(text, focusedTestHint, "only", "fit", "fdescribe")
-}
-
-func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, sourceFile *ast.SourceFile, file string) []*rule.Finding {
+func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, reading *maintanalysis.SourceReading, file string) []*rule.Finding {
+	sourceFile := reading.Source
 	kind := sharedmisc.TestPathKindInProject(fileSystem, sourceFile.FileName(), func(string) string { return file })
 	isTest := kind == sharedmisc.TestPathTestFile || kind == sharedmisc.TestPathTestDirectory || kind == sharedmisc.TestPathE2E ||
 		sharedmisc.HasTestCaseFileName(file)
@@ -1011,7 +985,7 @@ func checkFocusedTests(fileSystem vfs.FS, scan *testRunnerScan, sourceFile *ast.
 		runnerNames = runnerNamesOf(sourceFile)
 	}
 	unlistedReason := sync.OnceValue(func() string { return unlistedSpecContext(fileSystem, sourceFile.FileName(), file) })
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(focusedTestKinds, func(node *ast.Node) {
 		if !isFocusedMember(scan, node, runnerNames) &&
 			!(isTest && (isJasmineFocusedCall(node) || hasFocusedTestOptions(scan, node))) {
 			return
@@ -1219,9 +1193,9 @@ func hasEnclosingTypeParameters(node *ast.Node) bool {
 	return false
 }
 
-func hasDoubleAssertionHint(text string) bool {
-	return hasWordHint(text, doubleAssertionTypeName, "unknown", "any") &&
-		(strings.Contains(text, "<") || hasWordHint(text, doubleAssertionOpening, "as"))
+func hasDoubleAssertionHint(reading *maintanalysis.SourceReading) bool {
+	return reading.Mentions(maintanalysis.MarkUnknownOrAny) &&
+		(reading.Mentions(maintanalysis.MarkAs) || strings.Contains(reading.Source.Text(), "<"))
 }
 
 func serializedDocumentValue(node *ast.Node) bool {
@@ -1311,7 +1285,10 @@ func generatedDocument(source *ast.SourceFile, assertion *ast.Node) bool {
 	return document && definitions && serializedDocumentValue(value)
 }
 
-func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
+var assertionKinds = maintanalysis.KindsOf(ast.KindAsExpression, ast.KindTypeAssertionExpression)
+
+func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Checker, reading *maintanalysis.SourceReading, file string) []*rule.Finding {
+	sourceFile := reading.Source
 	// Tests cast through `unknown` to build partial mocks, which is the accepted way to do it there.
 	if !typeSafetyHygieneTypescriptFile.Test(file) || e2eTestDirectory.Test(file) || isTestFile(fileSystem, sourceFile, file) {
 		return []*rule.Finding{}
@@ -1321,7 +1298,7 @@ func checkDoubleTypeAssertions(fileSystem vfs.FS, typeChecker func() *checker.Ch
 	dependencies := sync.OnceValue(func() map[string]bool {
 		return installedDependencies(fileSystem, tspath.GetDirectoryPath(sourceFile.FileName()))
 	})
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(assertionKinds, func(node *ast.Node) {
 		if !isDoubleAssertion(node) {
 			return
 		}
@@ -1363,13 +1340,18 @@ func CheckTypeSafetyHygiene(fileSystem vfs.FS, sourceFile *ast.SourceFile, file 
 // CheckTypeSafetyHygieneWithChecker is CheckTypeSafetyHygiene with the isolated program's type checker supplied by the
 // caller. isolatedTypeChecker is evaluated on first use, once: a file that needs no symbol never builds one.
 func CheckTypeSafetyHygieneWithChecker(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string, isolatedTypeChecker func() *checker.Checker) []*rule.Finding {
+	return CheckTypeSafetyHygieneOf(fileSystem, maintanalysis.ReadSource(sourceFile), file, isolatedTypeChecker)
+}
+
+// CheckTypeSafetyHygieneOf is CheckTypeSafetyHygieneWithChecker for a caller whose other checks share the reading.
+func CheckTypeSafetyHygieneOf(fileSystem vfs.FS, reading *maintanalysis.SourceReading, file string, isolatedTypeChecker func() *checker.Checker) []*rule.Finding {
 	// Each check has a necessary text hint. Avoid path classification and
 	// project probes for checks that cannot contribute a finding.
-	text := sourceFile.Text()
-	focusedTests := hasFocusedTestHint(text)
-	suppressions := hasWatchedDirective(text)
-	doubleAssertions := hasDoubleAssertionHint(text)
-	escapeHatches := hasEscapeHint(text)
+	sourceFile := reading.Source
+	focusedTests := reading.Mentions(maintanalysis.MarkFocusedTest)
+	suppressions := reading.Mentions(maintanalysis.MarkTsDirective)
+	doubleAssertions := hasDoubleAssertionHint(reading)
+	escapeHatches := hasEscapeHint(reading)
 	if !focusedTests && !suppressions && !doubleAssertions && !escapeHatches {
 		return []*rule.Finding{}
 	}
@@ -1385,16 +1367,16 @@ func CheckTypeSafetyHygieneWithChecker(fileSystem vfs.FS, sourceFile *ast.Source
 	}
 	findings := []*rule.Finding{}
 	if focusedTests {
-		findings = append(findings, checkFocusedTests(fileSystem, newTestRunnerScan(once), sourceFile, file)...)
+		findings = append(findings, checkFocusedTests(fileSystem, newTestRunnerScan(once), reading, file)...)
 	}
 	if suppressions {
 		findings = append(findings, checkSuppressionReasons(fileSystem, sourceFile, file)...)
 	}
 	if doubleAssertions {
-		findings = append(findings, checkDoubleTypeAssertions(fileSystem, once, sourceFile, file)...)
+		findings = append(findings, checkDoubleTypeAssertions(fileSystem, once, reading, file)...)
 	}
 	if escapeHatches {
-		findings = append(findings, checkEscapeCandidates(fileSystem, sourceFile, file)...)
+		findings = append(findings, checkEscapeCandidates(fileSystem, reading, file)...)
 	}
 	return findings
 }

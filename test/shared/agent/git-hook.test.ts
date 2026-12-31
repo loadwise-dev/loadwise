@@ -6,7 +6,6 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { isolateHistory } from '../history-test-state.js';
 import { tempDirectory } from '../temp-project.js';
-import { installHook } from '../../../lib/shared/agent/git-hook.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 isolateHistory();
@@ -99,14 +98,13 @@ test('a linked checkout recognizes shared hooks through an aliased common direct
   fs.writeFileSync(path.join(metadata, 'commondir'), path.join(alias, '.git') + '\n');
   fs.writeFileSync(path.join(metadata, 'gitdir'), path.join(linked, '.git') + '\n');
   fs.writeFileSync(path.join(metadata, 'HEAD'), 'ref: refs/heads/linked\n');
-  const previous = process.env.GIT_COMMON_DIR;
-  process.env.GIT_COMMON_DIR = path.join(alias, '.git');
-  try {
-    assert.throws(() => installHook(linked, 'block'), /shared.*other worktrees/i);
-  } finally {
-    if (previous === undefined) delete process.env.GIT_COMMON_DIR;
-    else process.env.GIT_COMMON_DIR = previous;
-  }
+  const result = spawnSync(process.execPath, [bin, 'agent', 'init', '--hook', 'block'], {
+    cwd: linked,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_COMMON_DIR: path.join(alias, '.git') },
+  });
+  assert.equal(result.status, 2, result.stdout);
+  assert.match(result.stderr, /shared.*other worktrees/i);
   assert.equal(fs.existsSync(hookFile), false);
 });
 
@@ -447,10 +445,13 @@ test('a nested hook ignores CDPATH and only block mode stops on a missing packag
   const run = (cwd: string) =>
     spawnSync('sh', ['-e', hookFile], { cwd, encoding: 'utf8', env: { ...process.env, CDPATH: 'shadow' } });
 
-  installHook(project, 'block');
+  const installHook = (mode: string) =>
+    spawnSync(process.execPath, [bin, 'agent', 'init', '--hook', mode], { cwd: project, encoding: 'utf8' });
+  fs.writeFileSync(path.join(project, 'package.json'), '{}');
+  installHook('block');
   fs.appendFileSync(hookFile, 'echo continued\n');
   assert.equal(run(otherBranch).status, 1);
-  installHook(project, 'warn');
+  installHook('warn');
   const missing = run(otherBranch);
   assert.equal(missing.status, 0, missing.stderr);
   assert.equal(missing.stdout.trim(), 'continued');
@@ -498,3 +499,16 @@ test(
     assert.match(preferred.stdout, /local-bin/);
   },
 );
+
+test('--hook leaves a pre-commit file that is not UTF-8 byte for byte', (context) => {
+  const { installHook, hookFile } = repository(context);
+  const original = Buffer.from('#!/bin/sh\necho café\n', 'latin1');
+  fs.mkdirSync(path.dirname(hookFile), { recursive: true });
+  fs.writeFileSync(hookFile, original);
+  for (const mode of ['warn', 'off']) {
+    const result = installHook('--hook', mode);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /not UTF-8 text/);
+    assert.deepEqual(fs.readFileSync(hookFile), original);
+  }
+});

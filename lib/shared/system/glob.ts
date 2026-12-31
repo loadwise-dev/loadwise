@@ -2,7 +2,6 @@
 // paths named by tool configs): `*` matches within a folder, `**` any depth, `?` one character and `{a,b}`
 // alternatives. Tool configs such as mocha also expand `[abc]`, `[a-z]` and `[!abc]` classes, so their callers
 // opt in; loadwise's own config keeps brackets literal for folder names such as Next.js `[id]`.
-import { normalizeSlashes } from './posix-path.js';
 
 const MAX_BRACE_DEPTH = 8;
 
@@ -69,7 +68,6 @@ const lineTerminators = new Set(['\n', '\r', '\u2028', '\u2029']);
 const notSlash: CharacterTest = (character) => character !== '/';
 // What a regular expression's `.` reads without the dotAll flag, which the earlier compiled patterns used.
 const notLineTerminator: CharacterTest = (character) => !lineTerminators.has(character);
-const anything: CharacterTest = () => true;
 
 function literal(expected: string): GlobNode {
   return { kind: 'one', accepts: (character) => character === expected };
@@ -227,71 +225,7 @@ function globExpression(pattern: string, options: GlobOptions = {}): GlobPattern
   return new GlobPattern(parseGlob(pattern, options));
 }
 
-function normalizeGlob(pattern: string) {
-  return normalizeSlashes(pattern).replace(/^\.\//, '').replace(/\/$/, '');
-}
-
-// The pattern itself or anything below the folder it names.
-function globOrDescendant(pattern: string): GlobPattern {
-  const below: GlobNode = { kind: 'either', options: [[], [literal('/'), { kind: 'many', accepts: anything }]] };
-  return new GlobPattern([...parseGlob(pattern), below]);
-}
-
-// A pattern also matches everything below a folder it names, so "generated" and "generated/**"
-// agree.
-function createGlobMatcher(patterns: readonly string[]) {
-  if (!patterns.length) return () => false;
-  const expressions = patterns.map((pattern) => globOrDescendant(normalizeGlob(pattern)));
-  return function matches(relativeFile: string) {
-    for (const expression of expressions) {
-      if (expression.test(relativeFile)) return true;
-    }
-    return false;
-  };
-}
-
 type IgnorePattern = string | { include: string };
 
-function anchoredSegments(pattern: string): GlobPattern[] {
-  const segments: GlobPattern[] = [];
-  for (const segment of pattern.split('/')) {
-    // Double stars and brace alternatives spanning a slash can consume multiple segments.
-    if (segment.includes('**') || pairBraces(segment).size < [...segment.matchAll(/\{/g)].length) break;
-    segments.push(globExpression(segment));
-  }
-  return segments;
-}
-
-// Config ignores apply the last matching rule. Prune an excluded directory only when none of the
-// later exceptions can reach it. Anchored segments rule out unrelated subtrees.
-function createIgnoreMatcher(patterns: readonly IgnorePattern[]): (relativeFile: string, subtree?: boolean) => boolean {
-  if (patterns.every((pattern): pattern is string => typeof pattern === 'string')) return createGlobMatcher(patterns);
-  const rules = patterns
-    .map((pattern) => {
-      const include = typeof pattern !== 'string';
-      const normalized = normalizeGlob(include ? pattern.include : pattern);
-      return {
-        pattern: globOrDescendant(normalized),
-        includeSegments: include ? anchoredSegments(normalized) : undefined,
-      };
-    })
-    .reverse();
-  return (relativeFile, subtree = false) => {
-    const segments = subtree && relativeFile ? relativeFile.split('/') : [];
-    let reachableException = false;
-    for (const { pattern, includeSegments } of rules) {
-      if (pattern.test(relativeFile)) return includeSegments === undefined && !reachableException;
-      if (
-        subtree &&
-        includeSegments &&
-        segments.every((segment, index) => includeSegments[index]?.test(segment) !== false)
-      ) {
-        reachableException = true;
-      }
-    }
-    return false;
-  };
-}
-
-export { createGlobMatcher, createIgnoreMatcher, GlobPattern, globExpression };
+export { GlobPattern, globExpression };
 export type { IgnorePattern };

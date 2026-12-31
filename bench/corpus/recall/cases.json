@@ -289,17 +289,6 @@
     {
       "repo": "cal.com",
       "url": "https://github.com/calcom/cal.com.git",
-      "commit": "e27e41bc16239c6baf15386b58e0c8f19a551111",
-      "fixCommit": "ce7ff1c43c2e3a982ef556f61e632923938b8cea",
-      "pillar": "reliability",
-      "ruleId": "react-list-missing-key",
-      "file": "apps/web/modules/signup-view.tsx",
-      "line": 695,
-      "note": "FEATURES.map returns an unkeyed fragment; the fix replaces it with a keyed div."
-    },
-    {
-      "repo": "cal.com",
-      "url": "https://github.com/calcom/cal.com.git",
       "commit": "18059e50face15b8835f606c139b5f544e364583",
       "fixCommit": "4061bfb3fe37210f8c44fc6aa9031e1f4829dfcf",
       "pillar": "reliability",

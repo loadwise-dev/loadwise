@@ -13,7 +13,7 @@ import (
 // The Drizzle, Knex and Sequelize configs, read with the TypeScript parser without executing them.
 
 var (
-	drizzleConfigs   = []string{"drizzle.config.ts", "drizzle.config.js", "drizzle.config.mjs", "drizzle.config.cjs"}
+	drizzleConfigs   = []string{"drizzle.config.ts", "drizzle.config.js", "drizzle.config.mjs", "drizzle.config.cjs", "drizzle.config.json"}
 	knexConfigs      = []string{"knexfile.ts", "knexfile.js", "knexfile.mjs", "knexfile.cjs"}
 	javascriptConfig = jsre.MustCompile(`\.[cm]?js$`, "")
 )
@@ -30,6 +30,10 @@ func readConfigStrings(fileSystem vfs.FS, file string, propertyNames ...string) 
 	scriptKind := core.ScriptKindTS
 	if javascriptConfig.Test(file) {
 		scriptKind = core.ScriptKindJS
+	}
+	if strings.HasSuffix(file, ".json") {
+		// A bare object would parse as a block statement.
+		text = "(" + strings.TrimPrefix(text, "\uFEFF") + ")"
 	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {

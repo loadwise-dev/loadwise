@@ -8,10 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// TODO(F-scan-program): loading and validating the query policy, which builds the PerformancePolicy the CLI hands to
-// the scan, stays in Node, which sends the finished policy to the engine, so only the key check other Go code can call
-// is ported. template.ReadPolicyJsonFile decodes objects into Go maps, so the entry order in which the first invalid
-// scope is reported could not be kept either.
+// Only the key check lives here: internal/plan/lwconfig loads and validates the query policy.
 
 var policyTokens = jsre.MustCompile(`("(?:\\.|[^"\\])*")\s*(:)?|[{}]`, "g")
 

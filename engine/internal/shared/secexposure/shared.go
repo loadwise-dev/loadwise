@@ -1,10 +1,13 @@
 package secexposure
 
 import (
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"unsafe"
 	"weak"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -25,26 +28,49 @@ const constantDepthLimit = 3
 // per file too (the signature carries no context for a rule.Key).
 func FileMentions(sourceFile *ast.SourceFile, fragments []string) bool {
 	mentions := mentionsOf(sourceFile)
-	return slices.ContainsFunc(fragments, func(fragment string) bool {
-		return mentions.contains(sourceFile, fragment)
-	})
+	return slices.ContainsFunc(fragments, mentions.contains)
 }
 
-// fileMentions holds one file's answers. Programs share parsed files and run on different goroutines, hence the lock.
+// fileMentions holds one file's answers. Programs share parsed files and run on different goroutines, and nearly every
+// question repeats an earlier one, so a new answer replaces the map and a known one is read without a lock.
 type fileMentions struct {
-	lock      sync.Mutex
-	fragments map[string]bool
+	text      string
+	fragments atomic.Pointer[map[string]bool]
 }
 
-func (m *fileMentions) contains(sourceFile *ast.SourceFile, fragment string) bool {
-	m.lock.Lock()
-	defer m.lock.Unlock()
-	found, known := m.fragments[fragment]
-	if !known {
-		found = strings.Contains(sourceFile.Text(), fragment)
-		m.fragments[fragment] = found
+func newFileMentions(text string) *fileMentions {
+	mentions := &fileMentions{text: text}
+	mentions.fragments.Store(&map[string]bool{})
+	return mentions
+}
+
+func (m *fileMentions) contains(fragment string) bool {
+	if found, known := (*m.fragments.Load())[fragment]; known {
+		return found
 	}
-	return found
+	found := strings.Contains(m.text, fragment)
+	for {
+		answers := m.fragments.Load()
+		extended := maps.Clone(*answers)
+		extended[fragment] = found
+		if m.fragments.CompareAndSwap(answers, &extended) {
+			return found
+		}
+	}
+}
+
+// recentMentions finds the files being checked now without a weak key, whose creation takes a lock. The answers depend
+// on the text alone, so a slot is matched by the text it holds, and it keeps at most that text alive.
+var recentMentions [128]atomic.Pointer[fileMentions]
+
+func recentSlot(text string) *atomic.Pointer[fileMentions] {
+	const pageShift, cacheLineShift = 12, 6
+	address := uintptr(unsafe.Pointer(unsafe.StringData(text)))
+	return &recentMentions[(address>>pageShift^address>>cacheLineShift)%uintptr(len(recentMentions))]
+}
+
+func isSameText(first string, second string) bool {
+	return len(first) == len(second) && unsafe.StringData(first) == unsafe.StringData(second)
 }
 
 // mentionsByFile is keyed weakly and each entry is deleted once its file is collected, so the table holds only the
@@ -52,11 +78,22 @@ func (m *fileMentions) contains(sourceFile *ast.SourceFile, fragment string) boo
 var mentionsByFile sync.Map // weak.Pointer[ast.SourceFile] -> *fileMentions
 
 func mentionsOf(sourceFile *ast.SourceFile) *fileMentions {
+	text := sourceFile.Text()
+	slot := recentSlot(text)
+	if recent := slot.Load(); recent != nil && isSameText(recent.text, text) {
+		return recent
+	}
+	mentions := storedMentionsOf(sourceFile)
+	slot.Store(mentions)
+	return mentions
+}
+
+func storedMentionsOf(sourceFile *ast.SourceFile) *fileMentions {
 	key := weak.Make(sourceFile)
 	if known, ok := mentionsByFile.Load(key); ok {
 		return known.(*fileMentions)
 	}
-	stored, loaded := mentionsByFile.LoadOrStore(key, &fileMentions{fragments: map[string]bool{}})
+	stored, loaded := mentionsByFile.LoadOrStore(key, newFileMentions(sourceFile.Text()))
 	if !loaded {
 		runtime.AddCleanup(sourceFile, func(key weak.Pointer[ast.SourceFile]) { mentionsByFile.Delete(key) }, key)
 	}

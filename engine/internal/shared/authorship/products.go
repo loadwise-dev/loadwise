@@ -1,8 +1,9 @@
 package authorship
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // product is a widely used program or library that projects copy into their tree. Its banner, body or anchor is what

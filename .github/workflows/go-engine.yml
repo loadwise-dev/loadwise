@@ -98,6 +98,7 @@ jobs:
           scripts/go-engine/compiler-module.test.mjs
           scripts/go-engine/package-platforms.test.mjs
           scripts/go-engine/engine-pins.test.mjs
+          scripts/go-engine/check-vsix-engines.test.mjs
           scripts/go-engine/compare-engines.test.mjs
           scripts/go-engine/parity.test.mjs
       - name: Verify the compiler checkout and private module
@@ -204,7 +205,7 @@ jobs:
           cache: false
       - name: Install the pinned PostgreSQL parser
         run: |
-          if [[ ! -d node_modules/libpg-query ]]; then npm ci --omit=dev --omit=optional --ignore-scripts; fi
+          if [[ ! -d node_modules/libpg-query ]]; then npm ci --omit=optional --ignore-scripts; fi
       - name: Rebuild from an empty cache and compare
         env:
           GOCACHE: ${{ runner.temp }}/gocache-second
@@ -232,7 +233,7 @@ jobs:
         with:
           node-version: 24
       - name: Install the pinned PostgreSQL parser
-        run: npm ci --omit=dev --omit=optional --ignore-scripts
+        run: npm ci --omit=optional --ignore-scripts
       - uses: ./.github/actions/prepare-engine-packaging
         with:
           artifacts: go-engine-binary-*

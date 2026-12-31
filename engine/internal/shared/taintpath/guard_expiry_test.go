@@ -24,6 +24,26 @@ function outer(p: string) {
 	}
 }
 
+func TestCallbackGuardFollowsSetupWrites(t *testing.T) {
+	for _, setup := range []string{"row = { label: 'ready' };", "Object.assign(row, { label: 'ready' });"} {
+		project := testprogram.New(t, map[string]string{"main.ts": `declare function sink(value: string): void;
+declare function earlier(value: string): void;
+function outer(row: { label: string }) {
+  const before = () => { if (row.label === 'ready') earlier(row.label); };
+  ` + setup + `
+  const consume = () => { if (row.label === 'ready') sink(row.label); };
+  consume();
+}`})
+		source := project.File(t, "main.ts")
+		for _, name := range []string{"sink", "earlier", "sink"} {
+			use := testprogram.SinkArgument(t, source, name)
+			if guarded := taintpath.IsGuardedUse(use, use, project.Checker, false, ""); guarded != (name == "sink") {
+				t.Errorf("%s after %s: guarded %v", name, setup, guarded)
+			}
+		}
+	}
+}
+
 func TestGuardExpiresOnlyWhenTheCheckedPathIsWrittenBeforeTheUse(t *testing.T) {
 	for _, test := range []struct {
 		statements string

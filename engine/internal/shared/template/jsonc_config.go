@@ -1,4 +1,5 @@
-// Port of lib/shared/system/jsonc-config.ts.
+// JSONC config reading. Kept in step with lib/shared/system/jsonc-config.ts, which the Node API and the GitHub Action
+// use.
 package template
 
 import (

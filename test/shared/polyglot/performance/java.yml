@@ -15,6 +15,14 @@ invalid:
 id: java-jdbc-query-in-loop
 valid:
   - 'class X { void run(Client client) { for (String item : items) { client.executeQuery(item); } } }'
+  - 'import java.sql.Statement; class X { Statement query; X(Client query) { for (int id : ids) { query.execute("x"); } } }'
+  - 'import java.sql.Statement; class X { Statement query; { Client query = open(); for (int id : ids) { query.execute("x"); } } }'
+  - 'import java.sql.Statement; class X { Statement query; void run() { each(query -> { for (int id : ids) { query.execute("x"); } }); } }'
+  - 'import java.sql.Statement; class X { Statement query; void run() { each((id, query) -> { for (int id : ids) { query.execute("x"); } }); } }'
+  - 'import java.sql.Statement; class X { Statement query; void run() { try { open(); } catch (Failure query) { for (int id : ids) { query.execute("x"); } } } }'
+  - 'import java.sql.Statement; class X { Statement query; void run(Object value) { if (value instanceof Client query) { for (int id : ids) { query.execute("x"); } } } }'
 invalid:
   - 'import java.sql.Statement; class X { void run(Statement stmt) throws Exception { for (int id : ids) { stmt.executeQuery("SELECT 1"); } } }'
   - 'import java.sql.Statement; class X<T> extends Base { void run(Statement stmt) throws Exception { for (T item : items) { /* batch */ stmt.executeQuery("SELECT 1"); } } }'
+  - 'import java.sql.Statement; class X { Statement query; X() { for (int id : ids) { query.execute("x"); } } }'
+  - 'import java.sql.Statement; class X { Statement query; void run() { each(item -> { for (int id : ids) { query.execute("x"); } }); } }'

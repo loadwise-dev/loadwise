@@ -79,7 +79,7 @@ runs:
         GOTOOLCHAIN: local
       run: |
         # The build embeds the PostgreSQL parser of this package.
-        if [[ ! -d node_modules/libpg-query ]]; then npm ci --omit=dev --omit=optional --ignore-scripts; fi
+        if [[ ! -d node_modules/libpg-query ]]; then npm ci --omit=optional --ignore-scripts; fi
         rm -rf "engine/bin/$TARGET"
         node scripts/go-engine/build.mjs --require --target "$TARGET"
         node .github/actions/build-scan-engine/engine-cache.mjs record "$TARGET"

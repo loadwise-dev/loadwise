@@ -3,6 +3,7 @@ package quality
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -53,7 +54,7 @@ func TestExplicitAnyStubResult(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			file := parseTypeScript(test.source, "/project/src/client.ts")
-			findings := checkEscapeCandidates(fileSystem, file, "src/client.ts")
+			findings := checkEscapeCandidates(fileSystem, maintanalysis.ReadSource(file), "src/client.ts")
 			if len(findings) == 0 {
 				t.Fatal("missing explicit-any finding")
 			}
@@ -73,7 +74,7 @@ func TestExplicitAnyPartialStubContract(t *testing.T) {
 			second(): any { return null }
 		}`, "/project/src/client.ts")
 	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
-	findings := checkEscapeCandidates(fileSystem, file, "src/client.ts")
+	findings := checkEscapeCandidates(fileSystem, maintanalysis.ReadSource(file), "src/client.ts")
 	if len(findings) != 2 || findings[0].String("contextualReason") != stubResultReason || findings[1].String("contextualReason") != "" {
 		t.Fatal("only the method declared by Reader should be contextual")
 	}
@@ -87,7 +88,7 @@ func TestExplicitAnyAmongStubs(t *testing.T) {
 		async save(item: any): Promise<any> { return null }
 	}`, "/project/src/client.ts")
 	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
-	findings := checkEscapeCandidates(fileSystem, file, "src/client.ts")
+	findings := checkEscapeCandidates(fileSystem, maintanalysis.ReadSource(file), "src/client.ts")
 	want := []string{stubResultReason, stubResultReason, "", localReason, ""}
 	if len(findings) != len(want) {
 		t.Fatalf("got %d findings, want %d", len(findings), len(want))

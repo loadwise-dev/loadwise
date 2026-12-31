@@ -1,16 +1,30 @@
 package quality
 
 import (
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-var electronBuilderConfigName = jsre.MustCompile(`^electron-builder\.[cm]?[jt]s$`, "")
+var (
+	electronBuilderConfigName  = jsre.MustCompile(`^electron-builder\.[cm]?[jt]s$`, "")
+	electronBuilderConfigNames = []string{
+		"package.json", "electron-builder.yml", "electron-builder.yaml", "electron-builder.json", "electron-builder.json5",
+		"electron-builder.toml", "electron-builder.js", "electron-builder.cjs", "electron-builder.mjs", "electron-builder.ts",
+	}
+	// The hooks that electron-builder documents, with the module that a configuration gives for one.
+	electronBuilderHook = regexp.MustCompile(`(?m)(?:^|[\s{,"'])(?:before(?:Build|Pack)|after(?:Extract|Pack|Sign|AllArtifactBuild)|` +
+		`artifactBuild(?:Started|Completed)|msiProjectCreated|appxManifestCreated|onNodeModuleFile)["']?\s*[:=]\s*(?:require\(\s*)?["']?([\w@./-]+)`)
+	scriptExtension = regexp.MustCompile(`\.[cm]?[jt]s$`)
+)
 
 // isElectronBuilderConfig recognises the file electron-builder loads by default. The tool looks for it beside the
 // package manifest only, so a module of the same name deeper in the sources is ordinary code.
@@ -18,6 +32,33 @@ func isElectronBuilderConfig(fileSystem vfs.FS, sourceFile *ast.SourceFile) bool
 	file := sourceFile.FileName()
 	return electronBuilderConfigName.Test(tspath.GetBaseFileName(file)) &&
 		fileSystem.FileExists(tspath.CombinePaths(tspath.GetDirectoryPath(file), "package.json"))
+}
+
+// isElectronBuilderHook recognises a module that the electron-builder configuration of its package runs while it packages
+// the application. The configuration names the compiled copy of a TypeScript module, which lies under an output folder.
+func isElectronBuilderHook(fileSystem vfs.FS, sourceFile *ast.SourceFile) bool {
+	file := sourceFile.FileName()
+	root, found := nearest(fileSystem, tspath.GetDirectoryPath(file), func(folder string) (string, bool) {
+		return folder, fileSystem.FileExists(tspath.CombinePaths(folder, "package.json"))
+	})
+	if !found {
+		return false
+	}
+	manifest, _ := fileSystem.ReadFile(tspath.CombinePaths(root, "package.json"))
+	if !strings.Contains(manifest, "electron-builder") {
+		return false
+	}
+	module := withoutScriptExtension(rule.RelativePosix(root, file))
+	return slices.ContainsFunc(electronBuilderConfigNames, func(name string) bool {
+		text, _ := fileSystem.ReadFile(tspath.CombinePaths(root, name))
+		return slices.ContainsFunc(electronBuilderHook.FindAllStringSubmatch(text, -1), func(hook []string) bool {
+			return strings.HasSuffix("/"+withoutScriptExtension(path.Clean(hook[1])), "/"+module)
+		})
+	})
+}
+
+func withoutScriptExtension(file string) string {
+	return scriptExtension.ReplaceAllString(file, "")
 }
 
 // isElectronPackagedCheck recognises `app.isPackaged` of Electron, which is false only when a developer runs the app

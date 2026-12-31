@@ -2,9 +2,10 @@ package corerules
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // A component is also reached under names that its tags do not show: through an object of all exports of a folder, a

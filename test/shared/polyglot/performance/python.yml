@@ -3,6 +3,27 @@ valid:
   - |
     for x in values:
         out.append(x)
+  - |
+    out = []
+    for item in items:
+        out, count = [], 0
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        out.clear()
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        del out[:]
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        for out in groups:
+            use(out)
+        out = out + [item]
 invalid:
   - |
     out = []
@@ -16,6 +37,11 @@ invalid:
                 # preserve order
                 out = out + [item]
             return out
+  - |
+    out = []
+    for item in items:
+        log(item)
+        out = out + [item]
 ---
 id: python-sync-requests-in-async
 valid:
@@ -72,6 +98,10 @@ valid:
   - |
     for key in keys:
         cache.get(key)
+  - |
+    def load(session: "HttpSession", keys):
+        for key in keys:
+            session.execute(key)
 invalid:
   - |
     from sqlalchemy.orm import Session
@@ -84,6 +114,31 @@ invalid:
         pass
     for key in keys:
         User.objects.get(pk=key)
+  - |
+    def load(session: "Session", keys):
+        for key in keys:
+            session.execute(key)
+  - |
+    def load(session: Optional[Session], keys):
+        for key in keys:
+            session.execute(key)
+  - |
+    def load(session: Session | None, keys):
+        for key in keys:
+            session.execute(key)
+  - |
+    def load(keys, session: Session = Depends(get_session)):
+        for key in keys:
+            session.execute(key)
+  - |
+    def load(keys, session=None):
+        for key in keys:
+            session.query(key)
+  - |
+    from sqlmodel import select
+    def load(session, keys):
+        for key in keys:
+            session.execute(key)
 ---
 id: python-unbounded-comprehension
 valid:

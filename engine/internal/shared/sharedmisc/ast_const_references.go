@@ -92,9 +92,9 @@ func IdentifiersByName(scope *ast.Node) *jskit.Map[string, []*ast.Node] {
 
 var scopeIdentifiersKey = rule.NewKey[map[*ast.Node]*jskit.Map[string, []*ast.Node]]("sharedmisc.scope-identifiers")
 
-// scopeIdentifiers is IdentifiersByName(scope) of the TypeScript, cached per scope node in the checker's program. A
+// ScopeIdentifiers is IdentifiersByName(scope) of the TypeScript, cached per scope node in the checker's program. A
 // checker the engine does not track (a test) gets no cache, with the same result.
-func scopeIdentifiers(typeChecker *checker.Checker, scope *ast.Node) *jskit.Map[string, []*ast.Node] {
+func ScopeIdentifiers(typeChecker *checker.Checker, scope *ast.Node) *jskit.Map[string, []*ast.Node] {
 	cache := scopeIdentifierCache(typeChecker)
 	if cache == nil {
 		return IdentifiersByName(scope)
@@ -188,7 +188,7 @@ func SingleUseConstValue(expression *ast.Node, typeChecker *checker.Checker, see
 	if initializer == nil || ast.GetCombinedModifierFlags(declaration)&ast.ModifierFlagsExport != 0 {
 		return nil
 	}
-	references, _ := scopeIdentifiers(typeChecker, ast.GetSourceFileOfNode(value).AsNode()).Get(value.Text())
+	references, _ := ScopeIdentifiers(typeChecker, ast.GetSourceFileOfNode(value).AsNode()).Get(value.Text())
 	for _, reference := range references {
 		if reference != value && reference != declaration.Name() && !IsTypeOnlyReference(reference) &&
 			ReferenceSymbol(reference, typeChecker) == symbol {

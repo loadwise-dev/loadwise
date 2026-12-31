@@ -3,6 +3,7 @@ package migrations
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -101,6 +102,9 @@ func readBaseline(fileSystem vfs.FS, baselineFile string) (map[string]string, er
 		return nil, failure
 	}
 	parsed, err := jskit.JSONParse(strings.TrimPrefix(raw, "\uFEFF"))
+	if errors.Is(err, jskit.ErrJSONTooDeep) {
+		return nil, &CLIError{Message: "Migration baseline file " + err.Error() + ": " + filepath.FromSlash(baselineFile)}
+	}
 	if err != nil {
 		return nil, &CLIError{Message: "Migration baseline file contains invalid JSON: " + filepath.FromSlash(baselineFile)}
 	}

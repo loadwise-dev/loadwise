@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -485,6 +486,16 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 	context.Report(query.access.Name(), "prisma-query-in-loop", "Prisma "+operation+"() runs once per iteration, adding a round trip per item. "+advice, reviewReason, details)
 }
 
+// provesCountOnly reports a default scan, which can show nothing of this check but a count used as an existence test.
+func provesCountOnly(context *rule.Context) bool {
+	for _, ruleID := range []string{"prisma-count-materialization", "prisma-first-materialization", "prisma-filter-materialization", "prisma-top-k-materialization", "prisma-query-in-loop"} {
+		if !context.Scan.ProofOnly(ruleID) && !context.Scan.SkipRules[ruleID] {
+			return false
+		}
+	}
+	return true
+}
+
 func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) {
@@ -501,7 +512,7 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 		}
 		return
 	}
-	if operation == "build" {
+	if operation == "build" || (operation != "count" && provesCountOnly(context)) {
 		return
 	}
 	query, prisma8 := perfanalysis.Prisma8Call(call, context.Checker)
@@ -576,7 +587,12 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 	}
 	if testsExistence {
 		// The fix selects this field; the finding carries it because the fix builder cannot resolve the model itself.
-		details := rule.NewObject().Set("idField", modelIdField(fileSystem, ast.GetSourceFileOfNode(call), modelName))
+		idField := modelIdField(fileSystem, ast.GetSourceFileOfNode(call), modelName)
+		details := rule.NewObject().Set("idField", idField)
+		// Counting at most one row costs what finding it does, so only a filter that may match more is proven wasteful.
+		if mayCountManyRows(context, call, modelName) && !requestnode.IsToolingSource(context, ast.GetSourceFileOfNode(call)) {
+			details.Set("confidence", "confirmed").Set("confidenceReason", evidence.CountedForExistence)
+		}
 		context.Report(access.Name(), "prisma-count-for-existence", "This count() comparison only checks whether any row exists. Use `findFirst` on the same delegate with the same `where` and a small scalar projection, then check whether the result is null.", "", details)
 	}
 	if readsFirst {

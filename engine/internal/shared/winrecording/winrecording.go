@@ -4,12 +4,12 @@ package winrecording
 
 import (
 	"bytes"
-	"regexp"
 	"runtime"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // placedPath is a path below one of the placeholders recordings write for a temporary folder. It ends where the

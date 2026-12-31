@@ -11,8 +11,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
+	requestnodeperf "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestsequelize"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -39,7 +41,9 @@ type ListQuery struct {
 	IntersectingIdLists []*ast.Node
 	AlternativeIdLists  []*ast.Node
 	Reason              string
-	Reaches             func(handler model.RequestHandlerFunction) bool
+	// AccountRows is set when the call reads the whole account table: no filter at all.
+	AccountRows bool
+	Reaches     func(handler model.RequestHandlerFunction) bool
 }
 
 // listRecogniser is ListRecogniser: call is a CallExpression and access its PropertyAccessExpression callee.
@@ -120,6 +124,25 @@ func querySiteTable(call *ast.Node, context *rule.Context) *model.SchemaTable {
 	return nil
 }
 
+// hasNoFilter reports list options that can carry no filter. The shorthand `{ where }` declares one too.
+func hasNoFilter(options *ast.Node) bool {
+	if options == nil {
+		return true
+	}
+	literal := sharedmisc.UnwrapExpression(options)
+	return ast.IsObjectLiteralExpression(literal) && !slices.ContainsFunc(literal.Properties(), func(property *ast.Node) bool {
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		return !known || name == "where"
+	})
+}
+
+// isAccountPrismaModel reports the model people sign in with, which gains a row with each user. Settings and catalog
+// tables, which an unfiltered query also reads whole, do not.
+func isAccountPrismaModel(name *ast.Node, context *rule.Context) bool {
+	modelName, ok := ormprisma.PrismaModelName(context.FS(), name, context.Checker)
+	return ok && ormprisma.IsAccountModel(context, modelName)
+}
+
 func prismaList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQuery {
 	if access.Name().Text() != "findMany" || !prismaModelFound(access.Name(), context) {
 		return nil
@@ -139,6 +162,7 @@ func prismaList(call *ast.Node, access *ast.Node, context *rule.Context) *ListQu
 		ReportNode:  access.Name(),
 		RowLimitKey: "take",
 		IdList:      idListOf(context, where, table),
+		AccountRows: hasNoFilter(options) && isAccountPrismaModel(access.Name(), context),
 	}
 }
 
@@ -170,6 +194,8 @@ func typeormFind(call *ast.Node, access *ast.Node, context *rule.Context) *ListQ
 		Top:        call,
 		ReportNode: access.Name(),
 		IdList:     idListOf(context, where, site.Table),
+		// The `...By` forms take the filter itself, so only an absent one reads every row.
+		AccountRows: ormprisma.IsAccountTable(site.Table) && (!byFilter && hasNoFilter(first) || byFilter && first == nil),
 	}
 }
 
@@ -192,7 +218,10 @@ func sequelizeList(call *ast.Node, access *ast.Node, context *rule.Context) *Lis
 	if idList == nil {
 		idList = arrayIdList
 	}
-	return &ListQuery{Label: method + "()", Top: call, ReportNode: access.Name(), IdList: idList}
+	list := &ListQuery{Label: method + "()", Top: call, ReportNode: access.Name(), IdList: idList}
+	table := querySiteTable(call, context)
+	list.AccountRows = table != nil && ormprisma.IsAccountTable(table) && hasNoFilter(options)
+	return list
 }
 
 func isMikroOrmKeyList(where *ast.Node) bool {
@@ -857,6 +886,12 @@ func reportHandlerListQuery(call *ast.Node, list *ListQuery, handler model.Reque
 		if list.RowLimitKey != "" {
 			details = rule.NewObject().Set("rowLimitKey", list.RowLimitKey)
 		}
+		if reason == "" && list.AccountRows && !requestnodeperf.IsToolingSource(context, ast.GetSourceFileOfNode(call)) {
+			if details == nil {
+				details = rule.NewObject()
+			}
+			details.Set("confidence", "confirmed").Set("confidenceReason", evidence.EveryAccountListed)
+		}
 		context.Report(list.ReportNode, ormtypeorm.RULE_ID, message(list.Label, "a request handler"), reason, details)
 		return
 	}
@@ -866,7 +901,23 @@ func reportHandlerListQuery(call *ast.Node, list *ListQuery, handler model.Reque
 	}
 }
 
+func isUnfilteredListCall(call *ast.Node) bool {
+	access := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(access) {
+		return false
+	}
+	method := access.Name().Text()
+	if !typeormListMethods[method] && !sequelizeListMethods[method] && method != "findMany" {
+		return false
+	}
+	return hasNoFilter(astkit.Argument(call, 0))
+}
+
 func UnboundedListQueriesCheck(context *rule.Context, call *ast.Node) {
+	// A default scan can show only a whole-table read, which these methods make.
+	if context.Scan.ProofOnly(ormtypeorm.RULE_ID) && !isUnfilteredListCall(call) {
+		return
+	}
 	handler := requestsources.EnclosingRequestHandler(call)
 	if handler == nil {
 		return

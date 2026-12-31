@@ -41,12 +41,18 @@ func provenSanitizers(scripts []string) *jskit.Set[string] {
 				continue
 			}
 			clause := declaration.ImportClause
-			if clause == nil || clause.AsImportClause().Name() == nil || clause.IsTypeOnly() {
+			if clause == nil || clause.IsTypeOnly() {
 				continue
 			}
 			module := declaration.ModuleSpecifier.Text()
-			if module == "dompurify" || module == "isomorphic-dompurify" {
-				imported.Add(clause.AsImportClause().Name().Text())
+			if module != "dompurify" && module != "isomorphic-dompurify" {
+				continue
+			}
+			if name := clause.AsImportClause().Name(); name != nil {
+				imported.Add(name.Text())
+			}
+			if bindings := clause.AsImportClause().NamedBindings; bindings != nil && ast.IsNamespaceImport(bindings) {
+				imported.Add(bindings.Name().Text())
 			}
 		}
 	}

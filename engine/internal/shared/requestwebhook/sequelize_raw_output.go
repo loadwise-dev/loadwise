@@ -6,6 +6,7 @@ package requestwebhook
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -414,30 +415,52 @@ func classifyUse(result *ast.Node, method string, evidence ProjectionEvidence, d
 	return ""
 }
 
+// The shorthand properties of a file: nodes by name in source order, then by the declaration they read, resolved when
+// the name is first asked for.
+type fileShorthands struct {
+	byName        map[string][]*ast.Node
+	byDeclaration map[string]map[*ast.Node][]*ast.Node
+}
+
+var fileShorthandsKey = rule.NewKey[map[*ast.SourceFile]*fileShorthands]("requestwebhook.shorthands")
+
+func shorthandsOf(file *ast.SourceFile, checkerAdapter *checker.Checker) *fileShorthands {
+	files := fileShorthandsKey.InChecker(checkerAdapter, func() map[*ast.SourceFile]*fileShorthands {
+		return map[*ast.SourceFile]*fileShorthands{}
+	})
+	shorthands := files[file]
+	if shorthands == nil {
+		shorthands = &fileShorthands{byName: map[string][]*ast.Node{}, byDeclaration: map[string]map[*ast.Node][]*ast.Node{}}
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsShorthandPropertyAssignment(node) {
+				name := node.Name().Text()
+				shorthands.byName[name] = append(shorthands.byName[name], node)
+			}
+		})
+		files[file] = shorthands
+	}
+	return shorthands
+}
+
 // `{ users }` names the property symbol, so the shorthand uses of a binding are found separately. binding is a
 // VariableDeclaration or ParameterDeclaration; the result lists ShorthandPropertyAssignment nodes.
 func ShorthandUses(binding *ast.Node, checkerAdapter *checker.Checker) []*ast.Node {
-	name := binding.Name()
-	if !ast.IsIdentifier(name) {
+	if !ast.IsIdentifier(binding.Name()) {
 		return []*ast.Node{}
 	}
-	scope := tsx.FindAncestor(tsx.Parent(binding), ast.IsFunctionLike)
-	if scope == nil {
-		scope = ast.GetSourceFileOfNode(binding).AsNode()
-	}
-	uses := []*ast.Node{}
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if ast.IsShorthandPropertyAssignment(node) && node.Name().Text() == name.Text() {
-			if symbol := checkerAdapter.GetShorthandAssignmentValueSymbol(node); symbol != nil &&
-				len(symbol.Declarations) > 0 && symbol.Declarations[0] == binding {
-				uses = append(uses, node)
+	name := binding.Name().Text()
+	shorthands := shorthandsOf(ast.GetSourceFileOfNode(binding), checkerAdapter)
+	uses := shorthands.byDeclaration[name]
+	if uses == nil {
+		uses = map[*ast.Node][]*ast.Node{}
+		for _, node := range shorthands.byName[name] {
+			if symbol := checkerAdapter.GetShorthandAssignmentValueSymbol(node); symbol != nil && len(symbol.Declarations) > 0 {
+				uses[symbol.Declarations[0]] = append(uses[symbol.Declarations[0]], node)
 			}
 		}
-		tsx.ForEachChild(node, visit)
+		shorthands.byDeclaration[name] = uses
 	}
-	visit(scope)
-	return uses
+	return uses[binding]
 }
 
 // A findAndCountAll result is `{ rows, count }`: reading its members could reach instance methods

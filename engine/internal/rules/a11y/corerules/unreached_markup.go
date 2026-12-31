@@ -1,9 +1,9 @@
 package corerules
 
 import (
-	"regexp"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )

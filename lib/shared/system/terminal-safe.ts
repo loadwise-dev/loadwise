@@ -16,8 +16,4 @@ function terminalPrinter(print: (line: string) => void): (line: string) => void 
   return (line) => print(styleTerminalLine(terminalSafe(line)));
 }
 
-function printTerminalLine(line: string): void {
-  console.log(styleTerminalLine(terminalSafe(line)));
-}
-
-export { printTerminalLine, terminalPrinter, terminalSafe };
+export { terminalPrinter, terminalSafe };

@@ -53,6 +53,7 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 		}()
 	}
 	attempts := map[string]int{}
+	limited := jskit.NewSet[string]()
 	for index, finding := range findings {
 		if jsv.Truthy(finding.Get("fix")) {
 			continue
@@ -70,6 +71,8 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 		if file := finding.Str("file"); attempts[file] < MaxFixesPerFile {
 			attempts[file]++
 			next <- index
+		} else {
+			limited.Add(file)
 		}
 	}
 	close(next)
@@ -96,8 +99,17 @@ func AttachSource(findings []*jsv.Object, loader Loader, registry Registry, opti
 	if len(order) > maxBuilderWarnings {
 		fmt.Fprintf(&stderr, "Automatic fix builders failed for %d more rules.\n", len(order)-maxBuilderWarnings)
 	}
+	for _, file := range limited.Values() {
+		stderr.WriteString(LimitNote(file))
+	}
 	comments.DropConflicting(findings)
 	return stderr.String()
+}
+
+// LimitNote says that a file has more findings with an automatic fix than one run builds. The rest are listed as
+// findings without a fix, which would otherwise read as if they needed a manual change.
+func LimitNote(file string) string {
+	return fmt.Sprintf("Note: %s has more than %d findings with a possible automatic fix, the limit per run. Apply these fixes, then run again for the rest.\n", file, MaxFixesPerFile)
 }
 
 // MaxFixesPerFile bounds the fixes built for one file's findings. Building one reparses the edited file and copies its

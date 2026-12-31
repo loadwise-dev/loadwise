@@ -1,6 +1,8 @@
 package taintpath
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -81,11 +83,12 @@ func urlPieces(expression *ast.Node, typeChecker *checker.Checker, strip StripEx
 		var operands []*ast.Node
 		left := expression
 		for isPlusExpression(left) {
-			operands = append([]*ast.Node{left.AsBinaryExpression().Right}, operands...)
+			operands = append(operands, left.AsBinaryExpression().Right)
 			left = strip(left.AsBinaryExpression().Left)
 		}
-		operands = append([]*ast.Node{left}, operands...)
-		for _, operand := range operands {
+		pieces = make([]urlPiece, 0, len(operands)+1)
+		pieces = append(pieces, textOrExpression(left, typeChecker, strip))
+		for _, operand := range slices.Backward(operands) {
 			pieces = append(pieces, textOrExpression(operand, typeChecker, strip))
 		}
 		return pieces, true

@@ -72,8 +72,8 @@ func decoded(t *testing.T, value any) map[string]any {
 	return result
 }
 
-// The refusals of lib/shared/fix/fix-typecheck.ts over the same trials, in one run: a new error, a lost export that
-// breaks an importer, and a candidate that changes nothing after those.
+// The refusals of the fix type check over the same trials, in one run: a new error, a lost export that breaks an
+// importer, and a candidate that changes nothing after those.
 func TestTypesAcrossOneRun(t *testing.T) {
 	project := t.TempDir()
 	write := func(name, text string) string {

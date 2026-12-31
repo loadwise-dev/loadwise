@@ -38,7 +38,7 @@ var (
 	migrationMessage = jsre.MustCompile(`\bmigrat(?:e|ing|ions?)\b`, "i")
 	// Files that are run once by hand or by a tool, where printing is the point. Matched against the
 	// project-relative path the scan reports, so directories above the project root never count.
-	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|dev-?env|bench|benchmarks?|examples?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
+	nonProductionPath = jsre.MustCompile(`(?:^|\/)(?:seeds?|seeders?|migrations?|scripts?|bin|cli|commands?|tools?|dev-?env|bench|benchmarks?|examples?(?:[-_](?:apps?|projects?))?|playground|stories)\/|(?:^|\/)(?:[\w.-]*[.-])?(?:migrations?|migrate)\.[cm]?[jt]s$|(?:^|\/)(?:[\w.]+-)?migrations?-(?:runner|scripts?)\/|(?:^|\/)benchmarks?\.[cm]?[jt]sx?$|\.stories\.[cm]?[jt]sx?$|\.config\.[cm]?[jt]sx?$|\.d\.[cm]?ts$`, "i")
 	// Frontend folders hold code that runs in a browser, which this rule leaves alone.
 	frontendPath             = jsre.MustCompile(`(?:^|\/)(?:client|frontend|web|browser|public|static|ui|components|views|hooks|composables)\/`, "i")
 	loggerFileName           = jsre.MustCompile(`^(?:logger|log|logging|[\w-]*[.-]logger)$`, "i")
@@ -1415,7 +1415,7 @@ func CheckStrayConsole(fileSystem vfs.FS, sourceFile *ast.SourceFile, file strin
 		return []*rule.Finding{}
 	}
 	hoisted := hoistedBindingCache{}
-	if hasNonServerBehaviour(hoisted, sourceFile) {
+	if hasNonServerBehaviour(hoisted, sourceFile) || isElectronBuilderHook(fileSystem, sourceFile) {
 		return []*rule.Finding{}
 	}
 	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_CONSOLE_RULES, true)

@@ -100,6 +100,18 @@ let other = 0;
 	}
 }
 
+func TestFieldWritesPreserveMemberOrder(t *testing.T) {
+	file, typeChecker := buildProgram(t, "const record = {}; record.outer[key].inner = 1;")
+	writes := FieldWritesTo(variableDeclaration(file, "record"), file.AsNode(), typeChecker)
+	if len(writes) != 1 {
+		t.Fatalf("got %d writes, want 1", len(writes))
+	}
+	path := writes[0].Path
+	if len(path) != 3 || path[0] == nil || *path[0] != "outer" || path[1] != nil || path[2] == nil || *path[2] != "inner" {
+		t.Fatal("expected outer, computed key, inner")
+	}
+}
+
 func TestFilenameValidationOfRegexes(t *testing.T) {
 	file, typeChecker := buildProgram(t, `
 declare const name: string;

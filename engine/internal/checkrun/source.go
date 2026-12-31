@@ -283,8 +283,8 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	return runs, nil
 }
 
-// contractRun is run of lib/performance/contracts/cli.ts after its comparison: the report `rel contracts` prints
-// for the folder, with paths from the folder check runs in.
+// contractRun is what follows the contract comparison: the report `rel contracts` prints for the folder, with paths
+// from the folder check runs in.
 func (c *Context) contractRun(compared *contracts.Report, ref, directory string, values sourceValues) (*text.ChildRun, error) {
 	var converted []*jsv.Object
 	root := c.Env.Resolve(directory)
@@ -400,7 +400,7 @@ func mergeContractRun(source, compared *text.ChildRun, isJSON bool) (*text.Child
 	return &merged, nil
 }
 
-// invalidInputExitCode is invalidInputExitCode of lib/shared/system/exit-codes.ts.
+// invalidInputExitCode is the exit code for input a command cannot use.
 const invalidInputExitCode = 2
 
 // sourceValues are the options of the source child's command line this port reads.
@@ -479,7 +479,7 @@ func samePath(left, right string) bool {
 	return strings.EqualFold(strings.TrimRight(left, `\/`), strings.TrimRight(right, `\/`))
 }
 
-// taintLimitMessage is noteFor of lib/security/taint/limits.ts; "" when no limit was reached.
+// taintLimitMessage is the note for reached taint analysis limits; "" when no limit was reached.
 func taintLimitMessage(totals plan.TaintTotals) string {
 	plural := func(count int) string {
 		if count == 1 {
@@ -818,6 +818,7 @@ func (c *Context) finishPillar(found pillarReport, values sourceValues) finish.O
 		workspaces:     values.workspace,
 		ignoredRules:   ignored,
 		minImpact:      values.minImpact,
+		dependencies:   report.Has("dependencyCoverage"),
 		partial: values.staged || values.changedSince != "" || len(values.workspace) > 0 || len(ignored) > 0 ||
 			values.minImpact != "" || finish.IncompleteDependencyCoverage(report, true) != "",
 	})
@@ -830,8 +831,8 @@ func (c *Context) finishPillar(found pillarReport, values sourceValues) finish.O
 	return c.Env.FinishSourcePillar(run)
 }
 
-// fixAllCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of the source child: no named files.
-// A changed-line scope is repeated by the unified `fix` command, whose project is the folder the child was given.
+// fixAllCommand is the fix command suggested for a report of the source child: no named files. A changed-line scope is
+// repeated by the unified `fix` command, whose project is the folder the child was given.
 func (c *Context) fixAllCommand(command string, project string, values sourceValues) string {
 	if values.staged || values.changedSince != "" {
 		return c.changedFixCommand(command, project, values)

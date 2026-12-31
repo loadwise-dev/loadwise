@@ -41,12 +41,11 @@ const (
 )
 
 var (
-	bufferModules      = []string{"buffer", "node:buffer"}
-	fsModules          = []string{"fs", "node:fs"}
-	fsPromisesModules  = []string{"fs/promises", importedFsPromises}
-	cryptoModules      = []string{"crypto", "node:crypto"}
-	deprecatedModules  = map[string]string{"punycode": punycodeMessage, "domain": domainModuleMessage}
-	deprecatedModuleRe = jsre.MustCompile("['\"`](?:node:)?(?:punycode|domain)['\"`]", "")
+	bufferModules     = []string{"buffer", "node:buffer"}
+	fsModules         = []string{"fs", "node:fs"}
+	fsPromisesModules = []string{"fs/promises", importedFsPromises}
+	cryptoModules     = []string{"crypto", "node:crypto"}
+	deprecatedModules = map[string]string{"punycode": punycodeMessage, "domain": domainModuleMessage}
 )
 
 // Node shipped rm and rmSync together. After this feature check and return,
@@ -152,17 +151,7 @@ var phantomProgram = jsre.MustCompile("\\bphantom\\.exit\\s*\\(|\\brequire\\s*\\
 const phantomReason = "This is a PhantomJS or CasperJS program, whose modules are its own and not Node's."
 
 // A file naming none of the deprecated APIs cannot hold a finding, so it is never walked.
-func mentionsWatchedName(text string) bool {
-	if strings.Contains(text, bufferName) {
-		return true
-	}
-	for _, deprecated := range deprecatedMembers {
-		if strings.Contains(text, deprecated.member) {
-			return true
-		}
-	}
-	return (strings.Contains(text, "punycode") || strings.Contains(text, "domain")) && deprecatedModuleRe.Test(text)
-}
+const watchedNameMarks = maintanalysis.MarkBuffer | maintanalysis.MarkDeprecatedMember | maintanalysis.MarkDeprecatedModule
 
 // stringArgument returns the text, or ok=false for undefined.
 func stringArgument(call *ast.Node) (string, bool) {
@@ -284,7 +273,15 @@ func usesNodeRequire(bindings *fileBindings) bool {
 	return !declared && !bindings.writtenNames["require"]
 }
 
-func collectFileBindings(sourceFile *ast.SourceFile) *fileBindings {
+// The nodes that declaredIdentifier, recordWrite and the imports of a file are read from.
+var bindingKinds = maintanalysis.KindsOf(
+	ast.KindImportSpecifier, ast.KindImportClause, ast.KindNamespaceImport, ast.KindImportEqualsDeclaration,
+	ast.KindVariableDeclaration, ast.KindParameter, ast.KindBindingElement, ast.KindFunctionDeclaration,
+	ast.KindFunctionExpression, ast.KindClassDeclaration, ast.KindClassExpression, ast.KindImportDeclaration,
+	ast.KindIdentifier, ast.KindPropertyAccessExpression, ast.KindElementAccessExpression,
+)
+
+func collectFileBindings(reading *maintanalysis.SourceReading) *fileBindings {
 	memberBindingList := make([]memberBindings, len(deprecatedMembers))
 	for index := range deprecatedMembers {
 		memberBindingList[index] = memberBindings{
@@ -300,7 +297,7 @@ func collectFileBindings(sourceFile *ast.SourceFile) *fileBindings {
 		binding *ast.Node
 	}
 	requires := []requiredBinding{}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(bindingKinds, func(node *ast.Node) {
 		if declared := declaredIdentifier(node); declared != nil {
 			declarationCounts[declared.Text()]++
 		}
@@ -634,23 +631,28 @@ func runtimeModuleName(node *ast.Node, unshadowedRequire bool) (string, bool) {
 }
 
 func CheckDeprecatedApis(sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	return CheckDeprecatedApisIn(sourceFile, file, analysis.GeneratedSource(sourceFile, file))
+	return CheckDeprecatedApisIn(maintanalysis.ReadSource(sourceFile), file, analysis.GeneratedSource(sourceFile, file))
 }
 
-func CheckDeprecatedApisIn(sourceFile *ast.SourceFile, file string, generated bool) []*rule.Finding {
+// The nodes that name a module at runtime or make a buffer.
+var deprecatedUseKinds = maintanalysis.KindsOf(ast.KindCallExpression, ast.KindNewExpression, ast.KindImportDeclaration, ast.KindExportDeclaration)
+
+// CheckDeprecatedApisIn is CheckDeprecatedApis for a caller that already knows analysis.GeneratedSource of the file.
+func CheckDeprecatedApisIn(reading *maintanalysis.SourceReading, file string, generated bool) []*rule.Finding {
+	sourceFile := reading.Source
 	if generated || sharedmisc.IsVendoredMinified(file) {
 		return []*rule.Finding{}
 	}
-	if !mentionsWatchedName(sourceFile.Text()) {
+	if !reading.Mentions(watchedNameMarks) {
 		return []*rule.Finding{}
 	}
-	bufferShadowed := BufferShadowed(sourceFile)
-	bindings := collectFileBindings(sourceFile)
+	bufferShadowed := reading.Mentions(maintanalysis.MarkBuffer) && BufferShadowed(sourceFile)
+	bindings := collectFileBindings(reading)
 	memberBindingList := withoutUnprovenBindings(bindings)
 	unshadowedRequire := usesNodeRequire(bindings)
 	context := callBindingContext{unshadowedRequire: unshadowedRequire, changedModules: changedBuiltinModules(bindings, unshadowedRequire)}
 	findings := []*rule.Finding{}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(deprecatedUseKinds, func(node *ast.Node) {
 		if !bufferShadowed && isBufferConstruction(node) && !isLegacyBufferFallback(node) && !inMissingFactoryBranch(node) {
 			findings = append(findings, deprecatedApisFindingAt(sourceFile, file, node, bufferMessage))
 		}

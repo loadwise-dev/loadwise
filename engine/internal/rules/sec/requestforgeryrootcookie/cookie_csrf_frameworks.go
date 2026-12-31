@@ -4,11 +4,11 @@
 package requestforgeryrootcookie
 
 import (
-	"regexp"
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"

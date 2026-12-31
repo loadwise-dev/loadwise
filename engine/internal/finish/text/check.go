@@ -1,7 +1,6 @@
 package text
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -9,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 )
 

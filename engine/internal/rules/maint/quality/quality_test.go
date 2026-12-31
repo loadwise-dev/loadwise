@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -247,7 +248,7 @@ func TestTypeEscapeHatches(t *testing.T) {
 	}, "\n")
 	file := parseTypeScript(source, "/project/src/hatches.ts")
 	fileSystem := vfstest.FromMap(map[string]any{"/project/package.json": "{}"}, true)
-	findings := checkEscapeCandidates(fileSystem, file, "src/hatches.ts")
+	findings := checkEscapeCandidates(fileSystem, maintanalysis.ReadSource(file), "src/hatches.ts")
 	type summary struct {
 		rule   string
 		line   int

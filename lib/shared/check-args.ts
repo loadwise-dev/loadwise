@@ -7,9 +7,9 @@ import { loadSettings } from './config.js';
 import { runGit } from './system/git.js';
 import { selectPillars } from './reporting/pillars.js';
 import { parseMinImpact } from './reporting/impact-levels.js';
-import { extractBaselineFlags } from './reporting/baseline.js';
+import { extractBaselineFlags } from './reporting/baseline-flags.js';
 import { resolveFormat } from './formats/index.js';
-import type { BaselineFlagOptions } from './types/baseline.js';
+import type { BaselineFlagOptions } from './reporting/baseline-flags.js';
 import type { OutputFormat } from './types/report-formats.js';
 import type { LoadwiseSettings } from './types/settings.js';
 import { terminalSafe } from './system/terminal-safe.js';
@@ -182,7 +182,4 @@ function parseCheckArgs(args: readonly string[]) {
   return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
 }
 
-type ParsedCheckOptions = ReturnType<typeof parseCheckArgs>;
-
 export { parseCheckArgs, requireFullScan };
-export type { ParsedCheckOptions };

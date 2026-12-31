@@ -553,19 +553,16 @@ func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Co
 // templates whose first substitution supplies the origin.
 func possibleRemoteURL(argument *ast.Node) bool {
 	url := sharedmisc.UnwrapExpression(argument)
-	return ast.IsIdentifier(url) || ast.IsTemplateExpression(url) ||
+	return ast.IsIdentifier(url) || ast.IsTemplateExpression(url) || ast.IsPropertyAccessExpression(url) || ast.IsNewExpression(url) ||
 		(ast.IsStringLiteralLike(url) && strings.Contains(url.Text(), "://"))
 }
 
 func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 	proofOnly := context.Scan.ProofOnly(httpTimeoutsRule)
-	if proofOnly && awaitedRequest(node) == nil {
-		return
-	}
 	arguments := tsx.Arguments(node)
 	// Avoid resolving every awaited helper's imports and types when its
 	// arguments cannot establish a remote request.
-	if len(arguments) == 0 || (proofOnly && !possibleRemoteURL(arguments[0])) {
+	if len(arguments) == 0 || (proofOnly && (!possibleRemoteURL(arguments[0]) || awaitedRequest(node, context) == nil)) {
 		return
 	}
 	target := DescribeCall(node, func(receiver *ast.Node) bool {

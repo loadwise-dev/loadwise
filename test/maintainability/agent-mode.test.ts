@@ -1,4 +1,3 @@
-import { applyChosenFixes, applyFixes } from '../../lib/shared/fix/checker-fix-maint.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,14 +29,9 @@ const source = [
   'module.exports = { label };',
 ].join('\n');
 
-function tempRoot(context: TestContext) {
+function project(context: TestContext, text = source) {
   const root = tempDirectory(context, 'maintainability-agent-');
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
-  return root;
-}
-
-function project(context: TestContext, text = source) {
-  const root = tempRoot(context);
   fs.writeFileSync(path.join(root, 'pick.js'), text);
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [bin, 'maint', ...args], { cwd: root, encoding: 'utf8' });
@@ -90,24 +84,4 @@ test('a loadwise-reviewed comment makes a finding contextual, but not inside a s
   quoted.splice(finding.line - 1, 0, 'const text = `', marker(finding.ruleId), '`;');
   fs.writeFileSync(path.join(root, 'pick.js'), quoted.join('\n'));
   assert.ok(scan().every((row) => !String(row.contextualReason).startsWith('Reviewed in source')));
-});
-
-test('automatic mode reserves a reviewed fix for individual application', async (context) => {
-  const root = tempRoot(context);
-  const file = 'work.js';
-  const filename = path.join(root, file);
-  fs.writeFileSync(filename, 'original();\n');
-  const finding = {
-    id: 'reviewed',
-    ruleId: 'deep-control-flow',
-    message: 'reviewed fix',
-    file,
-    line: 1,
-    fix: { requiresReview: true, changes: [{ file, line: 1, before: 'original();', after: 'reviewed();' }] },
-  };
-  context.mock.method(console, 'log', () => {});
-  assert.equal(await applyFixes([finding], root, { all: true }), 0);
-  assert.equal(fs.readFileSync(filename, 'utf8'), 'original();\n');
-  assert.equal(applyChosenFixes([finding], [finding.id], root, { json: true }), 0);
-  assert.equal(fs.readFileSync(filename, 'utf8'), 'reviewed();\n');
 });

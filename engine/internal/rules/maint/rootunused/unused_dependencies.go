@@ -6,10 +6,10 @@ import (
 	"io"
 	"math"
 	"path"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -103,7 +103,6 @@ func asciiLower(text string) string {
 // most maximumBytes, or ok false (the TS throws on an unreadable file and returns undefined on the rest; every caller
 // treats both alike). It reads the stored bytes through the engine's file system, so every read is reported to the
 // outcome cache, and keeps a UTF-8 byte order mark as Node's toString does.
-// TODO(F-scan-program): Node keeps readBoundedFixText; the Go side only needs the same answer for the same bytes.
 func readBoundedFixText(fileSystem vfs.FS, filename string, maximumBytes int) (string, bool) {
 	info := fileSystem.Stat(filename)
 	if info == nil || !info.Mode().IsRegular() || info.Size() > int64(maximumBytes) {

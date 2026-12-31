@@ -2,20 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { runAgentCommand } from '../../../lib/shared/agent/agent-init.js';
-import { prepareReviewRequest } from '../../../lib/shared/agent/review-request.js';
-import { enableHistory, historyReport } from '../../../lib/shared/fix/fix-history.js';
+import { spawnSync } from 'node:child_process';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { pillars } from '../../../lib/shared/reporting/pillars.js';
 import { tempDirectory } from '../temp-project.js';
 
-test('the shipped outcomes schema describes checker, ID, status and evidence to producers', (context) => {
-  const printed: string[] = [];
-  context.mock.method(console, 'log', (message: string) => {
-    printed.push(message);
+test('the shipped outcomes schema describes checker, ID, status and evidence to producers', () => {
+  const printed = spawnSync(process.execPath, [packagePath('dist/bin/loadwise.js'), 'agent', 'instructions'], {
+    encoding: 'utf8',
   });
-  assert.equal(runAgentCommand(['instructions']), 0);
-  assert.match(printed.join('\n'), /schema\/loadwise\.outcomes\.schema\.json/);
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.match(printed.stdout, /schema\/loadwise\.outcomes\.schema\.json/);
 
   const schema = JSON.parse(fs.readFileSync(packagePath('schema/loadwise.outcomes.schema.json'), 'utf8'));
   assert.deepEqual(schema.required, ['outcomes']);
@@ -52,7 +49,7 @@ test('the shipped outcomes schema describes checker, ID, status and evidence to 
     assert.equal(accepts(invalid), false);
 });
 
-test('linked storage names the settings and leaves established direct storage usable', async (context) => {
+test('linked storage names the setting and leaves established direct storage usable', (context) => {
   const directory = tempDirectory(context, 'loadwise-receipt-storage-');
   const project = path.join(directory, 'project');
   const state = path.join(directory, 'state');
@@ -62,31 +59,22 @@ test('linked storage names the settings and leaves established direct storage us
   fs.mkdirSync(state, { mode: 0o700 });
   const windows = process.platform === 'win32';
   fs.symlinkSync(state, linked, windows ? 'junction' : 'dir');
-  const stateVariable = windows ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
-  const temporaryVariable = windows ? 'LOCALAPPDATA' : 'TMPDIR';
-
-  for (const name of new Set([stateVariable, temporaryVariable])) {
-    const previous = process.env[name];
-    context.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
+  const variable = windows ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
+  const agent = (folder: string, ...args: string[]) =>
+    spawnSync(process.execPath, [packagePath('dist/bin/loadwise.js'), 'agent', ...args], {
+      cwd: project,
+      encoding: 'utf8',
+      env: { ...process.env, LOADWISE_AGENT: '0', [variable]: folder },
     });
-    process.env[name] = linked;
-  }
 
-  const event = { version: 1, command: 'check', directory: project, report: { findings: [] } };
-  const stateError = new RegExp('Linked Loadwise state base.*' + stateVariable);
-  assert.throws(() => historyReport(project, []), stateError);
-  await assert.rejects(prepareReviewRequest(event, { pending: true }), stateError);
-  await assert.rejects(prepareReviewRequest(event), new RegExp('Linked Loadwise report base.*' + temporaryVariable));
+  for (const command of ['history', 'pending']) {
+    const refused = agent(linked, command);
+    assert.equal(refused.status, 2, refused.stdout);
+    assert.match(refused.stderr, new RegExp('Linked Loadwise state base.*' + variable));
+  }
   assert.deepEqual(fs.readdirSync(state), []);
 
-  process.env[stateVariable] = state;
-  process.env[temporaryVariable] = state;
-  assert.ok(fs.statSync(enableHistory(project)).isDirectory());
-  assert.equal(historyReport(project, []).enabled, true);
-  for (const pending of [false, true]) {
-    const receipt = await prepareReviewRequest(event, { pending });
-    assert.deepEqual(JSON.parse(fs.readFileSync(receipt.file, 'utf8')), event);
-  }
+  const direct = agent(state, 'history');
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.equal(JSON.parse(direct.stdout).enabled, false);
 });

@@ -13,6 +13,8 @@ related: [migration-set-not-null-scan, migration-constraint-without-index]
 
 Adding a PostgreSQL `CHECK` or foreign key constraint to an existing table without `NOT VALID`, or validating a constraint in the same transaction that added it `NOT VALID`.
 
+Adding a column whose type is a domain with a `CHECK` or `NOT NULL` constraint is flagged too, because PostgreSQL then checks every existing row under an exclusive lock. The domain must be created in one of the checked migrations.
+
 `loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
 
 ## Configuration

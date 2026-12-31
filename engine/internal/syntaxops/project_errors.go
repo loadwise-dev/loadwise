@@ -13,8 +13,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// lib/shared/fix/fix-private-types.ts: the errors of an application's own type and declaration check with some files
-// replaced, for the `verified-private-types` recipe.
+// The errors of an application's own type and declaration check with some files replaced, for the
+// `verified-private-types` recipe.
 
 type projectErrorsInput struct {
 	// Config is the absolute path of the application's tsconfig.

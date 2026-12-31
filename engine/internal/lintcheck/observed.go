@@ -147,6 +147,7 @@ const (
 	astGrepReason    = "ast-grep is started through (*scan).start and waited through finish (observed.go), which record its configuration and failed runs; its input files are recorded where they are chosen or read"
 	budgetReason     = "starts the time budget of ast-grep on oversized Go files; a run that exceeds it is recorded by observeDeadline, which keeps the check from being stored"
 	editorReason     = "part of notifyEditor, an effect recorded by observed.Did at its top and repeated on a replay"
+	dependencyReason = "Scan calls observed.Taint first, so a check that looked dependencies up is never stored"
 	generatorReason  = "a generator behind //go:build ignore, which no binary holds"
 )
 
@@ -154,14 +155,13 @@ const (
 var allowedUnrecorded = []Allowance{
 	{"third_party/astrocompiler/lib/esbuild/logger/logger.go", "os.Stderr", "only the unused terminal logger and summary printer write to stderr. Astro supplies its own Log with a silent AddMsg callback"},
 	{"cmd/loadwise-engine/check.go", "os.OpenFile", "appendTimings only appends to the file LOADWISE_CHECK_TIMINGS names, which is not part of the output"},
+	{"cmd/loadwise-engine/exit_windows.go", "os.Chdir", "leaves the scanned folder after the result is printed and stored, so nothing a check reads or reports comes after it"},
 	{"internal/machine/memory_linux.go", "os.ReadFile", poolSizingReason},
 	{"internal/machine/memory_linux.go", "os.DirFS", poolSizingReason},
-	{"internal/checkrun/claim.go", "os.OpenFile", "creates a claim file to write the baseline, under --write-baseline, which is never stored"},
 	{"internal/checkrun/check_editor.go", "os.Stat", editorReason},
 	{"internal/checkrun/check_editor.go", "os.Lstat", editorReason},
 	{"internal/checkrun/check_editor.go", "os.ReadDir", editorReason},
 	{"internal/checkrun/check_os_windows.go", "syscall.CreateFile", "linkCount records the path with observed.Path"},
-	{"internal/checkrun/online.go", "exec.CommandContext", "observed.Taint before the dependency helper keeps the check from being stored"},
 	{"internal/checkrun/open_html.go", "exec.Command", "opens the generated HTML report temp file in the user's browser and reads no scan input"},
 	{"internal/privatedir", "", "looks at who owns and who can write the folders of the engine's own caches (stored results, compiled code); a check prints the same with a cache and without"},
 	{"internal/plan/files/directories.go", "os.Open", "readEntries reads a listing once for users that depend on it to different degrees; Read, Sorted, Known, RegularFile and PlainEntry record what each hands out, and a failed read is recorded with observed.Opened"},
@@ -181,6 +181,22 @@ var allowedUnrecorded = []Allowance{
 	{"internal/secfiles/open_unix.go", "os.OpenFile", "openNoFollow opens with O_NOFOLLOW|O_NONBLOCK; its callers in scan.go record the path and outcome with observed.Opened"},
 	{"internal/secfiles/open_windows.go", "windows.CreateFile", "openNoFollow opens with FILE_FLAG_OPEN_REPARSE_POINT; its callers in scan.go record the path and outcome with observed.Opened"},
 	{"internal/shared/system/fixwrite", "", "writes fixes and baselines, which only run under options that are never stored"},
+	{"internal/editorsetup", "", "loadwise editor commands are never stored or replayed"},
+	{"internal/agentinit", "", "loadwise agent commands are never stored or replayed"},
+	{"internal/edithook", "", "the edit hook is never stored or replayed; its checks are separate engine processes"},
+	{"internal/editorserver", "", "the language server stores no result; its checks are separate engine processes"},
+	{"internal/fix", "", "loadwise fix is never stored or replayed; its scans are separate engine processes"},
+	{"internal/depscan/osv.go", "net/http", dependencyReason},
+	{"internal/depscan/transport.go", "net/http", dependencyReason},
+	{"internal/depscan/transport.go", "net.Dialer", dependencyReason},
+	{"internal/checkrun/editor_hint.go", "os.Stderr", "the hint is worked out again for a replayed result"},
+	{"internal/crashreport/crashreport.go", "net/http", "sends the opt-in crash report, which changes nothing a check reads or reports"},
+	{"internal/watch", "", "reruns checks in child processes and stores no result"},
+	{"internal/tsgo/fswatch", "", "only watching commands use it, and they store no result"},
+	{"internal/tui", "", "the terminal browser is interactive and stores no answer; its scans are separate engine processes"},
+	{"internal/rules/maint/polyglot/runner_export.go", "exec.CommandContext", astGrepReason},
+	{"internal/fixhistory", "", "review history of the fix and agent commands, which are not scans and store no answer"},
+	{"internal/agentcmd", "", "agent commands read review history and saved reports and are not scans, so no answer is stored"},
 	{"internal/tsgo/vfs/osvfs", "", "the compiler's disk, which the engine and the compiler's other packages reach only through observed.FS and, for a cache that records each answer it gives, observed.UnrecordedFS"},
 	{"internal/tsgo/nativepath", "", "the system calls behind observed.Realpath, observed.IsSymlinkOrReparsePoint and the compiler's disk"},
 	{"internal/tsgo/bundled/noembed.go", "osvfs.FS", "compiled only with the noembed tag, which the engine is never built with"},

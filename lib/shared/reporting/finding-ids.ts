@@ -111,17 +111,4 @@ function assignLineFindingIds(
   return disambiguateLineFindingIds(findings, bases, absoluteFileOf, declarationPaths);
 }
 
-// The ids without declaration names or collision suffixes, which baselines record.
-function findingBaseIds(
-  findings: readonly FingerprintInput[],
-  root: string,
-  normalizedLine?: (file: string, line: number | undefined) => string | undefined,
-  rawLine: LineReader = createLineReader(),
-): string[] {
-  const lineText: LineReader = normalizedLine
-    ? (file, line) => normalizedLine(file, line) ?? rawLine(file, line)
-    : rawLine;
-  return findings.map((finding) => baseFindingId(finding, root, lineText));
-}
-
-export { assignLineFindingIds, createLineReader, disambiguateLineFindingIds, findingBaseIds };
+export { assignLineFindingIds, disambiguateLineFindingIds };

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -70,6 +71,8 @@ func TestProbeAgainstTypeScript(t *testing.T) {
 	commandLine := tsoptions.NewParsedCommandLine(options, sources, tspath.ComparePathsOptions{UseCaseSensitiveFileNames: true, CurrentDirectory: probeRoot})
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: commandLine, Host: host, SingleThreaded: core.TSTrue})
 	typeChecker, release := program.GetTypeChecker(context.Background())
+	tracked := &rule.Program{TS: program, Checker: typeChecker}
+	t.Cleanup(tracked.Track())
 	t.Cleanup(release)
 
 	var got []string

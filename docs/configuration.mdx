@@ -55,7 +55,7 @@ An unknown key or rule id, a wrong level or a malformed section exits with code 
 
 ## Shared configuration
 
-Set `"extends": "../../config/shared.json"` to load a local parent. Paths are relative to the config that declares them. Each parent's `ignore` and `overrides` patterns match from that parent's directory. Ignore lists are cumulative, and negations apply within their own list.
+Set `"extends": "../../config/shared.json"` to load a local parent. Paths are relative to the config that declares them. Each parent's `ignore` and `overrides` patterns match from that parent's directory. The folder of the config that extends it does not count: `"ignore": ["generated"]` in `config/shared.json` ignores `config/generated`, not a project's own `generated` folder, so keep a project's paths in that project's config. Ignore lists are cumulative, and negations apply within their own list.
 
 For rule levels, the child takes precedence over the parent, including matching parent overrides. Matching overrides in a given file take precedence over its base rules. Rule options merge by key. The nearest config that sets `checkers`, `performance`, `maintainability`, `security`, or `accessibility` supplies that section. Rule packs load from their declaring files in parent-to-child order. Children can configure inherited rule IDs, and duplicate IDs are rejected.
 

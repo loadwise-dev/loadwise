@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -28,6 +29,8 @@ var (
 	// These callbacks run after the surrounding try block, so an enclosing catch cannot see them.
 	deferredCallName = jsre.MustCompile(`^(?:setTimeout|setInterval|setImmediate|nextTick|queueMicrotask|then|catch|finally|on|once)$`, "")
 )
+
+const uncaughtExceptionRule = "uncaught-exception-continues"
 
 // The process module bound by import or require. Any import from the module named process also counts.
 func isProcessModule(identifier *ast.Node, typeChecker *checker.Checker) bool {
@@ -610,6 +613,36 @@ func handlerBody(handler *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return functionOf(symbol.ValueDeclaration)
 }
 
+// loggingMembers only record what happened; none of them stops the process or tells a supervisor to.
+var loggingMembers = map[string]bool{
+	"log": true, "error": true, "warn": true, "info": true, "fatal": true, "debug": true, "trace": true,
+	"captureException": true,
+}
+
+// onlyLogs proves that the handler leaves the process as it found it. Any other call may hand the failure to
+// something that restarts the process, such as a message to the parent.
+func onlyLogs(body *ast.Node) bool {
+	others := false
+	var visit func(node *ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) {
+			callee := tsx.Unreparse(node.Expression())
+			others = others || !ast.IsPropertyAccessExpression(callee) || !loggingMembers[callee.Name().Text()]
+		}
+		if !others {
+			node.ForEachChild(visit)
+		}
+		return others
+	}
+	visit(body)
+	return !others
+}
+
+type handlerVerdict struct {
+	continues bool
+	onlyLogs  bool
+}
+
 func CheckUncaughtException(context *rule.Context) {
 	if !strings.Contains(context.Text, "uncaughtException") {
 		return
@@ -618,6 +651,8 @@ func CheckUncaughtException(context *rule.Context) {
 	if coreresource.IsIgnoredSource(context.FS(), context.File, file) {
 		return
 	}
+	// One named handler can be registered many times.
+	verdicts := map[*ast.Node]handlerVerdict{}
 	relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
 		if !ast.IsCallExpression(node) || !isProcessListenerCall(node, context.Checker) {
 			return false
@@ -630,12 +665,26 @@ func CheckUncaughtException(context *rule.Context) {
 		if body == nil {
 			return false
 		}
-		if ends, known := endsOrRethrows(body, context); !known || ends {
+		verdict, judged := verdicts[body]
+		if !judged {
+			ends, known := endsOrRethrows(body, context)
+			verdict.continues = known && !ends
+			verdict.onlyLogs = verdict.continues && onlyLogs(body)
+			verdicts[body] = verdict
+		}
+		if !verdict.continues {
 			return false
 		}
 		line, character := tsx.ECMALineAndCharacter(context.File, context.Start(node))
-		context.Emit(rule.NewFinding(file, line+1, character+1, "uncaught-exception-continues",
-			"This uncaughtException handler never exits or rethrows, so the process keeps running in an unknown state. Log the error, then shut down and exit with a non-zero code."))
+		finding := rule.NewFinding(file, line+1, character+1, uncaughtExceptionRule,
+			"This uncaughtException handler never exits or rethrows, so the process keeps running in an unknown state. Log the error, then shut down and exit with a non-zero code.")
+		if verdict.onlyLogs {
+			finding.Set("confidence", "confirmed")
+			finding.Set("confidenceReason", evidence.LoggedCrash)
+		} else if context.Scan.ProofOnly(uncaughtExceptionRule) {
+			return false
+		}
+		context.Emit(finding)
 		return false
 	}, nil)
 }

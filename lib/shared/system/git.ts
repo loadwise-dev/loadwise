@@ -1,10 +1,10 @@
 // One synchronous way to run git. Callers keep their own limits and error wording; this module fixes the shared
 // parts: UTF-8 text, a hidden Windows console, a clear signal when git is missing, the trusted executable, and the
 // hardening that keeps an untrusted repository from starting programs.
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
+
 import { childEnvironment } from './child-environment.js';
 import { errorCode } from './error-code.js';
 import { fileKey } from './file-key.js';
@@ -543,32 +543,6 @@ function runGit(directory: string, args: readonly string[], options: GitRunOptio
   };
 }
 
-interface AsyncGitOptions {
-  signal?: AbortSignal;
-  maxBuffer?: number;
-}
-
-const runGitFile = promisify(execFile);
-
-// The non-blocking form for the language server: the same executable and hardening, `-C directory`, no filter
-// probe (it only runs rev-parse and config, which never pass file contents through a filter). Rejects as
-// `execFile` does, with the exit status in `code`.
-async function gitOutputAsync(
-  directory: string,
-  args: readonly string[],
-  options: AsyncGitOptions = {},
-): Promise<string> {
-  const executable = gitExecutable(directory);
-  if (executable === undefined) throw missingGitError();
-  const { stdout } = await runGitFile(executable, gitArguments(directory, args, {}), {
-    ...options,
-    env: childEnvironment(),
-    encoding: 'utf8',
-    windowsHide: true,
-  });
-  return stdout;
-}
-
 /** Git's stdout, or the error `execFileSync` would have thrown for the same failure. */
 function gitOutputOrThrow(directory: string, args: readonly string[], options: GitRunOptions = {}): string {
   const result = runGit(directory, args, options);
@@ -581,5 +555,5 @@ function gitOutputOrThrow(directory: string, args: readonly string[], options: G
   return result.stdout;
 }
 
-export { hardeningConfig as gitHardeningArguments, gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit };
+export { hardeningConfig as gitHardeningArguments, gitExecutable, gitOutputOrThrow, runGit };
 export type { GitResult };

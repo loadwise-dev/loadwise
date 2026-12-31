@@ -1,4 +1,4 @@
-// Port of lib/performance/sql/pg-parser.ts.
+// PostgreSQL statement splitting and parsing.
 package sql
 
 import (
@@ -56,34 +56,19 @@ func panicNotLoaded() {
 	panic(errors.New("pg-parser is not loaded: await ensureLoaded() before calling parse functions."))
 }
 
-const dollarTagMaxLength = 80
-
-// dollarTag is `DOLLAR_TAG.exec(text.slice(index, index + DOLLAR_TAG_MAX_LENGTH))` with
-// DOLLAR_TAG = /^\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/: the tag text, or "" without a match.
+// dollarTag is the tag matching /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y at `index`, or "".
 func dollarTag(text string, index int) string {
-	units := 1
-	cursor := index + 1
-	for cursor < len(text) {
-		character, width := utf8.DecodeRuneInString(text[cursor:])
+	for cursor := index + 1; cursor < len(text); cursor++ {
+		character := text[cursor]
 		if character == '$' {
-			// The closing `$` must still lie inside the 80-unit slice.
-			if units+1 > dollarTagMaxLength {
-				return ""
-			}
 			return text[index : cursor+1]
 		}
-		unitCount := utf16Width(character)
+		// Every byte of a non-ASCII character is allowed, as each of its UTF-16 units is in the pattern.
 		isLetterStart := (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || character == '_' || character >= 0x80
-		isRest := isLetterStart || (character >= '0' && character <= '9')
-		allowed := isRest
-		if cursor == index+1 {
-			allowed = isLetterStart
-		}
-		if !allowed || units+unitCount > dollarTagMaxLength {
+		isDigit := character >= '0' && character <= '9'
+		if !isLetterStart && !(isDigit && cursor > index+1) {
 			return ""
 		}
-		units += unitCount
-		cursor += width
 	}
 	return ""
 }
@@ -345,13 +330,21 @@ func readCursorPosition(failure error) (int, bool) {
 	return withCursor.CursorPosition()
 }
 
-func errorOffsetInChunk(failure error, chunkLength int) int {
+func errorOffsetInChunk(failure error, chunk string) int {
 	cursor, ok := readCursorPosition(failure)
-	// libpg-query reports a 0-based character offset into the parsed text.
-	if ok {
-		return max(0, min(cursor, chunkLength))
+	if !ok {
+		return 0
 	}
-	return 0
+	// libpg-query counts Unicode code points. Editor columns count UTF-16 code units.
+	offset := 0
+	for _, character := range chunk {
+		if cursor <= 0 {
+			break
+		}
+		offset += utf16Width(character)
+		cursor--
+	}
+	return offset
 }
 
 func describeFailure(failure error) string {
@@ -387,9 +380,9 @@ func buildStatement(parts statementParts) model.PgStatement {
 		},
 	}
 	if parts.failure != nil {
-		// libpg-query's cursor position is a character offset: convert from the character offset of the statement start.
+		// The failure is located from the character offset of the statement start.
 		startChar := parts.fileIndex.byteToCharOffset(statementRange.Start)
-		position := parts.fileIndex.fromCharOffset(startChar + errorOffsetInChunk(parts.failure, jskit.Length(parts.chunk)))
+		position := parts.fileIndex.fromCharOffset(startChar + errorOffsetInChunk(parts.failure, parts.chunk))
 		statement.Error = &model.ParseErrorInfo{Message: describeFailure(parts.failure), Line: position.Line, Column: position.Column}
 	}
 	return statement

@@ -181,7 +181,7 @@ func CreateShapeFlows(context shapeFlowContext) *ShapeFlows {
 			}
 		}
 		for _, index := range parameterIndexes {
-			summary := model.TaintState{SinkKind: state.SinkKind, Hops: 0, Summary: &model.SummaryState{Fn: creator, Index: index}}
+			summary := model.TaintState{SinkKind: state.SinkKind, Hops: 0, Summary: &model.SummaryState{Fn: creator, Index: index}, Decoded: state.Decoded}
 			reaches := false
 			for _, node := range returned {
 				if resolve(node, summary) != nil {

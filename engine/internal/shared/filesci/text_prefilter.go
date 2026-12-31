@@ -6,8 +6,9 @@ import (
 	"regexp/syntax"
 	"runtime"
 	"slices"
-	"sync"
 	"sync/atomic"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 // A search with `git grep` runs its regular expression over every byte of the repository, seconds of processor time in
@@ -149,7 +150,7 @@ type rawTextFS interface {
 func (filter *textPrefilter) candidates(fileSystem rawTextFS, files []string) []string {
 	kept := make([]bool, len(files))
 	var next atomic.Int64
-	var group sync.WaitGroup
+	var group parallel.Group
 	for range min(runtime.GOMAXPROCS(0), maxPrefilterReader, len(files)) {
 		group.Go(func() {
 			var buffer []byte

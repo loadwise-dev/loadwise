@@ -1,4 +1,15 @@
-import type { BaselineFlagOptions } from '../types/baseline.js';
+/**
+ * `--baseline [file]` or `--write-baseline [file]`; without a file the project root's default name
+ * is used.
+ */
+interface BaselineOption {
+  file?: string;
+}
+
+interface BaselineFlagOptions {
+  baseline?: BaselineOption;
+  writeBaseline?: BaselineOption;
+}
 
 const baselineFlags = ['--baseline', '--write-baseline'];
 
@@ -31,3 +42,4 @@ function extractBaselineFlags(args: readonly string[]): BaselineFlagOptions & { 
 }
 
 export { extractBaselineFlags };
+export type { BaselineFlagOptions };

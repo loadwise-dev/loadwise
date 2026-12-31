@@ -103,6 +103,11 @@ func (flow *itemFlow) safeConstant(declaration *ast.Node) bool {
 	if scope == nil {
 		return false
 	}
+	// Bindings can name themselves or each other, and one binding can be read many times.
+	if flow.seen[declaration] {
+		return true
+	}
+	flow.seen[declaration] = true
 	for _, use := range coresyntaxast.ReferencesOf(declaration.Name(), scope, flow.typeChecker) {
 		if !appendsItem(use) && !flow.safe(use) {
 			return false

@@ -47,7 +47,7 @@ const allowedReferences: AllowedReference[] = [
     reason: 'GitHub Sponsors stays on the personal account.',
   },
   {
-    path: /^(lib\/editor\/editor-launcher\.ts|test\/editor\/(doctor|setup)\.test\.ts)$/,
+    path: /^(engine\/internal\/editorsetup\/(launcher|(audit|cases|setup)_test)\.go|test\/editor\/(doctor|setup)\.test\.ts)$/,
     occurrence: /ibrahimhafez1\\?\.loadwise/gi,
     reason:
       'Earlier releases installed the extension under this id; setup removes it and doctor reports it, so their tests name it.',

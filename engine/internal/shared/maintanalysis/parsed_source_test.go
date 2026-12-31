@@ -12,8 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The expected values below were produced by running the TypeScript functions (dist/lib/maintainability/analysis) on
-// the same sources.
+// The expected values below were produced by running the original TypeScript functions on the same sources.
 
 func parseSource(source string, fileName string) *ast.SourceFile {
 	kind := core.ScriptKindTS

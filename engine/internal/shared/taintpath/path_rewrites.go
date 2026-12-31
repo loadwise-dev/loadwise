@@ -254,7 +254,7 @@ func isPathRewritten(scope *ast.Node, symbol *ast.Symbol, path []string, typeChe
 			return true
 		}
 		if ast.IsIdentifier(node) && ast.IsAssignmentTarget(node) {
-			if assignedSymbol(node, typeChecker) == symbol {
+			if assignedSymbol(node, typeChecker) == symbol && !precedesCallback(node.Parent, scope, callback) {
 				return true
 			}
 		}
@@ -276,7 +276,7 @@ func isPathRewritten(scope *ast.Node, symbol *ast.Symbol, path []string, typeChe
 				return true
 			}
 		}
-		if len(path) > 0 && isObjectAssignTarget(node, remainingForTarget) {
+		if len(path) > 0 && isObjectAssignTarget(node, remainingForTarget) && !precedesCallback(node, scope, callback) {
 			return true
 		}
 		return tsx.ForEachChildUntil(node, visit)

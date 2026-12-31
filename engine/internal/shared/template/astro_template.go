@@ -3,6 +3,7 @@ package template
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
@@ -120,6 +121,32 @@ func (cursor *columnCursor) byteOffset(lineStart, line, column int) int {
 	return cursor.offset
 }
 
+// firstPointInside is where the first attribute or child of an element starts, nil when none has a position.
+func firstPointInside(node *astroNode) *astroPoint {
+	for _, attribute := range node.Attributes {
+		if attribute.Position != nil && attribute.Position.Start != nil {
+			return attribute.Position.Start
+		}
+	}
+	for _, child := range node.Children {
+		if child.Position != nil && child.Position.Start != nil {
+			return child.Position.Start
+		}
+	}
+	return nil
+}
+
+// lastOpeningTagIndex is the offset of the last `<name` in the text, in any case, or -1.
+func lastOpeningTagIndex(text string, name string) int {
+	for index := strings.LastIndexByte(text, '<'); index >= 0; index = strings.LastIndexByte(text[:index], '<') {
+		nameEnd := index + 1 + len(name)
+		if nameEnd <= len(text) && asciiEqualFold(text[index+1:nameEnd], name) {
+			return index
+		}
+	}
+	return -1
+}
+
 // AstroDocument is astroDocument; nil where the TS returns undefined.
 func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument {
 	parsed := parseTemplate(fileSystem, file)
@@ -162,6 +189,22 @@ func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument 
 		return node.Position.Start
 	}
 
+	// The compiler leaves out the position of an <html> element whose page also writes a <head>. The tag is the last
+	// one written before the first thing it holds.
+	writtenHtmlTag := func(node *astroNode) (LineColumn, bool) {
+		following := firstPointInside(node)
+		if following == nil || following.Line < 1 || following.Line > len(lineStarts) || following.Column < 1 {
+			return LineColumn{}, false
+		}
+		before := text[:min(columns.byteOffset(lineStarts[following.Line-1], following.Line, following.Column-1), len(text))]
+		tag := lastOpeningTagIndex(before, "html")
+		if tag < 0 {
+			return LineColumn{}, false
+		}
+		line := sort.SearchInts(lineStarts, tag+1)
+		return LineColumn{Line: line, Column: jskit.Length(text[lineStarts[line-1]:tag]) + 1}, true
+	}
+
 	staticElements = func(nodes []*astroNode, depth int) []*MarkupElement {
 		if depth > astroMaximumMarkupDepth {
 			return nil
@@ -184,6 +227,12 @@ func AstroDocument(fileSystem vfs.FS, file string, text string) *MarkupDocument 
 				return opaqueMarkup(startOf(node))
 			}
 			elementLocation, found := location(startOf(node), "<"+node.Name)
+			if start := startOf(node); !found && start == nil && jskit.ToLowerCase(node.Name) == "html" {
+				elementLocation, found = writtenHtmlTag(node)
+			} else if !found && start != nil {
+				// An element without an end tag is placed at its name, one past the bracket.
+				elementLocation, found = location(&astroPoint{Line: start.Line, Column: start.Column - 1}, "<"+node.Name)
+			}
 			if !found {
 				return nil
 			}

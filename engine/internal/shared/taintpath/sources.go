@@ -374,6 +374,45 @@ func isNextRouteFile(fn *ast.Node) bool {
 	return nextRouteFile.Test(ast.GetSourceFileOfNode(fn).FileName())
 }
 
+var nextPageFile = jsre.MustCompile(`(?:^|[/\\])app[/\\](?:.*[/\\])?(?:page|layout)\.[jt]sx?$`, "")
+
+// isNextPageFunction: Next.js passes `params` and `searchParams` to the default export of an App Router page or layout,
+// and to its `generateMetadata`.
+func isNextPageFunction(fn *ast.Node, exported string) bool {
+	return nextPageFile.Test(ast.GetSourceFileOfNode(fn).FileName()) &&
+		(exported == "generateMetadata" || requestsources.IsDefaultExported(fn))
+}
+
+// IsNextPageParams is true for the `params` of a Next.js page: `props.params`, or `params` destructured from the props.
+// Each value in it is one path segment, still percent-encoded, so it holds no `/`. A route handler's `params` are decoded.
+func IsNextPageParams(source *ast.Node, typeChecker *checker.Checker) bool {
+	var parameter *ast.Node
+	if ast.IsPropertyAccessExpression(source) {
+		if props := sharedmisc.UnwrapExpression(source.Expression()); source.Name().Text() == "params" && ast.IsIdentifier(props) {
+			parameter = DeclarationOf(props, typeChecker)
+		}
+	} else if ast.IsBindingElement(source) {
+		// `{ params: { slug } }` names `slug` as its source.
+		outermost := source
+		for ast.IsBindingElement(tsx.Parent(tsx.Parent(outermost))) {
+			outermost = tsx.Parent(tsx.Parent(outermost))
+		}
+		if name := outermost.PropertyNameOrName(); ast.IsIdentifier(name) && name.Text() == "params" {
+			parameter = tsx.Parent(tsx.Parent(outermost))
+		}
+	}
+	if parameter == nil || !ast.IsParameterDeclaration(parameter) {
+		return false
+	}
+	fn := tsx.Parent(parameter)
+	exported := ""
+	// A method named by an expression has no text to read.
+	if name := fn.Name(); name != nil && ast.IsIdentifier(name) {
+		exported = name.Text()
+	}
+	return isNextPageFunction(fn, exported)
+}
+
 var adonisControllerFile = jsre.MustCompile(`(?:^|[/\\])app[/\\]controllers[/\\]`, "")
 
 const unroutableModifiers = ast.ModifierFlagsPrivate | ast.ModifierFlagsProtected | ast.ModifierFlagsStatic
@@ -584,6 +623,9 @@ func shapeSource(parameter *ast.Node, fn *ast.Node, typeChecker *checker.Checker
 	}
 	if exported != "" && isNextRouteFile(fn) && isRouteHandlerName(exported) {
 		return &model.ParameterSource{Container: containers.webRequest, Label: label}
+	}
+	if isNextPageFunction(fn, exported) {
+		return &model.ParameterSource{Container: containers.nextPageProps, Label: label}
 	}
 	if exported == "loader" || exported == "action" {
 		return &model.ParameterSource{Container: containers.remixArguments, Label: label}

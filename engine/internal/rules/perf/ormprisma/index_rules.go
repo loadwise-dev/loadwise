@@ -2,13 +2,18 @@ package ormprisma
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/indexrules"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -52,7 +57,83 @@ func reportFilter(site *model.QuerySite, info *perfmisc.TableInfo, candidates []
 		}
 		details.Set("related", links)
 	}
+	if filtersOwnedRows(info, candidates, context) {
+		details.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnindexedOwnedRows)
+	}
 	context.Report(node, "index-missing-filter", message, reason, details)
+}
+
+// filtersOwnedRows reports an exact filter on the foreign key to the row's account or to a parent row of its own
+// table. Such tables gain rows with every account or node, unlike settings and catalog tables that stay small.
+func filtersOwnedRows(info *perfmisc.TableInfo, candidates []model.QueryCondition, context *rule.Context) bool {
+	source := ast.GetSourceFileOfNode(candidates[0].Node)
+	if info.Dialect != "postgres" || isCachedTestSource(context) || requestnode.IsToolingSource(context, source) {
+		return false
+	}
+	return slices.ContainsFunc(candidates, func(condition model.QueryCondition) bool {
+		if condition.Kind != model.ConditionKindEq && condition.Kind != model.ConditionKindIn {
+			return false
+		}
+		column, _ := info.Table.Columns.Get(condition.Column)
+		if column == nil || column.ForeignKey == nil {
+			return false
+		}
+		return column.ForeignKey.Table == info.Table.Name || IsAccountModel(context, column.ForeignKey.Table)
+	})
+}
+
+// IsAccountModel reports a Prisma model that people sign in with: its email alone is unique.
+func IsAccountModel(context *rule.Context, modelName string) bool {
+	fileSystem := prismaFileSystem(context)
+	directory := tspath.GetDirectoryPath(prismaResolvedPath(fileSystem, context.File.FileName()))
+	for _, owner := range schemaOwnerDirectories(fileSystem, directory) {
+		schema := LoadPrismaSchema(fileSystem, owner)
+		if schema == nil {
+			continue
+		}
+		if table, ok := schema.Models.Get(modelName); ok {
+			return IsAccountTable(table)
+		}
+	}
+	return false
+}
+
+// IsAccountTable reports a table of the people who sign in: its email alone is unique.
+func IsAccountTable(table *model.SchemaTable) bool {
+	return slices.ContainsFunc(table.Indexes, func(index model.SchemaIndex) bool {
+		return (index.Unique || index.Primary) && len(index.Keys) == 1 && index.Keys[0].Column == "email"
+	})
+}
+
+// ownedByAccount reports a required key whose account deletes the row with it, in a table that can hold many rows per
+// account. A table unique on an email address is a register of people, such as invitations, and is not proven to.
+func ownedByAccount(fileSystem vfs.FS, table *model.SchemaTable, column *model.SchemaColumn) bool {
+	onePerAddress := slices.ContainsFunc(table.Indexes, func(index model.SchemaIndex) bool {
+		return (index.Unique || index.Primary) && len(index.Keys) == 1 && strings.Contains(strings.ToLower(index.Keys[0].Column), "email")
+	})
+	source, ok := fileSystem.ReadFile(column.File)
+	if onePerAddress || !ok || column.Line == nil || table.Line == nil {
+		return false
+	}
+	lines := strings.Split(source, "\n")
+	if *column.Line < 1 || *column.Line > len(lines) || *table.Line < 1 {
+		return false
+	}
+	fields := strings.Fields(lines[*column.Line-1])
+	if len(fields) < 2 || fields[0] != column.Name || strings.HasSuffix(fields[1], "?") {
+		return false
+	}
+	for _, line := range lines[*table.Line-1:] {
+		if strings.HasPrefix(line, "}") {
+			break
+		}
+		_, keys, related := strings.Cut(line, "fields:")
+		if keys, _, closed := strings.Cut(keys, "]"); related && closed &&
+			strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(keys), "[")) == column.Name {
+			return strings.Contains(strings.ReplaceAll(line, " ", ""), "onDelete:Cascade")
+		}
+	}
+	return false
 }
 
 type tableInfos = jskit.Map[*model.SchemaTable, *perfmisc.TableInfo]

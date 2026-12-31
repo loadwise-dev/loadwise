@@ -109,7 +109,7 @@ type SourceInput struct {
 // DEVIATION: the skeleton had no leading fileSystem parameter; the functions called below read the file system
 // (test-path probes, package files, tsconfig), so the playbook's rule adds it.
 func AnalyzeSource(fileSystem vfs.FS, input SourceInput, resolve model.ModuleResolver, options model.AnalysisOptions) (*model.UnparsableSource, *model.AnalyzedSource) {
-	parsed := parseSource(fileSystem, input.Root, input.File, input.Text, options)
+	parsed := parseSource(fileSystem, input, options, &maintanalysis.SourceReading{})
 	return parsed.finish(fileSystem, input.File, resolve, options)
 }
 
@@ -118,13 +118,16 @@ func AnalyzeSource(fileSystem vfs.FS, input SourceInput, resolve model.ModuleRes
 type parsedSource struct {
 	root            string
 	source          *ast.SourceFile
+	reading         *maintanalysis.SourceReading
 	isolatedChecker func() *checker.Checker
 	disk            model.DiskFacts
 	parseErrors     []model.UnparsedError
 	precomputed     *model.FileFacts
 }
 
-func parseSource(fileSystem vfs.FS, root, file string, text *string, options model.AnalysisOptions) parsedSource {
+// parseSource hands the source to reading, which holds no other one.
+func parseSource(fileSystem vfs.FS, input SourceInput, options model.AnalysisOptions, reading *maintanalysis.SourceReading) parsedSource {
+	root, file, text := input.Root, input.File, input.Text
 	if text == nil {
 		panic(unreadableSource(fileSystem, root, file))
 	}
@@ -142,7 +145,8 @@ func parseSource(fileSystem vfs.FS, root, file string, text *string, options mod
 		source = createSourceFile(filename, sourceText)
 	}
 	isolatedChecker := architecturequalitydata.IsolatedChecker(fileSystem, source)
-	parsed := parsedSource{root: root, source: source, isolatedChecker: isolatedChecker, disk: disk}
+	reading.Source = source
+	parsed := parsedSource{root: root, source: source, reading: reading, isolatedChecker: isolatedChecker, disk: disk}
 	errors := coresyntaxast.RemainingSyntaxFailures(fileSystem, filename, source.Diagnostics(), coresyntaxast.LocateDiagnostic, &sourceText)
 	if len(errors) > 0 {
 		// One broken file, such as a deliberately invalid fixture, must not cost the report on the rest
@@ -168,12 +172,12 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	source, disk, isolatedChecker := parsed.source, parsed.disk, parsed.isolatedChecker
 	sourceText := source.Text()
 	if len(parsed.parseErrors) > 0 {
-		usage := collectModuleUsage(source, file, resolve)
+		usage := moduleUsageOf(parsed.reading, file, resolve)
 		usage.Unparsed = true
 		return &model.UnparsableSource{
 			ParseErrors: parsed.parseErrors,
 			Usage:       usage,
-			Facts:       factsOfSource(source, sourceText, disk, options.IndexIdentifiers),
+			Facts:       factsOfSource(parsed.reading, disk, options.IndexIdentifiers),
 		}, nil
 	}
 	dataAccess, limits := options.DataAccess, options.Limits
@@ -199,7 +203,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	} else {
 		facts = computeFileFacts(analysis.TestProbe{FileSystem: fileSystem}, parsed, file, options)
 	}
-	usage := collectModuleUsage(source, file, resolve)
+	usage := moduleUsageOf(parsed.reading, file, resolve)
 	// Bundled output loads files by computed paths that say nothing about the project's own code.
 	if facts.Generated {
 		usage.DynamicUnresolved, usage.NamedLoads = []model.DynamicLoadSite{}, nil
@@ -226,7 +230,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 		bindingOptions = options.JsxOptionsFor(fileSystem, source, optionsOrEmpty)
 	}
 	if cached == nil {
-		findings = append(findings, rootunused.CheckUnusedBindingsOf(source, file, bindingOptions, facts.Generated)...)
+		findings = append(findings, rootunused.CheckUnusedBindingsOf(parsed.reading, file, bindingOptions, facts.Generated)...)
 	} else {
 		findings = append(findings, rootunused.CheckUnusedBindings(source, file, bindingOptions)...)
 	}
@@ -237,7 +241,7 @@ func (parsed *parsedSource) finish(fileSystem vfs.FS, file string, resolve model
 	hygieneStart := len(findings)
 	findings = append(findings, facts.HygieneFindings...)
 	architecturequalitydata.ContextualizePunycodeImport(fileSystem, source, findings[hygieneStart:])
-	findings = append(findings, architecturequalitydata.CheckModernSyntaxWith(fileSystem, isolatedChecker, source, file, resolve.Resolve)...)
+	findings = append(findings, architecturequalitydata.CheckModernSyntaxOf(fileSystem, isolatedChecker, parsed.reading, file, resolve.Resolve)...)
 	analysis.ContextualizeEmittedStyle(source, findings)
 	analysis.ContextualizeVendoredModule(fileSystem, source, parsed.root, file, findings)
 	sourceFacts := facts.SourceFacts
@@ -296,9 +300,9 @@ func (parsed *parsedSource) contractLoader(files vfs.FS, resolve model.Specifier
 	}
 }
 
-// factsOfSource is `sourceFacts(source, text, disk, options)` as the model's SourceFacts.
-func factsOfSource(source *ast.SourceFile, text string, disk model.DiskFacts, indexIdentifiers bool) model.SourceFacts {
-	result := maintanalysis.SourceFacts(source, text, maintanalysis.DiskFacts{Size: disk.Size, Utf16: disk.UTF16}, maintanalysis.SourceFactsOptions{IndexIdentifiers: indexIdentifiers})
+// factsOfSource is `sourceFacts(source, source.text, disk, options)` as the model's SourceFacts.
+func factsOfSource(reading *maintanalysis.SourceReading, disk model.DiskFacts, indexIdentifiers bool) model.SourceFacts {
+	result := maintanalysis.SourceFacts(reading, maintanalysis.DiskFacts{Size: disk.Size, Utf16: disk.UTF16}, maintanalysis.SourceFactsOptions{IndexIdentifiers: indexIdentifiers})
 	return model.SourceFacts{
 		Placeholder:     result.Placeholder,
 		RuntimeFolders:  result.RuntimeFolders,
@@ -337,8 +341,8 @@ func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file strin
 	sizeFindings = append(sizeFindings, analysis.CheckDeclarativeImports(source, file, options.DeclarativeRules)...)
 	sizeFindings = append(sizeFindings, quality.CheckSizeLimitsIn(probe, source, file, limits, facts)...)
 	hygieneFindings := []*rule.Finding{}
-	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApisIn(source, file, generated)...)
-	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneWithChecker(probe.FileSystem, source, file, isolatedChecker)...)
+	hygieneFindings = append(hygieneFindings, architecturequalitydata.CheckDeprecatedApisIn(parsed.reading, file, generated)...)
+	hygieneFindings = append(hygieneFindings, quality.CheckTypeSafetyHygieneOf(probe.FileSystem, parsed.reading, file, isolatedChecker)...)
 	return model.FileFacts{
 		Generated:        generated,
 		Bundled:          bundled,
@@ -347,6 +351,6 @@ func computeFileFacts(probe analysis.TestProbe, parsed *parsedSource, file strin
 		SizeFindings:     sizeFindings,
 		HygieneFindings:  hygieneFindings,
 		ConstEnums:       architecture.ExportedConstEnums(source),
-		SourceFacts:      factsOfSource(source, source.Text(), parsed.disk, false),
+		SourceFacts:      factsOfSource(parsed.reading, parsed.disk, false),
 	}
 }

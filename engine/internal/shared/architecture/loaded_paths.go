@@ -2,11 +2,11 @@
 package architecture
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"

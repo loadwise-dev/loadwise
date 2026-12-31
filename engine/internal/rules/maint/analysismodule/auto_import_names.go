@@ -1,11 +1,12 @@
 package analysismodule
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
@@ -46,26 +47,31 @@ func explainAutoImportedNames(project scannedProject, inventory []string, unused
 	}
 }
 
-// autoImportedModules reads the bundler configurations and the modules that they import by a relative path.
+// autoImportedModules reads the bundler configurations and the modules that they import by a relative path. The files
+// are read at the same time and the modules keep the order of the inventory.
 func autoImportedModules(project scannedProject, inventory []string) []listedModule {
 	present := fileSet(inventory)
-	var modules []listedModule
-	for _, config := range inventory {
-		if !isBundlerConfig(config) {
-			continue
+	var configs []string
+	for _, file := range inventory {
+		if isBundlerConfig(file) {
+			configs = append(configs, file)
 		}
+	}
+	found := make([][]listedModule, len(configs))
+	parallel.For(len(configs), project.host.WorkerLimit, func(index int) {
+		config := configs[index]
 		text := readSmallFile(project.fileSystem, project.root, config)
 		sources := []string{config}
-		for _, found := range relativeImport.FindAllStringSubmatch(text, -1) {
-			if imported := moduleFileOf(present, nodepath.Posix.Join(nodepath.Posix.Dirname(config), found[1])); imported != "" {
+		for _, match := range relativeImport.FindAllStringSubmatch(text, -1) {
+			if imported := moduleFileOf(present, nodepath.Posix.Join(nodepath.Posix.Dirname(config), match[1])); imported != "" {
 				sources = append(sources, imported)
 			}
 		}
 		for _, source := range sources {
-			modules = append(modules, modulesListedIn(project, inventory, config, source)...)
+			found[index] = append(found[index], modulesListedIn(project, inventory, config, source)...)
 		}
-	}
-	return modules
+	})
+	return slices.Concat(found...)
 }
 
 func modulesListedIn(project scannedProject, inventory []string, config, source string) []listedModule {

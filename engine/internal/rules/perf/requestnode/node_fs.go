@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -117,6 +118,9 @@ var moduleForMethod = func() map[string]string {
 	}
 	return methods
 }()
+
+// Every blocking method ends in Sync, so an identifier can only be one in a file that contains the word.
+var namesSyncMethod = rule.NewKey[bool]("request-node.names-sync-method")
 
 func builtinName(node *ast.Node) (string, bool) {
 	if node == nil || !ast.IsStringLiteralLike(node) {
@@ -394,17 +398,22 @@ func blockingContext(call *ast.Node, context *rule.Context, moduleName string) s
 
 const syncFsRule = "node-sync-fs-in-async"
 
-// Confirmed only for a sync file call the call graph proves runs per request: inside a request handler or a few
-// calls from one. A remaining contextual reason is combined with this evidence in the settings.
-func perRequestDetails(call *ast.Node, ruleID string, context *rule.Context) *rule.Object {
-	if ruleID != syncFsRule {
+// File calls whose blocking time grows with the data moved. A stat or existence probe takes microseconds.
+var contentSyncMethods = map[string]bool{"appendFileSync": true, "copyFileSync": true, "cpSync": true,
+	"readFileSync": true, "readSync": true, "readvSync": true,
+	"writeFileSync": true, "writeSync": true, "writevSync": true}
+
+// Confirmed only for a sync file call that moves contents and that the call graph puts in a request handler or one call
+// below it. A remaining contextual reason is combined with this evidence in the settings.
+func perRequestDetails(call *ast.Node, ruleID, method string, context *rule.Context) *rule.Object {
+	if ruleID != syncFsRule || !contentSyncMethods[method] {
 		return nil
 	}
 	hotPath := HotPathOf(context, call)
-	if hotPath.Rank != "request" {
+	if hotPath.Rank != "request" || hotPath != requestHotPath(1) && hotPath.Reason != "inside a request handler" {
 		return nil
 	}
-	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", "The call runs per request ("+hotPath.Reason+").")
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PerRequestFileContent)
 }
 
 func reportBlockingCall(call *ast.Node, binding *builtinBindingInfo, context *rule.Context) {
@@ -428,7 +437,11 @@ func reportBlockingCall(call *ast.Node, binding *builtinBindingInfo, context *ru
 		}
 		message = subject + " blocks the event loop on every request to this handler. " + remedy + " " + module.advice
 	}
-	context.Report(call, module.rule, message, blockingContext(call, context, moduleName), perRequestDetails(call, module.rule, context))
+	details := perRequestDetails(call, module.rule, binding.Method, context)
+	if details == nil && context.Scan.ProofOnly(module.rule) {
+		return
+	}
+	context.Report(call, module.rule, message, blockingContext(call, context, moduleName), details)
 }
 
 func blockingCallee(call *ast.Node) *ast.Node {
@@ -606,7 +619,7 @@ func CheckNodeBlockingCall(context *rule.Context, call *ast.Node, pending *[]*as
 	checkUploadCallbacks(call, context)
 	target := blockingCallee(call)
 	if ast.IsIdentifier(target) {
-		if blockingOwner(call) == nil {
+		if !namesSyncMethod.InFile(context, func() bool { return strings.Contains(context.Text, "Sync") }) || blockingOwner(call) == nil {
 			return
 		}
 		if pending != nil {

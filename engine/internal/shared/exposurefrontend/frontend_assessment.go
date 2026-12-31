@@ -21,7 +21,8 @@ import (
 
 const unitID = "H-sec-exposure-frontend"
 
-const MAX_DEPTH = 4
+// Deep enough for `<b>${q}</b>` where `q` is `url.searchParams.get('q')` and `url` is `new URL(location.href)`.
+const MAX_DEPTH = 8
 const ANGULAR_SANITIZER_MODULE = "@angular/platform-browser"
 
 var messageEventInterfaces = map[string]bool{"MessageEvent": true}
@@ -78,6 +79,8 @@ var stringMethods = map[string]bool{
 }
 
 var remoteModules = map[string]bool{"axios": true, "ky": true, "ofetch": true, "node-fetch": true, "cross-fetch": true, "@angular/common/http": true}
+
+var routerModules = map[string]bool{"next/navigation": true, "react-router": true, "react-router-dom": true}
 
 // Global members whose value an attacker can set through a link, a referrer or another page.
 var urlControlledPaths = buildURLControlledPaths()
@@ -500,7 +503,7 @@ func assessStringMethod(call *ast.Node, method StaticMemberRead, context *model.
 		return nil
 	}
 	inputs := append([]*ast.Node{method.Access.Expression()}, insertedArguments(call, &name)...)
-	return assessAll(inputs, context, depth)
+	return strongest([]*Assessment{assessAll(inputs, context, depth), assessCallbackResults(tsx.Arguments(call), context, depth)})
 }
 
 // Only replacing every literal tag opener prevents HTML parsing. A match on an
@@ -682,6 +685,9 @@ func assessIdentifier(identifier *ast.Node, context *model.SecurityRuleContext, 
 		if identifier.Text() == "location" {
 			return untrustedValue("`location`")
 		}
+		return nil
+	}
+	if isCallbackParameter(declarations[0], context) {
 		return nil
 	}
 	initializer := DeclaredInitializer(identifier, context)
@@ -897,6 +903,20 @@ func writtenValues(declaration *ast.Node, context *model.SecurityRuleContext) (w
 	return writes, true
 }
 
+// isRouterQuery is true for the parameters a router's `useSearchParams()` hands back: `params` in
+// `const params = useSearchParams()` (Next.js) and in `const [params] = useSearchParams()` (React Router).
+func isRouterQuery(expression *ast.Node, context *model.SecurityRuleContext) bool {
+	value := secexposure.UnwrapAwaited(expression)
+	if ast.IsIdentifier(value) {
+		value = secexposure.UnwrapAwaited(DeclaredInitializer(value, context))
+	}
+	if value == nil || !ast.IsCallExpression(value) {
+		return false
+	}
+	binding := securitybindings.ImportedFrom(secexposure.UnwrapAwaited(value.Expression()), context.Checker)
+	return binding != nil && routerModules[binding.Module] && binding.Exported != nil && *binding.Exported == "useSearchParams"
+}
+
 // Standard library calls (`decodeURIComponent`, `slice`, `JSON.parse`) pass their inputs through;
 // project functions are opaque, so they are never traced.
 func assessCall(call *ast.Node, context *model.SecurityRuleContext, depth int) *Assessment {
@@ -924,6 +944,9 @@ func assessCall(call *ast.Node, context *model.SecurityRuleContext, depth int) *
 	if method == nil && !ast.IsIdentifier(callee) {
 		return &UnknownValue
 	}
+	if method != nil && (method.Name == "get" || method.Name == "getAll") && isRouterQuery(method.Access.Expression(), context) {
+		return untrustedValue("A URL query value")
+	}
 	if ast.IsIdentifier(callee) && returnsOnlySafeValues(callee, context, depth) {
 		return nil
 	}
@@ -942,7 +965,35 @@ func assessCall(call *ast.Node, context *model.SecurityRuleContext, depth int) *
 	} else {
 		inputs = append([]*ast.Node{}, arguments...)
 	}
-	return assessAll(inputs, context, depth)
+	return strongest([]*Assessment{assessAll(inputs, context, depth), assessCallbackResults(arguments, context, depth)})
+}
+
+// Callbacks whose results are being assessed. Their parameters are elements of the receiver, which is assessed itself.
+var callbacksInProgress = rule.NewKey[map[*ast.Node]bool]("exposurefrontend.callbacksInProgress")
+
+// assessCallbackResults is for what `items.map((item) => ...)` and `text.replace(pattern, () => ...)` put in their result.
+func assessCallbackResults(arguments []*ast.Node, context *model.SecurityRuleContext, depth int) *Assessment {
+	inProgress := callbacksInProgress.InFile(context.Context, func() map[*ast.Node]bool { return map[*ast.Node]bool{} })
+	results := []*Assessment{}
+	for _, argument := range arguments {
+		callback := secexposure.UnwrapAwaited(argument)
+		if callback == nil || !(ast.IsArrowFunction(callback) || ast.IsFunctionExpression(callback)) || inProgress[callback] {
+			continue
+		}
+		inProgress[callback] = true
+		results = append(results, assessAll(returnedValues(callback), context, depth))
+		delete(inProgress, callback)
+	}
+	return strongest(results)
+}
+
+// isCallbackParameter is true for a parameter, or a part of one, of a callback whose results are being assessed.
+func isCallbackParameter(declaration *ast.Node, context *model.SecurityRuleContext) bool {
+	for declaration != nil && (ast.IsBindingElement(declaration) || ast.IsBindingPattern(declaration)) {
+		declaration = tsx.Parent(declaration)
+	}
+	return declaration != nil && ast.IsParameterDeclaration(declaration) &&
+		callbacksInProgress.InFile(context.Context, func() map[*ast.Node]bool { return map[*ast.Node]bool{} })[tsx.Parent(declaration)]
 }
 
 func assessCompound(node *ast.Node, context *model.SecurityRuleContext, depth int) *Assessment {

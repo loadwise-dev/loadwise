@@ -6,8 +6,7 @@ import { once, EventEmitter } from 'node:events';
 import test from 'node:test';
 import { createTempDirectory, removeTempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
-import { listenForEditorRefresh } from '../../../lib/shared/agent/editor-signal.js';
-import { notifyEditor, signalDirectory } from '../../../lib/shared/agent/notify-editor.js';
+import { listenForEditorRefresh, signalDirectory } from '../../shared/editor-signal-cleanup.js';
 
 const cli = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 function workspace(context: TestContext) {
@@ -59,7 +58,8 @@ test('a successful terminal source scan refreshes all listeners, re-arms, and le
     assert.equal(fs.readdirSync(directory).length, 2);
     first.close();
     const remaining = once(events, 'second', { signal });
-    notifyEditor(root);
+    assert.equal(ordinary().status, baseline.status);
+    deadline.refresh();
     await remaining;
     assert.equal(fs.readdirSync(directory).length, 1);
   } finally {
@@ -69,7 +69,7 @@ test('a successful terminal source scan refreshes all listeners, re-arms, and le
   }
 });
 
-test('a directory link cannot redirect terminal notifications or listener registrations', (context) => {
+test('a directory link cannot redirect terminal notifications', (context) => {
   const root = workspace(context);
   const target = path.join(root, 'unrelated');
   fs.mkdirSync(target);
@@ -78,9 +78,8 @@ test('a directory link cannot redirect terminal notifications or listener regist
   const link = signalDirectory(root);
   try {
     fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
-    notifyEditor(root);
-    const listener = listenForEditorRefresh(root, () => assert.fail('unexpected refresh'));
-    listener.close();
+    const scan = spawnSync(process.execPath, [cli, 'perf', 'sample.ts', '--json'], { cwd: root });
+    assert.equal(scan.status, 0);
     assert.equal(fs.readFileSync(marker, 'utf8'), 'outside');
     assert.deepEqual(fs.readdirSync(target), [path.basename(marker)]);
   } finally {

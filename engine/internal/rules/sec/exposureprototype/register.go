@@ -70,10 +70,7 @@ func (lazy lazyTaint) UrlControl(expression *ast.Node) *model.UrlControl {
 }
 
 // securityContextOf is the SecurityRuleContext of the file `context` runs on.
-// FileContext is not set: no rule of this unit reads it, and building it here would run foundation code that is not
-// ported yet.
-// TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (fileContext, libraryCall,
-// taint). With `security.models` declared the taint must be ObserveTaint(createTaint(program)).
+// The fallback for an unlinked analyzer does not set FileContext: no rule of this unit reads it.
 func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 	if shared, linked := sec.SecurityContext(context); linked {
 		return shared

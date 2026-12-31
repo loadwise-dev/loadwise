@@ -261,13 +261,11 @@ test('layer checks distinguish Node loaders from shadowed functions and unrelate
   assert.deepEqual(moduleNames(source), ['./common', './resolved', './lazy']);
 });
 
-test('imports across checker boundaries match the recorded dependencies', () => {
-  const baseline = path.join(packageRoot, 'test/shared/layering.txt');
+test('no import crosses a checker boundary', () => {
   const config = ts.readConfigFile(path.join(packageRoot, 'tsconfig.json'), ts.sys.readFile);
   assert.equal(config.error, undefined);
   const { options, fileNames, errors } = ts.parseJsonConfigFileContent(config.config, ts.sys, packageRoot);
   assert.deepEqual(errors, []);
   assert.ok(fileNames.length > 0);
-  const current = crossings(fileNames, options);
-  assert.deepEqual(current, fs.readFileSync(baseline, 'utf8').trim().split(/\r?\n/));
+  assert.deepEqual(crossings(fileNames, options), []);
 });

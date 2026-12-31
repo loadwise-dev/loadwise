@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { parseAllDocuments } from 'yaml';
-import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
-import { packagePath } from '../../../lib/shared/package-root.js';
+import { packagePath, packageRoot } from '../../../lib/shared/package-root.js';
+import { findAstGrepBinary } from '../../../lib/shared/system/ast-grep-binary.js';
 import { nativeOnly } from '../optional-ast-grep.js';
 
 type Fields = Record<string, unknown>;
@@ -100,7 +100,7 @@ for (const pack of packs) {
   });
 
   test(`ast-grep test verifies ${pack.name} rules`, nativeOnly, async () => {
-    const binary = await resolveAstGrepBinary();
+    const binary = findAstGrepBinary(packageRoot);
     assert.ok(binary);
     const config = packagePath('polyglot', pack.config, 'sgconfig.yml');
     const ruleTestTimeoutMs = 60_000;

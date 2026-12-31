@@ -1,8 +1,11 @@
 package coreautofocus
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
@@ -99,6 +102,16 @@ func SvgAncestorMayHide(ancestors []*template.MarkupElement, cache map[*template
 	return false
 }
 
+// givenContent renders what the caller puts between the tags.
+var givenContent = regexp.MustCompile(`\{\s*(?:this\.)?(?:props\.)?children\b|\{@render\b|<slot\b|<ng-content\b`)
+
+// takesTitleFromCaller: a wrapper that draws the caller's content gets the caller's <title> with it.
+func takesTitleFromCaller(svg *template.MarkupElement, document *template.MarkupDocument) bool {
+	content, _, closed := strings.Cut(template.TextFrom(document, svg.Line, svg.Column), "</svg>")
+	// Without a closing tag of its own, the text up to one belongs to a later icon.
+	return closed && strings.Count(content, "<svg") == 1 && givenContent.MatchString(content)
+}
+
 func SvgImageMissingName(element *template.MarkupElement, context *DocumentReferenceContext) []*rule.Finding {
 	document, ancestors, documentIds, svgVisibility := context.Document, context.Ancestors, context.DocumentIds, context.SvgVisibility
 	if element.TagName != "svg" || isUncertainMarkup(element) {
@@ -127,6 +140,9 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 		if child.TagName == "title" && !child.IsNativePropValue && (child.StaticText == nil || jskit.Trim(*child.StaticText) != "") {
 			return []*rule.Finding{}
 		}
+	}
+	if takesTitleFromCaller(element, document) {
+		return []*rule.Finding{}
 	}
 	return []*rule.Finding{
 		template.Finding(document, template.LineColumn{Line: element.Line, Column: element.Column},

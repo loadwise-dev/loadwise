@@ -10,7 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// The goldens in testdata were produced by running the TypeScript (dist/lib/accessibility) on the same samples.
+// The goldens in testdata were produced by running the original TypeScript accessibility implementation on the same
+// samples.
 
 type parserSample struct {
 	Name    string `json:"name"`

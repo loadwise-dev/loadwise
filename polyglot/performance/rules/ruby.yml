@@ -31,25 +31,52 @@ rule:
           - any: [{ kind: do_block }, { kind: block }]
             inside:
               kind: call
-              has:
-                {
-                  field: method,
-                  regex: '^(each|map|collect|flat_map|collect_concat|each_with_object|each_with_index|filter_map|select|reject|inject|reduce)$',
-                }
+              has: { field: method, regex: '^(each|map|collect|flat_map|collect_concat|filter_map|select|reject)$' }
             has:
               field: parameters
               has: { kind: identifier, pattern: $ITEM }
+          # The second parameter is the index or the shared object, never an item.
+          - any: [{ kind: do_block }, { kind: block }]
+            inside:
+              kind: call
+              has: { field: method, regex: '^each_with_(object|index)$' }
+            has:
+              field: parameters
+              has: { kind: identifier, nthChild: 1, pattern: $ITEM }
+          - any: [{ kind: do_block }, { kind: block }]
+            inside:
+              kind: call
+              has: { field: method, regex: '^(inject|reduce)$' }
+            has:
+              field: parameters
+              has: { kind: identifier, nthChild: 2, pattern: $ITEM }
           - kind: do
             inside:
               kind: for
               has: { field: pattern, kind: identifier, pattern: $ITEM }
+          # A call such as ids.shift supplies the next item. A plain variable is usually set from the previous lookup.
           - kind: do
             inside:
               any: [{ kind: while }, { kind: until }]
               has:
                 field: condition
                 kind: assignment
-                has: { field: left, kind: identifier, pattern: $ITEM }
+                all:
+                  - has: { field: left, kind: identifier, pattern: $ITEM }
+                  - has: { field: right, kind: call }
+    # A lookup that reads the accumulator depends on the previous iteration, so it cannot be batched.
+    - not:
+        all:
+          - has: { field: arguments, has: { stopBy: end, kind: identifier, pattern: $CARRY } }
+          - inside:
+              stopBy: { any: [{ kind: method }, { kind: singleton_method }, { kind: class }] }
+              any: [{ kind: do_block }, { kind: block }]
+              inside:
+                kind: call
+                has: { field: method, regex: '^(inject|reduce)$' }
+              has:
+                field: parameters
+                has: { kind: identifier, nthChild: 1, pattern: $CARRY }
     - any:
         - inside:
             stopBy:
@@ -132,7 +159,14 @@ rule:
               has:
                 field: body
                 has:
-                  kind: method
-                  has: { field: name, regex: '^find(_by)?$' }
+                  any:
+                    - kind: method
+                      has: { field: name, regex: '^find(_by)?$' }
+                    - kind: alias
+                      has: { field: name, regex: '^:?find(_by)?$' }
+                    - kind: call
+                      all:
+                        - has: { field: method, regex: '^(alias_method|define_method|delegate|def_delegators?)$' }
+                        - has: { field: arguments, regex: ':find(_by)?\b' }
             - kind: singleton_method
               has: { field: name, regex: '^find(_by)?$' }

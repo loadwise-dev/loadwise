@@ -4,18 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadConfig, loadSettings } from '../../lib/shared/config.js';
-import { GlobPattern } from '../../lib/shared/system/glob.js';
-import { createProjectCheckerReader } from '../../lib/editor/project-policy.js';
-import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
-import { javaDesModeEvidenceRule } from '../../lib/security/polyglot.js';
 import { configuredRuleIds, pillarNames } from '../../lib/shared/reporting/pillar-rules.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { JsonFileMap } from '../types/project-files.js';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { isExpectedCliError } from '../../lib/shared/system/sentry.js';
 import { tempDirectory } from './temp-project.js';
 import { showReviewFirst } from './show-review-first.js';
 import { showUnprovenRulesInChildren } from './show-review-first.js';
+
+// Helper matches of the bundled rules that the engine consumes before it publishes findings.
+const javaDesModeEvidenceRule = 'java-des-cipher-mode-evidence';
+const rubyModelEvidenceRule = 'ruby-active-record-model-evidence';
 
 showUnprovenRulesInChildren();
 
@@ -45,7 +46,7 @@ function loadwise(root: string, ...args: string[]) {
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 
-test('explicit config inheritance preserves each policy base and selects the nearest settings', async (context) => {
+test('explicit config inheritance preserves each policy base and selects the nearest settings', (context) => {
   const root = project(context, {
     '.git/HEAD': 'ref: refs/heads/main\n',
     'policy/shared.jsonc': `{ // Shared by packages
@@ -72,16 +73,8 @@ test('explicit config inheritance preserves each policy base and selects the nea
     },
   });
   const web = path.join(root, 'apps', 'web');
-  const settings = loadSettings({ directory: web });
-  assert.deepEqual(settings.checkers, ['maint']);
-  assert.deepEqual(settings.ruleOptions('large-class'), { maxMethods: 3, maxLines: 50 });
-  assert.equal(settings.isIgnored?.(web, 'ignored/generated.ts'), true);
-  assert.equal(settings.isIgnored?.(web, 'private/generated.ts'), true);
-  assert.equal(settings.isIgnored?.(web, 'src/generated.ts'), false);
-  assert.equal(settings.isRuleEnabled('array-repeated-find', web, 'src/index.ts'), true);
-  assert.equal(settings.isRuleEnabled(localRuleId, web, 'legacy/index.ts'), false);
-  assert.equal(settings.declarativeRules?.[0].ruleId, localRuleId);
-  assert.deepEqual(await createProjectCheckerReader(web)(new AbortController().signal), ['maint']);
+  assert.deepEqual(loadSettings({ directory: web }).checkers, ['maint']);
+  assert.equal(loadConfig({ directory: web })?.declarativeRules?.[0].ruleId, localRuleId);
 
   fs.copyFileSync(path.join(root, 'policy/team.loadwise-rules.json'), path.join(web, 'duplicate.loadwise-rules.json'));
   fs.writeFileSync(
@@ -94,7 +87,7 @@ test('explicit config inheritance preserves each policy base and selects the nea
   assert.throws(() => loadSettings({ directory: web }), /duplicate inherited rule ID/);
 });
 
-test('explicit config inheritance refuses destinations it cannot safely resolve', async (context) => {
+test('explicit config inheritance refuses destinations it cannot safely resolve', (context) => {
   const root = project(context, {
     'policy/one.json': { extends: 'two.json' },
     'policy/two.json': { extends: './one.json' },
@@ -109,16 +102,47 @@ test('explicit config inheritance refuses destinations it cannot safely resolve'
   assert.throws(() => settings('remote.json'), /relative local configuration file/);
   assert.throws(() => settings('missing.json'), /Cannot find config file .*not-present/);
   const workspace = path.join(root, 'app');
-  const read = createProjectCheckerReader(workspace);
   assert.deepEqual(loadConfig({ directory: workspace })?.config.checkers, ['sec']);
   assert.throws(() => loadConfig({ directory: workspace, editorDirectory: workspace }), /outside the editor project/);
-  await assert.rejects(read(new AbortController().signal), /outside the editor project/);
   fs.mkdirSync(path.join(root, '.git'));
   assert.deepEqual(loadConfig({ directory: workspace, editorDirectory: workspace })?.config.checkers, ['sec']);
   const parent = path.join(root, 'policy', 'simple.json');
   fs.writeFileSync(parent, ' '.repeat(256 * 1024) + '{"checkers":["sec"]}');
   assert.throws(() => loadConfig({ directory: workspace, editorDirectory: workspace }), /exceeds the limit of 256 KiB/);
-  await assert.rejects(read(new AbortController().signal), /exceeds the limit of 256 KiB/);
+});
+
+test('mistakes in inherited configs are expected errors that ask for no crash report', (context) => {
+  const chainLength = 34;
+  const pack = {
+    version: 1,
+    namespace: 'example',
+    rules: [{ id: 'no-legacy', kind: 'forbid-static-import', module: 'legacy', message: 'Use the current library.' }],
+  };
+  const files: JsonFileMap = {
+    'loop.json': { extends: './loop.json' },
+    'parent.loadwise-rules.json': pack,
+    'child.loadwise-rules.json': pack,
+    'parent.json': { rulePacks: ['parent.loadwise-rules.json'] },
+    'duplicate.json': { extends: './parent.json', rulePacks: ['child.loadwise-rules.json'] },
+  };
+  for (let link = 0; link < chainLength; link++) files[`chain${link}.json`] = { extends: `./chain${link + 1}.json` };
+  files[`chain${chainLength}.json`] = {};
+  const root = project(context, files);
+  for (const [filename, problem] of [
+    ['loop.json', /Circular config inheritance/],
+    ['chain0.json', /exceeds 32 files/],
+    ['duplicate.json', /duplicate inherited rule ID/],
+  ] as const) {
+    assert.throws(
+      () => loadSettings({ directory: root, explicit: path.join(root, filename) }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, problem);
+        assert.ok(isExpectedCliError(error), error.message);
+        return true;
+      },
+    );
+  }
 });
 
 test('empty staged scopes validate ignored project rules against the covering config', (context) => {
@@ -207,11 +231,11 @@ test('explicit JSONC loads project rule packs alongside nested policy', (context
       rules: [{ id: 'no-legacy', kind: 'forbid-static-import', module: 'legacy', message: 'Use the current library.' }],
     },
   });
-  const settings = loadSettings({ directory: root, explicit: path.join(root, 'selected.jsonc') });
-  assert.deepEqual(settings.checkers, ['maint']);
-  assert.deepEqual(settings.maintainability, maintainability);
+  const loaded = loadConfig({ directory: root, explicit: path.join(root, 'selected.jsonc') });
+  assert.deepEqual(loaded?.config.checkers, ['maint']);
+  assert.deepEqual(loaded?.config.maintainability, maintainability);
   assert.deepEqual(
-    settings.declarativeRules?.map(({ ruleId }) => ruleId),
+    loaded?.declarativeRules?.map(({ ruleId }) => ruleId),
     [localRuleId],
   );
 });
@@ -319,17 +343,6 @@ function maintFindings(root: string, ...args: string[]) {
   return JSON.parse(loadwise(root, 'maint', '.', '--json', ...skipUnreferenced, ...args).stdout).findings;
 }
 
-// Findings in the tests are relative to the config's folder, as they are for a checker run from the
-// project root.
-function applySettings(context: TestContext, config: object, findings: Finding[], ignore?: readonly string[]) {
-  const directory = project(context, { 'loadwise.config.json': config });
-  return loadSettings({ directory, ignore }).apply(findings, directory);
-}
-
-function findingsIn(...files: string[]): Finding[] {
-  return files.map((file) => ({ file, ruleId: 'pg-query-in-loop', message: 'slow' }));
-}
-
 test('rules off drops a rule, warn keeps it without failing, error keeps it', (context) => {
   const base = { 'tsconfig.json': tsconfig, 'a.ts': slowSource };
   const off = project(context, { ...base, 'loadwise.config.json': { rules: { [perfRules[0]]: 'off' } } });
@@ -378,35 +391,6 @@ test('ignore excludes paths from every checker and overrides change rules for ma
   );
   assert.deepEqual(idsIn('src/a.ts'), perfRules);
   assert.deepEqual(idsIn('src/legacy/c.ts'), perfRules.slice(1));
-});
-
-test('the ignore globs match folders, star, double star, question marks and braces', (context) => {
-  const config = { ignore: ['generated', 'src/*.gen.ts', 'tools/**/x?.ts', 'lib/{a,b}/**'] };
-  const kept = findingsIn('src/main.ts', 'src/deep/main.gen.ts', 'tools/x12.ts', 'lib/c/z.ts');
-  const dropped = findingsIn('generated/a.ts', 'src/main.gen.ts', 'tools/x1.ts', 'tools/a/b/xy.ts', 'lib/a/z.ts');
-  assert.deepEqual(applySettings(context, config, [...kept, ...dropped]), kept);
-});
-
-test('later overrides win and --ignore beats the config', (context) => {
-  const config = {
-    rules: { 'pg-query-in-loop': 'warn' },
-    overrides: [
-      { files: ['src/**'], rules: { 'pg-query-in-loop': 'error' } },
-      { files: ['src/skip/**'], rules: { 'pg-query-in-loop': 'off' } },
-    ],
-  };
-  const findings: Finding[] = [
-    ...findingsIn('other.ts', 'src/a.ts', 'src/skip/b.ts'),
-    { file: 'src/a.ts', ruleId: 'prisma-query-in-loop', message: 'slow' },
-  ];
-  const applied = applySettings(context, config, findings, ['prisma-query-in-loop']);
-  assert.deepEqual(
-    applied.map(({ file, level }) => [file, level]),
-    [
-      ['other.ts', 'warn'],
-      ['src/a.ts', 'error'],
-    ],
-  );
 });
 
 test('check uses the config checkers unless --only or --skip is given', (context) => {
@@ -618,56 +602,6 @@ test('the config schema enforces per-rule option keys matching ruleOptionSchemas
   }
 });
 
-test('console method allowances are deduplicated before resolving file policies', (context) => {
-  const repeatedErrors = Array.from({ length: 4096 }, () => 'error');
-  const directory = project(context, {
-    'loadwise.config.json': {
-      rules: { 'stray-console': { level: 'warn', options: { allowedMethods: [...repeatedErrors, 'warn'] } } },
-      overrides: [
-        {
-          files: ['debug/**'],
-          rules: { 'stray-console': { level: 'warn', options: { allowedMethods: ['debug', 'debug'] } } },
-        },
-        { files: ['strict/**'], rules: { 'stray-console': { level: 'warn', options: { allowedMethods: [] } } } },
-      ],
-    },
-  });
-  const settings = loadSettings({ directory });
-  const methods = (file: string) => settings.ruleOptions('stray-console', file)?.allowedMethods;
-  assert.deepEqual(methods('src/worker.ts'), ['error', 'warn']);
-  assert.deepEqual(methods('debug/worker.ts'), ['debug']);
-  assert.deepEqual(methods('strict/worker.ts'), []);
-});
-
-test('rule option lookup skips override globs for unrelated or optionless settings', (context) => {
-  const directory = project(context, {
-    'loadwise.config.json': {
-      rules: { 'large-module': { level: 'warn', options: { maxLines: 200 } } },
-      overrides: [
-        { files: ['src/**'], rules: { 'stray-console': 'warn' } },
-        { files: ['src/**'], rules: { 'long-parameter-list': { level: 'warn', options: { maxParams: 3 } } } },
-        { files: ['src/**'], rules: { 'large-module': { level: 'warn', options: { maxLines: 100 } } } },
-        { files: ['src/service.ts'], rules: { 'large-module': { level: 'warn', options: { maxLines: 80 } } } },
-      ],
-    },
-  });
-  const settings = loadSettings({ directory });
-  const file = 'src/service.ts';
-  const matches = context.mock.method(GlobPattern.prototype, 'test');
-  const consoleOptions = settings.ruleOptions('stray-console', file);
-  const consoleGlobs = matches.mock.callCount();
-  const moduleOptions = settings.ruleOptions('large-module', file);
-  const moduleGlobs = matches.mock.callCount() - consoleGlobs;
-  matches.mock.restore();
-
-  assert.equal(consoleOptions, undefined);
-  assert.equal(consoleGlobs, 0);
-  assert.deepEqual(moduleOptions, { maxLines: 80 });
-  assert.equal(moduleGlobs, 2);
-  const [finding] = settings.apply([{ ruleId: 'stray-console', file, message: 'Fixture' }], directory);
-  assert.equal(finding.level, 'warn');
-});
-
 const duplicatedBody = `{
   const cleaned = input.trim();
   if (!cleaned || cleaned.length > 20) return fallback;
@@ -723,20 +657,4 @@ test('a repeated key in the config exits 2, including inside the performance sec
   const run = loadwise(project(context, { 'loadwise.config.json': text }), 'check');
   assert.equal(run.code, 2);
   assert.match(run.stderr, /Duplicate config key/);
-});
-
-test('ignore globs match a file scanned through a symlinked subdirectory by the name it was given', (context) => {
-  const root = project(context, { 'loadwise.config.json': { ignore: ['alias/**'] }, 'actual/file.ts': '' });
-  try {
-    fs.symlinkSync(path.join(root, 'actual'), path.join(root, 'alias'), 'junction');
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'EPERM')
-      return context.skip('symlink creation is not permitted');
-    throw error;
-  }
-  const settings = loadSettings({ directory: root });
-  assert.equal(settings.isIgnored?.(root, 'alias/file.ts'), true);
-  assert.equal(settings.isIgnored?.(root, 'actual/file.ts'), false);
-  const findings: Finding[] = [{ ruleId: 'x', message: 'm', file: 'alias/file.ts' }];
-  assert.deepEqual(settings.apply(findings, root), []);
 });

@@ -1,8 +1,7 @@
 package corerules
 
 import (
-	"regexp"
-
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 

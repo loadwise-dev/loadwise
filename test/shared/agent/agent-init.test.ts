@@ -7,8 +7,6 @@ import type { TestContext } from 'node:test';
 import { isolateHistory } from '../history-test-state.js';
 import { tempDirectory } from '../temp-project.js';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
-import { collidingFileIds, withFileId } from '../file-id-stats.js';
-import { findProjectRoot, initAgent as runInit } from '../../../lib/shared/agent/agent-init.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
 isolateHistory();
@@ -195,21 +193,6 @@ test('perf agent init and maint agent init write the same single block', (contex
   assert.equal(text.match(/agent:start/g)?.length, 1);
 });
 
-test('agent init imports AGENTS.md when distinct file ids round to the same number', (context) => {
-  const root = tempRoot(context);
-  fs.writeFileSync(path.join(root, 'CLAUDE.md'), '# Claude notes\n');
-  const [agentsId, claudeId] = collidingFileIds;
-  const realStat = fs.statSync;
-  context.mock.method(fs, 'statSync', (filename: fs.PathLike, options?: fs.StatSyncOptions) => {
-    const stats = realStat(filename, options);
-    const name = path.basename(String(filename));
-    if (!stats || (name !== 'AGENTS.md' && name !== 'CLAUDE.md')) return stats;
-    return withFileId(stats, name === 'AGENTS.md' ? agentsId : claudeId);
-  });
-  runInit(root);
-  assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), '# Claude notes\n\n@AGENTS.md\n');
-});
-
 test('agent verify accounts for refused fixes in notApplied output', (context) => {
   const root = tempRoot(context);
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
@@ -283,29 +266,19 @@ test('agent verify accepts fix runs that omit notApplied', (context) => {
   assert.equal(verifyResult.status, 0, verifyResult.stderr);
 });
 
-test('the project root stops at the Git work tree and never takes the home folder package.json', (context) => {
-  const outer = tempDirectory(context, 'loadwise-agent-root-');
-  fs.writeFileSync(path.join(outer, 'package.json'), '{}');
-  const repository = path.join(outer, 'repository');
-  fs.mkdirSync(path.join(repository, '.git'), { recursive: true });
-  fs.mkdirSync(path.join(repository, 'src'));
-  assert.equal(findProjectRoot(path.join(repository, 'src')), repository);
-
-  // HOME names the home folder through a link, as a Windows 8.3 short name or a linked home folder would.
-  const project = path.join(outer, 'project');
-  fs.mkdirSync(path.join(project, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(project, 'tsconfig.json'), '{}');
-  const linkedHome = path.join(tempDirectory(context, 'loadwise-agent-home-'), 'home');
-  fs.symlinkSync(outer, linkedHome, process.platform === 'win32' ? 'junction' : 'dir');
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  context.after(() => {
-    for (const [name, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
-  process.env.HOME = linkedHome;
-  process.env.USERPROFILE = linkedHome;
-  assert.equal(findProjectRoot(path.join(project, 'src')), project);
-  assert.equal(findProjectRoot(outer), outer);
+test('init leaves instruction files that are not UTF-8 byte for byte', (context) => {
+  const utf16 = Buffer.from('\uFEFFRègles\n', 'utf16le');
+  const latin1 = Buffer.from('Règles\n', 'latin1');
+  for (const [name, bytes] of [
+    ['AGENTS.md', latin1],
+    ['CLAUDE.md', utf16],
+  ] as const) {
+    const root = tempRoot(context);
+    fs.writeFileSync(path.join(root, name), bytes);
+    const result = initAgent(root);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /not UTF-8 text/);
+    assert.deepEqual(fs.readFileSync(path.join(root, name)), bytes);
+    assert.deepEqual(fs.readdirSync(root).sort(), [name, 'package.json'].sort());
+  }
 });

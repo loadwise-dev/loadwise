@@ -47,3 +47,21 @@ func TestMessageExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestPolyglotFilesGetTheExampleOfTheirLanguage(t *testing.T) {
+	for _, test := range []struct{ file, rule, language string }{
+		{"orders.php", "php-eloquent-query-in-loop", "php"},
+		{"orders.rb", "ruby-active-record-query-in-loop", "ruby"},
+		{"worker.kt", "kotlin-run-blocking-in-suspend", "kotlin"},
+		{"worker.kts", "kotlin-run-blocking-in-suspend", "kotlin"},
+	} {
+		finding := jsv.NewObject(jsv.Member{Key: "file", Value: test.file}, jsv.Member{Key: "ruleId", Value: test.rule},
+			jsv.Member{Key: "message", Value: ""})
+		testEnv(t.TempDir()).AttachExample(finding)
+		example := finding.Object("example")
+		expected, ok := ExampleFor(test.rule, test.language, "")
+		if !ok || expected.Note == nil || example == nil || example.Str("language") != test.language || example.Str("code") != expected.Code || example.Str("note") != *expected.Note {
+			t.Errorf("%s: example %v, want %v", test.file, example, expected)
+		}
+	}
+}

@@ -96,7 +96,8 @@ var (
 		ast.KindBarBarEqualsToken:             true,
 		ast.KindQuestionQuestionEqualsToken:   true,
 	}
-	mountsByProgram = rule.NewKey[map[authcryptoplaintext.ModelGroup][]projectMount]("authcryptosecrets.projectMounts")
+	mountsByProgram     = rule.NewKey[map[authcryptoplaintext.ModelGroup][]projectMount]("authcryptosecrets.projectMounts")
+	routerParentsByFile = rule.NewKey[map[*ast.SourceFile]routerParents]("authcryptosecrets.routerParents")
 )
 
 // A named handler or middleware is followed to its declaration this many references away.
@@ -698,15 +699,25 @@ func addRouterMounts(node *ast.Node, typeChecker *checker.Checker, parents map[*
 	}
 }
 
-// Whether a router declared at `router` is mounted, directly or through other routers, on `app` in `source`.
-func mountedOnInFile(router *ast.Node, app *ast.Node, source *ast.SourceFile, typeChecker *checker.Checker) bool {
-	parents := map[*ast.Node][]*ast.Node{}
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		addRouterMounts(node, typeChecker, parents)
-		tsx.ForEachChild(node, visit)
+type routerParents map[*ast.Node][]*ast.Node
+
+func parentRouters(program *rule.Program, source *ast.SourceFile, typeChecker *checker.Checker) routerParents {
+	byFile := routerParentsByFile.InProgram(program, func() map[*ast.SourceFile]routerParents {
+		return map[*ast.SourceFile]routerParents{}
+	})
+	if cached, known := byFile[source]; known {
+		return cached
 	}
-	visit(source.AsNode())
+	parents := routerParents{}
+	tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
+		addRouterMounts(node, typeChecker, parents)
+	})
+	byFile[source] = parents
+	return parents
+}
+
+// Whether a router declared at `router` is mounted, directly or through other routers, on `app`.
+func mountedOnInFile(router *ast.Node, app *ast.Node, parents routerParents) bool {
 	seen := map[*ast.Node]bool{router: true}
 	queue := []*ast.Node{router}
 	for len(queue) > 0 {
@@ -730,7 +741,7 @@ func mountedOnInFile(router *ast.Node, app *ast.Node, source *ast.SourceFile, ty
 // file, when it comes before the route and is on the route's app or one the route's router is mounted
 // on. A mount in another file has no order or app the analysis can tie to the route, so the reason
 // asks for that to be confirmed.
-func mountCovers(mount projectMount, route *ast.Node, typeChecker *checker.Checker) bool {
+func mountCovers(mount projectMount, route *ast.Node, typeChecker *checker.Checker, program *compiler.Program) bool {
 	if mount.call != nil {
 		body := executionBody(mount.call)
 		if body == nil || !runsOnEveryPath(mount.call, body) {
@@ -753,7 +764,8 @@ func mountCovers(mount projectMount, route *ast.Node, typeChecker *checker.Check
 	if routeApp == nil || mountApp == nil || routeApp == mountApp {
 		return true
 	}
-	return mountedOnInFile(routeApp, mountApp, ast.GetSourceFileOfNode(route), typeChecker)
+	parents := parentRouters(rule.ProgramOf(program), ast.GetSourceFileOfNode(route), typeChecker)
+	return mountedOnInFile(routeApp, mountApp, parents)
 }
 
 // isExported matches a function declaration or variable statement that carries `export`.
@@ -874,7 +886,7 @@ func DeclaredCoverage(node *ast.Node, ruleID string, inputs CoverageInputs) *Cov
 	routeFile := ast.GetSourceFileOfNode(node)
 	var mounts []projectMount
 	for _, mount := range projectMounts(inputs.Program, search) {
-		if mountCovers(mount, node, search.checker) {
+		if mountCovers(mount, node, search.checker, inputs.Program) {
 			mounts = append(mounts, mount)
 		}
 	}

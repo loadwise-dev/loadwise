@@ -265,11 +265,9 @@ func containsString(list []string, text string) bool {
 	return false
 }
 
-// The helpers below duplicate Node's fix helpers, written against the file system the engine reports to Node so the
-// plan can be built here. TODO(F-scan-program): Node keeps projectInventory, sourceHash, sourceSnapshotMatches,
-// boundedSnapshotReader and readBoundedFixText; the Go engine receives the same facts through the outcome. Until then
-// they run on the file system's bytes, as stored (a byte order mark is kept, as Buffer.toString keeps it), and a
-// directory entry that is a link is found through the listing's symlink set.
+// The helpers below take the project inventory, source hashes and bounded reads of a fix from the scan's file system,
+// so the plan can be built here. They work on the file system's bytes, as stored (a byte order mark is kept, as
+// Buffer.toString keeps it), and a directory entry that is a link is found through the listing's symlink set.
 
 const (
 	inventoryEntryLimit      = 16_384

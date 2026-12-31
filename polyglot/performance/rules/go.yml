@@ -153,8 +153,9 @@ utils:
     any:
       - kind: short_var_declaration
         has: { field: left, has: { kind: identifier, pattern: $ACC } }
+      # A parenthesized declaration nests its names in a var_spec_list.
       - kind: var_declaration
-        has: { kind: var_spec, has: { field: name, pattern: $ACC } }
+        has: { kind: var_spec, stopBy: { kind: var_spec }, has: { field: name, pattern: $ACC } }
   string-binding:
     any:
       - pattern: var $ACC string

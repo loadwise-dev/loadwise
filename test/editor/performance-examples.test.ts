@@ -6,14 +6,13 @@ import ts from 'typescript';
 import { exampleFor } from '../../lib/editor/performance-examples.js';
 import { exampleFor as reliabilityExampleFor } from '../../lib/editor/reliability-examples.js';
 import type { FixExample } from '../../lib/editor/types/fix-example.js';
-import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
-import { attachExample } from '../../lib/shared/reporting/finding-text.js';
 import { polyglotRules as performanceRules } from '../../lib/shared/rules/performance/rule-ids.js';
 import { polyglotRules as reliabilityRules } from '../../lib/shared/rules/reliability/rule-ids.js';
-import type { Finding } from '../../lib/shared/types.js';
 
 const root = packageRoot;
+// A helper match of the bundled Ruby rules that the engine consumes before it publishes findings.
+const rubyModelEvidenceRule = 'ruby-active-record-model-evidence';
 
 // Findings built from query plans and traces are not part of the source-rule list.
 const planAndTraceRules = [
@@ -137,21 +136,6 @@ for (const [checker, rules, lookup] of [
     assert.deepEqual(ids.sort(), [...rules].sort());
   });
 }
-
-test('polyglot reports include examples for PHP, Ruby and both Kotlin extensions', () => {
-  for (const [file, ruleId, language] of [
-    ['orders.php', 'php-eloquent-query-in-loop', 'php'],
-    ['orders.rb', 'ruby-active-record-query-in-loop', 'ruby'],
-    ['worker.kt', 'kotlin-run-blocking-in-suspend', 'kotlin'],
-    ['worker.kts', 'kotlin-run-blocking-in-suspend', 'kotlin'],
-  ]) {
-    const finding: Finding = { file, ruleId, message: '' };
-    attachExample(finding);
-    const expected = reliabilityExampleFor(ruleId, language);
-    assert.ok(expected, file);
-    assert.deepEqual(finding.example, { language, code: expected.code, note: expected.note }, file);
-  }
-});
 
 test('specializes the suggested operation to the finding and ignores unrelated IDs', () => {
   assert.match(

@@ -776,7 +776,16 @@ func PlanFinding(document any) (*rule.Finding, error) {
 	}
 	columns := backtickList(stringList(memberOf(candidate, "columns")))
 	subject := jsString(member(input, "subject"))
-	fix := jsString(member(input, "fix"))
+	columnNames := stringList(memberOf(candidate, "columns"))
+	taken := map[string]bool{}
+	for _, name := range stringList(memberOf(input, "takenNames")) {
+		taken[name] = true
+	}
+	partitioned := truthy(memberOf(table, "partitioned"))
+	fix, err := createIndexSql(&tableModel{schema: schema, name: name, partitioned: partitioned}, columnNames, taken)
+	if err != nil {
+		return nil, err
+	}
 	rows := jskit.ToLocaleString(jskit.Round(toNumber(member(table, "rowEstimate"))))
 	scan := subject + " plans a sequential scan of `" + tableKey + "` (about " + rows + " rows, estimated) filtering on " + columns + "."
 	measured, hasMeasured := input.Get("measured")

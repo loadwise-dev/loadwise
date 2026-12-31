@@ -204,16 +204,12 @@ func alreadyAnswered(point, handler *ast.Node) bool {
 	return false
 }
 
-// passesBodyOn reports `const upstream = await fetch(url)` whose `body` is read as a stream. A limit on the whole call
-// would cut a long download or event stream, so the missing one may be meant.
-func passesBodyOn(point *ast.Node, context *rule.Context) bool {
-	declaration := tsx.Parent(sharedmisc.OutermostExpression(point))
-	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
-		return false
-	}
-	return slices.ContainsFunc(requestnode.BindingUses(declaration, context.Checker), func(use *ast.Node) bool {
-		access := tsx.Parent(sharedmisc.OutermostExpression(use))
-		return ast.IsPropertyAccessExpression(access) && access.Name().Text() == "body"
+var servesNoUserKey = rule.NewKey[bool]("queryloopsrequest.serves-no-user")
+
+// servesNoUser: a stand-in server or a route built ahead of time answers no waiting user.
+func servesNoUser(context *rule.Context) bool {
+	return servesNoUserKey.InFile(context, func() bool {
+		return standInServer.Test(requestnode.RootRelativePath(context.FS(), context.File.FileName())) || prebuiltRoute.Test(context.Text)
 	})
 }
 
@@ -224,12 +220,11 @@ func holdsUserRequest(call *ast.Node, library model.HttpLibrary, context *rule.C
 	if handler == nil {
 		return false
 	}
-	path := requestnode.RootRelativePath(context.FS(), context.File.FileName())
-	if standInServer.Test(path) || prebuiltRoute.Test(context.Text) {
+	if servesNoUser(context) {
 		return false
 	}
 	point := waitPoint(call, handler, context)
-	return point != nil && !alreadyAnswered(point, handler) && !passesBodyOn(point, context) && !projectSetsLimit(library, context)
+	return point != nil && !alreadyAnswered(point, handler) && !passesBodyOn(call, nil, context) && !projectSetsLimit(library, context)
 }
 
 // A template can substitute a different host unless its fixed part already ends the authority.
@@ -272,27 +267,51 @@ func explicitRemoteURL(argument *ast.Node, context *rule.Context) bool {
 	return remoteOrigin.Test(lower) && !strings.Contains(lower, ".local")
 }
 
+// Options under which a missing limit is no proof: an agent or dispatcher may carry its own timeouts, a token can
+// cancel the request, and `duplex` streams an upload that a limit on the whole call would cut.
+var ownLimitKeys = []string{"dispatcher", "httpAgent", "httpsAgent", "cancelToken", "duplex"}
+
 func directRequest(call *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
 	arguments := tsx.Arguments(call)
-	if target.OptionsIndex == 0 || !explicitRemoteURL(arguments[0], context) {
+	if target.OptionsIndex == 0 || !(explicitRemoteURL(arguments[0], context) || configuredAddress(arguments[0], context, 0)) {
 		return false
 	}
 	if len(arguments) <= target.OptionsIndex {
 		return true
 	}
 	options := sharedmisc.UnwrapExpression(arguments[target.OptionsIndex])
-	if !ast.IsObjectLiteralExpression(options) || !literalLacksLimit(options, target.LimitKeys) {
+	if !ast.IsObjectLiteralExpression(options) || !literalLacksLimit(options, target.LimitKeys) ||
+		!literalLacksLimit(options, ownLimitKeys) {
 		return false
 	}
 	return !slices.ContainsFunc(options.Properties(), ast.IsSpreadAssignment)
 }
 
-func awaitedRequest(call *ast.Node) *ast.Node {
-	parent := tsx.Parent(sharedmisc.OutermostExpression(call))
-	if parent != nil && ast.IsAwaitExpression(parent) {
-		return parent
+func awaitedRequest(call *ast.Node, context *rule.Context) *ast.Node {
+	for {
+		promise := sharedmisc.OutermostExpression(call)
+		parent := tsx.Parent(promise)
+		if parent != nil && ast.IsAwaitExpression(parent) {
+			return parent
+		}
+		// The caller of an async function waits for the request it returns.
+		if parent != nil && ast.IsReturnStatement(parent) && coresyntaxast.IsAsyncFunction(coresyntaxast.EnclosingFunction(parent)) {
+			return promise
+		}
+		if chained, method := methodCallOn(promise); chained != nil && reactionMethod.Test(method) {
+			call = chained
+			continue
+		}
+		if !ast.IsArrayLiteralExpression(parent) {
+			return nil
+		}
+		combinator := tsx.Parent(parent)
+		if !isPromiseCombinator(combinator) || len(tsx.Arguments(combinator)) != 1 ||
+			!coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(combinator.Expression()).Expression(), "Promise", context.Checker) {
+			return nil
+		}
+		call = combinator
 	}
-	return nil
 }
 
 func importsServerOnly(source *ast.SourceFile) bool {
@@ -308,15 +327,27 @@ func importsServerOnly(source *ast.SourceFile) bool {
 	return false
 }
 
+// rawResponseReturner is the function around a request whose caller may stream the response it returns. Clients other
+// than these read the whole body before they answer.
+func rawResponseReturner(call *ast.Node, library model.HttpLibrary) *ast.Node {
+	switch library {
+	case model.HttpLibraryFetch, model.HttpLibraryUndici, model.HttpLibraryNodeFetch:
+		return coresyntaxast.EnclosingFunction(call)
+	}
+	return nil
+}
+
 func deadlineEvidence(call *ast.Node, target *model.HttpCallDescription, runtime sharedmisc.ExecutionRuntime, context *rule.Context) string {
 	handlerWaits := holdsUserRequest(call, target.Library, context)
-	server := runtime == sharedmisc.RuntimeNodeServer || (runtime == sharedmisc.RuntimeUnknown && importsServerOnly(context.File))
+	server := runtime == sharedmisc.RuntimeNodeServer ||
+		(runtime == sharedmisc.RuntimeUnknown && (importsServerOnly(context.File) || showsServerCode(call, context)))
 	if !handlerWaits && (!server || requestsources.EnclosingRequestHandler(call) != nil ||
-		standInServer.Test(requestnode.RootRelativePath(context.FS(), context.File.FileName())) || prebuiltRoute.Test(context.Text)) {
+		servesNoUser(context)) {
 		return ""
 	}
-	if await := awaitedRequest(call); await != nil && directRequest(call, target, context) &&
-		(handlerWaits || (!passesBodyOn(await, context) && !projectSetsLimit(target.Library, context))) {
+	if awaitedRequest(call, context) != nil && directRequest(call, target, context) &&
+		((handlerWaits && !passesBodyOn(call, requestsources.EnclosingRequestHandler(call), context)) ||
+			(!handlerWaits && !passesBodyOn(call, rawResponseReturner(call, target.Library), context) && !projectSetsLimit(target.Library, context))) {
 		return evidence.NoDeadline
 	}
 	if handlerWaits {

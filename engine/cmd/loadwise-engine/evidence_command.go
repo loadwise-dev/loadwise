@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/loadwise-dev/loadwise/engine/internal/clihelp"
 	"os"
 	"slices"
 	"strconv"
@@ -14,10 +15,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
+var (
+	evidencePlanUsage   = clihelp.Text("perf plan") + "\n"
+	evidenceTracesUsage = clihelp.Text("perf traces") + "\n"
+)
+
 const (
-	evidencePlanUsage   = "Usage: loadwise perf plan <explain.json> [--json]\nInspect an executed query plan.\n"
-	evidenceTracesUsage = "Usage: loadwise perf traces <trace.json> [--threshold <count>] [--json]\n" +
-		"Find repeated sibling database calls in an OTLP, Jaeger, or Zipkin JSON trace. The default threshold is 5.\n"
 	defaultTraceThreshold = 5
 	safeIntegerBits       = 53
 )

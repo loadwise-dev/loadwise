@@ -1,10 +1,10 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -13,6 +13,32 @@ var typeSettingDirectives = []string{"mat-dialog-close", "matdialogclose", "mats
 
 func setsOwnType(button *template.MarkupElement) bool {
 	return slices.ContainsFunc(typeSettingDirectives, func(name string) bool { return template.HasAttribute(button, name) })
+}
+
+// typeReadAsSubmit reports a button that the browser treats as a submit button although it does not say so: one without
+// a type, or one with a written type that names no button type, which is returned as it stands in the markup.
+func typeReadAsSubmit(button *template.MarkupElement) (wrongType string, submits bool) {
+	kind := template.AttributeNamed(button, "type")
+	if kind == nil {
+		return "", true
+	}
+	if kind.Value.Kind != template.MarkupValueStatic || strings.ContainsAny(kind.Value.Text, "&{}<>$`\"\n") {
+		return "", false
+	}
+	switch strings.ToLower(kind.Value.Text) {
+	case "submit", "button", "reset":
+		return "", false
+	}
+	return `type="` + kind.Value.Text + `"`, true
+}
+
+// ReadAsSubmit is what the message says about a written type that names no button type.
+const ReadAsSubmit = "which the browser treats as submit"
+
+// wrongTypeMessage is a message about a button without a type, for one whose written type means nothing.
+func wrongTypeMessage(message, wrongType string) string {
+	message = strings.Replace(message, "no type,", wrongType+", "+ReadAsSubmit+",", 1)
+	return strings.Replace(message, "Add type=", "Use type=", 1)
 }
 
 const noSubmitEffectReason = "Submitting this form runs nothing the file shows, so the missing type has no visible effect. Check whether a handler is attached elsewhere."

@@ -29,6 +29,8 @@ const (
 	blockBegin     = "-----BEGIN "
 	blockDashes    = "-----"
 	blockBodyLimit = 20000
+	// maxBytesPerUnit is the most UTF-8 bytes one UTF-16 unit of the body limit can take.
+	maxBytesPerUnit = 3
 )
 
 // Text read from a source file can keep its string escapes and concatenations.
@@ -474,7 +476,9 @@ func isCompletePrivateKeyAtByte(text string, index int) bool {
 		endLine += " BLOCK"
 	}
 	endLine += blockDashes
-	bodyLength := strings.Index(text[bodyStart:], endLine)
+	// Looking for the end line through the whole text takes quadratic time in a file full of begin lines.
+	reach := min(len(text), bodyStart+blockBodyLimit*maxBytesPerUnit+len(endLine))
+	bodyLength := strings.Index(text[bodyStart:reach], endLine)
 	if bodyLength < 0 {
 		return false
 	}

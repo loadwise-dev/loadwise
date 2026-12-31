@@ -503,7 +503,7 @@ const cases = [
   },
   {
     title: 'library code only',
-    changed: ['lib/performance/report.ts'],
+    changed: ['lib/performance/db/cli.ts'],
     jobs: [...linuxJobs, 'detection-bench'],
     engines: ['linux-x64'],
     workflows: ['codeql'],
@@ -687,18 +687,9 @@ test('check runs the jobs and builds the engines each change needs, and CI passe
 });
 
 test('Windows process launchers and shutdown paths run the Windows PR shards', (context) => {
-  const sources = [
-    'lib/shared/agent/agent-integrations.ts',
-    'lib/shared/check-watch-process.ts',
-    'lib/shared/check-watch.ts',
-    'lib/shared/fix/fix-presentation-biome.ts',
-    'lib/shared/fix/fix-scan.ts',
-    'lib/shared/report-fp.ts',
-    'lib/shared/reporting/spawn-checker.ts',
-    'lib/shared/tui/check-tui.ts',
-  ];
+  const sources = ['lib/shared/check-watch-process.ts', 'lib/shared/reporting/spawn-checker.ts'];
   const repository = temporaryRepository(context, sources);
-  repository.change(['lib/shared/check-watch.ts']);
+  repository.change(['lib/shared/check-watch-process.ts']);
   // Run one real scope decision and ask Git to apply the same pathspec to every other launcher.
   const listSelected =
     'git ls-files -- "${windows_paths[@]}" | while read -r file; do echo "$file=matched"; done >> "$GITHUB_OUTPUT"';

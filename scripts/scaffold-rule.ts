@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import ts from 'typescript';
 import { writeResolvedFileAtomic } from '../lib/shared/system/atomic-write.js';
 import { impactLevels } from '../lib/shared/reporting/impact-levels.js';
 import { escapeMdx, parsePage } from './rule-docs.js';
@@ -13,48 +12,42 @@ const idPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const cwePattern = /^CWE-(\d{1,5})$/;
 const cweDigits = 3;
 
-interface Row {
-  id: string;
-  position: number;
+type JsonObject = Record<string, unknown>;
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function sortedOffset(source: ts.SourceFile, rows: readonly Row[], end: number, id: string, label: string): number {
-  for (const [index, row] of rows.entries()) {
-    if (row.id === id) throw new Error('Rule ID already exists: ' + id);
-    if (index && rows[index - 1].id >= row.id) throw new Error(label + ' must be sorted before scaffolding.');
+function parseRegistry(registryFile: string, original: string): JsonObject {
+  try {
+    const parsed: unknown = JSON.parse(original);
+    if (isObject(parsed)) return parsed;
+  } catch {
+    // Reported below with the file name.
   }
-  const next = rows.find((row) => row.id > id)?.position ?? end;
-  const line = source.getLineAndCharacterOfPosition(next).line;
-  const start = source.getLineStarts()[line];
-  if (source.text.slice(start, next).trim()) throw new Error(label + ' must use one entry per line.');
-  return start;
+  throw new Error('Fix the syntax errors in ' + registryFile + ' before scaffolding.');
 }
 
-function parseRegistry(registryFile: string, original: string): ts.SourceFile {
-  const source = ts.createSourceFile(registryFile, original, ts.ScriptTarget.Latest);
-  if (source.parseDiagnostics?.length)
-    throw new Error('Fix the syntax errors in ' + registryFile + ' before scaffolding.');
-  return source;
+// The list at a dotted path, with the object holding it so it can be replaced.
+function registryList(document: JsonObject, list: string, registryFile: string) {
+  const keys = list.split('.');
+  const last = keys.pop() ?? '';
+  let parent: unknown = document;
+  for (const key of keys) parent = isObject(parent) ? parent[key] : undefined;
+  const value = isObject(parent) ? parent[last] : undefined;
+  if (!isObject(parent) || (!isObject(value) && !Array.isArray(value))) {
+    throw new Error('Could not find registry list ' + list + ' in ' + registryFile);
+  }
+  const ids: string[] = Array.isArray(value) ? value.map(String) : Object.keys(value);
+  return { parent, last, value, ids };
 }
 
-function registryTable(source: ts.SourceFile, name: string) {
-  const binding = source.statements
-    .filter(ts.isVariableStatement)
-    .flatMap((statement) => [...statement.declarationList.declarations])
-    .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name);
-  const initializer = binding?.initializer;
-  const list = initializer && ts.isNewExpression(initializer) ? initializer.arguments?.[0] : initializer;
-  if (!list || (!ts.isObjectLiteralExpression(list) && !ts.isArrayLiteralExpression(list))) {
-    throw new Error('Could not find registry list ' + name + ' in ' + source.fileName);
-  }
-  const rows: Row[] = [];
-  const items = ts.isArrayLiteralExpression(list) ? list.elements : list.properties;
-  for (const item of items) {
-    const key = ts.isPropertyAssignment(item) ? item.name : item;
-    if (!ts.isStringLiteral(key) && !ts.isIdentifier(key)) throw new Error('Unrecognized registry entry in ' + name);
-    rows.push({ id: key.text, position: item.getStart(source) });
-  }
-  return { rows, end: list.end - 1, missingComma: items.hasTrailingComma ? undefined : items.at(-1)?.end };
+function sortedIndex(ids: readonly string[], id: string, label: string): number {
+  if (ids.includes(id)) throw new Error('Rule ID already exists: ' + id);
+  if (ids.some((current, index) => index > 0 && ids[index - 1] >= current))
+    throw new Error(label + ' must be sorted before scaffolding.');
+  const next = ids.findIndex((current) => current > id);
+  return next < 0 ? ids.length : next;
 }
 
 function registryWithRule(
@@ -63,22 +56,20 @@ function registryWithRule(
   tables: CheckerPlan['tables'],
   rule: RuleStarter,
 ): string {
-  const source = parseRegistry(registryFile, original);
-  const newline = original.includes('\r\n') ? '\r\n' : '\n';
-  const description = ts.factory.createStringLiteral(rule.description, !rule.description.includes("'"));
-  const descriptionText = ts.createPrinter().printNode(ts.EmitHint.Expression, description, source);
-  const edits = [];
-  for (const { list: name, entry } of tables) {
-    const text = entry(rule, descriptionText).replaceAll('\n', newline);
-    const { rows, end, missingComma } = registryTable(source, name);
-    const offset = sortedOffset(source, rows, end, rule.id, name);
-    // Append the separator before any trailing comment on the previous last entry.
-    if (missingComma !== undefined && missingComma < offset) edits.push({ offset: missingComma, text: ',' });
-    edits.push({ offset, text: text + newline });
+  const document = parseRegistry(registryFile, original);
+  for (const { list: name, value: valueOf } of tables) {
+    const { parent, last, value, ids } = registryList(document, name, registryFile);
+    const at = sortedIndex(ids, rule.id, name);
+    if (Array.isArray(value)) {
+      value.splice(at, 0, rule.id);
+      continue;
+    }
+    const entries = Object.entries(value);
+    entries.splice(at, 0, [rule.id, valueOf?.(rule)]);
+    parent[last] = Object.fromEntries(entries);
   }
-  return edits
-    .sort((left, right) => right.offset - left.offset)
-    .reduce((text, edit) => text.slice(0, edit.offset) + edit.text + text.slice(edit.offset), original);
+  const newline = original.includes('\r\n') ? '\r\n' : '\n';
+  return (JSON.stringify(document, null, 2) + '\n').replaceAll('\n', newline);
 }
 
 function schemaWithRule(text: string, id: string): string {
@@ -175,10 +166,10 @@ function registryUpdates(root: string, plan: CheckerPlan, rule: RuleStarter): [s
   // Standalone rules can be absent from the config schema. Read sibling tables without executing the target checkout.
   for (const sibling of Object.values(checkerPlans)) {
     if (sibling === plan) continue;
-    const relative = `lib/shared/rules/${sibling.name}/rule-ids.ts`;
+    const relative = `engine/internal/ruledata/rules/${sibling.name}.json`;
     if (!fs.existsSync(path.join(root, relative))) continue;
-    const source = parseRegistry(relative, readMetadata(withinRepository(root, relative)));
-    if (registryTable(source, 'impactByRule').rows.some(({ id }) => id === rule.id))
+    const document = parseRegistry(relative, readMetadata(withinRepository(root, relative)));
+    if (registryList(document, 'impactByRule', relative).ids.includes(rule.id))
       throw new Error('Rule ID already exists: ' + rule.id);
   }
   const tablesByFile = Map.groupBy(plan.tables, (table) => table.file);

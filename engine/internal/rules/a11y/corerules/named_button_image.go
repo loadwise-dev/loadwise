@@ -1,9 +1,9 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
@@ -23,10 +23,7 @@ func isInsideNamedButton(image *template.MarkupElement, context *RuleContext) bo
 	if button < 0 || holdsTabStop(context.Ancestors, button+1, image) {
 		return false
 	}
-	holder := context.Ancestors[button]
-	label := template.AttributeNamed(holder, "aria-label")
-	return label != nil && !holder.HasSpreadAttributes && template.MaySupplyName(holder, "aria-label") &&
-		(label.Value.Kind == template.MarkupValueStatic || !uncertainLabel.MatchString(template.WrittenValue(context.Document, label)))
+	return certainlyLabels(context.Ancestors[button], "aria-label", context.Document)
 }
 
 // holdsTabStop: a link or another control inside a button is still reached and read on its own, with the image as its name.

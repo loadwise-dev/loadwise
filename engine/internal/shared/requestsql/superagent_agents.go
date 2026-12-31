@@ -131,7 +131,6 @@ func SuperagentAgentDefaults(call *ast.Node, typeChecker *checker.Checker) *Agen
 // LiteralCount: the value of a numeric literal count, read directly or through a `const`. Returns nil when undefined;
 // expression may be nil. The exported signature is *int while the TS value is a JS number, so a fractional or huge
 // count is rounded up to keep what both callers test (`> 0`, `!== 0`): 0.5 stays positive and Infinity stays non-zero.
-// TODO(F-scan-program): return *float64 if a dependent needs the exact value.
 func LiteralCount(expression *ast.Node, typeChecker *checker.Checker) *int {
 	var value *ast.Node
 	if expression != nil {

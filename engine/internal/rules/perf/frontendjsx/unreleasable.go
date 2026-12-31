@@ -43,7 +43,7 @@ func LeakProof(node *ast.Node, leak *frontendlifecycle.Leak, context *rule.Conte
 			proof = unnamedListenerProof
 		}
 	}
-	if proof == "" || startsOnlyOnce(node) || ownedByAppRoot(node, context) {
+	if proof == "" || startsOnlyOnce(node, context.Checker) || ownedByAppRoot(node, context) {
 		return nil
 	}
 	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", proof)
@@ -51,20 +51,38 @@ func LeakProof(node *ast.Node, leak *frontendlifecycle.Leak, context *rule.Conte
 
 // startsOnlyOnce: `if (started.current) return; started.current = true;` lets nothing pile up, whether the mark is a ref,
 // a flag of the module or the page, or a state.
-func startsOnlyOnce(site *ast.Node) bool {
+func startsOnlyOnce(site *ast.Node, typeChecker *checker.Checker) bool {
 	hook := tsx.FindAncestor(tsx.Parent(site), ast.IsFunctionLike)
 	if hook == nil || hook.Body() == nil {
 		return false
 	}
-	marks := marksSetBy(hook.Body())
-	if len(marks) == 0 {
-		return false
+	hookMarks := hookMarksOf(hook.Body(), typeChecker)
+	return len(hookMarks.marks) > 0 && slices.ContainsFunc(conditionsBefore(site, hook.Body()), hookMarks.readBy)
+}
+
+// hookMarks are what a hook body assigns, and which of its conditions read that, kept for all the sites of the hook.
+type hookMarks struct {
+	marks      map[string]bool
+	conditions map[*ast.Node]bool
+}
+
+var hookMarksKey = rule.NewKey[map[*ast.Node]*hookMarks]("frontendjsx.hook-marks")
+
+func hookMarksOf(body *ast.Node, typeChecker *checker.Checker) *hookMarks {
+	hooks := hookMarksKey.InChecker(typeChecker, func() map[*ast.Node]*hookMarks { return map[*ast.Node]*hookMarks{} })
+	if hooks[body] == nil {
+		hooks[body] = &hookMarks{marks: marksSetBy(body), conditions: map[*ast.Node]bool{}}
 	}
-	return slices.ContainsFunc(conditionsBefore(site, hook.Body()), func(condition *ast.Node) bool {
-		reads := false
-		collections.WalkAll(condition, func(node *ast.Node) { reads = reads || marks[nodeText(node)] })
-		return reads
-	})
+	return hooks[body]
+}
+
+func (hook *hookMarks) readBy(condition *ast.Node) bool {
+	reads, known := hook.conditions[condition]
+	if !known {
+		collections.WalkAll(condition, func(node *ast.Node) { reads = reads || hook.marks[nodeText(node)] })
+		hook.conditions[condition] = reads
+	}
+	return reads
 }
 
 // marksSetBy holds the text of everything the code assigns. `setStarted(true)` sets `started`.
@@ -154,7 +172,7 @@ func ownedByAppRoot(node *ast.Node, context *rule.Context) bool {
 	namedRoot := tsx.FindAncestor(node, func(ancestor *ast.Node) bool {
 		return appRootName.Test(functionName(ancestor))
 	}) != nil
-	return namedRoot || startsPage(ast.GetSourceFileOfNode(node))
+	return namedRoot || startsPage(ast.GetSourceFileOfNode(node), context.Checker)
 }
 
 // functionName is the name of a function declaration, or of the variable that holds the function; "" for anything else.
@@ -172,9 +190,15 @@ func functionName(node *ast.Node) string {
 	return ""
 }
 
+var pageStartsKey = rule.NewKey[map[*ast.SourceFile]bool]("frontendjsx.page-starts")
+
 // startsPage: a file that mounts the application holds the components that live as long as it.
-func startsPage(sourceFile *ast.SourceFile) bool {
-	starts := false
+func startsPage(sourceFile *ast.SourceFile, typeChecker *checker.Checker) bool {
+	files := pageStartsKey.InChecker(typeChecker, func() map[*ast.SourceFile]bool { return map[*ast.SourceFile]bool{} })
+	starts, known := files[sourceFile]
+	if known {
+		return starts
+	}
 	collections.WalkAll(sourceFile.AsNode(), func(node *ast.Node) {
 		if starts || !ast.IsCallExpression(node) {
 			return
@@ -182,5 +206,6 @@ func startsPage(sourceFile *ast.SourceFile) bool {
 		name, _ := collections.CalleeName(node)
 		starts = pageRootCalls.Has(name) || name == "render" && strings.HasPrefix(nodeText(node.Expression()), "ReactDOM.")
 	})
+	files[sourceFile] = starts
 	return starts
 }

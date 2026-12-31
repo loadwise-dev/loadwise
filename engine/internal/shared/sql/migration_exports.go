@@ -2,14 +2,15 @@ package sql
 
 import "github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 
-// The migration extractors of lib/performance/migrations call these module functions directly.
+// The migration rules call these functions directly.
 
 // SplitPostgresStatements is splitStatements of pg-parser.ts, with UTF-8 byte ranges.
 func SplitPostgresStatements(text string) []model.StatementRange {
 	return splitPostgresScript(text, true)
 }
 
-// ParseMysqlStatements is parseMysqlStatements of mysql-tokens.ts, with UTF-8 byte offsets.
+// ParseMysqlStatements reads the statements of a migration script, executable comments included, with UTF-8 byte
+// offsets.
 func ParseMysqlStatements(text string) []model.MysqlStatement {
 	return parseMysqlStatements(mysqlExecutableComments(text))
 }

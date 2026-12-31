@@ -63,7 +63,12 @@ func (project *projectResolver) isMeteorApp(folder string) bool {
 
 // isMeteorPackage tells a Meteor package, inside which a `/` specifier starts at the package instead of the application.
 func (project *projectResolver) isMeteorPackage(folder string) bool {
-	describe, found := project.fs.ReadFile(tspath.CombinePaths(folder, "package.js"))
+	description := tspath.CombinePaths(folder, "package.js")
+	// The listing of the folder is known by now. Opening a file that is missing from nearly every folder is not free.
+	if !project.fs.FileExists(description) {
+		return false
+	}
+	describe, found := project.fs.ReadFile(description)
 	return found && strings.Contains(describe, "Package.describe(")
 }
 

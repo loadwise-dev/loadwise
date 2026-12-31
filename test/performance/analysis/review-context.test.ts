@@ -3,35 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { createTestWriteClassifier, testWriteContext } from '../../../lib/shared/reporting/test-writes.js';
 import { withReviewFirstOptIn } from '../../shared/show-review-first.js';
 import { scanDirectory } from '../cli/scan-project.js';
-
-test('only test write advisories receive an automatic test-path context', () => {
-  for (const file of [
-    'service.spec.ts',
-    'src/model.test.mts',
-    'test/integration/setup.ts',
-    'src\\__tests__\\setup.js',
-  ]) {
-    assert.ok(testWriteContext(file, 'prisma-dependent-writes'));
-    assert.ok(testWriteContext(file, 'drizzle-unfiltered-write'));
-    assert.equal(testWriteContext(file, 'pg-transaction-on-pool'), undefined);
-  }
-  for (const file of ['src/contest/setup.ts', 'src/testing-service.ts', 'src/testimonials.js']) {
-    assert.equal(testWriteContext(file, 'drizzle-unfiltered-write'), undefined);
-  }
-});
-
-test('test-directory context is relative to the owning package, independently of invocation directory', (context) => {
-  const directory = tempDirectory(context, 'loadwise-review-');
-  const checkout = path.join(directory, 'tests', 'checkout');
-  fs.mkdirSync(checkout, { recursive: true });
-  fs.writeFileSync(path.join(checkout, 'package.json'), '{}');
-  const classify = createTestWriteClassifier();
-  assert.equal(classify(path.join(checkout, 'src', 'service.ts'), 'drizzle-unfiltered-write'), undefined);
-  assert.ok(classify(path.join(checkout, 'test', 'setup.ts'), 'drizzle-unfiltered-write'));
-});
 
 const perItemQuery = `import { Pool } from 'pg';
 declare const pool: Pool;

@@ -10,8 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// The syntax questions of lib/shared/fix/fix-presentation-style.ts and formattedSiblings of
-// fix-presentation-prettier.ts. What a style is and which rows change stay with Node.
+// The syntax questions of fix presentation, for the style and Prettier steps. What a style is and which rows change are
+// decided by the caller.
 
 type formatSiblingsInput struct {
 	File       string `json:"file"`
@@ -132,7 +132,8 @@ var semicolonStatements = map[ast.Kind]bool{
 	ast.KindExportDeclaration: true, ast.KindExportAssignment: true, ast.KindTypeAliasDeclaration: true,
 }
 
-type styleStatement struct {
+// StyleStatement is a statement that ends in a semicolon when the file writes them.
+type StyleStatement struct {
 	End int `json:"end"`
 	// What follows the statement, which decides whether its semicolon may be dropped.
 	ClosesAfter   bool   `json:"closesAfter"`
@@ -140,9 +141,20 @@ type styleStatement struct {
 	NextCharacter string `json:"nextCharacter"`
 }
 
-type styleString struct {
+// StyleString is a string literal outside a JSX attribute.
+type StyleString struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
+}
+
+// FileStyle is what a file's own style is read from. Rows are zero-based.
+type FileStyle struct {
+	SyntaxErrors  int              `json:"syntaxErrors"`
+	LineCount     int              `json:"lineCount"`
+	InsideText    []int            `json:"insideText"`
+	NodeStartRows []int            `json:"nodeStartRows"`
+	Statements    []StyleStatement `json:"statements"`
+	Strings       []StyleString    `json:"strings"`
 }
 
 type fileStyleInput struct {
@@ -155,8 +167,8 @@ type styleFacts struct {
 	offsets    utf16Offsets
 	insideText map[int]bool
 	nodeStarts map[int]bool
-	statements []styleStatement
-	strings    []styleString
+	statements []StyleStatement
+	strings    []StyleString
 	scan       *scanner.Scanner
 }
 
@@ -170,10 +182,10 @@ func (facts *styleFacts) protect(start, end int) {
 	}
 }
 
-func (facts *styleFacts) statement(end int) styleStatement {
+func (facts *styleFacts) statement(end int) StyleStatement {
 	facts.scan.ResetPos(end)
 	kind := facts.scan.Scan()
-	statement := styleStatement{
+	statement := StyleStatement{
 		End:          facts.offsets.at(end),
 		ClosesAfter:  kind == ast.KindEndOfFile || kind == ast.KindCloseBraceToken,
 		NewLineAfter: facts.scan.HasPrecedingLineBreak(),
@@ -203,18 +215,22 @@ func (facts *styleFacts) visit(node *ast.Node) bool {
 		facts.statements = append(facts.statements, facts.statement(node.End()))
 	}
 	if node.Kind == ast.KindStringLiteral && (node.Parent == nil || node.Parent.Kind != ast.KindJsxAttribute) {
-		facts.strings = append(facts.strings, styleString{facts.offsets.at(start), facts.offsets.at(node.End())})
+		facts.strings = append(facts.strings, StyleString{facts.offsets.at(start), facts.offsets.at(node.End())})
 	}
 	node.ForEachChild(facts.visit)
 	return false
 }
 
-// fileStyle answers the nodes matchFileStyle samples. Rows are zero-based.
+// fileStyle answers the nodes matchFileStyle samples.
 func fileStyle(input fileStyleInput) (any, error) {
+	return styleOf(input, utf16OffsetsOf(input.Text)), nil
+}
+
+func styleOf(input fileStyleInput, offsets utf16Offsets) FileStyle {
 	source := parse(input.File, input.Text)
 	facts := &styleFacts{
-		source: source, offsets: utf16OffsetsOf(input.Text), insideText: map[int]bool{}, nodeStarts: map[int]bool{},
-		statements: []styleStatement{}, strings: []styleString{}, scan: scanner.NewScanner(),
+		source: source, offsets: offsets, insideText: map[int]bool{}, nodeStarts: map[int]bool{},
+		statements: []StyleStatement{}, strings: []StyleString{}, scan: scanner.NewScanner(),
 	}
 	facts.scan.SetText(input.Text)
 	facts.scan.SetSkipTrivia(true)
@@ -234,12 +250,5 @@ func fileStyle(input fileStyleInput) (any, error) {
 			nodeStartRows = append(nodeStartRows, row)
 		}
 	}
-	return map[string]any{
-		"syntaxErrors":  len(source.Diagnostics()),
-		"lineCount":     len(source.ECMALineMap()),
-		"insideText":    insideText,
-		"nodeStartRows": nodeStartRows,
-		"statements":    facts.statements,
-		"strings":       facts.strings,
-	}, nil
+	return FileStyle{len(source.Diagnostics()), len(source.ECMALineMap()), insideText, nodeStartRows, facts.statements, facts.strings}
 }

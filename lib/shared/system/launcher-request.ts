@@ -6,12 +6,18 @@ import path from 'node:path';
 import { checkCrashFlag, commandTag, crashReportOption } from '../check-options.js';
 
 interface LauncherRequest {
-  editorHint?: { directory: string; showSetup: boolean };
   crashReport?: boolean;
 }
 
 function crashFlag(argv: readonly string[]): boolean {
   return argv[0] === crashReportOption || checkCrashFlag(argv);
+}
+
+/** Whether this run sends crash reports. Its own flag comes first, then an explicit choice, then a custom destination. */
+export function crashReportsWanted(flagEnabled: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  const choice = env.LOADWISE_CRASH_REPORTS;
+  if (flagEnabled || choice === '1' || choice === 'true') return true;
+  return choice !== '0' && choice !== 'false' && Boolean(env.LOADWISE_SENTRY_DSN);
 }
 
 // The report names the command only; the failure's text is on stderr and never leaves the machine.
@@ -27,30 +33,10 @@ async function sendCrashReport(argv: readonly string[]): Promise<void> {
     console.error('Sent a crash report with Loadwise diagnostic metadata.');
 }
 
-async function printEditorHint(
-  { directory, showSetup }: NonNullable<LauncherRequest['editorHint']>,
-  checkStartedAt: number,
-): Promise<void> {
-  const { editorSetupHint } = await import('../../editor/check-setup-hint.js');
-  const hint = await editorSetupHint(directory, process.env, checkStartedAt, showSetup);
-  if (hint) console.error(hint);
-}
-
-/** Does what the check that started at `checkStartedAt` wrote into `file`. */
-async function handleLauncherRequest(file: string, argv: readonly string[], checkStartedAt: number) {
+/** Does what the check wrote into `file`. */
+async function handleLauncherRequest(file: string, argv: readonly string[]) {
   const request: LauncherRequest = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (request.crashReport) await sendCrashReport(argv);
-  if (request.editorHint) await printEditorHint(request.editorHint, checkStartedAt);
-}
-
-// Whether the run could leave the launcher something to do: the editor setup hint needs a terminal, a crash report the
-// user's opt-in.
-function mayAskTheLauncher(argv: readonly string[]): boolean {
-  const interactive = Boolean(process.stdout.isTTY && process.stderr.isTTY) && !process.env.CI;
-  const reports = process.env.LOADWISE_CRASH_REPORTS;
-  return (
-    interactive || reports === '1' || reports === 'true' || Boolean(process.env.LOADWISE_SENTRY_DSN) || crashFlag(argv)
-  );
 }
 
 /**
@@ -62,7 +48,8 @@ async function withLauncherRequest<Result>(
   variables: NodeJS.ProcessEnv,
   run: (variables: NodeJS.ProcessEnv) => Promise<Result>,
 ): Promise<Result> {
-  if (!mayAskTheLauncher(argv)) return run(variables);
+  // A crash report, which the user has to want, is all a run can ask of the launcher.
+  if (!crashReportsWanted(crashFlag(argv))) return run(variables);
   let directory: string;
   try {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-launcher-'));
@@ -72,11 +59,11 @@ async function withLauncherRequest<Result>(
   }
   const file = path.join(directory, 'request.json');
   try {
-    const startedAt = Date.now();
-    const result = await run({ ...variables, LOADWISE_LAUNCHER_REQUEST: file });
+    // The engine only asks for a report and the launcher sends it, so it learns of the opt-in but not the destination.
+    const result = await run({ ...variables, LOADWISE_CRASH_REPORTS: '1', LOADWISE_LAUNCHER_REQUEST: file });
     if (fs.existsSync(file)) {
       // A partial request must not replace the scan result.
-      await handleLauncherRequest(file, argv, startedAt).catch(() => undefined);
+      await handleLauncherRequest(file, argv).catch(() => undefined);
     }
     return result;
   } finally {

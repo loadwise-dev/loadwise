@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // ecosystem says how the files of one language find each other's packages.

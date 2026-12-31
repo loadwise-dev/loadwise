@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
@@ -62,10 +63,24 @@ type UnparsedNote struct {
 	Note    string
 }
 
+// UnparsedNoteEnd ends the note of a file that does not parse.
+const UnparsedNoteEnd = " Skipped that file, which does not parse."
+
+// diagnosticPlace is where a compiler diagnostic is, after the file's name.
+var diagnosticPlace = regexp.MustCompile(`^\((\d+),(\d+)\) `)
+
 // UnparsedFileNote is unparsedFileNote: how a file that does not parse is listed and noted, for either engine. `file`
-// is the path the report names.
+// is the path the report names. The note places the failure as the maintainability scan does, so that a check of both
+// can tell that they name one file.
 func UnparsedFileNote(file string, reason string) UnparsedNote {
-	return UnparsedNote{Skipped: model.SkippedFile{File: file, Reason: reason}, Note: reason + " Skipped that file, which does not parse."}
+	note := reason
+	name := tspath.GetBaseFileName(tspath.NormalizeSlashes(file))
+	if _, rest, named := strings.Cut(reason, name); named {
+		if place := diagnosticPlace.FindStringSubmatch(rest); place != nil {
+			note = file + ":" + place[1] + ":" + place[2] + " " + rest[len(place[0]):]
+		}
+	}
+	return UnparsedNote{Skipped: model.SkippedFile{File: file, Reason: reason}, Note: note + UnparsedNoteEnd}
 }
 
 // Environment is what the classification reads from outside: files through the scan's file system, relative names

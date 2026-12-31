@@ -117,7 +117,7 @@ func hostWrite(node *ast.Node, names map[string]rendererArguments) (refWrite, bo
 // hasHostNamedCallback is true for `ref={(element) => { setTooltip(element, label) }}`, which runs as the button mounts.
 func hasHostNamedCallback(element *template.MarkupElement, context *RuleContext) bool {
 	document := context.Document
-	if len(element.Children) > 0 || !isScriptFile(document.File) || !strings.Contains(document.Text, "setTooltip") {
+	if len(element.Children) > 0 || !isScriptFile(document.File) || !mentions(document, "setTooltip") {
 		return false
 	}
 	code := codeOf(context)

@@ -123,7 +123,7 @@ func HasFixedH3Url(expression *ast.Node, source *ast.Node, typeChecker *checker.
 // isHttpUrlWithHost is `URL.canParse(text)` followed by `new URL(text)` with `hostname !== ”` and an http or https
 // protocol. An http(s) URL is special, so a successful parse has a non-empty host: the check is whether the WHATWG URL
 // parser accepts the text as an http(s) URL. Go's net/url differs from the WHATWG parser, so the authority is parsed
-// here (TODO(F-scan-program): a jskit URL parser; this covers scheme, authority, host and port only).
+// here (TODO: a jskit URL parser; this covers scheme, authority, host and port only).
 func isHttpUrlWithHost(text string) bool {
 	text = strings.TrimFunc(text, func(character rune) bool { return character <= 0x20 })
 	text = strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(text)

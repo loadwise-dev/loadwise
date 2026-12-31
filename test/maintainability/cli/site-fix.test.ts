@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { applyAllChangesToText, applyFix } from '../../../lib/shared/fix/apply-line-fix.js';
+import { applyChanges } from '../../shared/apply-changes.js';
 import type { Finding, FindingFix, FixChange } from '../../../lib/shared/types.js';
 import type { FileMap } from '../../types/project-files.js';
 import { parseReport } from '../../types/cli-report.js';
@@ -48,14 +48,19 @@ function findingsOf(directory: string): Finding[] {
 }
 
 function fixedFiles(directory: string, fix: FindingFix): Record<string, string> {
-  const files: Record<string, string> = {};
-  const access = {
-    readFile: (file: string) => fs.readFileSync(path.join(directory, file), 'utf8'),
-    writeFile: (file: string, text: string) => (files[file] = text),
-  };
-  const result = applyFix(fix, access);
-  assert.equal(result.error, undefined);
-  return files;
+  const files = new Set(fix.changes.map(({ file }) => file));
+  return Object.fromEntries(
+    [...files].map((file) => {
+      const source = fs.readFileSync(path.join(directory, file), 'utf8');
+      return [
+        file,
+        applyChanges(
+          source,
+          fix.changes.filter((change) => change.file === file),
+        ),
+      ];
+    }),
+  );
 }
 
 const nestedLoops = [
@@ -524,23 +529,6 @@ test('dependency-cycle fix turns a type-only import into import type', (context)
         "import type { Shape } from './b';",
     },
   ]);
-});
-
-test('apply refuses stale code, keeps line endings and never applies a fix twice', () => {
-  const change = { file: 'f.ts', line: 2, before: 'if (a) {\n  b();\n}', after: 'if (!a) return;\nb();' };
-  const text = 'function f(a) {\r\nif (a) {\r\n  b();\r\n}\r\n}';
-  const applied = applyAllChangesToText(text, [change]);
-  assert.equal(applied.text, 'function f(a) {\r\nif (!a) return;\r\nb();\r\n}');
-  const shifted = applyAllChangesToText('x\n' + text, [change]);
-  assert.ok(shifted.text !== undefined);
-  assert.match(shifted.text, /if \(!a\) return;/);
-  const stale = applyAllChangesToText(text.replace('b()', 'c()'), [change]);
-  assert.ok(stale.error !== undefined);
-  assert.match(stale.error, /changed since the scan/);
-  const insertion = { file: 'f.ts', line: 1, before: 'one', after: 'zero\none' };
-  const once = applyAllChangesToText('one\ntwo', [insertion]).text;
-  assert.ok(once !== undefined);
-  assert.equal(applyAllChangesToText(once, [insertion]).error, 'already applied');
 });
 
 test('text output shows the fix diff, and --fix --yes applies it', (context) => {

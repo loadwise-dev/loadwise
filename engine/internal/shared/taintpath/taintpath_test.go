@@ -6,7 +6,30 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
+
+func TestLiteralArgumentsAndConcatenationOrder(t *testing.T) {
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/test.ts", Path: "/test.ts"},
+		`x.charCodeAt(index + 1); x.charCodeAt(0); "a" + "b" + "c" + "d";`, core.ScriptKindTS)
+	statements := source.Statements.Nodes
+	for index, expected := range []bool{false, true} {
+		receiver := methodReceiver(statements[index].Expression(), "charCodeAt", []any{0})
+		if (receiver != nil) != expected {
+			t.Errorf("unexpected receiver for statement %d", index)
+		}
+	}
+	pieces, ok := urlPieces(statements[2].Expression(), nil, func(node *ast.Node) *ast.Node { return node })
+	if !ok || len(pieces) != 4 {
+		t.Fatalf("unexpected pieces: %+v", pieces)
+	}
+	for index, piece := range pieces {
+		if !piece.isText || piece.text != "abcd"[index:index+1] {
+			t.Fatalf("wrong operand at %d: %+v", index, piece)
+		}
+	}
+}
 
 func TestOneLine(test *testing.T) {
 	cases := []struct {

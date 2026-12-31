@@ -843,6 +843,15 @@ func appendsRowValues(input, value, row *ast.Node, typeChecker *checker.Checker)
 		return refersToParameter(source, row, typeChecker) ||
 			ast.IsPropertyAccessExpression(source) && refersToParameter(source.Expression(), row, typeChecker)
 	}
+	// Flattening an instance collection via a row method copies the same
+	// prefix as reading an array field. Require a typed result on the row
+	// itself, not a helper that could return a fixed configuration list.
+	if ast.IsCallExpression(item) && len(tsx.Arguments(item)) == 0 &&
+		ast.IsPropertyAccessExpression(input) && input.Expression().Kind == ast.KindThisKeyword {
+		method := item.Expression()
+		return ast.IsPropertyAccessExpression(method) && refersToParameter(method.Expression(), row, typeChecker) &&
+			typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(item))
+	}
 	// Appending an array field from each caller-supplied row also copies the
 	// prefix. Exclude local lists of groups, which can have a fixed small size.
 	if !ast.IsPropertyAccessExpression(item) || !refersToParameter(item.Expression(), row, typeChecker) ||
@@ -853,13 +862,61 @@ func appendsRowValues(input, value, row *ast.Node, typeChecker *checker.Checker)
 	return source != nil && source.Kind == ast.KindParameter
 }
 
+// A field or parameter default that lists a few entries by hand is a configuration list, not a collection that
+// follows data, unless the class itself adds to the field.
+func startsAsShortList(list *ast.Node, typeChecker *checker.Checker) bool {
+	var symbol *ast.Symbol
+	field := ast.IsPropertyAccessExpression(list) && list.Expression().Kind == ast.KindThisKeyword
+	if field {
+		symbol = typeChecker.GetSymbolAtLocation(list.Name())
+	} else if ast.IsIdentifier(list) {
+		symbol = typeChecker.GetSymbolAtLocation(list)
+	}
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	declaration := symbol.ValueDeclaration
+	if !ast.IsParameterDeclaration(declaration) && !(field && ast.IsPropertyDeclaration(declaration)) || declaration.Initializer() == nil {
+		return false
+	}
+	literal := ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)
+	if !ast.IsArrayLiteralExpression(literal) || len(literal.Elements()) == 0 || len(literal.Elements()) > collections.SmallLiteralLimit ||
+		slices.ContainsFunc(literal.Elements(), ast.IsSpreadElement) {
+		return false
+	}
+	return !field || !addsToField(tsx.FindAncestor(declaration, ast.IsClassLike), list.Name().Text())
+}
+
+var growingArrayMethods = map[string]bool{"push": true, "unshift": true, "splice": true}
+
+// Whether the class reassigns `this.name` or adds entries to it.
+func addsToField(class *ast.Node, name string) bool {
+	if class == nil {
+		return false
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsPropertyAccessExpression(node) && node.Expression().Kind == ast.KindThisKeyword && node.Name().Text() == name {
+			parent := tsx.Parent(node)
+			if ast.IsBinaryExpression(parent) && parent.AsBinaryExpression().Left == node && ast.IsAssignmentOperator(parent.AsBinaryExpression().OperatorToken.Kind) {
+				return true
+			}
+			if ast.IsPropertyAccessExpression(parent) && growingArrayMethods[parent.Name().Text()] && ast.IsCallExpression(tsx.Parent(parent)) {
+				return true
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return tsx.ForEachChildUntil(class, visit)
+}
+
 // A fresh array seed and a single append site let us distinguish prefix copies
 // from reducers that periodically replace, truncate or otherwise expose the array.
 func copiesArrayPrefix(input, seed *ast.Node, callback model.CallbackFunction, copied *ast.Node, typeChecker *checker.Checker) bool {
 	initial := ast.SkipOuterExpressions(seed, ast.OEKAll)
 	if !ast.IsArrayLiteralExpression(initial) || len(initial.Elements()) != 0 ||
 		ast.IsArrayLiteralExpression(input) || collections.EnumeratedArgument(input, typeChecker) != nil ||
-		!typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(input)) {
+		!typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(input)) || startsAsShortList(input, typeChecker) {
 		return false
 	}
 	parameters := tsx.Parameters(callback)

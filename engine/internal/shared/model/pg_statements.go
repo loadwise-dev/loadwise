@@ -1,4 +1,4 @@
-// Port of lib/performance/types/pg-statements.ts.
+// Types of pg_stat_statements evidence.
 package model
 
 // Statements the Postgres parser produces.

@@ -7,12 +7,14 @@ import (
 )
 
 func TestOptionalTotalCondition(t *testing.T) {
-	for _, name := range []string{"country", "account", "discount", "firstName", "subtotal", "redistribute"} {
+	for _, name := range []string{"country", "account", "discount", "firstName", "subtotal", "redistribute", "accountId", "discountCode", "counter", "countryCode", "totally"} {
 		if optionalTotalCondition.Test("req.query." + name) {
 			t.Errorf("unrelated guard %q", name)
 		}
 	}
-	for _, name := range []string{"includeCount", "withTotal", "firstPage", "isFirstPage", "cachedTotal", "include_count", "redis", "page === 1"} {
+	for _, name := range []string{"includeCount", "withTotal", "firstPage", "isFirstPage", "cachedTotal", "include_count", "redis", "page === 1",
+		"needsTotal", "wantTotal", "returnTotal", "shouldCount", "isCached", "useCache", "withTotals", "totalNeeded",
+		"INCLUDE_TOTAL", "currentPage === 1", "pageOffset === 0"} {
 		if !optionalTotalCondition.Test("req.query." + name) {
 			t.Errorf("missed guard %q", name)
 		}

@@ -1,8 +1,7 @@
 package coreautofocus
 
 import (
-	"regexp"
-
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )

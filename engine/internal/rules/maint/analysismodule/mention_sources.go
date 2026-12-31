@@ -1,11 +1,11 @@
 package analysismodule
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // mentionSource is how a text file can name a script that it loads without importing it.

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -15,6 +16,10 @@ func isTagNameCharacter(character byte) bool {
 }
 
 func buttonTypeFix(input sitefix.Input) *sitefix.Result {
+	// The button has a type to correct, and a second one beside it is an error.
+	if message, _ := input.Finding.String("message"); strings.Contains(message, corerules.ReadAsSubmit) {
+		return nil
+	}
 	line, lineOK := input.Finding.Int("line")
 	column, columnOK := input.Finding.Int("column")
 	if !lineOK || !columnOK {

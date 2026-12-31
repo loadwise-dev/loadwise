@@ -4,6 +4,8 @@ package frontendlifecycle
 // what each teardown runs, and whether it may release a resource that `mounted` started.
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
@@ -284,29 +286,50 @@ func WalkVueExecution(root *ast.Node, checkerAdapter *checker.Checker, visit fun
 	walk(root)
 }
 
-// A teardown may release the resource when it calls that release or any helper whose effect is not known
+// Teardowns are the calls of the teardown bodies of one component, read once for all the resources it starts.
+type Teardowns struct {
+	// unknown marks a body or a call that the rule cannot read.
+	unknown bool
+	// calls holds the calls by the release they are named after.
+	calls map[string][]*ast.Node
+	// helpers names the calls that are no known release.
+	helpers map[string]bool
+}
+
+func ReadTeardowns(bodies []TeardownBody, checkerAdapter *checker.Checker) *Teardowns {
+	teardowns := &Teardowns{calls: map[string][]*ast.Node{}, helpers: map[string]bool{}}
+	for _, body := range bodies {
+		if body.Unknown {
+			teardowns.unknown = true
+			return teardowns
+		}
+	}
+	for _, body := range bodies {
+		WalkVueExecution(body.Node, checkerAdapter, func(node *ast.Node) {
+			if !ast.IsCallExpression(node) {
+				return
+			}
+			name, ok := VueReleaseName(node, checkerAdapter)
+			if !ok {
+				teardowns.unknown = true
+				return
+			}
+			teardowns.calls[name] = append(teardowns.calls[name], node)
+			if !vueReleaseMethods.Has(name) {
+				teardowns.helpers[name] = true
+			}
+		})
+	}
+	return teardowns
+}
+
+// MayRelease: a teardown may release the resource when it calls that release or any helper whose effect is not known
 // (`this.stopPolling()`); one that only releases other kinds of resource, or calls nothing, leaves it running.
-func TeardownMayRelease(teardown TeardownBody, checkerAdapter *checker.Checker, release string, matches func(call *ast.Node) bool) bool {
-	if teardown.Unknown {
+func (teardowns *Teardowns) MayRelease(release string, matches func(call *ast.Node) bool) bool {
+	if teardowns.unknown || len(teardowns.helpers) > 1 || len(teardowns.helpers) == 1 && !teardowns.helpers[release] {
 		return true
 	}
-	mayRelease := false
-	WalkVueExecution(teardown.Node, checkerAdapter, func(node *ast.Node) {
-		if !ast.IsCallExpression(node) {
-			return
-		}
-		// `mayRelease ||= ...` evaluates the right side only while it is false.
-		if mayRelease {
-			return
-		}
-		name, ok := VueReleaseName(node, checkerAdapter)
-		if ok && name == release {
-			mayRelease = matches(node)
-		} else {
-			mayRelease = !ok || !vueReleaseMethods.Has(name)
-		}
-	})
-	return mayRelease
+	return slices.ContainsFunc(teardowns.calls[release], matches)
 }
 
 // The bodies of the teardown hooks in effect.

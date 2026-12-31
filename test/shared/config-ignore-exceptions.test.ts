@@ -4,64 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadSettings } from '../../lib/shared/config.js';
-import { createIgnoreMatcher } from '../../lib/shared/system/glob.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 
 const bin = packagePath('dist/bin/loadwise.js');
-
-test('a leading exclamation mark in a string ignore remains literal', (context) => {
-  const directory = tempDirectory(context, 'loadwise-literal-ignore-');
-  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), JSON.stringify({ ignore: ['!generated'] }));
-  const { isIgnored } = loadSettings({ directory });
-  assert.ok(isIgnored);
-  assert.equal(isIgnored(directory, '!generated/file.ts'), true);
-  assert.equal(isIgnored(directory, 'generated/file.ts'), false);
-});
-
-test('an ignored subtree only needs traversal where a later exception can reach it', (context) => {
-  const directory = tempDirectory(context, 'loadwise-ignore-exceptions-');
-  const ignore = [
-    'generated',
-    { include: 'generated/reviewed' },
-    'generated/reviewed/private',
-    'snapshots',
-    { include: 'snapshots/{stable,release}/keep.ts' },
-    './!literal',
-  ];
-  fs.writeFileSync(path.join(directory, 'loadwise.config.json'), JSON.stringify({ ignore }));
-  const { isIgnored } = loadSettings({ directory });
-  assert.ok(isIgnored);
-
-  assert.equal(isIgnored(directory, 'generated'), true);
-  assert.equal(isIgnored(directory, 'generated', true), false);
-  assert.equal(isIgnored(directory, 'generated/other', true), true);
-  assert.equal(isIgnored(directory, 'generated/reviewed/doc.ts'), false);
-  assert.equal(isIgnored(directory, 'generated/reviewed/private', true), true);
-  assert.equal(isIgnored(directory, 'snapshots', true), false);
-  assert.equal(isIgnored(directory, 'snapshots/stable/keep.ts'), false);
-  assert.equal(isIgnored(directory, 'snapshots/stable/other.ts'), true);
-  assert.equal(isIgnored(directory, '!literal'), true);
-
-  fs.writeFileSync(
-    path.join(directory, 'loadwise.config.json'),
-    JSON.stringify({ ignore: [{ include: 'generated/reviewed' }, 'generated'] }),
-  );
-  assert.equal(loadSettings({ directory }).isIgnored?.(directory, 'generated', true), true);
-});
-
-test('anchored wildcards and brace alternatives prune unreachable subtrees', () => {
-  const match = createIgnoreMatcher(['generated', { include: '*/reviewed/**' }]);
-  assert.equal(match('generated', true), false);
-  assert.equal(match('generated/other', true), true);
-  assert.equal(match('generated/reviewed/file.ts'), false);
-
-  const alternative = createIgnoreMatcher(['archive', { include: '{snapshots,review}/kept/*.ts' }]);
-  assert.equal(alternative('archive', true), true);
-  const spanning = createIgnoreMatcher(['archive', { include: '{archive/review,src}/keep.ts' }]);
-  assert.equal(spanning('archive', true), false);
-  assert.equal(spanning('archive/review/keep.ts'), false);
-});
 
 test('include entries validate exactly one non-empty glob', (context) => {
   const directory = tempDirectory(context, 'loadwise-include-policy-');

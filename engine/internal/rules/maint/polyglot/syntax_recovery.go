@@ -2,7 +2,8 @@ package polyglot
 
 import (
 	"bytes"
-	"regexp"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const (

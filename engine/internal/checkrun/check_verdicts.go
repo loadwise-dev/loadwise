@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -87,8 +87,8 @@ type realpathEntry struct {
 	ok   bool
 }
 
-// verdictGuard replays saved Loadwise review-history verdicts. As in lib/shared/agent/remembered-verdicts.ts, a
-// history that is unreadable or untrusted (history-store.ts) holds nothing back; the scan never fails over it.
+// verdictGuard replays saved Loadwise review-history verdicts. A
+// history that is unreadable or untrusted (verdict_history.go) holds nothing back; the scan never fails over it.
 type verdictGuard struct {
 	historyBase string
 	// configuredHistory is historyBase before its links are resolved.
@@ -199,7 +199,7 @@ func (g *verdictGuard) homeDir() string {
 	return home
 }
 
-// stateHome mirrors lib/shared/fix/history-store.ts stateHome().
+// stateHome is the folder for per-user state on this system.
 func stateHome(getenv func(string) string) string {
 	var configured string
 	if runtime.GOOS == "windows" {
@@ -220,7 +220,7 @@ func stateHome(getenv func(string) string) string {
 	return filepath.Join(home, ".local", "state")
 }
 
-// hashVerdictLine mirrors hashLine() in lib/shared/agent/remembered-verdicts.ts.
+// hashVerdictLine is the fingerprint of a line, equal for texts that differ only in white space.
 func hashVerdictLine(text string) string {
 	// `replaceAll(/\s+/g, ' ').trim()`: JavaScript's \s includes a byte order mark and the Unicode spaces.
 	normalized := strings.Join(strings.FieldsFunc(text, jskit.IsWhitespace), " ")
@@ -248,7 +248,7 @@ func (g *verdictGuard) Announcement() string {
 	return fmt.Sprintf("%d %s hidden by earlier review verdicts (loadwise agent verdicts list)\n", count, noun)
 }
 
-// remembered implements finish.Env.Remembered, matching lib/shared/agent/remembered-verdicts.ts.
+// remembered implements finish.Env.Remembered.
 func (g *verdictGuard) remembered(fileBase string, findings ...*jsv.Object) func(finding *jsv.Object) string {
 	if g.noStore {
 		return nil

@@ -1,0 +1,2 @@
+Usage: loadwise perf traces <trace.json> [--threshold <count>] [--json]
+Find repeated sibling database calls in an OTLP, Jaeger, or Zipkin JSON trace. The default threshold is 5.

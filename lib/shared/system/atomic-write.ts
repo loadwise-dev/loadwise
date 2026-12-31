@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { errorCode } from './error-code.js';
 import { withExclusiveFile } from './exclusive-file.js';
+import { applyOwnership, ownershipOf, type FileOwnership } from './file-ownership.js';
 import { realTarget } from './real-target.js';
 
 const TRANSIENT_FILE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
@@ -44,16 +45,6 @@ function renameWithRetry(
   });
 }
 
-// The file can change during a backoff, so `assertStillRemovable` runs before every retry and throws to keep it.
-function unlinkWithRetry(filename: string, assertStillRemovable?: () => void): void {
-  let retrying = false;
-  retryTransientErrors(() => {
-    if (retrying) assertStillRemovable?.();
-    retrying = true;
-    fs.unlinkSync(filename);
-  });
-}
-
 // `mode` sets the file's permissions; without it a replaced file keeps its own.
 function writeFileAtomic(filename: string, text: string, mode?: number) {
   // Renaming over a symlink would replace the link itself, so write where it points, also when the
@@ -73,16 +64,12 @@ function writeResolvedFileAtomic(
   replaceFileAtomic(target, text, mode, assert, retryTransientErrors);
 }
 
-// Editors retry the entire read-modify-write under a fresh claim after yielding to the event loop.
-export function writeResolvedFileAtomicOnce(target: string, text: string, assertStillReplaceable?: () => void): void {
-  replaceFileAtomic(target, text, undefined, assertStillReplaceable, (operation) => operation());
-}
-
-function replacementMode(target: string, mode: number | undefined): number | undefined {
+function replacementOwnership(target: string, mode: number | undefined): FileOwnership | undefined {
   const existing = fs.lstatSync(target, { throwIfNoEntry: false });
   if (existing?.isSymbolicLink()) throw new Error('Refusing to replace a symbolic link: ' + target);
   if (existing && existing.nlink > 1) throw new Error('Refusing to write a hard-linked file: ' + target);
-  return mode ?? existing?.mode;
+  const requested = mode === undefined ? undefined : { mode: mode & 0o7777 };
+  return existing ? { ...ownershipOf(existing), ...requested } : requested;
 }
 
 // A hidden, uniquely named file beside `file`, so the final rename stays on one filesystem.
@@ -101,18 +88,18 @@ function replaceFileAtomic(
   assertStillReplaceable: (() => void) | undefined,
   retry: typeof retryTransientErrors,
 ): void {
-  const mode = replacementMode(target, requestedMode);
+  const ownership = replacementOwnership(target, requestedMode);
   const temporary = temporarySibling(target);
   withExclusiveFile(
     temporary,
-    mode === undefined ? 0o644 : 0o600,
+    ownership === undefined ? 0o644 : 0o600,
     (descriptor, assertCurrent) => {
       fs.writeFileSync(descriptor, text);
-      if (mode !== undefined) fs.fchmodSync(descriptor, mode & 0o7777);
+      if (ownership) applyOwnership(descriptor, ownership);
       fs.fsyncSync(descriptor);
       const verify = () => {
         assertStillReplaceable?.();
-        if (replacementMode(target, requestedMode) !== mode)
+        if (replacementOwnership(target, requestedMode)?.mode !== ownership?.mode)
           throw new Error('File mode changed during write: ' + target);
         assertCurrent();
       };
@@ -122,4 +109,4 @@ function replaceFileAtomic(
   );
 }
 
-export { renameWithRetry, temporarySibling, unlinkWithRetry, writeFileAtomic, writeResolvedFileAtomic };
+export { renameWithRetry, temporarySibling, writeFileAtomic, writeResolvedFileAtomic };

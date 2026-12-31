@@ -75,7 +75,7 @@ const kafkaOrderingReason = "The message has a `key` or `partition`, or its shap
 var packageTypeCheckerKey = rule.NewKey[func(node *ast.Node, packages []string, typeNames []string) bool]("queryloopstransaction.packageTypeChecker")
 
 // isPackageType is `context.isPackageType(node, packages, typeNames)`.
-// TODO(F-scan-program): the foundation should expose isPackageType on the rule context.
+// TODO: expose isPackageType on the rule context.
 func isPackageType(context *rule.Context, node *ast.Node, packages []string, typeNames []string) bool {
 	create := func() func(node *ast.Node, packages []string, typeNames []string) bool {
 		return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)

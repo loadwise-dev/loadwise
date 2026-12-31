@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { ensureLoaded, parseExplainCandidate } from '../../lib/performance/sql/pg-parser.js';
+import { postgresCandidate } from '../../lib/performance/db/sql-reading.js';
 import * as pgCatalog from '../../lib/performance/db/pg-catalog.js';
 import type { RelationalAdapter } from '../../lib/performance/types/db-connection.js';
 import type { TableModel } from '../../lib/performance/types/db-model.js';
@@ -73,7 +73,6 @@ async function disallowedPostgresStatements(
   sent: readonly RecordedStatement[],
   { allowMeasure = false }: { allowMeasure?: boolean } = {},
 ): Promise<string[]> {
-  await ensureLoaded();
   const fixed = new Set<string>([...Object.values(pgCatalog.statements), ...Object.values(pgCatalog.control)]);
   if (allowMeasure) for (const statement of Object.values(pgCatalog.measureControl)) fixed.add(statement);
   return sent
@@ -83,7 +82,7 @@ async function disallowedPostgresStatements(
       if (allowMeasure && /^CREATE INDEX "loadwise_measure_\w+" ON "[^"]+"\."[^"]+" \(.+\)$/.test(text)) return false;
       const prefix = explainPrefixes.find((candidate) => text.startsWith(candidate));
       if (!prefix) return true;
-      const parsed = parseExplainCandidate(text.slice(prefix.length));
+      const parsed = postgresCandidate(text.slice(prefix.length));
       return 'error' in parsed || !['SelectStmt', 'InsertStmt', 'UpdateStmt', 'DeleteStmt'].includes(parsed.kind ?? '');
     });
 }

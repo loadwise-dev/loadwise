@@ -312,7 +312,11 @@ test('the check launcher starts the installed engine package and stops on a mism
     binary,
     args: ['check', '--json'],
     launcherArgs: ['check', '--json'],
-    env: { LOADWISE_PACKAGE_ROOT: root },
+    env: {
+      LOADWISE_PACKAGE_ROOT: root,
+      LOADWISE_NODE_PATH: process.execPath,
+      LOADWISE_NODE_VERSION: process.version,
+    },
   });
 
   const mismatched = install(context, { arch: process.arch, installedVersion: '1.2.2' });

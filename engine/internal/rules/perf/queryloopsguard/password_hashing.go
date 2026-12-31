@@ -2,12 +2,12 @@ package queryloopsguard
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	perfrequest "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -95,6 +95,12 @@ func programHasSyncHash(program *rule.Program) bool {
 		}
 		return false
 	})
+}
+
+// syncHashCall is one blocking hashing call: the call, the name it is reported at and the operation.
+type syncHashCall struct {
+	node, name *ast.Node
+	operation  string
 }
 
 // The wording of a sync call's async replacement and the time the sync call blocks for.
@@ -187,6 +193,41 @@ func isPackageCall(call *ast.Node, typeChecker *checker.Checker, packages, modul
 		}
 	}
 	return false
+}
+
+var filesWithSyncNames = rule.NewKey[bool]("R-perf-query-loops-guard.filesWithSyncNames")
+
+// A renamed import or require still writes the export's name, so a file without one has nothing to resolve.
+func writesSyncName(text string) bool {
+	if !strings.Contains(text, "Sync") {
+		return false
+	}
+	for _, names := range [][]string{syncHashNames, {"hashRawSync", "scryptSync", "pbkdf2Sync"}} {
+		for _, name := range names {
+			if strings.Contains(text, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// The export a called name stands for: `digest` in `import { hashSync as digest }` or a destructured
+// require is hashSync. Resolving is skipped in files that never write a sync export name.
+func calledOperation(name *ast.Node, context *rule.Context) string {
+	mentionsSync := filesWithSyncNames.InFile(context, func() bool { return writesSyncName(context.File.Text()) })
+	if !mentionsSync || ast.IsPropertyAccessExpression(tsx.Parent(name)) {
+		return name.Text()
+	}
+	return exportedName(name, context.Checker)
+}
+
+// The export an identifier is bound to, else its own text.
+func exportedName(name *ast.Node, typeChecker *checker.Checker) string {
+	if binding := coresyntaxast.ResolveImportedBinding(name, typeChecker, nil); binding != nil && binding.Exported != nil {
+		return *binding.Exported
+	}
+	return name.Text()
 }
 
 func isBcryptCall(call *ast.Node, typeChecker *checker.Checker) bool {
@@ -324,8 +365,8 @@ func callerDescription(caller *ast.Node) string {
 	return location
 }
 
-func reportThroughHelper(node, name *ast.Node, ruleID string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
-	helper := syncHelper(node)
+func reportThroughHelper(call syncHashCall, ruleID string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
+	helper := syncHelper(call.node)
 	if helper == nil {
 		return
 	}
@@ -334,19 +375,19 @@ func reportThroughHelper(node, name *ast.Node, ruleID string, hash syncHashAdvic
 		return
 	}
 	helperName := declarationName(helper)
-	context.Report(name, ruleID,
-		"`"+name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it "+blockingImpact(name.Text(), hash.cost)+". Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
+	context.Report(call.name, ruleID,
+		"`"+call.name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it "+blockingImpact(call.operation, hash.cost)+". Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
 		"", nil)
 }
 
-func reportSyncHash(node, name *ast.Node, label string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
-	if !runsOnRequestPath(node, context) {
-		reportThroughHelper(node, name, passwordHashRule, hash, context)
+func reportSyncHash(call syncHashCall, label string, hash syncHashAdvice, context *model.PerformanceRuleContext) {
+	if !runsOnRequestPath(call.node, context) {
+		reportThroughHelper(call, passwordHashRule, hash, context)
 		return
 	}
-	context.Report(name, passwordHashRule,
-		"`"+label+"."+name.Text()+"` "+blockingImpact(name.Text(), hash.cost)+". Use `"+hash.replacement+"`.",
-		harmlessHashReason(node, name.Text(), context), nil)
+	context.Report(call.name, passwordHashRule,
+		"`"+label+"."+call.name.Text()+"` "+blockingImpact(call.operation, hash.cost)+". Use `"+hash.replacement+"`.",
+		harmlessHashReason(call.node, call.operation, context), nil)
 }
 
 // Why a direct sync call costs no other request anything, or nothing when it may.
@@ -354,7 +395,7 @@ func harmlessHashReason(node *ast.Node, operation string, context *model.Perform
 	if runsInStatefulComponent(requestPathOwner(node), context.Checker) {
 		return "This runs in a React component that keeps state, so it blocks only the screen of the person using it and no other request waits on the hash."
 	}
-	if operation == "genSaltSync" && saltsReportedHash(node) {
+	if operation == "genSaltSync" && saltsReportedHash(node, func(name *ast.Node) string { return calledOperation(name, context.Context) }) {
 		return "Generating the salt is cheap; the blocking work is the `hashSync` call that uses it, reported on its own."
 	}
 	if asksAtTerminal(requestPathOwner(node), ast.GetSourceFileOfNode(node)) {
@@ -364,7 +405,7 @@ func harmlessHashReason(node *ast.Node, operation string, context *model.Perform
 }
 
 // Whether this salt goes straight into a `hashSync` in the same function.
-func saltsReportedHash(salt *ast.Node) bool {
+func saltsReportedHash(salt *ast.Node, operationOf func(name *ast.Node) string) bool {
 	declaration := salt.Parent
 	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return false
@@ -378,7 +419,7 @@ func saltsReportedHash(salt *ast.Node) bool {
 		if ast.IsCallExpression(node) {
 			called := passwordHashingCalledName(tsx.Unreparse(node.Expression()))
 			arguments := tsx.Arguments(node)
-			if called != nil && called.Text() == "hashSync" && len(arguments) > 1 &&
+			if called != nil && operationOf(called) == "hashSync" && len(arguments) > 1 &&
 				ast.IsIdentifier(arguments[1]) && arguments[1].Text() == declaration.Name().Text() {
 				return true
 			}
@@ -412,9 +453,9 @@ func asksAtTerminal(owner *ast.Node, file *ast.SourceFile) bool {
 }
 
 // The async twin of the same binding with the same arguments, for both property and named imports.
-func sameArgumentsReplacement(node, name *ast.Node) string {
+func sameArgumentsReplacement(node *ast.Node, operation string) string {
 	source := ast.GetSourceFileOfNode(node)
-	callee := strings.TrimSuffix(name.Text(), "Sync")
+	callee := strings.TrimSuffix(operation, "Sync")
 	expression := tsx.Unreparse(node.Expression())
 	if ast.IsPropertyAccessExpression(expression) {
 		callee = tsx.Text(source, tsx.Unreparse(expression.Expression())) + "." + callee
@@ -427,52 +468,56 @@ func sameArgumentsReplacement(node, name *ast.Node) string {
 	return "await " + callee + "(" + strings.Join(parts, ", ") + ")"
 }
 
-func checkBcryptCall(node, name *ast.Node, context *model.PerformanceRuleContext) {
+func checkBcryptCall(node, name *ast.Node, operation string, context *model.PerformanceRuleContext) {
 	if !isBcryptCall(node, context.Checker) {
 		return
 	}
 	label := passwordHashingReceiverLabel(tsx.Unreparse(node.Expression()), "bcrypt")
-	template := asyncReplacements(name.Text())
+	template := asyncReplacements(operation)
 	if template == "" {
 		return
 	}
 	// @node-rs/bcrypt 1 takes a numeric cost and 2 takes { cost }, so its advice keeps the call's own arguments.
 	var replacement string
 	if isPackageCall(node, context.Checker, []string{nodeRsBcrypt}, []string{nodeRsBcrypt}) {
-		replacement = sameArgumentsReplacement(node, name)
+		replacement = sameArgumentsReplacement(node, operation)
 	} else {
 		// An identifier can contain $$, which JavaScript treats as a single dollar in replacement text.
 		replacement = strings.Replace(template, "bcrypt.", strings.ReplaceAll(label, "$$", "$")+".", 1)
 	}
-	reportSyncHash(node, name, label, syncHashAdvice{cost: bcryptCost, replacement: replacement}, context)
+	reportSyncHash(syncHashCall{node: node, name: name, operation: operation}, label, syncHashAdvice{cost: bcryptCost, replacement: replacement}, context)
 }
 
-func checkArgon2Call(node, name *ast.Node, context *model.PerformanceRuleContext) {
+func checkArgon2Call(node, name *ast.Node, operation string, context *model.PerformanceRuleContext) {
 	label := passwordHashingReceiverLabel(tsx.Unreparse(node.Expression()), "argon2")
-	replacement := sameArgumentsReplacement(node, name)
-	reportSyncHash(node, name, label, syncHashAdvice{cost: "tens of milliseconds at the default memory cost", replacement: replacement}, context)
+	replacement := sameArgumentsReplacement(node, operation)
+	reportSyncHash(syncHashCall{node: node, name: name, operation: operation}, label, syncHashAdvice{cost: "tens of milliseconds at the default memory cost", replacement: replacement}, context)
 }
 
-func checkCryptoHashCall(node, name *ast.Node, context *model.PerformanceRuleContext) {
+func checkCryptoHashCall(node, name *ast.Node, operation string, context *model.PerformanceRuleContext) {
 	expression := tsx.Unreparse(node.Expression())
 	importedFrom, found := importedModule(expression, context.Checker)
 	if runsOnRequestPath(node, context) || !found || (importedFrom != "crypto" && importedFrom != "node:crypto") {
 		return
 	}
 	label := passwordHashingReceiverLabel(expression, "crypto")
-	template := cryptoReplacements(name.Text())
+	template := cryptoReplacements(operation)
 	if template == "" {
 		return
 	}
 	replacement := strings.Replace(template, "crypto.", strings.ReplaceAll(label, "$$", "$")+".", 1)
 	hash := syncHashAdvice{cost: "often tens of milliseconds", replacement: replacement}
-	reportThroughHelper(node, name, "node-sync-crypto-in-async", hash, context)
+	reportThroughHelper(syncHashCall{node: node, name: name, operation: operation}, "node-sync-crypto-in-async", hash, context)
 }
 
 // A request-path call to a project function that reaches a sync bcrypt call through further
-// helpers. A direct call inside the callee is reported at the bcrypt call itself, by reportThroughHelper.
+// helpers. A direct call inside the callee is reported at the bcrypt call itself, by reportThroughHelper. A test that
+// calls such a helper serves no request, and a suite does it in every test.
 func checkHashReachedThroughCallee(node, name *ast.Node, context *model.PerformanceRuleContext) {
 	if context.Program == nil || !programHasSyncHash(context.Program) || !runsOnRequestPath(node, context) {
+		return
+	}
+	if perfrequest.IsTestSource(context.FS(), system.NormalizeSlashes(context.File.FileName())) {
 		return
 	}
 	summary := FunctionSummaries(context.Program.TS).SummaryOfCall(node)
@@ -511,13 +556,14 @@ func CheckPasswordHashing(node *ast.Node, context *model.PerformanceRuleContext)
 	if name == nil {
 		return
 	}
+	operation := calledOperation(name, context.Context)
 	switch {
-	case argon2SyncFunctions(name.Text()) && isPackageCall(node, context.Checker, []string{nodeRsArgon2}, []string{nodeRsArgon2}):
-		checkArgon2Call(node, name, context)
-	case asyncReplacements(name.Text()) != "":
-		checkBcryptCall(node, name, context)
-	case cryptoReplacements(name.Text()) != "":
-		checkCryptoHashCall(node, name, context)
+	case argon2SyncFunctions(operation) && isPackageCall(node, context.Checker, []string{nodeRsArgon2}, []string{nodeRsArgon2}):
+		checkArgon2Call(node, name, operation, context)
+	case asyncReplacements(operation) != "":
+		checkBcryptCall(node, name, operation, context)
+	case cryptoReplacements(operation) != "":
+		checkCryptoHashCall(node, name, operation, context)
 	default:
 		checkHashReachedThroughCallee(node, name, context)
 	}

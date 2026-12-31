@@ -1,12 +1,11 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -199,23 +198,19 @@ func projectPath(context *RuleContext) string {
 	}
 	return context.Document.Memo(projectPathKey{}, func() any {
 		file := context.Document.File
-		directory := system.CurrentDirectory(context.FileSystem)
-		if directory == "" {
-			return file
-		}
 		absolute := system.AbsolutePath(context.FileSystem, file)
-		// Another checkout may share a name prefix with the working directory.
-		if !strings.HasPrefix(absolute, tspath.EnsureTrailingDirectorySeparator(directory)) {
-			// Windows device and UNC paths cannot be mounted as subdirectories of the virtual filesystem.
-			if strings.HasPrefix(absolute, "//") {
-				return file
-			}
-			if root := coreproject.RepositoryRoot(context.FileSystem, tspath.GetDirectoryPath(absolute), nil); root != nil {
-				return strings.TrimPrefix(absolute, *root)
-			}
+		// Windows device and UNC paths cannot be mounted as subdirectories of the virtual filesystem.
+		if strings.HasPrefix(absolute, "//") {
 			return file
 		}
-		return strings.TrimPrefix(file, directory)
+		path := strings.TrimPrefix(absolute, projectRoot(context))
+		if path == absolute {
+			return file
+		}
+		if !tspath.IsRootedDiskPath(file) {
+			return strings.TrimPrefix(path, "/")
+		}
+		return path
 	}).(string)
 }
 

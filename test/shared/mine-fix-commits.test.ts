@@ -101,3 +101,31 @@ test('git log records split into sha, parents, date, subject and body', () => {
     { sha: 'ghi', parents: ['jkl', 'mno'], date: '2024-01-03', subject: 'merge', body: '' },
   ]);
 });
+
+test('changed lines that look like file headers stay part of their hunk', () => {
+  const diff = [
+    'diff --git a/src/query.ts b/src/query.ts',
+    '--- a/src/query.ts',
+    '+++ b/src/query.ts',
+    '@@ -3,2 +3,2 @@',
+    '--- slow: one query per row',
+    '-select * from orders',
+    '+++ total;',
+    '+select id from orders',
+  ].join('\n');
+
+  assert.deepEqual(parseUnifiedDiff(diff), [{ file: 'src/query.ts', ranges: [{ start: 3, end: 4, kind: 'removed' }] }]);
+});
+
+test('a path with a space keeps its extension', () => {
+  const diff = [
+    'diff --git a/src/my page.ts b/src/my page.ts',
+    '--- a/src/my page.ts\t',
+    '+++ b/src/my page.ts\t',
+    '@@ -1 +1 @@',
+    '-old',
+    '+new',
+  ].join('\n');
+
+  assert.equal(parseUnifiedDiff(diff)[0].file, 'src/my page.ts');
+});

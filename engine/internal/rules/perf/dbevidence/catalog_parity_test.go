@@ -18,7 +18,7 @@ func TestPlanFindingUsesMeasuredGain(t *testing.T) {
 	} {
 		input, _ := asRecord(parse(t, fmt.Sprintf(`{"subject":"This query","location":{"file":"lookups.sql","line":9},
 			"candidate":{"table":{"schema":"public","name":"orders","rowEstimate":2400000},"columns":["customer_id"]},
-			"fix":"CREATE INDEX ...;","hypothetical":{"before":48210.5,"after":8.44,"used":true},
+			"hypothetical":{"before":48210.5,"after":8.44,"used":true},
 			"measured":{"kind":"measured","before":5,"after":%g,"unit":"ms","method":"median"}}`, measurement.after)))
 		finding, err := PlanFinding(input)
 		if err != nil {

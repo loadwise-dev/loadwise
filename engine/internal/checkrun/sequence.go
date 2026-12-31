@@ -1,7 +1,7 @@
 package checkrun
 
-// --write-baseline with several checkers: runInSequence of lib/shared/check.ts. Each checker runs as a check of its
-// own, one after another, because they rewrite one file, and none shares a scan or its notes with another.
+// --write-baseline with several checkers: they run in sequence. Each checker runs as a check of its own, one after
+// another, because they rewrite one file, and none shares a scan or its notes with another.
 
 import (
 	"errors"

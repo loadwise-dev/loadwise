@@ -404,12 +404,13 @@ func shorthandHoldsValue(node *ast.Node, config *shippedConfig, typeChecker *che
 
 // CheckConfigProperty expects the node to be a PropertyAssignment or ShorthandPropertyAssignment.
 func CheckConfigProperty(node *ast.Node, context *rule.Context) {
-	key, ok := keyName(node.Name())
-	if !ok || !IsSecretEnvName(envStyleName(key)) {
-		return
-	}
+	// The file name first: few files are configs, and reading a key as an environment name takes three rewrites.
 	fileName := context.File.FileName()
 	if !configFileName.Test(fileName) {
+		return
+	}
+	key, ok := keyName(node.Name())
+	if !ok || !IsSecretEnvName(envStyleName(key)) {
 		return
 	}
 	located := keyPathOf(node)

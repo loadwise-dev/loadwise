@@ -1,0 +1,2 @@
+Usage: loadwise perf polyglot <paths...> [--json] [--all-findings] [--min-impact <level>] [--loadwise-config <file>]
+Check non-JavaScript files or directories. Requires the optional ast-grep binary.

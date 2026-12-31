@@ -1,11 +1,12 @@
 package authorship
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // A date or the build tells when a tool ran. "On login" tells when the program makes a value.

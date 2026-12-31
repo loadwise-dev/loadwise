@@ -153,15 +153,13 @@ func TestParseStatementsForDisabledScan(t *testing.T) {
 	ParseStatementsFor(false, "select 1")
 }
 
-func TestDollarTagLengthLimit(t *testing.T) {
-	// DOLLAR_TAG is matched against the first 80 UTF-16 units, so a tag of 81 units never matches.
-	within := "$" + strings.Repeat("a", 78) + "$"
-	beyond := "$" + strings.Repeat("a", 79) + "$"
-	if got := dollarTag(within+"x;y"+within, 0); got != within {
-		t.Errorf("80-unit tag: got %q", got)
+func TestDollarTagHasNoLengthLimit(t *testing.T) {
+	long := "$" + strings.Repeat("part", 100) + "$"
+	if got := dollarTag(long+"x;y"+long, 0); got != long {
+		t.Errorf("long tag: got %q", got)
 	}
-	if got := dollarTag(beyond+"x;y"+beyond, 0); got != "" {
-		t.Errorf("81-unit tag matched: %q", got)
+	if got := dollarTag("$1 + $2", 0); got != "" {
+		t.Errorf("parameter read as a tag: %q", got)
 	}
 }
 

@@ -58,6 +58,14 @@ func writeAll(t *testing.T, root string, files map[string]string) {
 // It returns the changes by file and the files the fix creates.
 func duplicateFix(t *testing.T, root string, files map[string]string, names []string, marker string) (map[string]string, []string) {
 	t.Helper()
+	finding := duplicateFinding(files, names, marker)
+	paths := winrecording.HostFlavor()
+	Attach([]*jsv.Object{finding}, newDiskLoader(root), Options{Project: diskProject{root: root}, Paths: &paths, FS: osvfs.FS()})
+	return fixedFiles(finding)
+}
+
+// duplicateFinding is a duplicate-implementation finding over every line of the files that holds marker.
+func duplicateFinding(files map[string]string, names []string, marker string) *jsv.Object {
 	var sites []any
 	for _, name := range names {
 		for index, line := range strings.Split(files[name], "\n") {
@@ -74,8 +82,11 @@ func duplicateFix(t *testing.T, root string, files map[string]string, names []st
 	finding.Set("related", sites[1:])
 	finding.Set("ruleId", "duplicate-implementation")
 	finding.Set("message", "duplicate implementation")
-	paths := winrecording.HostFlavor()
-	Attach([]*jsv.Object{finding}, newDiskLoader(root), Options{Project: diskProject{root: root}, Paths: &paths, FS: osvfs.FS()})
+	return finding
+}
+
+// fixedFiles are the changes of the finding's fix by file and the files it creates.
+func fixedFiles(finding *jsv.Object) (map[string]string, []string) {
 	after := map[string]string{}
 	created := []string{}
 	fix, ok := finding.Get("fix").(*jsv.Object)
@@ -111,6 +122,35 @@ func TestNewMethodHelperKeepsTheHeaderAndSkipsOccupiedNames(t *testing.T) {
 	}
 	if !strings.Contains(after["src/orders/orders.controller.ts"], "from '../detectLanguage2';") {
 		t.Errorf("orders = %q", after["src/orders/orders.controller.ts"])
+	}
+}
+
+// The fixes are built at the same time, but a new module is named after those of the findings before it.
+func TestModulesOfOneRunGetNamesInFindingOrder(t *testing.T) {
+	root := t.TempDir()
+	files := languageProject("", "\n")
+	files["src/parseLocale.ts"] = "export {};"
+	second := map[string]string{}
+	for _, name := range controllerFiles {
+		copied := strings.Replace(name, ".controller.ts", ".gateway.ts", 1)
+		second[copied] = strings.Replace(files[name], "return 'en'", "return 'ar'", 1)
+	}
+	var gateways []string
+	for _, name := range controllerFiles {
+		gateways = append(gateways, strings.Replace(name, ".controller.ts", ".gateway.ts", 1))
+	}
+	writeAll(t, root, files)
+	writeAll(t, root, second)
+	const marker = "detectLanguage(request: Request)"
+	for range 5 {
+		findings := []*jsv.Object{duplicateFinding(files, controllerFiles, marker), duplicateFinding(second, gateways, marker)}
+		paths := winrecording.HostFlavor()
+		Attach(findings, newDiskLoader(root), Options{Project: diskProject{root: root}, Paths: &paths, FS: osvfs.FS()})
+		for index, want := range []string{"src/detectLanguage.ts", "src/detectLanguage2.ts"} {
+			if _, created := fixedFiles(findings[index]); len(created) != 1 || created[0] != want {
+				t.Fatalf("finding %d created %v, want %s", index, created, want)
+			}
+		}
 	}
 }
 

@@ -21,10 +21,10 @@ func TestIdentifierIndexOfKeepsDistinctRunsInOrder(t *testing.T) {
 	}
 }
 
-// fileReaders is the pattern of lib/maintainability that hasFileReader answers.
+// fileReaders is the pattern that MarkFileReader answers.
 var fileReaders = jsre.MustCompile(`\b(?:readFile(?:Sync)?|readdir(?:Sync)?|existsSync|createReadStream|sendFile|static)\b`, "")
 
-func TestHasFileReaderAgreesWithPattern(t *testing.T) {
+func TestFileReaderMarkAgreesWithPattern(t *testing.T) {
 	alphabet := []string{"readFile", "readdir", "Sync", "existsSync", "createReadStream", "sendFile", "static",
 		"ReadFile", "x", "S", "_", "1", "$", ".", "(", " ", "é", "\u212a", "\u017f", "\xff", "\n"}
 	random := rand.New(rand.NewPCG(5, 6))
@@ -34,8 +34,8 @@ func TestHasFileReaderAgreesWithPattern(t *testing.T) {
 			text.WriteString(alphabet[random.IntN(len(alphabet))])
 		}
 		input := text.String()
-		if got, want := hasFileReader(input), fileReaders.Test(input); got != want {
-			t.Fatalf("hasFileReader(%q) = %v, the pattern says %v", input, got, want)
+		if got, want := TextMarksOf(input).Has(MarkFileReader), fileReaders.Test(input); got != want {
+			t.Fatalf("MarkFileReader of %q = %v, the pattern says %v", input, got, want)
 		}
 	}
 }

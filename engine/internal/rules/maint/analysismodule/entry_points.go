@@ -4,11 +4,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
@@ -86,7 +86,7 @@ const conventionalNamesPerPart = 1024
 // about nearly every source file on one thread.
 func conventionalNames(files []string) map[string]bool {
 	parts := make([][]bool, min(runtime.GOMAXPROCS(0), max(1, len(files)/conventionalNamesPerPart)))
-	var wait sync.WaitGroup
+	var wait parallel.Group
 	for index := range parts {
 		wait.Go(func() {
 			part := files[len(files)*index/len(parts) : len(files)*(index+1)/len(parts)]

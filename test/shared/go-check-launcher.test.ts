@@ -21,6 +21,11 @@ const root = path.resolve('/package');
 const binDirectory = path.join(root, 'dist', 'bin');
 const cwd = path.resolve('/project');
 const bundled = path.join(root, 'engine', 'bin', 'loadwise-engine');
+const engineVariables = {
+  LOADWISE_PACKAGE_ROOT: root,
+  LOADWISE_NODE_PATH: process.execPath,
+  LOADWISE_NODE_VERSION: process.version,
+};
 
 function existing(...files: string[]): (file: string) => boolean {
   const present = new Set([path.join(root, 'package.json'), ...files]);
@@ -36,17 +41,8 @@ test('a check starts the bundled engine binary with the package root', () => {
     binary: bundled,
     args: ['check', '--all-findings', '--', '--engine'],
     launcherArgs: ['check', '--include-contextual', '--', '--engine'],
-    env: { LOADWISE_PACKAGE_ROOT: root },
+    env: engineVariables,
   });
-});
-
-test('under --online the engine gets the command that looks dependencies up', () => {
-  const helper = path.join(binDirectory, '..', 'lib', 'security', 'deps', 'report-helper.js');
-  assert.equal(
-    decide(['check', '--online'])?.env.LOADWISE_DEPENDENCY_HELPER,
-    JSON.stringify([process.execPath, ...process.execArgv, helper]),
-  );
-  assert.equal(decide(['check', '--', '--online'])?.env.LOADWISE_DEPENDENCY_HELPER, undefined);
 });
 
 test('the Windows engine binary has the .exe name', () => {
@@ -82,7 +78,7 @@ test('without an engine binary every scan stops with the message that names the 
       message: /@loadwise\/engine-linux-.*, which is not installed/,
     });
   // A command of the Node CLI needs no engine to start.
-  assert.equal(decideThere(['--help']), undefined);
+  assert.equal(decideThere(['--version']), undefined);
 });
 
 test('the CLI exits without a report when the Go engine is missing for project or evidence scans', (context) => {
@@ -142,6 +138,15 @@ test('an engine the system refuses to start at once exits 2 with the start failu
   );
 });
 
+test('the launcher ends with the status an engine reports, without waiting for it to be gone', async () => {
+  // Node stands in for the engine.
+  const lingering = "require('node:fs').writeSync(3, '1\\n'); setTimeout(() => {}, 30_000)";
+  const started = performance.now();
+  assert.equal(await runGoCheck({ binary: process.execPath, args: ['--eval', lingering], env: {} }), 1);
+  assert.ok(performance.now() - started < 25_000);
+  assert.equal(await runGoCheck({ binary: process.execPath, args: ['--eval', 'process.exitCode = 2'], env: {} }), 2);
+});
+
 test('rel contracts, rel migrations and sec dockerfile start the engine, as check does', () => {
   for (const [checker, subcommand] of [
     ['rel', 'contracts'],
@@ -152,7 +157,7 @@ test('rel contracts, rel migrations and sec dockerfile start the engine, as chec
       binary: bundled,
       args: [subcommand, '--help'],
       launcherArgs: [checker, subcommand, '--help'],
-      env: { LOADWISE_PACKAGE_ROOT: root },
+      env: engineVariables,
     });
 });
 
@@ -168,7 +173,7 @@ test('standalone evidence files go straight to the engine with original options 
       binary: bundled,
       args: [route, '--report-crashes', '--concurrency=2', ...args],
       launcherArgs: ['--report-crashes', 'perf', command, ...args],
-      env: { LOADWISE_PACKAGE_ROOT: root },
+      env: engineVariables,
     });
     assert.deepEqual(decide(['perf', command, '--help'])?.args, [route, '--help']);
     assert.deepEqual(decide(['perf', '--', command])?.args, ['checker', 'perf', '--', command]);
@@ -176,8 +181,133 @@ test('standalone evidence files go straight to the engine with original options 
 });
 
 test('the Node CLI keeps every other command line', () => {
-  assert.equal(decide(['--help']), undefined);
-  assert.equal(decide(['check', '--watch']), undefined);
+  for (const argv of [['--version'], ['-v'], ['perf', 'db']]) assert.equal(decide(argv), undefined, argv.join(' '));
+});
+
+test('help, rule texts, completions and false-positive reports come from the engine whole', () => {
+  for (const argv of [
+    ['--help'],
+    ['-h'],
+    ['explain', '--list'],
+    ['completion', 'bash'],
+    ['report-fp', '--help'],
+    ['--report-crashes', 'explain', 'floating-promise'],
+    ['perf', 'editor'],
+    ['perf', 'migrations'],
+    ['perf', 'contracts', '--json'],
+  ]) {
+    assert.deepEqual(decide(argv)?.args, ['info', ...argv], argv.join(' '));
+  }
+});
+
+test('editor, agent, language server, baseline and dependency commands start the engine without what the launcher read', () => {
+  for (const [argv, expected] of [
+    [
+      ['--report-crashes', 'editor', 'doctor', '--json'],
+      ['editor', 'doctor', '--json'],
+    ],
+    [
+      ['agent', 'verify', '--save'],
+      ['agent', 'verify', '--save'],
+    ],
+    [
+      ['maint', 'agent', 'init'],
+      ['agent', 'init'],
+    ],
+    [
+      ['--concurrency', '2', 'baseline', 'prune'],
+      ['baseline', '--concurrency', '2', 'prune'],
+    ],
+    [
+      ['--report-crashes', 'lsp', '--stdio'],
+      ['lsp', '--stdio'],
+    ],
+    [
+      ['sec', 'deps', '--online'],
+      ['sec-deps', '--online'],
+    ],
+  ])
+    assert.deepEqual(decide(argv)?.args, expected, argv.join(' '));
+});
+
+test('the terminal browser starts the engine with the command line whole', () => {
+  for (const argv of [
+    ['check', '--tui'],
+    ['--tui', 'src'],
+    ['--watch', '--tui'],
+  ])
+    assert.deepEqual(decide(argv)?.args, ['tui', ...argv], argv.join(' '));
+  assert.deepEqual(decide(['fix', '--tui'])?.args, ['fix', '--tui']);
+});
+
+test('fixes start the engine without what comes before the command, but keep the concurrency they scan with', () => {
+  for (const [argv, expected] of [
+    [
+      ['fix', '--apply', 'src'],
+      ['fix', '--apply', 'src'],
+    ],
+    [
+      ['--report-crashes', '--concurrency', '2', 'fix', '--all'],
+      ['fix', '--concurrency', '2', '--all'],
+    ],
+    [
+      ['maint', '--fix', '--yes'],
+      ['checker-fix', 'maint', '--fix', '--yes'],
+    ],
+    [
+      ['--concurrency=2', 'sec', 'src', '--fix'],
+      ['checker-fix', 'sec', '--concurrency=2', 'src', '--fix'],
+    ],
+  ])
+    assert.deepEqual(decide(argv)?.args, expected, argv.join(' '));
+  const decision = decide(['--concurrency', '2', '--report-crashes', 'agent', 'triage']);
+  assert.deepEqual(decision?.args, ['agent', 'triage']);
+  assert.equal(decision.env.LOADWISE_CONCURRENCY, '2');
+  assert.equal(decision.env.LOADWISE_CRASH_REPORTS, '1');
+});
+
+test('a watch starts the engine with the command line whole', () => {
+  for (const argv of [
+    ['check', '--watch'],
+    ['--watch'],
+    ['--report-crashes', 'perf', '--watch'],
+    ['a11y', '--watch', '--json'],
+  ])
+    assert.deepEqual(decide(argv)?.args, ['watch', ...argv], argv.join(' '));
+  assert.deepEqual(decide(['check', '--', '--watch'])?.args, ['check', '--', '--watch']);
+  assert.deepEqual(decide(['perf', '--watch', '--fix'])?.args, ['checker-fix', 'perf', '--watch', '--fix']);
+});
+
+test('a crash report opt-in before editor, agent and lsp reaches the engine', () => {
+  for (const command of ['editor', 'agent', 'lsp']) {
+    assert.equal(decide(['--report-crashes', command])?.env.LOADWISE_CRASH_REPORTS, '1', command);
+    assert.equal(decide([command])?.env.LOADWISE_CRASH_REPORTS, undefined, command);
+  }
+});
+
+test('only editor and agent commands get a variable that is not on the inherited list', async (context) => {
+  const output = path.join(tempProject(context, {}), 'variable');
+  process.env.LOADWISE_UNLISTED = 'seen';
+  context.after(() => delete process.env.LOADWISE_UNLISTED);
+  const script = `require('node:fs').writeFileSync(${JSON.stringify(output)}, process.env.LOADWISE_UNLISTED ?? 'none')`;
+  // Node runs a preloaded script before it looks for the file the command name stands for.
+  const env = {
+    NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'; ${script.replace("require('node:fs')", 'fs')}`)}`,
+  };
+  for (const [command, expected] of [
+    ['editor', 'seen'],
+    ['agent', 'seen'],
+    ['lsp', 'none'],
+    ['check', 'none'],
+  ]) {
+    await runGoCheck({ binary: process.execPath, args: [command], env });
+    assert.equal(fs.readFileSync(output, 'utf8'), expected, command);
+  }
+});
+
+test('scans of other languages start the engine under their checker', () => {
+  for (const checker of ['perf', 'rel', 'sec'])
+    assert.deepEqual(decide([checker, 'polyglot', 'src', '--json'])?.args, [`${checker}-polyglot`, 'src', '--json']);
 });
 
 test('global flags before a checker still run one scan with the original options', () => {
@@ -212,13 +342,7 @@ test('global flags before a command or subcommand preserve the correct engine or
     assert.deepEqual(decide(argv)?.args, [subcommand, '--report-crashes', '--concurrency', '2', '--json']);
     assert.deepEqual(decide(argv)?.launcherArgs, ['--report-crashes', checker, subcommand, '--json']);
   }
-  for (const argv of [
-    ['perf', '--concurrency=2', 'db'],
-    ['--report-crashes', 'perf', '--watch'],
-    ['--concurrency', '2', 'maint', '--fix'],
-    ['--report-crashes', 'sec', 'deps'],
-  ])
-    assert.equal(decide(argv), undefined, argv.join(' '));
+  for (const argv of [['perf', '--concurrency=2', 'db']]) assert.equal(decide(argv), undefined, argv.join(' '));
 });
 
 test('a standalone checker starts the engine, except for its other commands and modes', () => {
@@ -226,17 +350,10 @@ test('a standalone checker starts the engine, except for its other commands and 
     binary: bundled,
     args: ['checker', 'perf', '-p', 'app', '--help'],
     launcherArgs: ['perf', '-p', 'app', '--help'],
-    env: { LOADWISE_PACKAGE_ROOT: root },
+    env: engineVariables,
   });
   for (const command of ['rel', 'maint', 'sec', 'a11y']) assert.ok(decide([command]), command);
-  assert.ok(decide(['sec', '--online'])?.env.LOADWISE_DEPENDENCY_HELPER);
-  for (const argv of [
-    ['perf', 'db'],
-    ['sec', 'deps'],
-    ['maint', 'agent', 'init'],
-    ['perf', '--fix'],
-    ['a11y', '--watch'],
-  ]) {
+  for (const argv of [['perf', 'db']]) {
     assert.equal(decide(argv), undefined, argv.join(' '));
   }
   // The engine refuses the watch these two checkers never had.
@@ -347,7 +464,7 @@ test('a crash the engine leaves for the launcher is sent only when the run opted
   assert.ok(address && typeof address === 'object');
   const module = pathToFileURL(path.join(packageRoot, 'dist', 'lib', 'shared', 'system', 'launcher-request.js'));
   const script = `await (await import(${JSON.stringify(module.href)})).handleLauncherRequest(
-    ${JSON.stringify(request)}, process.argv.slice(1), Date.now());`;
+    ${JSON.stringify(request)}, process.argv.slice(1));`;
   // The test runner's own marker switches crash reports off.
   const optedOut: NodeJS.ProcessEnv = { ...process.env };
   delete optedOut.NODE_TEST_CONTEXT;
@@ -360,6 +477,8 @@ test('a crash the engine leaves for the launcher is sent only when the run opted
   assert.equal(envelopes.length, 0);
   const optedIn = { ...optedOut, LOADWISE_SENTRY_DSN: `http://key@127.0.0.1:${address.port}/1` };
   assert.equal(await send(optedIn), 'Sent a crash report with Loadwise diagnostic metadata.\n');
+  assert.equal(envelopes.length, 1);
+  assert.equal(await send({ ...optedIn, LOADWISE_CRASH_REPORTS: '0' }), '');
   assert.equal(envelopes.length, 1);
 });
 
@@ -390,8 +509,7 @@ test('a check that does not start with the word check goes to the engine whole',
     ['.', '--help'],
   ])
     assert.deepEqual(decide(argv)?.args, ['cli', ...argv], argv.join(' '));
-  for (const argv of [['--help'], ['-v'], ['fix'], ['--report-crashes', 'fix'], ['--watch']])
-    assert.equal(decide(argv), undefined, argv.join(' '));
+  assert.equal(decide(['-v']), undefined);
 });
 
 test('an option that selected a removed engine goes to the engine, which says that it was removed', () => {
@@ -405,7 +523,7 @@ test('an option that selected a removed engine goes to the engine, which says th
     assert.ok(decide(argv), argv.join(' '));
 });
 
-test('the engine is given a launcher request file only when crash reports are wanted or a terminal is there', async (context) => {
+test('the engine is given a launcher request file only when crash reports are wanted', async (context) => {
   const previous = process.env.LOADWISE_CRASH_REPORTS;
   context.after(() => {
     if (previous === undefined) delete process.env.LOADWISE_CRASH_REPORTS;
@@ -414,9 +532,44 @@ test('the engine is given a launcher request file only when crash reports are wa
   const requestFile = (argv: readonly string[]) =>
     withLauncherRequest(argv, {}, async (variables) => variables.LOADWISE_LAUNCHER_REQUEST);
   delete process.env.LOADWISE_CRASH_REPORTS;
-  if (!process.stdout.isTTY) assert.equal(await requestFile(['check', '--runs']), undefined);
+  assert.equal(await requestFile(['check', '--runs']), undefined);
   process.env.LOADWISE_CRASH_REPORTS = '1';
   const file = await requestFile(['check', '--runs']);
   assert.ok(file);
   assert.equal(fs.existsSync(path.dirname(file)), false, 'the request folder is removed after the run');
+});
+
+test('a custom crash report destination opts the engine in without handing it over', async (context) => {
+  const original = process.env;
+  context.after(() => {
+    process.env = original;
+  });
+  process.env = { ...original, LOADWISE_CRASH_REPORTS: '', LOADWISE_SENTRY_DSN: 'https://key@sentry.example/1' };
+  const variables = await withLauncherRequest(['check'], {}, async (given) => given);
+  assert.equal(variables.LOADWISE_CRASH_REPORTS, '1');
+  assert.ok(variables.LOADWISE_LAUNCHER_REQUEST);
+  assert.equal(variables.LOADWISE_SENTRY_DSN, undefined);
+});
+
+test('the engine receives the proxy only under --online', async (context) => {
+  const output = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-proxy-')), 'proxy');
+  const original = process.env;
+  context.after(() => {
+    process.env = original;
+    fs.rmSync(path.dirname(output), { recursive: true, force: true });
+  });
+  process.env = {
+    ...original,
+    LOADWISE_CRASH_REPORTS: '',
+    LOADWISE_SENTRY_DSN: '',
+    HTTPS_PROXY: 'http://proxy.example',
+  };
+  const script = `require('node:fs').writeFileSync(${JSON.stringify(output)}, process.env.HTTPS_PROXY ?? 'none')`;
+  for (const [options, expected] of [
+    [[], 'none'],
+    [['--online'], 'http://proxy.example'],
+  ] as const) {
+    assert.equal(await runGoCheck({ binary: process.execPath, args: ['-e', script, 'check', ...options], env: {} }), 0);
+    assert.equal(fs.readFileSync(output, 'utf8'), expected);
+  }
 });

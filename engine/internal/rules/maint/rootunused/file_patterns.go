@@ -1,11 +1,11 @@
 package rootunused
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 

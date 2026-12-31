@@ -1,6 +1,7 @@
 package seccore
 
 import (
+	"cmp"
 	pathpkg "path"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	requestnodeshared "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -44,12 +46,12 @@ func isAbsoluteRelative(relative string) bool {
 	return strings.HasPrefix(relative, "/") || len(relative) >= 3 && relative[1] == ':' && relative[2] == '/'
 }
 
-// Relative to the folder Loadwise runs in, so a project that itself sits in an `examples/` folder
+// Relative to the folder being checked, wherever Loadwise is started, so a project that itself sits in an `examples/` folder
 // keeps its findings while an example app inside the checked repository stays contextual. A file
 // outside that folder is taken relative to its own project.
 func relativeToCheckedFolder(fileSystem vfs.FS, currentDirectory string, file string) string {
-	relative := rule.RelativePosix(currentDirectory, resolveFile(currentDirectory, file))
-	if strings.HasPrefix(relative, "..") || isAbsoluteRelative(relative) {
+	relative := rule.RelativePosix(cmp.Or(system.CheckedDirectory(fileSystem), currentDirectory), resolveFile(currentDirectory, file))
+	if system.IsParentRelative(relative) || isAbsoluteRelative(relative) {
 		return requestnodeshared.RelativeToProject(fileSystem, file, false)
 	}
 	return relative

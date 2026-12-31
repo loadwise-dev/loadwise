@@ -27,11 +27,14 @@ type routeActionLoops struct {
 	ignoreBooleanAuthCalls bool
 	continueWithoutAuth    bool
 	activeDoLoops          []*doLoopContext
-	walk                   loopWalk
+	// labeledContinues holds the labels a `continue label` reached without authorization. A nested loop
+	// restores continueWithoutAuth on the way out, so the labeled loop reads these.
+	labeledContinues map[*ast.Node]bool
+	walk             loopWalk
 }
 
 func newRouteActionLoops(walk loopWalk) *routeActionLoops {
-	return &routeActionLoops{walk: walk}
+	return &routeActionLoops{walk: walk, labeledContinues: map[*ast.Node]bool{}}
 }
 
 func (loops *routeActionLoops) withIgnoredBooleanAuth(ignore bool, run func()) {
@@ -45,8 +48,21 @@ func (loops *routeActionLoops) noteJump(jump *ast.Node) {
 	authSeen := loops.walk.authSeen()
 	if ast.IsContinueStatement(jump) && !authSeen {
 		loops.continueWithoutAuth = true
+		if target := resolveJumpTarget(jump); target != nil && ast.IsLabeledStatement(target) {
+			loops.labeledContinues[target] = true
+		}
 	}
 	recordDoLoopJump(jump, loops.activeDoLoops, authSeen)
+}
+
+// continuedWithoutAuthByLabel reports whether a nested loop continued this one before authorization.
+func (loops *routeActionLoops) continuedWithoutAuthByLabel(loop *ast.Node) bool {
+	for label := loop.Parent; label != nil && ast.IsLabeledStatement(label); label = label.Parent {
+		if loops.labeledContinues[label] {
+			return true
+		}
+	}
+	return false
 }
 
 func (loops *routeActionLoops) visitLoop(node *ast.Node) bool {
@@ -64,7 +80,8 @@ func (loops *routeActionLoops) visitLoop(node *ast.Node) bool {
 		beforeBody := loops.walk.authSeen()
 		body := loops.walk.branch(forStatement.Statement)
 		loops.walk.intersectCallbacks(body.callbacks)
-		incrementorGuarded := !loops.continueWithoutAuth && (body.exits || body.checked)
+		skippedAuth := loops.continueWithoutAuth || loops.continuedWithoutAuthByLabel(node)
+		incrementorGuarded := !skippedAuth && (body.exits || body.checked)
 		if forStatement.Incrementor != nil {
 			if incrementorGuarded {
 				loops.walk.setAuthSeen(true)

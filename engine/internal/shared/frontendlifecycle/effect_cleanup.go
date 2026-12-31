@@ -1,6 +1,7 @@
 package frontendlifecycle
 
 import (
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -169,12 +170,27 @@ func SameValue(leftExpression *ast.Node, rightExpression *ast.Node, checkerAdapt
 
 // Follow named aliases only. Two separate function literals or bind calls create distinct callbacks.
 func AliasTarget(expression *ast.Node, checkerAdapter *checker.Checker) *ast.Node {
-	var current *ast.Node
-	if expression != nil {
-		current = callsyntax.SkipOuterExpressions(expression)
+	if expression == nil {
+		return nil
 	}
+	current := callsyntax.SkipOuterExpressions(expression)
+	if !ast.IsIdentifier(current) {
+		return current
+	}
+	targets := aliasTargetsKey.InChecker(checkerAdapter, func() map[*ast.Node]*ast.Node { return map[*ast.Node]*ast.Node{} })
+	target := targets[current]
+	if target == nil {
+		target = readAliasTarget(current, checkerAdapter)
+		targets[current] = target
+	}
+	return target
+}
+
+var aliasTargetsKey = rule.NewKey[map[*ast.Node]*ast.Node]("frontendlifecycle.alias-targets")
+
+func readAliasTarget(current *ast.Node, checkerAdapter *checker.Checker) *ast.Node {
 	seen := map[*ast.Node]bool{}
-	for current != nil && ast.IsIdentifier(current) && !seen[current] {
+	for ast.IsIdentifier(current) && !seen[current] {
 		seen[current] = true
 		value := sharedmisc.ConstInitializer(current, checkerAdapter)
 		if value == nil || !ast.IsIdentifier(value) {
@@ -244,7 +260,7 @@ func SameSnapshot(left *ast.Node, right *ast.Node, checkerAdapter *checker.Check
 	}
 	start := min(first.Pos(), second.Pos())
 	end := max(first.Pos(), second.Pos())
-	references, found := sharedmisc.IdentifiersByName(ast.GetSourceFileOfNode(first).AsNode()).Get(first.Text())
+	references, found := sharedmisc.ScopeIdentifiers(checkerAdapter, ast.GetSourceFileOfNode(first).AsNode()).Get(first.Text())
 	if !found {
 		return true
 	}

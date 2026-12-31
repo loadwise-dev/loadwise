@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const expectedReason = "A test writes this file as its expected output. Change the code under test and then update the snapshot."

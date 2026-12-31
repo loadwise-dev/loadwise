@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -133,7 +134,7 @@ func TestRequestRuleReports(t *testing.T) {
 				t.Fatal("missing per-request confidence")
 			}
 			encoded, err := details.MarshalJSON()
-			if err != nil || string(encoded) != `{"confidence":"confirmed","confidenceReason":"The call runs per request (inside a request handler)."}` {
+			if err != nil || string(encoded) != `{"confidence":"confirmed","confidenceReason":"`+evidence.PerRequestFileContent+`"}` {
 				t.Errorf("confidence: %s (%v)", encoded, err)
 			}
 		}

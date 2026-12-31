@@ -11,11 +11,8 @@ import (
 
 const unitID = "R-sec-files-injection"
 
-// Go-only: the TypeScript analyzer hands each rule a SecurityRuleContext; the Go analyzer hands the entries the plain
-// *rule.Context. The members of the context the rules of this package read (taint, libraryCall) are rebuilt here, once
-// per file. FileContext is not set: no rule of this unit reads it.
-// TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (fileContext, libraryCall,
-// taint). With `security.models` declared the taint must be ObserveTaint(createTaint(program)).
+// A check reads a SecurityRuleContext. The analyzer's own is used when linked (registry/link_O_sec_exposure.go);
+// otherwise the members this package reads (taint, libraryCall) are rebuilt here, once per file, without FileContext.
 
 var securityContexts = rule.NewKey[*model.SecurityRuleContext](unitID + ".securityContext")
 var programTaints = rule.NewKey[model.TaintApi](unitID + ".taint")

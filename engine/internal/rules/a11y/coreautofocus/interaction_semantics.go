@@ -1,12 +1,12 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -668,7 +668,7 @@ func ClickableNonInteractive(element *template.MarkupElement, context *RuleConte
 	}
 	keyHandler := hasKeyHandler(element)
 	if template.AttributeNamed(element, "role") != nil {
-		findings := customButtonFindings(element, document, ancestors, keyHandler)
+		findings := customButtonFindings(element, document, ancestors, hasActivationKeys(element, document))
 		if len(findings) == 1 && len(clicks) == 1 && !clicks[0].CapturePhase &&
 			IsKnownTabStop(element, ancestors) && focusesSelf(clicks[0]) {
 			findings[0].Set("contextualReason", "The handler only focuses the button itself, which Tab already does.")

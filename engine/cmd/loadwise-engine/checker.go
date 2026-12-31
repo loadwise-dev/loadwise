@@ -25,5 +25,5 @@ func runChecker(args []string) {
 	writeReport(result.Stdout)
 	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
-	os.Exit(result.Code)
+	exit(result.Code)
 }

@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"net"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 )
 

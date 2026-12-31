@@ -160,6 +160,11 @@ func forwardedContextFields(value, props *ast.Node, context *rule.Context) bool 
 		default:
 			return false
 		}
+		// Boolean negation and coercion preserve stability without invoking
+		// user-defined conversions. Verify the operand just like a direct prop.
+		for ast.IsPrefixUnaryExpression(field) && field.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
+			field = sharedmisc.UnwrapExpression(field.AsPrefixUnaryExpression().Operand)
+		}
 		if primitiveContextValue(field) {
 			continue
 		}
@@ -169,15 +174,27 @@ func forwardedContextFields(value, props *ast.Node, context *rule.Context) bool 
 		if contextProp(field, props, context) != "" {
 			continue
 		}
-		// React keeps the id stable across renders of this component instance.
 		initial := sharedmisc.ConstInitializer(field, context.Checker)
 		if initial == nil || !ast.IsCallExpression(initial) {
 			return false
 		}
 		name, imported := collections.ImportedName(initial.Expression(), context.Checker, collections.REACT_MODULES)
-		if !imported || name != "useId" {
+		if !imported || (name != "useId" && !(name == "useCallback" && stableCallback(initial))) {
 			return false
 		}
 	}
 	return true
+}
+
+// With no dependencies React returns the same callback across ordinary renders.
+// A variable, spread or nonempty dependency list needs separate stability proof.
+func stableCallback(call *ast.Node) bool {
+	args := tsx.Arguments(call)
+	if len(args) != 2 {
+		return false
+	}
+	callback := sharedmisc.UnwrapExpression(args[0])
+	dependencies := sharedmisc.UnwrapExpression(args[1])
+	return (ast.IsArrowFunction(callback) || ast.IsFunctionExpression(callback)) &&
+		ast.IsArrayLiteralExpression(dependencies) && len(dependencies.Elements()) == 0
 }

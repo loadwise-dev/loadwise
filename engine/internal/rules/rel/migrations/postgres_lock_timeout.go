@@ -105,7 +105,7 @@ func firstLockWithoutTimeout(operations []*migrationOperation) *migrationOperati
 		if settings.hasLocal {
 			effective = settings.local
 		}
-		if effective == "enabled" || !lockTakingKinds[operation.Kind] || operation.Concurrent || operation.PostgresLockNowait {
+		if effective == "enabled" || !lockTakingKinds[operation.Kind] || operation.Concurrent || operation.PostgresLockNowait || operation.allowsQueries {
 			continue
 		}
 		if holdsRows(operation) || isDropOfUnknownIndex(operation) {

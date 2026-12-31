@@ -1,14 +1,15 @@
 package maint
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -41,6 +42,8 @@ type parameterState struct {
 	files      []applicationFile
 	listed     bool
 	search     identifierSearch
+	// searched is closed when startMethodSearch is done; nil when it was not started.
+	searched chan struct{}
 }
 
 type applicationFile struct{ file, absolute string }
@@ -353,9 +356,95 @@ func suppliedJsParameters(fn *ast.Node, calls []*ast.Node) []*ast.Node {
 	return parameters[bestStart : bestStart+bestLength]
 }
 
+// searchedMethod is a private method whose name longParameterList looks for in the other files.
+type searchedMethod struct{ absolute, name string }
+
+// startMethodSearch looks for the private methods of the long-parameter-list findings in the project's files, beside the
+// caller: usedOutsideFile waits for it. Knowing every name first lets one pass over the files answer them all.
+func (r *run) startMethodSearch(findings []*jsv.Object) {
+	if r.options.Project == nil || r.options.IdentifierWitnesses != nil {
+		return
+	}
+	var flagged []*jsv.Object
+	for _, finding := range findings {
+		if finding.Str("ruleId") == "long-parameter-list" {
+			// A copy, because the caller goes on adding to the finding.
+			flagged = append(flagged, finding.Clone())
+		}
+	}
+	if len(flagged) == 0 {
+		return
+	}
+	searched := make(chan struct{})
+	r.project.parameters.searched = searched
+	go func() {
+		defer close(searched)
+		// The builders ask again, and report a failure themselves.
+		defer func() { _ = recover() }()
+		methods := make([]*searchedMethod, len(flagged))
+		parallelEach(len(flagged), func(index int) { methods[index] = r.searchedMethodOf(flagged[index]) })
+		methods = slices.DeleteFunc(methods, func(method *searchedMethod) bool { return method == nil })
+		if len(methods) == 0 {
+			return
+		}
+		names := make([]string, len(methods))
+		for index, method := range methods {
+			names[index] = method.name
+		}
+		r.project.parameters.search.filter = newMethodFilter(names)
+		for _, method := range methods {
+			r.searchOutsideFile(method.absolute, method.name)
+		}
+	}()
+}
+
+func (r *run) searchedMethodOf(finding *jsv.Object) *searchedMethod {
+	input, ok := r.builderInputFor(finding, finding.Str("file"))
+	if !ok {
+		return nil
+	}
+	fn := flaggedFunction(input.Node)
+	if fn == nil || !ast.IsMethodDeclaration(fn) || !ast.IsIdentifier(fn.Name()) || !callableOnlyByName(fn) ||
+		!groupable(fn, javaScriptSource.MatchString(input.File.Absolute)) {
+		return nil
+	}
+	return &searchedMethod{absolute: input.File.Absolute, name: fn.Name().Text()}
+}
+
+// callableOnlyByName: a private method, or one with a private name, whose calls all name it and pass plain arguments.
+func callableOnlyByName(fn *ast.Node) bool {
+	hasPrivate := false
+	for _, modifier := range modifierNodes(fn) {
+		switch modifier.Kind {
+		case ast.KindPrivateKeyword:
+			hasPrivate = true
+		case ast.KindAsyncKeyword:
+		default:
+			return false
+		}
+	}
+	name := fn.Name()
+	if !ast.IsPrivateIdentifier(name) && !(ast.IsIdentifier(name) && hasPrivate) {
+		return false
+	}
+	for _, parameter := range tsx.Parameters(fn) {
+		if len(modifierNodes(parameter)) > 0 {
+			return false
+		}
+	}
+	return fn.AsMethodDeclaration().AsteriskToken == nil && !nameUsed(fn, "arguments")
+}
+
 // usedOutsideFile: whether another source file of the project may name the method. failed is a read the JavaScript
 // would throw on.
 func (r *run) usedOutsideFile(absolute string, name string) (used bool, failed bool) {
+	if searched := r.project.parameters.searched; searched != nil {
+		<-searched
+	}
+	return r.searchOutsideFile(absolute, name)
+}
+
+func (r *run) searchOutsideFile(absolute string, name string) (used bool, failed bool) {
 	project := r.options.Project
 	if project == nil {
 		return true, false
@@ -416,10 +505,16 @@ func (r *run) applicationFiles() ([]applicationFile, bool) {
 	}
 	root := r.options.Project.Root()
 	paths := r.paths()
-	var files []applicationFile
-	for _, file := range listed {
-		if applicationSource.MatchString(file) {
-			files = append(files, applicationFile{file: file, absolute: paths.Resolve(root, root, file)})
+	resolved := make([]string, len(listed))
+	parallelEach(len(listed), func(index int) {
+		if applicationSource.MatchString(listed[index]) {
+			resolved[index] = paths.Resolve(root, root, listed[index])
+		}
+	})
+	files := make([]applicationFile, 0, len(listed))
+	for index, absolute := range resolved {
+		if absolute != "" {
+			files = append(files, applicationFile{file: listed[index], absolute: absolute})
 		}
 	}
 	return files, true
@@ -475,26 +570,7 @@ func literalText(node *ast.Node) (string, bool) {
 func (r *run) methodCalls(fn *ast.Node, source *ast.SourceFile, absolute string) ([]*ast.Node, bool) {
 	name := fn.Name()
 	runtimePrivate := ast.IsPrivateIdentifier(name)
-	modifiers := modifierNodes(fn)
-	hasPrivate := false
-	for _, modifier := range modifiers {
-		switch modifier.Kind {
-		case ast.KindPrivateKeyword:
-			hasPrivate = true
-		case ast.KindAsyncKeyword:
-		default:
-			return nil, true
-		}
-	}
-	if !runtimePrivate && !(ast.IsIdentifier(name) && hasPrivate) {
-		return nil, true
-	}
-	for _, parameter := range tsx.Parameters(fn) {
-		if len(modifierNodes(parameter)) > 0 {
-			return nil, true
-		}
-	}
-	if fn.AsMethodDeclaration().AsteriskToken != nil || nameUsed(fn, "arguments") {
+	if !callableOnlyByName(fn) {
 		return nil, true
 	}
 	nameText := name.Text()

@@ -21,7 +21,7 @@ func TestMigrationRegistryMatchesCLI(t *testing.T) {
 
 func TestSQLServerDirectReplay(t *testing.T) {
 	direct := rule.DirectFor("rel", "checkSqlServerUnit")
-	if direct == nil || !slices.Equal(direct.Rules, []string{sqlServerOfflineIndex}) {
+	if direct == nil || !slices.Equal(direct.Rules, []string{"migration-breaking-drop", sqlServerOfflineIndex}) {
 		t.Fatalf("missing SQL Server replay entry: %+v", direct)
 	}
 	const target = "/project/migrations/index.sql"
@@ -38,7 +38,7 @@ func TestSQLServerDirectReplay(t *testing.T) {
 		},
 	}
 	findings, err := direct.Run(call)
-	if err != nil || !slices.Equal(ruleIDs(findings), direct.Rules) || findingNumber(findings[0], "line") != 2 {
+	if err != nil || !slices.Equal(ruleIDs(findings), []string{sqlServerOfflineIndex}) || findingNumber(findings[0], "line") != 2 {
 		t.Fatalf("SQL Server replay = %v, %v", findings, err)
 	}
 	delete(call.Arguments, "annotation")

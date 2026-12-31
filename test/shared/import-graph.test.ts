@@ -6,16 +6,13 @@ import test from 'node:test';
 import ts from 'typescript';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
-// Everything the installed package runs: its command, its API, the GitHub Action and the script the engine starts.
-const entryPoints = ['bin/loadwise', 'bin/github-action', 'lib/shared/node-scan', 'lib/security/deps/report-helper'];
+// Everything the installed package runs: its command, its API and the GitHub Action.
+const entryPoints = ['bin/loadwise', 'bin/github-action', 'lib/shared/node-scan'];
 
-const manifest: { dependencies: Record<string, string>; optionalDependencies: Record<string, string> } = JSON.parse(
+const manifest: { optionalDependencies: Record<string, string> } = JSON.parse(
   fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'),
 );
-const installedPackages = new Set([
-  ...Object.keys(manifest.dependencies),
-  ...Object.keys(manifest.optionalDependencies),
-]);
+const installedPackages = new Set(Object.keys(manifest.optionalDependencies));
 
 // Every static and dynamic import of the built JavaScript, where type-only imports are erased.
 function importsOf(moduleName: string): string[] {
@@ -30,8 +27,8 @@ function packageNameOf(specifier: string): string {
     .join('/');
 }
 
-// How an entry point reaches each package, by package name.
-function reachedPackages(): Map<string, string> {
+// How an entry point reaches each package, by package name, and each module.
+function reachedImports() {
   const packages = new Map<string, string>();
   const trails = new Map(entryPoints.map((entry) => [entry, entry]));
   for (const [moduleName, trail] of trails) {
@@ -45,12 +42,12 @@ function reachedPackages(): Map<string, string> {
       if (!target.endsWith('.json') && !trails.has(target)) trails.set(target, `${trail} > ${target}`);
     }
   }
-  return packages;
+  return { packages, modules: trails };
 }
 
 test('the package runs without TypeScript and imports only what its installation brings', () => {
-  const packages = reachedPackages();
-  assert.ok(packages.has('yaml'), 'the entry points reach the modules that import packages');
+  const { packages, modules } = reachedImports();
+  assert.ok(modules.has('lib/performance/db/cli'), 'dynamic imports are followed');
   assert.equal(packages.get('typescript'), undefined);
   const missing = [...packages].filter(([name]) => !installedPackages.has(name)).map(([, trail]) => trail);
   assert.deepEqual(missing, []);

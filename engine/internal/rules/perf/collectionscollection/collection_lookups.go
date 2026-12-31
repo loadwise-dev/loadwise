@@ -816,9 +816,104 @@ func projectsLookupInputs(call model.MethodCall, owner model.RepeatOwner, contex
 	}
 	iteration := collections.IterationInput(owner)
 	receiver := tsx.Unreparse(call.Expression().Expression())
-	return independentLookupInputs(context, receiver, iteration) && collections.IsStandardArrayCall(mapping, context.Checker) &&
+	return independentLookupInputs(context, receiver, iteration) && !startsAsShortList(callsyntax.SkipOuterExpressions(receiver), context.Checker) &&
+		collections.IsStandardArrayCall(mapping, context.Checker) &&
 		context.Checker.IsArrayType(context.Checker.GetTypeAtLocation(iteration)) &&
 		context.Checker.IsArrayType(context.Checker.GetTypeAtLocation(receiver))
+}
+
+var recordReadPattern = jsre.MustCompile(`^(?:find|findAll|findBy|findMany|findAndCount|list|list[A-Z]\w*s)$`, "")
+
+// Query options that cap the number of rows keep the searched array short.
+var rowLimitOptions = []string{"take", "limit", "first", "top", "pageSize", "perPage", "per_page", "maxResults", "count", "size", "$limit"}
+
+// A filter on one of these by a single value matches at most one row.
+var primaryKeyNames = map[string]bool{"id": true, "_id": true, "uuid": true}
+
+// Whether a query argument can hold the result to a few rows: a row cap, or a filter on one primary key. Options
+// this cannot read, such as a parameter or a function result, count when their type declares a cap.
+func boundsRows(argument *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	if depth >= collections.MaxBoundDepth {
+		return false
+	}
+	options := ast.SkipOuterExpressions(argument, ast.OEKAll)
+	if ast.IsIdentifier(options) {
+		declaration := astkit.ValueDeclaration(options, typeChecker)
+		if declaration != nil && ast.IsVariableDeclaration(declaration) && tsx.Parent(declaration).Flags&ast.NodeFlagsConst != 0 &&
+			declaration.Initializer() != nil && ast.IsObjectLiteralExpression(ast.SkipOuterExpressions(declaration.Initializer(), ast.OEKAll)) {
+			return boundsRows(declaration.Initializer(), typeChecker, depth+1)
+		}
+	}
+	if !ast.IsObjectLiteralExpression(options) {
+		return declaresRowCap(options, typeChecker)
+	}
+	return slices.ContainsFunc(options.Properties(), func(property *ast.Node) bool {
+		if ast.IsSpreadAssignment(property) {
+			return boundsRows(property.Expression(), typeChecker, depth+1)
+		}
+		name := property.Name()
+		if name == nil || !ast.IsIdentifier(name) && !ast.IsStringLiteral(name) {
+			return false
+		}
+		if slices.Contains(rowLimitOptions, name.Text()) {
+			return true
+		}
+		var value *ast.Node
+		if ast.IsPropertyAssignment(property) {
+			value = property.Initializer()
+		} else if ast.IsShorthandPropertyAssignment(property) {
+			value = name
+		}
+		if value == nil {
+			return false
+		}
+		if primaryKeyNames[name.Text()] {
+			return isSingleValue(value, typeChecker)
+		}
+		literal := ast.SkipOuterExpressions(value, ast.OEKAll)
+		// A relation filter such as `{ owner: { id } }` under `where` still matches many rows, so only nested option
+		// objects and `where` itself are followed.
+		return (name.Text() == "where" || name.Text() == "options") && boundsRows(literal, typeChecker, depth+1)
+	})
+}
+
+// An array, a set of ids or an operator object such as `{ $in: ids }` can match many rows.
+func isSingleValue(value *ast.Node, typeChecker *checker.Checker) bool {
+	return !slices.ContainsFunc(collections.TypeParts(typeChecker.GetTypeAtLocation(value)), func(part *checker.Type) bool {
+		return part.Flags()&checker.TypeFlagsObject != 0
+	})
+}
+
+func declaresRowCap(options *ast.Node, typeChecker *checker.Checker) bool {
+	optionsType := typeChecker.GetTypeAtLocation(options)
+	return slices.ContainsFunc(collections.TypeParts(optionsType), func(part *checker.Type) bool {
+		return part.Flags()&checker.TypeFlagsObject != 0 && !typeChecker.IsArrayType(part) &&
+			slices.ContainsFunc(rowLimitOptions, func(name string) bool { return typeChecker.GetPropertyOfType(part, name) != nil })
+	})
+}
+
+// `const orders = await service.listOrders(filter)`: the searched array holds every stored record that
+// matched, so its length follows the data rather than the code.
+func searchesQueriedRecords(call model.MethodCall, context *rule.Context) bool {
+	receiver := callsyntax.SkipOuterExpressions(call.Expression().Expression())
+	if !ast.IsIdentifier(receiver) {
+		return false
+	}
+	declaration := astkit.ValueDeclaration(receiver, context.Checker)
+	if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
+		return false
+	}
+	awaited := callsyntax.SkipOuterExpressions(declaration.Initializer())
+	if !ast.IsAwaitExpression(awaited) {
+		return false
+	}
+	read := callsyntax.SkipOuterExpressions(awaited.Expression())
+	if !ast.IsCallExpression(read) {
+		return false
+	}
+	method := tsx.Unreparse(read.Expression())
+	return ast.IsPropertyAccessExpression(method) && recordReadPattern.Test(method.Name().Text()) &&
+		!slices.ContainsFunc(tsx.Arguments(read), func(argument *ast.Node) bool { return boundsRows(argument, context.Checker, 0) })
 }
 
 func CheckFind(call model.MethodCall, context *rule.Context) {
@@ -828,16 +923,22 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	}
 	proofOnly := context.Scan.ProofOnly(findRuleID)
 	var projectedOwner *ast.Node
+	queried := false
 	if proofOnly {
+		if call.Expression().Name().Text() != "find" {
+			return
+		}
 		// A direct projection cannot cross a function boundary. Rule out other
 		// shapes before tracing array provenance and scanning for writes.
-		projectedOwner = tsx.FindAncestor(call, ast.IsFunctionLike)
-		if projectedOwner == nil || call.Expression().Name().Text() != "find" || !projectsLookupInputs(call, projectedOwner, context) {
-			return
+		if queried = searchesQueriedRecords(call, context); !queried {
+			projectedOwner = tsx.FindAncestor(call, ast.IsFunctionLike)
+			if projectedOwner == nil || !projectsLookupInputs(call, projectedOwner, context) {
+				return
+			}
 		}
 	}
 	owner := collections.ReusableArrayOwner(call, context.Checker)
-	if owner == nil || findExitsLoop(call, owner) || proofOnly && projectedOwner != owner {
+	if owner == nil || findExitsLoop(call, owner) || projectedOwner != nil && projectedOwner != owner {
 		return
 	}
 	comparison := found.Comparison.AsBinaryExpression()
@@ -878,7 +979,8 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	if confirmed != nil {
 		details = rule.NewObject().Assign(details).Assign(confirmed)
 	}
-	if reviewReason == "" && method == "find" && (proofOnly || projectsLookupInputs(call, owner, context)) {
+	if reviewReason == "" && method == "find" && (queried || projectedOwner != nil ||
+		!proofOnly && (searchesQueriedRecords(call, context) || projectsLookupInputs(call, owner, context))) {
 		details = rule.NewObject().Assign(details).Set("confidence", "confirmed").Set("confidenceReason", evidence.RepeatedSearch)
 	} else if proofOnly {
 		return

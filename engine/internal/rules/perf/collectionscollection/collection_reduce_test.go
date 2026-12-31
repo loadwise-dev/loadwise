@@ -146,6 +146,35 @@ func TestFiniteLiteralDomain(t *testing.T) {
 	}
 }
 
+func TestInstanceRowMethodPrefix(t *testing.T) {
+	statements, typeChecker := reducerStatements(t, `
+interface Array<T> {length: number; [index: number]: T;}
+interface Row { values(): number[]; unknown(): any; }
+declare const other: Row;
+class Table {
+  rows: Row[];
+  flatten() {
+    this.rows.reduce((acc: number[], row: Row) => acc.concat(row.values()), []);
+    this.rows.reduce((acc: number[], row: Row) => acc.concat(other.values()), []);
+    this.rows.reduce((acc: number[], row: Row) => acc.concat(row.unknown()), []);
+  }
+}`)
+	var results []bool
+	tsx.ForEachDescendant(statements[3], func(node *ast.Node) {
+		if !ast.IsExpressionStatement(node) {
+			return
+		}
+		call := node.Expression()
+		arguments := tsx.Arguments(call)
+		callback := arguments[0]
+		copySite := callback.Body().Expression().Expression()
+		results = append(results, copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copySite, typeChecker))
+	})
+	if len(results) != 3 || !results[0] || results[1] || results[2] {
+		t.Errorf("instance row methods = %v, want [true false false]", results)
+	}
+}
+
 func TestCopiesArrayPrefix(t *testing.T) {
 	examples := []struct {
 		reducer string

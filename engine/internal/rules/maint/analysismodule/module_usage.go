@@ -1,13 +1,13 @@
 package analysismodule
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/rootunused"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
@@ -595,9 +595,27 @@ func isBundlerPattern(text *ast.Node) bool {
 		ast.IsMetaProperty(node.Expression().Expression())
 }
 
+// The nodes that can load or declare a module, or hold a pattern of files.
+var (
+	moduleLoadKinds = []ast.Kind{
+		ast.KindCallExpression, ast.KindNewExpression, ast.KindImportType, ast.KindModuleDeclaration, ast.KindImportDeclaration,
+		ast.KindExportDeclaration, ast.KindImportEqualsDeclaration, ast.KindStringLiteral, ast.KindNoSubstitutionTemplateLiteral,
+		ast.KindTemplateHead, ast.KindTemplateMiddle, ast.KindTemplateTail,
+	}
+	moduleUseKinds        = maintanalysis.KindsOf(moduleLoadKinds...)
+	moduleUseAndNameKinds = maintanalysis.KindsOf(append([]ast.Kind{ast.KindIdentifier}, moduleLoadKinds...)...)
+	everyKind             = maintanalysis.EveryKind()
+)
+
 // collectModuleUsage reads what one file exports and which names of which resolved project files it uses.
 // resolver.OptionsFor may be nil.
 func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.ModuleResolver) model.ModuleUsage {
+	return moduleUsageOf(maintanalysis.ReadSource(sourceFile), file, resolver)
+}
+
+// moduleUsageOf is collectModuleUsage for a caller whose other checks share the reading.
+func moduleUsageOf(reading *maintanalysis.SourceReading, file string, resolver model.ModuleResolver) model.ModuleUsage {
+	sourceFile := reading.Source
 	resolve := resolver.Resolve
 	statements := tsx.Statements(sourceFile.AsNode())
 	usage := model.ModuleUsage{
@@ -997,9 +1015,17 @@ func collectModuleUsage(sourceFile *ast.SourceFile, file string, resolver model.
 	}
 
 	// JavaScript type imports live on attached doc comments, outside the ordinary child walk.
-	checkDocs := sourceFile.AsNode().LoadFlags()&ast.NodeFlagsJavaScriptFile != 0 && strings.Contains(sourceFile.Text(), "import")
+	checkDocs := sourceFile.AsNode().LoadFlags()&ast.NodeFlagsJavaScriptFile != 0 && reading.Mentions(maintanalysis.MarkImport)
 	// Dynamic loads, workers, and import types can sit anywhere below the top level.
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	// Doc comments hang on nodes of any kind, and only a name that is declared or tracked needs its references read.
+	kinds := moduleUseKinds
+	switch {
+	case checkDocs:
+		kinds = everyKind
+	case declarationByLocal.Len() > 0 || candidates.Len() > 0 || len(namedExports.Lists) > 0:
+		kinds = moduleUseAndNameKinds
+	}
+	reading.EachNode(kinds, func(node *ast.Node) {
 		if checkDocs {
 			for _, doc := range node.JSDoc(sourceFile) {
 				maintanalysis.WalkNodes(doc, recordTypeImport)

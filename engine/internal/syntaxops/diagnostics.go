@@ -28,13 +28,17 @@ func flattened(diagnostic *ast.Diagnostic) string {
 	return diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(diagnostic), " ", locale.Default)
 }
 
-func diagnose(input diagnosticsInput) (any, error) {
-	source := parse(input.File, input.Text)
+func syntaxMessages(source *ast.SourceFile) []syntaxMessage {
 	messages := []syntaxMessage{}
 	for _, diagnostic := range source.Diagnostics() {
 		messages = append(messages, syntaxMessage{flattened(diagnostic), tsx.ECMALine(source, diagnostic.Pos()) + 1})
 	}
-	result := map[string]any{"syntax": messages}
+	return messages
+}
+
+func diagnose(input diagnosticsInput) (any, error) {
+	source := parse(input.File, input.Text)
+	result := map[string]any{"syntax": syntaxMessages(source)}
 	if input.Bind {
 		result["binding"] = bindingMessages(source)
 	}

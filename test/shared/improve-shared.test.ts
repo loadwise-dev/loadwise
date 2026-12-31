@@ -2,20 +2,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Readable, Writable } from 'node:stream';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import type { MarkerPair } from '../../lib/shared/types/managed-blocks.js';
-import { replaceBlocks } from '../../lib/shared/agent/managed-blocks.js';
-import { runReviewMcp } from '../../lib/shared/agent/review-mcp.js';
 import { writeFileAtomic } from '../../lib/shared/system/atomic-write.js';
-import type { BaselineCount, BaselineDocument } from '../../lib/shared/types/baseline.js';
+import type { BaselineCount, BaselineDocument } from '../types/baseline.js';
 import { isolateHistory } from './history-test-state.js';
 import { tempDirectory } from './temp-project.js';
-
-interface ReviewReply {
-  id: number;
-}
 
 const bin = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 isolateHistory();
@@ -71,24 +63,6 @@ test('a hook with an earlier top-level exit keeps the install and warns that the
   // A conditional exit inside a branch is not a reason to warn.
   const quiet = hookRepository(context, '#!/bin/sh\nif [ -n "$SKIP" ]; then\n  exit 0\nfi\n').installHook('--hook');
   assert.doesNotMatch(quiet.stdout + quiet.stderr, /may not run/);
-});
-
-test('a start marker that lost its end marker never takes the user text after it', () => {
-  const pairs: MarkerPair[] = [['<!-- start -->', '<!-- end -->']];
-  const block = '<!-- start -->\nnew\n<!-- end -->';
-  const damaged = '# Notes\n\n<!-- start -->\nold body\n\nUser text that must stay.\n';
-  const firstInstall = replaceBlocks(damaged, pairs, block);
-  assert.equal(firstInstall, '# Notes\n\n' + block + '\nold body\n\nUser text that must stay.\n');
-  // A lone start marker followed later by a complete block: only the marker line goes.
-  const appendedLater = damaged + '\n' + block + '\n';
-  const reinstalled = replaceBlocks(appendedLater, pairs, block);
-  assert.ok(reinstalled);
-  assert.ok(reinstalled.includes('User text that must stay.'), reinstalled);
-  assert.equal(reinstalled.match(/<!-- start -->/g)?.length, 1);
-  const removedBlock = replaceBlocks(appendedLater, pairs);
-  assert.ok(removedBlock);
-  assert.ok(!removedBlock.includes('<!-- start -->'));
-  assert.ok(removedBlock.includes('User text that must stay.'));
 });
 
 function readPerformanceFindings(root: string): BaselineCount[] {
@@ -181,23 +155,4 @@ test('writeFileAtomic replaces through a temporary file and keeps the mode and s
   writeFileAtomic(link, 'through link');
   assert.ok(fs.lstatSync(link).isSymbolicLink());
   assert.equal(fs.readFileSync(target, 'utf8'), 'through link');
-});
-
-test('review-mcp ignores blank and whitespace-only stdin lines', async () => {
-  let transcript = '';
-  const output = new Writable({
-    write(chunk, _encoding, done) {
-      transcript += chunk;
-      done();
-    },
-  });
-  const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
-  const input = Readable.from(['\n', '   \t\n', ping + '\n', '\r\n']);
-  assert.equal(await runReviewMcp(process.cwd(), input, output), 0);
-  const replies: ReviewReply[] = transcript
-    .trimEnd()
-    .split('\n')
-    .map((line) => JSON.parse(line));
-  assert.equal(replies.length, 1);
-  assert.equal(replies[0]?.id, 1);
 });

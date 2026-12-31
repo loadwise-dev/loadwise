@@ -805,3 +805,40 @@ test('a failed --measure step keeps the findings, notes the failure and measures
     assert.equal(result.adapter.destroyed, false);
   }
 });
+
+// The engine reads many statements per request: one it cannot read must cost only itself.
+test('statements the parser cannot read are skipped without costing their neighbours', async (context) => {
+  const tooDeep = [
+    'SELECT ' + '('.repeat(20_000) + '1' + ')'.repeat(20_000),
+    'SELECT 1' + ' + 1'.repeat(20_000),
+    'SELECT 1' + ' UNION SELECT 1'.repeat(20_000),
+  ];
+  const unreadable = [...tooDeep, 'SELECT 1\u0000'];
+  const readable = ['SELECT * FROM orders WHERE id = 1', "SELECT '\ud800', '" + 'x'.repeat(3_000_000) + "'"];
+  const queries = path.join(temporaryDirectory(context), 'queries.sql');
+  fs.writeFileSync(queries, [readable[0], ...unreadable, 'SELECT 2'].join(';\n') + ';');
+  const topStatements = [readable[0], ...unreadable, readable[1]].map((query, position) => ({
+    query_id: String(position),
+    query,
+    calls: '10',
+    total_exec_time: 400,
+    mean_exec_time: 40,
+  }));
+  const { code, stdout, stderr, adapter } = await runDb(['--json', '--queries', queries], {
+    responses: { ...postgresResponses(), topStatements },
+  });
+  assert.equal(code, 1, stderr);
+  const { notes }: { notes: string[] } = JSON.parse(stdout);
+  assert.ok(
+    notes.includes(
+      `${unreadable.length} statement(s) from pg_stat_statements could not be explained and were skipped.`,
+    ),
+  );
+  for (let line = 2; line < 2 + unreadable.length; line++) {
+    assert.ok(notes.includes(`${queries}:${line} does not parse and was skipped.`), `line ${line}`);
+  }
+  const explained = adapter.sent.map(({ text }) => text).filter((text) => text.startsWith('EXPLAIN'));
+  for (const sql of [...readable, 'SELECT 2']) assert.ok(explained.some((text) => text.endsWith(sql)));
+  assert.ok(explained.every((text) => !unreadable.some((sql) => text.endsWith(sql))));
+  assert.deepEqual(await disallowedPostgresStatements(adapter.sent), []);
+});

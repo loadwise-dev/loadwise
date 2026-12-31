@@ -15,7 +15,6 @@ import {
 } from '../../lib/shared/reporting/spawn-checker.js';
 import { until } from '../editor/lsp-client.js';
 import { tempProject } from './temp-project.js';
-import { respawnWithLargerHeap } from '../../lib/shared/system/heap-limit.js';
 
 test('a child ended by a signal or an unexpected exit code is explained', () => {
   const killed = abnormalExitMessage(['perf', '-p', '.'], null, 'SIGKILL');
@@ -210,20 +209,4 @@ test('aborting spawnChecker stops the child and settles once with exit code 2', 
   assert.equal(settlements, 1);
   const alreadyAborted = await spawnChecker(['maint', '.'], process.cwd(), AbortSignal.abort());
   assert.match(alreadyAborted.stderr, /aborted/);
-});
-
-test('heap respawns preserve a signal exit status', (context) => {
-  const child = new EventEmitter();
-  const launch = context.mock.method(childProcess, 'spawn', () => child);
-  syncBuiltinESMExports();
-  const previous = process.exitCode;
-  try {
-    respawnWithLargerHeap('checker.js', []);
-    child.emit('exit', null, 'SIGTERM');
-    assert.equal(process.exitCode, 143);
-  } finally {
-    process.exitCode = previous;
-    launch.mock.restore();
-    syncBuiltinESMExports();
-  }
 });

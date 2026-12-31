@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	loadwiseconfig "github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -20,8 +20,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// lib/shared/fix/fix-typecheck.ts: what a fix would add to the semantic errors of the files it edits, and of the files
-// importing one that lost an export.
+// What a fix would add to the semantic errors of the files it edits, and of the files importing one that lost an
+// export.
 
 const (
 	maxScannedFiles     = 5000

@@ -42,7 +42,7 @@ export async function run() {
 	}
 	for index, finding := range findings {
 		confirmed := finding.String("confidence") == "confirmed" && finding.String("confidenceReason") == evidence.DroppedStack
-		if finding.RuleID() != "error-logged-without-stack" || confirmed != (index < 2) {
+		if finding.RuleID() != "error-logged-without-stack" || confirmed != (index < 3) {
 			t.Errorf("line %d: %s confirmed = %t", finding.Line(), finding.RuleID(), confirmed)
 		}
 	}

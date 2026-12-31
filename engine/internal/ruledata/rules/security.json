@@ -1,0 +1,1182 @@
+{
+  "movedRuleInfo": {
+    "drizzle-scope-unverified": {
+      "group": "moved",
+      "needs": "types"
+    },
+    "pg-dynamic-query-text": {
+      "group": "moved",
+      "needs": "types"
+    },
+    "prisma-scope-unverified": {
+      "group": "moved",
+      "needs": "types"
+    }
+  },
+  "groups": {
+    "scope": {
+      "knex-scope-unverified": {
+        "needs": "types"
+      },
+      "kysely-scope-unverified": {
+        "needs": "types"
+      },
+      "mikro-orm-scope-unverified": {
+        "needs": "types"
+      },
+      "mongodb-scope-unverified": {
+        "needs": "types"
+      },
+      "mongoose-scope-unverified": {
+        "needs": "types"
+      },
+      "sequelize-scope-unverified": {
+        "needs": "types"
+      },
+      "typeorm-scope-unverified": {
+        "needs": "types"
+      }
+    },
+    "injection": {
+      "code-injection": {
+        "needs": "syntax"
+      },
+      "command-injection": {
+        "needs": "import"
+      },
+      "drizzle-sql-raw-dynamic": {
+        "needs": "import"
+      },
+      "escape-replace-incomplete": {
+        "needs": "types"
+      },
+      "insecure-deserialization": {
+        "needs": "import"
+      },
+      "knex-raw-dynamic-text": {
+        "needs": "import"
+      },
+      "kysely-sql-raw-dynamic": {
+        "needs": "import"
+      },
+      "ldap-filter-injection": {
+        "needs": "import"
+      },
+      "mikro-orm-dynamic-query-text": {
+        "needs": "import"
+      },
+      "mysql-dynamic-query-text": {
+        "needs": "import"
+      },
+      "mysql-object-placeholder-injection": {
+        "needs": "import"
+      },
+      "nosql-operator-injection": {
+        "needs": "import"
+      },
+      "prisma-operator-injection": {
+        "needs": "import"
+      },
+      "prisma-raw-unsafe-dynamic": {
+        "needs": "syntax"
+      },
+      "regex-catastrophic-backtracking": {
+        "needs": "syntax"
+      },
+      "regex-from-input": {
+        "needs": "syntax"
+      },
+      "request-selected-executable": {
+        "needs": "import"
+      },
+      "sequelize-dynamic-query-text": {
+        "needs": "import"
+      },
+      "sqlite-dynamic-query-text": {
+        "needs": "import"
+      },
+      "template-injection": {
+        "needs": "import"
+      },
+      "typeorm-dynamic-query-text": {
+        "needs": "import"
+      },
+      "xpath-injection": {
+        "needs": "import"
+      }
+    },
+    "request-forgery": {
+      "open-redirect": {
+        "needs": "import"
+      },
+      "path-traversal": {
+        "needs": "import"
+      },
+      "ssrf-request-url": {
+        "needs": "import"
+      },
+      "upload-client-filename": {
+        "needs": "import"
+      },
+      "zip-slip-extraction": {
+        "needs": "import"
+      }
+    },
+    "auth-crypto": {
+      "auth-route-without-rate-limit": {
+        "needs": "syntax"
+      },
+      "bcrypt-low-cost": {
+        "needs": "import"
+      },
+      "discarded-signature-verification-result": {
+        "needs": "import"
+      },
+      "hardcoded-secret": {
+        "needs": "syntax"
+      },
+      "insecure-cipher": {
+        "needs": "import"
+      },
+      "insecure-random-for-secret": {
+        "needs": "syntax"
+      },
+      "jwt-decode-for-auth": {
+        "needs": "import"
+      },
+      "jwt-none-algorithm": {
+        "needs": "syntax"
+      },
+      "jwt-sign-without-expiry": {
+        "needs": "import"
+      },
+      "jwt-verify-without-algorithms": {
+        "needs": "import"
+      },
+      "plaintext-password-storage": {
+        "needs": "syntax"
+      },
+      "secret-compared-non-constant-time": {
+        "needs": "import"
+      },
+      "tls-verification-disabled": {
+        "needs": "syntax"
+      },
+      "weak-hash": {
+        "needs": "import"
+      },
+      "weak-password-hash": {
+        "needs": "import"
+      }
+    },
+    "exposure": {
+      "angular-bypass-security-trust": {
+        "needs": "types"
+      },
+      "client-env-secret-exposed": {
+        "needs": "syntax"
+      },
+      "cookie-missing-security-flags": {
+        "needs": "import"
+      },
+      "cors-credentials-any-origin": {
+        "needs": "import"
+      },
+      "cors-origin-regex-unanchored": {
+        "needs": "import"
+      },
+      "database-error-in-response": {
+        "needs": "syntax"
+      },
+      "dom-xss-sink": {
+        "needs": "syntax"
+      },
+      "error-stack-in-response": {
+        "needs": "syntax"
+      },
+      "express-missing-helmet": {
+        "needs": "types"
+      },
+      "frontend-storage-secret-token": {
+        "needs": "syntax"
+      },
+      "graphql-introspection-enabled": {
+        "needs": "syntax"
+      },
+      "graphql-query-depth-unbounded": {
+        "needs": "syntax"
+      },
+      "js-yaml-unsafe-schema": {
+        "needs": "import"
+      },
+      "jsx-javascript-url": {
+        "needs": "syntax"
+      },
+      "mass-assignment": {
+        "needs": "types"
+      },
+      "nest-validation-without-whitelist": {
+        "needs": "import"
+      },
+      "next-image-any-remote-host": {
+        "needs": "syntax"
+      },
+      "password-hash-in-response": {
+        "needs": "types"
+      },
+      "postmessage-missing-origin-check": {
+        "needs": "syntax"
+      },
+      "prototype-pollution": {
+        "needs": "import"
+      },
+      "raw-content-disposition-filename": {
+        "needs": "import"
+      },
+      "react-dangerously-set-inner-html": {
+        "needs": "syntax"
+      },
+      "reflected-xss-response": {
+        "needs": "syntax"
+      },
+      "secret-in-log": {
+        "needs": "syntax"
+      },
+      "secret-in-url-query": {
+        "needs": "syntax"
+      },
+      "storage-object-public-acl": {
+        "needs": "syntax"
+      },
+      "template-autoescape-disabled": {
+        "needs": "import"
+      },
+      "trust-boundary-violation": {
+        "needs": "syntax"
+      },
+      "vue-v-html-unsanitized": {
+        "needs": "syntax"
+      },
+      "webhook-body-without-verification": {
+        "needs": "import"
+      },
+      "xml-external-entities": {
+        "needs": "import"
+      }
+    },
+    "deps": {
+      "dependency-known-vulnerability": {
+        "needs": "syntax"
+      }
+    },
+    "files": {
+      "azure-pipelines-script-injection": {
+        "needs": "syntax"
+      },
+      "bitbucket-pipelines-script-injection": {
+        "needs": "syntax"
+      },
+      "bitbucket-pipelines-unpinned-image": {
+        "needs": "syntax"
+      },
+      "circleci-script-injection": {
+        "needs": "syntax"
+      },
+      "circleci-unpinned-image": {
+        "needs": "syntax"
+      },
+      "circleci-unpinned-orb": {
+        "needs": "syntax"
+      },
+      "committed-secret": {
+        "needs": "syntax"
+      },
+      "compose-hardcoded-secret": {
+        "needs": "syntax"
+      },
+      "config-cors-credentials-any-origin": {
+        "needs": "syntax"
+      },
+      "config-unsafe-security-header": {
+        "needs": "syntax"
+      },
+      "dockerfile-add-remote-url": {
+        "needs": "syntax"
+      },
+      "dockerfile-npm-install": {
+        "needs": "syntax"
+      },
+      "dockerfile-runs-as-root": {
+        "needs": "syntax"
+      },
+      "dockerfile-secret-in-build": {
+        "needs": "syntax"
+      },
+      "dockerfile-unpinned-base-image": {
+        "needs": "syntax"
+      },
+      "github-actions-pull-request-target-checkout": {
+        "needs": "syntax"
+      },
+      "github-actions-script-injection": {
+        "needs": "syntax"
+      },
+      "github-actions-unpinned-action": {
+        "needs": "syntax"
+      },
+      "gitlab-ci-script-injection": {
+        "needs": "syntax"
+      },
+      "gitlab-ci-unpinned-image": {
+        "needs": "syntax"
+      },
+      "gitlab-ci-unpinned-include": {
+        "needs": "syntax"
+      },
+      "hosting-redirect-external-wildcard": {
+        "needs": "syntax"
+      },
+      "jenkinsfile-credential-interpolation": {
+        "needs": "syntax"
+      },
+      "jenkinsfile-script-injection": {
+        "needs": "syntax"
+      },
+      "kubernetes-privileged-container": {
+        "needs": "syntax"
+      },
+      "nginx-proxy-pass-request-host": {
+        "needs": "syntax"
+      },
+      "package-script-remote-code": {
+        "needs": "syntax"
+      },
+      "package-script-tls-verification-disabled": {
+        "needs": "syntax"
+      },
+      "template-javascript-url": {
+        "needs": "syntax"
+      },
+      "template-raw-html-binding": {
+        "needs": "syntax"
+      },
+      "terraform-admin-port-open-to-world": {
+        "needs": "syntax"
+      },
+      "terraform-database-publicly-accessible": {
+        "needs": "syntax"
+      },
+      "terraform-hardcoded-credential": {
+        "needs": "syntax"
+      },
+      "terraform-storage-bucket-public": {
+        "needs": "syntax"
+      },
+      "terraform-storage-encryption-disabled": {
+        "needs": "syntax"
+      },
+      "web-server-directory-listing": {
+        "needs": "syntax"
+      },
+      "web-server-legacy-tls": {
+        "needs": "syntax"
+      },
+      "web-server-version-exposed": {
+        "needs": "syntax"
+      }
+    },
+    "phase5": {
+      "express-cookie-auth-missing-csrf": {
+        "needs": "syntax"
+      },
+      "graphql-batching-unbounded": {
+        "needs": "syntax"
+      },
+      "jwt-weak-secret-literal": {
+        "needs": "syntax"
+      },
+      "server-action-missing-auth": {
+        "needs": "syntax"
+      },
+      "ssrf-redirect-bypass": {
+        "needs": "syntax"
+      },
+      "vm-sandbox-escape": {
+        "needs": "syntax"
+      }
+    }
+  },
+  "unfixedKnownRules": [
+    "csharp-binaryformatter-request-deserialization",
+    "java-des-cipher",
+    "java-objectinputstream-request-deserialization"
+  ],
+  "polyglotRules": [
+    "csharp-binaryformatter-request-deserialization",
+    "csharp-ef-from-sql-raw",
+    "csharp-process-start",
+    "go-exec-command-shell",
+    "go-sql-sprintf-injection",
+    "go-tls-insecure-skip-verify",
+    "java-des-cipher",
+    "java-objectinputstream-request-deserialization",
+    "java-runtime-exec",
+    "java-sql-string-concat",
+    "python-insecure-deserialization",
+    "python-requests-tls-verify-disabled",
+    "python-sqlite-unbound-value",
+    "python-subprocess-shell-true",
+    "python-unsafe-yaml-load",
+    "rust-command-shell",
+    "rust-reqwest-danger-accept-invalid-certs",
+    "rust-unsafe-raw-pointer-deref"
+  ],
+  "impactByRule": {
+    "angular-bypass-security-trust": "high",
+    "auth-route-without-rate-limit": "medium",
+    "azure-pipelines-script-injection": "high",
+    "bcrypt-low-cost": "medium",
+    "bitbucket-pipelines-script-injection": "high",
+    "bitbucket-pipelines-unpinned-image": "low",
+    "circleci-script-injection": "high",
+    "circleci-unpinned-image": "low",
+    "circleci-unpinned-orb": "medium",
+    "client-env-secret-exposed": "critical",
+    "code-injection": "critical",
+    "command-injection": "critical",
+    "committed-secret": "critical",
+    "compose-hardcoded-secret": "high",
+    "config-cors-credentials-any-origin": "medium",
+    "config-unsafe-security-header": "low",
+    "cookie-missing-security-flags": "high",
+    "cors-credentials-any-origin": "high",
+    "cors-origin-regex-unanchored": "medium",
+    "csharp-binaryformatter-request-deserialization": "high",
+    "csharp-ef-from-sql-raw": "high",
+    "csharp-process-start": "medium",
+    "database-error-in-response": "medium",
+    "dependency-known-vulnerability": "medium",
+    "discarded-signature-verification-result": "high",
+    "dockerfile-add-remote-url": "medium",
+    "dockerfile-npm-install": "low",
+    "dockerfile-runs-as-root": "medium",
+    "dockerfile-secret-in-build": "high",
+    "dockerfile-unpinned-base-image": "low",
+    "dom-xss-sink": "high",
+    "drizzle-scope-unverified": "high",
+    "drizzle-sql-raw-dynamic": "critical",
+    "error-stack-in-response": "medium",
+    "escape-replace-incomplete": "medium",
+    "express-cookie-auth-missing-csrf": "high",
+    "express-missing-helmet": "low",
+    "frontend-storage-secret-token": "medium",
+    "github-actions-pull-request-target-checkout": "high",
+    "github-actions-script-injection": "high",
+    "github-actions-unpinned-action": "medium",
+    "gitlab-ci-script-injection": "high",
+    "gitlab-ci-unpinned-image": "low",
+    "gitlab-ci-unpinned-include": "medium",
+    "go-exec-command-shell": "high",
+    "go-sql-sprintf-injection": "high",
+    "go-tls-insecure-skip-verify": "high",
+    "graphql-batching-unbounded": "medium",
+    "graphql-introspection-enabled": "medium",
+    "graphql-query-depth-unbounded": "medium",
+    "hardcoded-secret": "critical",
+    "hosting-redirect-external-wildcard": "medium",
+    "insecure-cipher": "medium",
+    "insecure-deserialization": "critical",
+    "insecure-random-for-secret": "high",
+    "java-des-cipher": "medium",
+    "java-objectinputstream-request-deserialization": "high",
+    "java-runtime-exec": "medium",
+    "java-sql-string-concat": "high",
+    "jenkinsfile-credential-interpolation": "medium",
+    "jenkinsfile-script-injection": "high",
+    "js-yaml-unsafe-schema": "high",
+    "jsx-javascript-url": "high",
+    "jwt-decode-for-auth": "high",
+    "jwt-none-algorithm": "critical",
+    "jwt-sign-without-expiry": "medium",
+    "jwt-verify-without-algorithms": "high",
+    "jwt-weak-secret-literal": "high",
+    "knex-raw-dynamic-text": "critical",
+    "knex-scope-unverified": "high",
+    "kubernetes-privileged-container": "high",
+    "kysely-scope-unverified": "high",
+    "kysely-sql-raw-dynamic": "critical",
+    "ldap-filter-injection": "high",
+    "mass-assignment": "high",
+    "mikro-orm-dynamic-query-text": "critical",
+    "mikro-orm-scope-unverified": "high",
+    "mongodb-scope-unverified": "high",
+    "mongoose-scope-unverified": "high",
+    "mysql-dynamic-query-text": "critical",
+    "mysql-object-placeholder-injection": "high",
+    "nest-validation-without-whitelist": "medium",
+    "next-image-any-remote-host": "medium",
+    "nginx-proxy-pass-request-host": "high",
+    "nosql-operator-injection": "high",
+    "open-redirect": "medium",
+    "package-script-remote-code": "high",
+    "package-script-tls-verification-disabled": "medium",
+    "password-hash-in-response": "high",
+    "path-traversal": "high",
+    "pg-dynamic-query-text": "medium",
+    "plaintext-password-storage": "critical",
+    "postmessage-missing-origin-check": "medium",
+    "prisma-operator-injection": "high",
+    "prisma-raw-unsafe-dynamic": "critical",
+    "prisma-scope-unverified": "high",
+    "prototype-pollution": "high",
+    "python-insecure-deserialization": "high",
+    "python-requests-tls-verify-disabled": "high",
+    "python-sqlite-unbound-value": "medium",
+    "python-subprocess-shell-true": "high",
+    "python-unsafe-yaml-load": "high",
+    "raw-content-disposition-filename": "medium",
+    "react-dangerously-set-inner-html": "high",
+    "reflected-xss-response": "low",
+    "regex-catastrophic-backtracking": "high",
+    "regex-from-input": "medium",
+    "request-selected-executable": "high",
+    "rust-command-shell": "high",
+    "rust-reqwest-danger-accept-invalid-certs": "high",
+    "rust-unsafe-raw-pointer-deref": "medium",
+    "secret-compared-non-constant-time": "medium",
+    "secret-in-log": "high",
+    "secret-in-url-query": "medium",
+    "sequelize-dynamic-query-text": "critical",
+    "sequelize-scope-unverified": "high",
+    "server-action-missing-auth": "high",
+    "sqlite-dynamic-query-text": "critical",
+    "ssrf-redirect-bypass": "high",
+    "ssrf-request-url": "high",
+    "storage-object-public-acl": "high",
+    "template-autoescape-disabled": "medium",
+    "template-injection": "critical",
+    "template-javascript-url": "high",
+    "template-raw-html-binding": "medium",
+    "terraform-admin-port-open-to-world": "high",
+    "terraform-database-publicly-accessible": "high",
+    "terraform-hardcoded-credential": "high",
+    "terraform-storage-bucket-public": "high",
+    "terraform-storage-encryption-disabled": "medium",
+    "tls-verification-disabled": "high",
+    "trust-boundary-violation": "medium",
+    "typeorm-dynamic-query-text": "critical",
+    "typeorm-scope-unverified": "high",
+    "upload-client-filename": "medium",
+    "vm-sandbox-escape": "critical",
+    "vue-v-html-unsanitized": "high",
+    "weak-hash": "medium",
+    "weak-password-hash": "high",
+    "web-server-directory-listing": "medium",
+    "web-server-legacy-tls": "medium",
+    "web-server-version-exposed": "low",
+    "webhook-body-without-verification": "high",
+    "xml-external-entities": "medium",
+    "xpath-injection": "high",
+    "zip-slip-extraction": "high"
+  },
+  "descriptionByRule": {
+    "angular-bypass-security-trust": "DomSanitizer.bypassSecurityTrust* is called on a dynamic value, which turns off Angular's built-in sanitization.",
+    "auth-route-without-rate-limit": "A login, signup or password-reset route has no rate limiter.",
+    "azure-pipelines-script-injection": "An Azure Pipelines script pastes a commit message or branch name into its text with a $(...) macro.",
+    "bcrypt-low-cost": "A bcrypt password hash uses a work factor below the recommended minimum.",
+    "bitbucket-pipelines-script-injection": "A Bitbucket Pipelines script passes the branch name to eval or inline code, which parses it as commands.",
+    "bitbucket-pipelines-unpinned-image": "A Bitbucket Pipelines build image has no version tag or uses :latest.",
+    "circleci-script-injection": "A CircleCI run command pastes a branch name or commit text into its text, or passes it to eval or inline code.",
+    "circleci-unpinned-image": "A CircleCI Docker executor image has no version tag or uses :latest.",
+    "circleci-unpinned-orb": "A CircleCI orb is used at the moving @volatile or a dev: version.",
+    "client-env-secret-exposed": "A secret-named env variable under a browser prefix (NEXT_PUBLIC_, VITE_...) or a key in a client config object ships to every visitor.",
+    "code-injection": "Request-controlled input becomes source code evaluated by the application.",
+    "command-injection": "Request-controlled input reaches a shell command string.",
+    "committed-secret": "A tracked file contains a value that appears to be a credential.",
+    "compose-hardcoded-secret": "A Docker Compose service supplies a secret as a literal environment value.",
+    "config-cors-credentials-any-origin": "A web server or hosting config sends Access-Control-Allow-Credentials: true with a wildcard or echoed request origin.",
+    "config-unsafe-security-header": "A web server or hosting config sets a security header to a value that disables it, such as X-Frame-Options: ALLOWALL or CSP 'unsafe-eval'.",
+    "cookie-missing-security-flags": "A sensitive cookie is set without the expected security attributes.",
+    "cors-credentials-any-origin": "A credentialed CORS response allows arbitrary origins.",
+    "cors-origin-regex-unanchored": "A CORS origin regex also accepts look-alike hosts.",
+    "csharp-binaryformatter-request-deserialization": "Legacy BinaryFormatter.Deserialize consumes an ASP.NET Core request stream.",
+    "csharp-ef-from-sql-raw": "FromSqlRaw or ExecuteSqlRaw receives a concatenated or interpolated string, risking SQL injection.",
+    "csharp-process-start": "Process.Start launches an external process and risks command injection with untrusted arguments.",
+    "database-error-in-response": "An HTTP response includes a raw database error message.",
+    "dependency-known-vulnerability": "A resolved dependency version is listed in a published vulnerability advisory.",
+    "discarded-signature-verification-result": "A standalone call discards the result of Node.js synchronous signature verification.",
+    "dockerfile-add-remote-url": "A Dockerfile ADD instruction retrieves a resource from a remote URL.",
+    "dockerfile-npm-install": "A Dockerfile runs `npm install` after copying the lockfile, so the image can resolve versions the lockfile does not pin.",
+    "dockerfile-runs-as-root": "The final image selects root or inherits an unverified base-image user.",
+    "dockerfile-secret-in-build": "A Dockerfile exposes a secret through a build argument or environment variable.",
+    "dockerfile-unpinned-base-image": "A Dockerfile uses a base image reference that can change between builds.",
+    "dom-xss-sink": "Untrusted or dynamic HTML reaches an innerHTML-style DOM sink or a framework raw-HTML API (DOM XSS).",
+    "drizzle-scope-unverified": "A Drizzle operation lacks the row scope required by the declared policy.",
+    "drizzle-sql-raw-dynamic": "A dynamic SQL fragment reaches Drizzle without parameter binding.",
+    "error-stack-in-response": "An HTTP response includes an internal error stack.",
+    "escape-replace-incomplete": "A hand-written string escape replaces only the first match, or escapes a delimiter without escaping backslashes first.",
+    "express-cookie-auth-missing-csrf": "Cookie-based session or auth is paired with state-changing routes without CSRF protection or `sameSite: \"strict\"`.",
+    "express-missing-helmet": "A Node server (Express, NestJS, Fastify, Koa or Hono) starts without security headers middleware (contextual: a proxy may set them).",
+    "frontend-storage-secret-token": "A token, JWT, password or API key is stored in web storage or React Native AsyncStorage, where scripts or device backups can read it.",
+    "github-actions-pull-request-target-checkout": "A pull_request_target or workflow_run workflow checks out the pull request code with the base repository secrets.",
+    "github-actions-script-injection": "A workflow script expands attacker-controlled event text such as an issue title or branch name.",
+    "github-actions-unpinned-action": "A workflow runs a third-party action from a tag or branch instead of a commit SHA.",
+    "gitlab-ci-script-injection": "A GitLab CI script passes commit, merge request or branch text to eval or inline code, which parses it as commands.",
+    "gitlab-ci-unpinned-image": "A GitLab CI job image has no version tag or uses :latest.",
+    "gitlab-ci-unpinned-include": "A GitLab CI include loads another project, a remote URL or a component from a moving branch or version.",
+    "go-exec-command-shell": "exec.Command invokes a shell, which risks command injection.",
+    "go-sql-sprintf-injection": "SQL text formatted with fmt.Sprintf risks SQL injection.",
+    "go-tls-insecure-skip-verify": "Setting InsecureSkipVerify: true on tls.Config disables TLS certificate verification.",
+    "graphql-batching-unbounded": "GraphQL query batching is enabled without a batch size, query depth, or cost/complexity limit.",
+    "graphql-introspection-enabled": "A GraphQL server explicitly enables schema introspection.",
+    "graphql-query-depth-unbounded": "A GraphQL server accepts queries of any depth.",
+    "hardcoded-secret": "The source supplies a literal credential or cryptographic secret.",
+    "hosting-redirect-external-wildcard": "A vercel.json, netlify.toml or _redirects redirect takes its destination host from the request path (open redirect).",
+    "insecure-cipher": "A cryptographic operation selects an insecure cipher or mode.",
+    "insecure-deserialization": "Request data is deserialized by a library that can rebuild and run functions from it.",
+    "insecure-random-for-secret": "A sensitive token or secret uses a non-cryptographic random source.",
+    "java-des-cipher": "A JCA Cipher factory explicitly selects DES.",
+    "java-objectinputstream-request-deserialization": "Java ObjectInputStream.readObject consumes a servlet request body.",
+    "java-runtime-exec": "Runtime.getRuntime().exec runs an OS command and risks command injection with untrusted arguments.",
+    "java-sql-string-concat": "A SQL query built by string concatenation risks SQL injection.",
+    "jenkinsfile-credential-interpolation": "A Jenkinsfile shell step interpolates a bound credential with a Groovy double-quoted string.",
+    "jenkinsfile-script-injection": "A Jenkinsfile shell step interpolates a branch name, pull request field or build parameter into its script.",
+    "js-yaml-unsafe-schema": "A resolved js-yaml loader enables JavaScript-specific YAML constructors.",
+    "jsx-javascript-url": "In React 18 and older, Preact or Solid, a URL search parameter or location hash starts a JSX href, action or iframe src (javascript: XSS).",
+    "jwt-decode-for-auth": "Authentication uses decoded JWT claims without verifying the token signature.",
+    "jwt-none-algorithm": "JWT signing or verification allows an unsigned token.",
+    "jwt-sign-without-expiry": "A signed JWT has no explicit expiration.",
+    "jwt-verify-without-algorithms": "JWT verification does not restrict the accepted signing algorithms.",
+    "jwt-weak-secret-literal": "JWT signing or verification uses a short (< 32 chars) or weak literal secret susceptible to brute-force forgery.",
+    "knex-raw-dynamic-text": "A dynamic SQL fragment reaches Knex without parameter binding.",
+    "knex-scope-unverified": "A Knex query lacks the row scope required by the declared policy.",
+    "kubernetes-privileged-container": "A Kubernetes workload explicitly requests a privileged container.",
+    "kysely-scope-unverified": "A Kysely read lacks the row scope required by the declared policy.",
+    "kysely-sql-raw-dynamic": "A dynamic value reaches a Kysely `sql` helper that does not bind it.",
+    "ldap-filter-injection": "Request data reaches an LDAP search filter without RFC 4515 filter escaping or a filter builder.",
+    "mass-assignment": "An unfiltered request body reaches a persistence operation.",
+    "mikro-orm-dynamic-query-text": "Dynamic SQL text reaches MikroORM without parameter binding.",
+    "mikro-orm-scope-unverified": "A MikroORM operation lacks the row scope required by the declared policy.",
+    "mongodb-scope-unverified": "A MongoDB collection call lacks the row scope required by the declared policy.",
+    "mongoose-scope-unverified": "A Mongoose model call lacks the row scope required by the declared policy.",
+    "mysql-dynamic-query-text": "Dynamic SQL text reaches a MySQL client without parameter binding.",
+    "mysql-object-placeholder-injection": "Request data that can be an object is bound to a MySQL `?` placeholder.",
+    "nest-validation-without-whitelist": "A NestJS ValidationPipe permits properties outside the validated DTO.",
+    "next-image-any-remote-host": "A Next.js images.remotePatterns entry sets hostname '**', so the image optimizer fetches and serves any host (open proxy).",
+    "nginx-proxy-pass-request-host": "An Nginx proxy_pass takes its upstream host from a client-sent value such as $http_host or a query argument.",
+    "nosql-operator-injection": "Request data can introduce query operators into a NoSQL filter.",
+    "open-redirect": "An HTTP redirect destination is controlled by request data.",
+    "package-script-remote-code": "A package.json install lifecycle script downloads code and runs it, for example `curl ... | sh`.",
+    "package-script-tls-verification-disabled": "A package.json script turns off TLS certificate verification, for example NODE_TLS_REJECT_UNAUTHORIZED=0 or strict-ssl false.",
+    "password-hash-in-response": "A response returns a user record that still holds its password hash.",
+    "path-traversal": "Request data controls a filesystem path without a recognized containment check.",
+    "pg-dynamic-query-text": "Dynamic SQL text reaches the PostgreSQL client without parameter binding.",
+    "plaintext-password-storage": "A password is stored or written without being hashed.",
+    "postmessage-missing-origin-check": "postMessage targets '*', or a window message listener reads event.data without checking origin or source.",
+    "prisma-operator-injection": "Request data can introduce filter operators into a Prisma `where`.",
+    "prisma-raw-unsafe-dynamic": "Dynamic SQL text reaches an unsafe Prisma raw-query method.",
+    "prisma-scope-unverified": "A Prisma operation lacks the row scope required by the declared policy.",
+    "prototype-pollution": "Request data can supply keys to a write or merge that can modify an object prototype.",
+    "python-insecure-deserialization": "pickle or marshal deserialization of untrusted data can execute arbitrary code.",
+    "python-requests-tls-verify-disabled": "Calling Python requests with verify=False disables TLS certificate verification.",
+    "python-sqlite-unbound-value": "A Python sqlite3 query inserts a value into SQL text instead of binding it.",
+    "python-subprocess-shell-true": "subprocess with shell=True or os.system passes input through a shell, risking command injection.",
+    "python-unsafe-yaml-load": "yaml.load or yaml.load_all without SafeLoader or BaseLoader can construct arbitrary Python objects.",
+    "raw-content-disposition-filename": "Request data is interpolated into a raw Content-Disposition filename parameter.",
+    "react-dangerously-set-inner-html": "dangerouslySetInnerHTML receives HTML that is not a constant or sanitized.",
+    "reflected-xss-response": "An HTML response reflects request data without recognized escaping.",
+    "regex-catastrophic-backtracking": "A regular expression that can backtrack exponentially or in polynomial time runs on request input.",
+    "regex-from-input": "Request input supplies a regular expression pattern without recognized escaping.",
+    "request-selected-executable": "Request input selects the program at a resolved process-launch API.",
+    "rust-command-shell": "Command::new(\"sh\") or Command::new(\"bash\") spawns a shell and risks command injection.",
+    "rust-reqwest-danger-accept-invalid-certs": "Calling danger_accept_invalid_certs(true) on a reqwest client disables TLS certificate verification.",
+    "rust-unsafe-raw-pointer-deref": "A raw pointer dereference in an unsafe block bypasses Rust memory safety guarantees.",
+    "secret-compared-non-constant-time": "A secret is compared with an operation that can vary in timing with its contents.",
+    "secret-in-log": "A log statement can expose a credential, token, or other secret.",
+    "secret-in-url-query": "A password, token or API key is passed in a URL query string.",
+    "sequelize-dynamic-query-text": "Dynamic SQL text reaches Sequelize without parameter binding.",
+    "sequelize-scope-unverified": "A Sequelize model call lacks the row scope required by the declared policy.",
+    "server-action-missing-auth": "A Next.js Server Action or a Remix, React Router, or SvelteKit form action changes data without verifying authentication.",
+    "sqlite-dynamic-query-text": "Dynamic SQL text reaches a SQLite client without parameter binding.",
+    "ssrf-redirect-bypass": "An outbound HTTP request with a dynamic URL does not disable redirects, allowing SSRF allowlist bypasses.",
+    "ssrf-request-url": "Request data controls the destination of a server-side network request.",
+    "storage-object-public-acl": "A storage call makes a bucket or its objects publicly readable, or turns off a public-access guardrail.",
+    "template-autoescape-disabled": "A template engine is configured to render values without HTML escaping.",
+    "template-injection": "Request data is interpreted as template source rather than a template value.",
+    "template-javascript-url": "A Vue or Svelte template binds a value at the start of a link, form action or iframe src (javascript: XSS).",
+    "template-raw-html-binding": "A Vue, Svelte or server-side template inserts a dynamic value as raw HTML.",
+    "terraform-admin-port-open-to-world": "A Terraform firewall rule opens an SSH, RDP or database port to every internet address.",
+    "terraform-database-publicly-accessible": "A Terraform database is reachable from the public internet.",
+    "terraform-hardcoded-credential": "A Terraform provider, resource or module sets a credential to a literal value.",
+    "terraform-storage-bucket-public": "A Terraform storage bucket or container grants anonymous public access.",
+    "terraform-storage-encryption-disabled": "A Terraform resource explicitly turns off encryption at rest.",
+    "tls-verification-disabled": "A TLS client skips certificate or server hostname verification.",
+    "trust-boundary-violation": "Request data is stored in application-wide state that later requests trust.",
+    "typeorm-dynamic-query-text": "A dynamic SQL fragment reaches TypeORM without parameter binding.",
+    "typeorm-scope-unverified": "A TypeORM operation lacks the row scope required by the declared policy.",
+    "upload-client-filename": "A file upload is stored under the original name supplied by the client.",
+    "vm-sandbox-escape": "Node `vm`, `vm2` or a safe-eval-style package runs dynamic code or an untrusted context, risking host RCE.",
+    "vue-v-html-unsanitized": "A Vue render function binds unsanitized dynamic HTML to innerHTML.",
+    "weak-hash": "A request credential is hashed with MD5 or SHA-1.",
+    "weak-password-hash": "A password is hashed with an algorithm unsuitable for password storage.",
+    "web-server-directory-listing": "An Nginx or Apache config turns on directory listing (autoindex on or Options Indexes).",
+    "web-server-legacy-tls": "An Nginx or Apache config enables SSLv3, TLSv1 or TLSv1.1.",
+    "web-server-version-exposed": "An Nginx or Apache config explicitly adds the server version to response headers.",
+    "webhook-body-without-verification": "A signed webhook (Stripe, PayPal, GitHub and others) writes request-body data before visible verification.",
+    "xml-external-entities": "An XML parser allows processing of external entities.",
+    "xpath-injection": "Request data is concatenated into an XPath expression.",
+    "zip-slip-extraction": "An archive entry controls an extraction path without a recognized containment check."
+  },
+  "cweByRule": {
+    "angular-bypass-security-trust": [
+      "079"
+    ],
+    "auth-route-without-rate-limit": [
+      "307"
+    ],
+    "azure-pipelines-script-injection": [
+      "094",
+      "078"
+    ],
+    "bcrypt-low-cost": [
+      "916"
+    ],
+    "bitbucket-pipelines-script-injection": [
+      "094",
+      "078"
+    ],
+    "bitbucket-pipelines-unpinned-image": [
+      "1357"
+    ],
+    "circleci-script-injection": [
+      "094",
+      "078"
+    ],
+    "circleci-unpinned-image": [
+      "1357"
+    ],
+    "circleci-unpinned-orb": [
+      "829"
+    ],
+    "client-env-secret-exposed": [
+      "540"
+    ],
+    "code-injection": [
+      "094",
+      "095"
+    ],
+    "command-injection": [
+      "078"
+    ],
+    "committed-secret": [
+      "798"
+    ],
+    "compose-hardcoded-secret": [
+      "798"
+    ],
+    "config-cors-credentials-any-origin": [
+      "942"
+    ],
+    "config-unsafe-security-header": [
+      "693"
+    ],
+    "cookie-missing-security-flags": [
+      "1004",
+      "614"
+    ],
+    "cors-credentials-any-origin": [
+      "942"
+    ],
+    "cors-origin-regex-unanchored": [
+      "942"
+    ],
+    "csharp-binaryformatter-request-deserialization": [
+      "502"
+    ],
+    "csharp-ef-from-sql-raw": [
+      "089"
+    ],
+    "csharp-process-start": [
+      "078"
+    ],
+    "database-error-in-response": [
+      "209"
+    ],
+    "dependency-known-vulnerability": [
+      "1395"
+    ],
+    "discarded-signature-verification-result": [
+      "347",
+      "252"
+    ],
+    "dockerfile-add-remote-url": [
+      "494"
+    ],
+    "dockerfile-npm-install": [
+      "1357"
+    ],
+    "dockerfile-runs-as-root": [
+      "250"
+    ],
+    "dockerfile-secret-in-build": [
+      "798",
+      "538"
+    ],
+    "dockerfile-unpinned-base-image": [
+      "1357"
+    ],
+    "dom-xss-sink": [
+      "079"
+    ],
+    "drizzle-scope-unverified": [
+      "863"
+    ],
+    "drizzle-sql-raw-dynamic": [
+      "089"
+    ],
+    "error-stack-in-response": [
+      "209"
+    ],
+    "escape-replace-incomplete": [
+      "116"
+    ],
+    "express-cookie-auth-missing-csrf": [
+      "352"
+    ],
+    "express-missing-helmet": [
+      "693"
+    ],
+    "frontend-storage-secret-token": [
+      "922"
+    ],
+    "github-actions-pull-request-target-checkout": [
+      "829"
+    ],
+    "github-actions-script-injection": [
+      "094",
+      "078"
+    ],
+    "github-actions-unpinned-action": [
+      "829"
+    ],
+    "gitlab-ci-script-injection": [
+      "094",
+      "078"
+    ],
+    "gitlab-ci-unpinned-image": [
+      "1357"
+    ],
+    "gitlab-ci-unpinned-include": [
+      "829"
+    ],
+    "go-exec-command-shell": [
+      "078"
+    ],
+    "go-sql-sprintf-injection": [
+      "089"
+    ],
+    "go-tls-insecure-skip-verify": [
+      "295"
+    ],
+    "graphql-batching-unbounded": [
+      "770"
+    ],
+    "graphql-introspection-enabled": [
+      "200"
+    ],
+    "graphql-query-depth-unbounded": [
+      "770"
+    ],
+    "hardcoded-secret": [
+      "798"
+    ],
+    "hosting-redirect-external-wildcard": [
+      "601"
+    ],
+    "insecure-cipher": [
+      "327"
+    ],
+    "insecure-deserialization": [
+      "502"
+    ],
+    "insecure-random-for-secret": [
+      "338"
+    ],
+    "java-des-cipher": [
+      "327"
+    ],
+    "java-objectinputstream-request-deserialization": [
+      "502"
+    ],
+    "java-runtime-exec": [
+      "078"
+    ],
+    "java-sql-string-concat": [
+      "089"
+    ],
+    "jenkinsfile-credential-interpolation": [
+      "214"
+    ],
+    "jenkinsfile-script-injection": [
+      "078"
+    ],
+    "js-yaml-unsafe-schema": [
+      "502"
+    ],
+    "jsx-javascript-url": [
+      "079"
+    ],
+    "jwt-decode-for-auth": [
+      "347"
+    ],
+    "jwt-none-algorithm": [
+      "347"
+    ],
+    "jwt-sign-without-expiry": [
+      "613"
+    ],
+    "jwt-verify-without-algorithms": [
+      "347"
+    ],
+    "jwt-weak-secret-literal": [
+      "798",
+      "326"
+    ],
+    "knex-raw-dynamic-text": [
+      "089"
+    ],
+    "knex-scope-unverified": [
+      "863"
+    ],
+    "kubernetes-privileged-container": [
+      "250"
+    ],
+    "kysely-scope-unverified": [
+      "863"
+    ],
+    "kysely-sql-raw-dynamic": [
+      "089"
+    ],
+    "ldap-filter-injection": [
+      "090"
+    ],
+    "mass-assignment": [
+      "915"
+    ],
+    "mikro-orm-dynamic-query-text": [
+      "089"
+    ],
+    "mikro-orm-scope-unverified": [
+      "863"
+    ],
+    "mongodb-scope-unverified": [
+      "863"
+    ],
+    "mongoose-scope-unverified": [
+      "863"
+    ],
+    "mysql-dynamic-query-text": [
+      "089"
+    ],
+    "mysql-object-placeholder-injection": [
+      "089"
+    ],
+    "nest-validation-without-whitelist": [
+      "915"
+    ],
+    "next-image-any-remote-host": [
+      "918"
+    ],
+    "nginx-proxy-pass-request-host": [
+      "918"
+    ],
+    "nosql-operator-injection": [
+      "943"
+    ],
+    "open-redirect": [
+      "601"
+    ],
+    "package-script-remote-code": [
+      "494"
+    ],
+    "package-script-tls-verification-disabled": [
+      "295"
+    ],
+    "password-hash-in-response": [
+      "201"
+    ],
+    "path-traversal": [
+      "022"
+    ],
+    "pg-dynamic-query-text": [
+      "089"
+    ],
+    "plaintext-password-storage": [
+      "256"
+    ],
+    "postmessage-missing-origin-check": [
+      "940",
+      "201"
+    ],
+    "prisma-operator-injection": [
+      "943"
+    ],
+    "prisma-raw-unsafe-dynamic": [
+      "089"
+    ],
+    "prisma-scope-unverified": [
+      "863"
+    ],
+    "prototype-pollution": [
+      "1321"
+    ],
+    "python-insecure-deserialization": [
+      "502"
+    ],
+    "python-requests-tls-verify-disabled": [
+      "295"
+    ],
+    "python-sqlite-unbound-value": [
+      "089"
+    ],
+    "python-subprocess-shell-true": [
+      "078"
+    ],
+    "python-unsafe-yaml-load": [
+      "502"
+    ],
+    "raw-content-disposition-filename": [
+      "116"
+    ],
+    "react-dangerously-set-inner-html": [
+      "079"
+    ],
+    "reflected-xss-response": [
+      "079"
+    ],
+    "regex-catastrophic-backtracking": [
+      "1333"
+    ],
+    "regex-from-input": [
+      "1333"
+    ],
+    "request-selected-executable": [
+      "078"
+    ],
+    "rust-command-shell": [
+      "078"
+    ],
+    "rust-reqwest-danger-accept-invalid-certs": [
+      "295"
+    ],
+    "rust-unsafe-raw-pointer-deref": [
+      "119"
+    ],
+    "secret-compared-non-constant-time": [
+      "208"
+    ],
+    "secret-in-log": [
+      "532"
+    ],
+    "secret-in-url-query": [
+      "598"
+    ],
+    "sequelize-dynamic-query-text": [
+      "089"
+    ],
+    "sequelize-scope-unverified": [
+      "863"
+    ],
+    "server-action-missing-auth": [
+      "306"
+    ],
+    "sqlite-dynamic-query-text": [
+      "089"
+    ],
+    "ssrf-redirect-bypass": [
+      "918"
+    ],
+    "ssrf-request-url": [
+      "918"
+    ],
+    "storage-object-public-acl": [
+      "732"
+    ],
+    "template-autoescape-disabled": [
+      "079"
+    ],
+    "template-injection": [
+      "1336"
+    ],
+    "template-javascript-url": [
+      "079"
+    ],
+    "template-raw-html-binding": [
+      "079"
+    ],
+    "terraform-admin-port-open-to-world": [
+      "284"
+    ],
+    "terraform-database-publicly-accessible": [
+      "284"
+    ],
+    "terraform-hardcoded-credential": [
+      "798"
+    ],
+    "terraform-storage-bucket-public": [
+      "732"
+    ],
+    "terraform-storage-encryption-disabled": [
+      "311"
+    ],
+    "tls-verification-disabled": [
+      "295"
+    ],
+    "trust-boundary-violation": [
+      "501"
+    ],
+    "typeorm-dynamic-query-text": [
+      "089"
+    ],
+    "typeorm-scope-unverified": [
+      "863"
+    ],
+    "upload-client-filename": [
+      "073",
+      "434"
+    ],
+    "vm-sandbox-escape": [
+      "094"
+    ],
+    "vue-v-html-unsanitized": [
+      "079"
+    ],
+    "weak-hash": [
+      "328"
+    ],
+    "weak-password-hash": [
+      "916"
+    ],
+    "web-server-directory-listing": [
+      "548"
+    ],
+    "web-server-legacy-tls": [
+      "327"
+    ],
+    "web-server-version-exposed": [
+      "200"
+    ],
+    "webhook-body-without-verification": [
+      "347"
+    ],
+    "xml-external-entities": [
+      "611"
+    ],
+    "xpath-injection": [
+      "643"
+    ],
+    "zip-slip-extraction": [
+      "022"
+    ]
+  }
+}

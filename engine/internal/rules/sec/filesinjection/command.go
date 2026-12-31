@@ -176,17 +176,17 @@ func shellSettingOf(value bool) shellSettingValue {
 	return shellSettingFalse
 }
 
-// The `shell` setting of an options value: true for `{ shell: true }` or `{ shell: '/bin/bash' }`,
-// false when set to anything else, undefined when the options do not set it. A later property,
-// spread or `options.shell = ...` write overrides an earlier one. A write after `before` (the
-// analyzed call, or the spread that copies the value) is ignored when it runs in the same function,
-// and disables the setting when it sits in another function, since source order is not execution
-// order there. A write to an unresolved name may have set `shell`, so it disables the setting too. `resolving` holds the values on the current path, so a cycle stops without
-// hiding a value spread twice.
 func enclosingFunction(node *ast.Node) *ast.Node {
 	return tsx.FindAncestor(node, func(ancestor *ast.Node) bool { return ast.IsFunctionLike(ancestor) || ast.IsSourceFile(ancestor) })
 }
 
+// The `shell` setting of an options value: true for `{ shell: true }` or `{ shell: '/bin/bash' }`,
+// false when set to anything else, undefined when the options do not set it. A later property,
+// spread or `options.shell = ...` write overrides an earlier one. Only a preceding write in the same
+// function or in one around it can establish the setting: a write in an unrelated function may never
+// run. A computed key might overwrite it.
+// `resolving` holds the values on the current path, so a cycle stops without
+// hiding a value spread twice.
 func shellSetting(expression *ast.Node, context *model.SecurityRuleContext, resolving map[*ast.Node]bool, before *ast.Node) shellSettingValue {
 	value := skipOuterExpressions(expression)
 	if resolving[value] {
@@ -205,16 +205,24 @@ func shellSetting(expression *ast.Node, context *model.SecurityRuleContext, reso
 	if initializer != nil {
 		setting = shellSetting(initializer, context, resolving, before)
 	}
-	for _, write := range injection.FieldWritesOf(value, context.Checker) {
-		assignment := write.Assignment.AsBinaryExpression()
+	writes := injection.FieldWritesOf(value, context.Checker)
+	if len(writes) == 0 {
+		return setting
+	}
+	owner := enclosingFunction(before)
+	for _, write := range writes {
+		writer := enclosingFunction(write.Assignment)
 		if context.Start(write.Assignment) >= context.Start(before) {
-			if enclosingFunction(write.Assignment) != enclosingFunction(before) {
+			if writer != owner {
 				setting = shellSettingFalse
 			}
 			continue
 		}
 		if write.Name == "shell" {
-			setting = shellSettingOf(assignment.OperatorToken.Kind == ast.KindEqualsToken && isShellValue(assignment.Right, context))
+			assignment := write.Assignment.AsBinaryExpression()
+			enclosesUse := tsx.FindAncestor(before, func(ancestor *ast.Node) bool { return ancestor == writer }) != nil
+			setting = shellSettingOf(enclosesUse &&
+				assignment.OperatorToken.Kind == ast.KindEqualsToken && isShellValue(assignment.Right, context))
 		} else if write.Name == "" {
 			// A computed key (name is undefined in the TypeScript).
 			setting = shellSettingFalse

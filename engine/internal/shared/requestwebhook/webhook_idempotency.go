@@ -580,6 +580,86 @@ func requestSymbolOf(handler model.FunctionWithBody, index int, typeChecker *che
 	return typeChecker.GetSymbolAtLocation(parameters[index].Name())
 }
 
+// The method names that run a callback as one database transaction.
+var transactionMethods = map[string]bool{"transaction": true, "$transaction": true, "withTransaction": true}
+
+// transactionCallbacks returns the inline callbacks of a database transaction call.
+func transactionCallbacks(call *ast.Node, context *model.PerformanceRuleContext) []*ast.Node {
+	callee := requestframework.PropertyAccessCallee(call)
+	if callee == nil || !transactionMethods[callee.Name().Text()] || !isDatabaseCall(callee, context) {
+		return nil
+	}
+	callbacks := []*ast.Node{}
+	for _, argument := range tsx.Arguments(call) {
+		if callback := sharedmisc.UnwrapExpression(argument); ast.IsArrowFunction(callback) || ast.IsFunctionExpression(callback) {
+			callbacks = append(callbacks, callback)
+		}
+	}
+	return callbacks
+}
+
+// insertedRows returns the literal rows of `insert(table).values(rows)`, `create({ data: rows })` or `create(rows)`.
+func insertedRows(call *ast.Node) []*ast.Node {
+	source := call
+	if values := chainedCall(call, "values"); values != nil {
+		source = values
+	}
+	arguments := tsx.Arguments(source)
+	if len(arguments) == 0 {
+		return nil
+	}
+	written := sharedmisc.UnwrapExpression(arguments[0])
+	if ast.IsObjectLiteralExpression(written) {
+		if data, _ := coresyntaxast.EffectiveProperty(written, "data", nil, 0); data != nil && ast.IsPropertyAssignment(data) {
+			written = data.Initializer()
+		}
+	}
+	rows, _ := insertRows(written)
+	return rows
+}
+
+// A row stored under the event's identity fails on a redelivery, and inside a transaction that failure
+// rolls back every other write of the delivery.
+func writesEventIdentity(call *ast.Node, context *model.PerformanceRuleContext, requestSymbol *ast.Symbol) bool {
+	for _, row := range insertedRows(call) {
+		for _, property := range row.Properties() {
+			if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
+				continue
+			}
+			name, ok := coresyntaxast.StaticPropertyName(property.Name(), nil)
+			if !ok || !stableEventIdNameRe.Test(name) {
+				continue
+			}
+			written := property.Name()
+			if ast.IsPropertyAssignment(property) {
+				written = property.Initializer()
+			}
+			if identifiesEvent(written, context, requestSymbol) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func identifiesEvent(written *ast.Node, context *model.PerformanceRuleContext, requestSymbol *ast.Symbol) bool {
+	if requestSymbol == nil {
+		return stableClaimKeyShape(written, context.Checker)
+	}
+	return isStableRequestEventId(context.FS(), written, requestSymbol, context.Checker, map[*ast.Symbol]bool{})
+}
+
+func recordsEventIdentity(callback *ast.Node, context *model.PerformanceRuleContext, requestSymbol *ast.Symbol) bool {
+	return requestsql.ContainsMatchingNode(callback.Body(), func(node *ast.Node) bool {
+		if !ast.IsCallExpression(node) {
+			return false
+		}
+		callee := requestframework.PropertyAccessCallee(node)
+		return callee != nil && insertMethods[callee.Name().Text()] && isDatabaseCall(callee, context) &&
+			writesEventIdentity(node, context, requestSymbol)
+	}, true)
+}
+
 // A prior lookup cannot enforce uniqueness across concurrent deliveries; an atomic claim that returns early when empty can.
 // Returns nil where the TypeScript returns undefined.
 func unguardedInsert(handler model.FunctionWithBody, context *model.PerformanceRuleContext) *ast.Node {
@@ -609,6 +689,14 @@ func unguardedInsert(handler model.FunctionWithBody, context *model.PerformanceR
 			callee := requestframework.PropertyAccessCallee(node)
 			if callee != nil && isInsertWithoutConflictHandling(node, callee, context, requestSymbol) {
 				return node
+			}
+			for _, callback := range transactionCallbacks(node, context) {
+				if recordsEventIdentity(callback, context, requestSymbol) {
+					return nil
+				}
+				if found := visit(callback.Body()); found != nil {
+					return found
+				}
 			}
 		}
 		var result *ast.Node

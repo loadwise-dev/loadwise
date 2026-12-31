@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
@@ -229,13 +230,22 @@ func precedingGuard(statements []*ast.Node, child *ast.Node, rejected conditionT
 	if end < 0 {
 		end = max(len(statements)-1, 0)
 	}
-	return slices.ContainsFunc(statements[:end], func(statement *ast.Node) bool {
-		if !ast.IsIfStatement(statement) {
-			return false
-		}
-		ifStatement := statement.AsIfStatement()
-		return ifStatement.ElseStatement == nil && exits(ifStatement.ThenStatement) && rejected(ifStatement.Expression)
-	})
+	return slices.ContainsFunc(statements[:end], func(statement *ast.Node) bool { return guardsWhatFollows(statement, rejected) })
+}
+
+// guardsWhatFollows: an `if` that exits on a rejected value, or a `try` that holds one and is only left past it, since
+// its `catch` exits too.
+func guardsWhatFollows(statement *ast.Node, rejected conditionTest) bool {
+	if ast.IsTryStatement(statement) {
+		try := statement.AsTryStatement()
+		return (try.CatchClause == nil || exits(try.CatchClause.AsCatchClause().Block)) &&
+			slices.ContainsFunc(try.TryBlock.Statements(), func(inner *ast.Node) bool { return guardsWhatFollows(inner, rejected) })
+	}
+	if !ast.IsIfStatement(statement) {
+		return false
+	}
+	ifStatement := statement.AsIfStatement()
+	return ifStatement.ElseStatement == nil && exits(ifStatement.ThenStatement) && rejected(ifStatement.Expression)
 }
 
 // literalCase: `case 'a': case 'b': use(value)` in `switch (value)`: every clause that can reach this one is a
@@ -310,6 +320,39 @@ func IsPathRewrittenBetween(subject *ast.Node, guard *ast.Node, use *ast.Node, t
 	return isPathRewritten(scope, symbol, access.Path, typeChecker, pathRewriteOptions{Range: &pathRange{Start: guard.End(), End: use.Pos()}})
 }
 
+type guardedPathKey struct {
+	symbol   *ast.Symbol
+	callback *ast.Node
+	depth    int
+	path     string
+}
+
+var guardedPaths = rule.NewKey[map[guardedPathKey]bool]("taintpath.guardedPaths")
+
+// Cache only whole-scope answers. Ranged queries depend on the individual use's position.
+func guardedPathUnchanged(symbol *ast.Symbol, path []string, kind string, callback *ast.Node, typeChecker *checker.Checker) bool {
+	scope := tsx.FindAncestor(symbol.ValueDeclaration, func(node *ast.Node) bool { return ast.IsFunctionLike(node) || ast.IsSourceFile(node) })
+	if scope == nil {
+		return false
+	}
+	cache := guardedPaths.InChecker(typeChecker, func() map[guardedPathKey]bool { return make(map[guardedPathKey]bool) })
+	key := guardedPathKey{symbol: symbol, callback: callback, depth: len(path)}
+	if len(path) == 1 {
+		key.path = path[0]
+	} else if len(path) > 1 {
+		// A segment may itself contain dots, so joining with a separator would lose boundaries.
+		key.path = jskit.JSONStringify(path)
+	}
+	if unchanged, known := cache[key]; known {
+		return unchanged
+	}
+	// The empty path already checks reassignment of the binding itself.
+	unchanged := (len(path) == 0 || kind == "fixed" || !IsReassigned(scope, symbol, typeChecker, false, nil)) &&
+		!isPathRewritten(scope, symbol, path, typeChecker, pathRewriteOptions{Callback: callback})
+	cache[key] = unchanged
+	return unchanged
+}
+
 // IsGuardedUse is isGuardedUse: the use of `subject` runs only after a guard pinned its value, and the value is not
 // rewritten in the function. sinkKind "" is the TS `undefined`.
 func IsGuardedUse(subject *ast.Node, use *ast.Node, typeChecker *checker.Checker, filename bool, sinkKind model.SinkKind) bool {
@@ -349,10 +392,7 @@ func IsGuardedUse(subject *ast.Node, use *ast.Node, typeChecker *checker.Checker
 	// no guard.
 	holds := func(guardScope *ast.Node) bool {
 		// A sibling closure may mutate a captured object between the guard and the use.
-		scope := tsx.FindAncestor(declaration, func(node *ast.Node) bool { return ast.IsFunctionLike(node) || ast.IsSourceFile(node) })
-		return scope != nil &&
-			(kind == "fixed" || !IsReassigned(scope, symbol, typeChecker, false, nil)) &&
-			!isPathRewritten(scope, symbol, access.Path, typeChecker, pathRewriteOptions{Callback: guardScope})
+		return guardedPathUnchanged(symbol, access.Path, kind, guardScope, typeChecker)
 	}
 	for child, parent := use, use.Parent; parent != nil && child != boundary; child, parent = parent, parent.Parent {
 		if (ast.IsCaseClause(parent) && literalCase(parent, current)) ||
@@ -570,11 +610,7 @@ func DeclaredValidatorGuard(subject *ast.Node, use *ast.Node, typeChecker *check
 	if guardCall == nil {
 		return nil
 	}
-	scope := tsx.FindAncestor(declaration, func(node *ast.Node) bool { return ast.IsFunctionLike(node) || ast.IsSourceFile(node) })
-	unchanged := scope != nil &&
-		(kind == "fixed" || !IsReassigned(scope, symbol, typeChecker, false, nil)) &&
-		!isPathRewritten(scope, symbol, access.Path, typeChecker, pathRewriteOptions{Callback: tsx.FindAncestor(guardCall, ast.IsFunctionLike)})
-	if unchanged {
+	if guardedPathUnchanged(symbol, access.Path, kind, tsx.FindAncestor(guardCall, ast.IsFunctionLike), typeChecker) {
 		return guardCall
 	}
 	return nil

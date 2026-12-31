@@ -1,0 +1,2 @@
+Usage: loadwise completion <bash|zsh|fish|powershell>
+Print a completion script for the current shell session.

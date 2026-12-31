@@ -65,9 +65,17 @@ valid:
         def reset(items):
             items.clear()
         return len(items)
+  - |
+    from vendor import blist as list
+    def add(item, items=list()):
+        items.append(item)
 invalid:
   - |
     def add(item, items=[]):
+        items.append(item)
+  - |
+    from vendor import list as vendor_list
+    def add(item, items=list()):
         items.append(item)
 ---
 id: python-requests-without-timeout

@@ -43,6 +43,8 @@ function runtimeEntries(): string[] {
     'package-lock.json',
     'polyglot',
     'schema',
+    // The report formats read rule names and wording from it.
+    'engine/internal/ruledata',
     builtEngine,
     ...(prebuilt ? ['dist/bin', 'dist/lib'] : ['bin', 'lib']),
   ];

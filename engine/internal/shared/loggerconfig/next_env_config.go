@@ -258,8 +258,8 @@ func publicValue(value *ast.Node, onlyProcessEnv bool) bool {
 	return ok && name != "" && !sensitiveName.Test(name) && onlyProcessEnv
 }
 
-// readBoundedFixText is readBoundedFixText of lib/shared/fix/read-fix-text.ts (which stays in Node) over the
-// job's file system: the text of a file of at most maximumBytes that is valid UTF-8, read as the bytes on disk.
+// readBoundedFixText reads over the job's file system the text of a file of at most maximumBytes that is valid UTF-8,
+// as the bytes on disk.
 // The caller has already checked that the file is a regular one.
 func readBoundedFixText(fileSystem vfs.FS, filename string, maximumBytes int) (string, bool) {
 	bytes, ok := rule.ReadFileBytes(fileSystem, filename)

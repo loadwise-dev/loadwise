@@ -1,50 +1,4 @@
-import { changedRows, lineHunks } from './fix-presentation-rows.js';
-import * as readline from 'node:readline/promises';
-
-function openChoicePrompt() {
-  const reader = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const lines = reader[Symbol.asyncIterator]();
-  let interrupted = false;
-  // Ctrl+C closes the prompt like end-of-input, so the caller needs this flag to tell the two apart.
-  reader.on('SIGINT', () => {
-    interrupted = true;
-    reader.close();
-  });
-  return {
-    get interrupted() {
-      return interrupted;
-    },
-    async ask(prompt: string, allowAll = true): Promise<string> {
-      for (;;) {
-        process.stdout.write(prompt);
-        const line = await lines.next();
-        if (line.done) return 'q';
-        const answer = line.value.trim().toLowerCase();
-        if (['y', 'n', 'q'].includes(answer) || (allowAll && answer === 'a')) return answer;
-        if (answer === '') return 'n';
-      }
-    },
-    close() {
-      reader.close();
-    },
-  };
-}
-
-// Unlike q, an interruption cancels approvals that have not been written yet.
-async function askChoice(needsReview: boolean): Promise<string | undefined> {
-  const reader = openChoicePrompt();
-  try {
-    const answer = await reader.ask(
-      needsReview
-        ? '  Apply this review-marked fix? [y]es / [n]o / [q]uit: '
-        : '  Apply this fix? [y]es / [n]o / [a]ll remaining / [q]uit: ',
-      !needsReview,
-    );
-    return reader.interrupted ? undefined : answer;
-  } finally {
-    reader.close();
-  }
-}
+import { changedRows } from './fix-presentation-rows.js';
 
 function commonIndentation(removed: string[], added: string[]): number {
   let width = Infinity;
@@ -99,30 +53,4 @@ function labelledLines(label: string, text: string, indentation = '  '): string[
   return wrapWords(text, terminalNoteWidth - head.length).map((line, index) => (index ? hanging : head) + line);
 }
 
-// Keep line terminators while comparing so the preview also shows a missing final newline.
-function* previewDiff(before: string, after: string): Generator<string> {
-  const lines = (text: string) => (text ? text.split(/(?<=\n)/) : []);
-  const removed = lines(before);
-  const added = lines(after);
-  let hunks = lineHunks(removed, added);
-  if (!hunks) {
-    const { first, beforeEnd, afterEnd } = changedRows(removed, added);
-    hunks = [{ start: first, end: beforeEnd, rows: added.slice(first, afterEnd) }];
-  }
-  let offset = 0;
-  for (const { start, end, rows } of hunks) {
-    const count = end - start;
-    yield `@@ -${start + Number(count > 0)},${count} +${start + offset + Number(rows.length > 0)},${rows.length} @@`;
-    yield* patchLines('-', removed.slice(start, end));
-    yield* patchLines('+', rows);
-    offset += rows.length - count;
-  }
-}
-
-function* patchLines(marker: string, lines: readonly string[]): Generator<string> {
-  for (const line of lines) {
-    yield marker + line.replace(/\r?\n$/, '');
-    if (!line.endsWith('\n')) yield '\\ No newline at end of file';
-  }
-}
-export { previewDiff, askChoice, openChoicePrompt, diffLines, labelledLines, wrapWords };
+export { diffLines, labelledLines, wrapWords };

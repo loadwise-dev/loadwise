@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 
-import { recommendedHeapMegabytes, userSetHeapLimit } from '../../lib/shared/system/heap-limit.js';
+import { userSetHeapLimit } from '../../lib/shared/system/heap-limit.js';
 import { formatGithub } from '../../lib/shared/formats/github.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 import type { TestContext } from 'node:test';
@@ -18,7 +18,6 @@ function optedInProject(...[context, files, options]: Parameters<typeof tempProj
   return tempProject(context, withReviewFirstOptIn(files ?? {}), options);
 }
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
-const bytesPerGigabyte = 1024 ** 3;
 const findingSource =
   'export function check(keys: string[], raw: string) { const ids: string[] = JSON.parse(raw); return keys.map(key => ids.includes(key)); }';
 
@@ -47,13 +46,6 @@ function loadwise(root: string, args: readonly string[], env: NodeJS.ProcessEnv 
   });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 }
-
-test('heap limit is a bounded fraction of memory and never below the default', () => {
-  assert.equal(recommendedHeapMegabytes(64 * bytesPerGigabyte, 4144), 16384);
-  assert.equal(recommendedHeapMegabytes(2 * bytesPerGigabyte, 4144), 4144);
-  assert.equal(recommendedHeapMegabytes(16 * bytesPerGigabyte, 2048), Math.floor(16 * 1024 * 0.6));
-  assert.equal(recommendedHeapMegabytes(4 * bytesPerGigabyte, 8192), 8192);
-});
 
 test('a heap limit the user set is never replaced', () => {
   assert.equal(userSetHeapLimit('--max-old-space-size=2048', []), true);

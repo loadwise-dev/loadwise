@@ -243,13 +243,11 @@ rule:
                               has:
                                 stopBy: end
                                 any:
-                                  - any:
-                                      [
-                                        { kind: function_definition },
-                                        { kind: class_definition },
-                                        { kind: aliased_import },
-                                      ]
+                                  - any: [{ kind: function_definition }, { kind: class_definition }]
                                     has: { field: name, pattern: $BUILTIN }
+                                  # An aliased import binds only its alias.
+                                  - kind: aliased_import
+                                    has: { field: alias, pattern: $BUILTIN }
                                   - kind: assignment
                                     has: { field: left, pattern: $BUILTIN }
                                   - any: [{ kind: import_statement }, { kind: import_from_statement }]

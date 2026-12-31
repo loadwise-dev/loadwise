@@ -13,6 +13,34 @@ func countStrayConsole(file string, code string) int {
 	return len(CheckStrayConsole(files, parseTypeScript(text, path), file, ConsolePolicy{}))
 }
 
+func TestStrayConsoleSkipsTheHooksOfElectronBuilder(test *testing.T) {
+	const builder = `{"devDependencies":{"electron-builder":"26"}}`
+	for _, sample := range []struct {
+		name, file, manifest, config, text string
+		reported                           int
+	}{
+		{"compiled hook in the manifest", "beforePackHook.ts", `{"devDependencies":{"electron-builder":"26"},"build":{"beforePack":"./build/desktop/beforePackHook.js"}}`, "", "", 0},
+		{"hook in YAML", "build/notarize.js", builder, "electron-builder.yml", "appId: com.example\nafterSign: build/notarize.js\n", 0},
+		{"hook in a script", "build/sign.cjs", builder, "electron-builder.cjs", "module.exports = { afterAllArtifactBuild: require('./build/sign.cjs') };", 0},
+		{"another module beside it", "server.ts", `{"devDependencies":{"electron-builder":"26"},"build":{"beforePack":"./build/desktop/beforePackHook.js"}}`, "", "", 1},
+		{"same name in another folder", "src/notarize.js", builder, "electron-builder.yml", "afterSign: build/notarize.js\n", 1},
+		{"named for something else", "build/notarize.js", builder, "electron-builder.yml", "files:\n  - build/notarize.js\n", 1},
+		{"hook name without a configuration", "src/afterSign.ts", builder, "", "", 1},
+		{"package without electron-builder", "build/notarize.js", "{}", "electron-builder.yml", "afterSign: build/notarize.js\n", 1},
+	} {
+		path := "/repo/apps/desktop/" + sample.file
+		text := "import 'node:path';\nconsole.log(job);"
+		files := map[string]string{path: text, "/repo/package.json": "{}", "/repo/apps/desktop/package.json": sample.manifest}
+		if sample.config != "" {
+			files["/repo/apps/desktop/"+sample.config] = sample.text
+		}
+		findings := CheckStrayConsole(vfstest.FromMap(files, true), parseTypeScript(text, path), "apps/desktop/"+sample.file, ConsolePolicy{})
+		if len(findings) != sample.reported {
+			test.Errorf("%s: %d findings, want %d", sample.name, len(findings), sample.reported)
+		}
+	}
+}
+
 func TestStrayConsoleSkipsWhatItsPagePromises(test *testing.T) {
 	const file = "src/worker.ts"
 	const call = "console.log(job);"
@@ -51,6 +79,8 @@ func TestStrayConsoleSkipsWhatItsPagePromises(test *testing.T) {
 		{"other builder", "src/builder.ts", call, 1},
 		{"file named after electron-builder", "src/electron-builder-status.ts", call, 1},
 		{"folder named electron-builder", "src/electron-builder/status.ts", call, 1},
+		{"example applications", "example-apps/credential-sync/lib/sync.ts", call, 0},
+		{"folder named after an example", "src/example-reports/sync.ts", call, 1},
 		{"runtime config module", "src/config.ts", call, 1},
 
 		{"logger class under another name", file, "class LogHelper { static " + levels + errorLevel + "}", 0},

@@ -57,7 +57,7 @@ func TestReactContextConfirmsOnlyForwardedInputs(t *testing.T) {
 
 func TestPhase5ProviderProofOnly(t *testing.T) {
 	const source = `
-	import {createContext, forwardRef, useId} from 'react';
+	import React, {createContext, forwardRef, useId, useCallback as memoize} from 'react';
 	const Theme = createContext(null);
 	export const Wrapper = ({children, mode}) => <Theme.Provider value={{mode}}><section><>{children}</></section></Theme.Provider>;
 	const Input = forwardRef(({className, ...rest}, ref) => {
@@ -69,6 +69,27 @@ func TestPhase5ProviderProofOnly(t *testing.T) {
 		<Theme.Provider value={{empty: false}}><div {...rest} /></Theme.Provider>);
 	const Replaced = forwardRef(({...rest}, ref) =>
 		<Theme.Provider value={{empty: false}}><div {...rest} children="replacement" /></Theme.Provider>);
+	export const Flags = ({ children, active: selection = null }) =>
+		<Theme.Provider value={{selection, ready: !!(selection as unknown), empty: !selection}}>{children}</Theme.Provider>;
+	export const Dynamic = ({ children, active = read() }) =>
+		<Theme.Provider value={{ready: !!active}}>{children}</Theme.Provider>;
+	export const Getter = ({ children, options }) =>
+		<Theme.Provider value={{ready: !!options.active}}>{children}</Theme.Provider>;
+	export const Increment = ({ children, counter }) =>
+		<Theme.Provider value={{next: ++counter}}>{children}</Theme.Provider>;
+	export const Stable = ({children}) => {
+		const add = React.useCallback(() => 1, []);
+		const remove = memoize(function () {}, [] as const);
+		return <Theme value={{add, remove}}><Child>{children}</Child></Theme>;
+	};
+	export const Varying = ({children, value}) => {
+		const read = React.useCallback(() => value, [value]);
+		return <Theme value={{read}}>{children}</Theme>;
+	};
+	export const Local = ({children, memoize}) => {
+		const read = memoize(() => 1, []);
+		return <Theme value={{read}}>{children}</Theme>;
+	};
 	`
 	project := testprogram.New(t, map[string]string{"provider.tsx": source})
 	file := project.File(t, "provider.tsx")
@@ -79,8 +100,8 @@ func TestPhase5ProviderProofOnly(t *testing.T) {
 		onlyProof, skip bool
 		expected        []bool
 	}{
-		{false, false, []bool{true, true, false, false, false}},
-		{true, false, []bool{true, true}},
+		{false, false, []bool{true, true, false, false, false, true, false, false, false, true, false, false}},
+		{true, false, []bool{true, true, true, true}},
 		{false, true, nil},
 	} {
 		scan.ProofOnlyRules = map[string]bool{provider: example.onlyProof}
@@ -169,5 +190,164 @@ func TestReactContextUsesEffectiveValue(t *testing.T) {
 	}
 	if !slices.Equal(reports, want) {
 		t.Errorf("provider value reports = %q, want %q", reports, want)
+	}
+}
+
+func TestReactContextConfirmsUnreadRenderTriggers(t *testing.T) {
+	const source = `
+	import {createContext, useState} from 'react';
+	import {useLocation} from 'react-router';
+	const Theme = createContext(null);
+	declare function useBoard(): { data: string; isFetching: boolean; t: (key: string) => string };
+	export function Fetching({children}) {
+		const {data, isFetching} = useBoard();
+		return <Theme.Provider value={{a, reload}}>{children}</Theme.Provider>;
+	}
+	export function Navigating({children}) {
+		const location = useLocation();
+		return <Theme.Provider value={{a, b}}>{children}</Theme.Provider>;
+	}
+	export function Typing({children}) {
+		const [search, setSearch] = useState("");
+		const [mode, setMode] = useState("");
+		return <Theme.Provider value={{mode, setMode}}><input onChange={setSearch} />{children}</Theme.Provider>;
+	}
+	export function AllRead({children}) {
+		const [email, setEmail] = useState("");
+		const submit = () => email;
+		const {t} = useBoard();
+		return <Theme.Provider value={{submit, setEmail}}>{children}</Theme.Provider>;
+	}
+	export function NeverSet({children}) {
+		const [client, setClient] = useState(create);
+		return <Theme.Provider value={{a, b}}>{children}</Theme.Provider>;
+	}
+	export function Narrow({children}) {
+		const [search, setSearch] = useState("");
+		setSearch("");
+		return <Theme.Provider value={{open}}>{children}</Theme.Provider>;
+	}
+	export function Inline() {
+		const [search, setSearch] = useState("");
+		return <Theme.Provider value={{a, b}}><input onChange={setSearch} /></Theme.Provider>;
+	}
+	`
+	project := testprogram.New(t, map[string]string{"provider.tsx": source})
+	file := project.File(t, "provider.tsx")
+	const provider = "react-context-value-recreated"
+	for _, example := range []struct {
+		onlyProof bool
+		expected  []bool
+	}{
+		{false, []bool{true, true, true, false, false, false, false}},
+		{true, []bool{true, true, true}},
+	} {
+		scan := project.Engine.Scan
+		scan.ProofOnlyRules = map[string]bool{provider: example.onlyProof}
+		context := rule.NewContext(scan, project.Engine, file, "perf")
+		var confirmations []bool
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			confirmations = append(confirmations, report.Details != nil && report.Details.String("confidenceReason") == evidence.FreshProviderValue)
+		}
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsJsxOpeningElement(node) {
+				checkReactContextValueRecreated(node, context)
+			}
+		})
+		if !slices.Equal(confirmations, example.expected) {
+			t.Errorf("onlyProof=%v got %v want %v", example.onlyProof, confirmations, example.expected)
+		}
+	}
+}
+
+// Each provider's value really can change with the binding that looks unread.
+func TestReactContextRejectsInputsThatReachTheValue(t *testing.T) {
+	for name, component := range map[string]string{
+		"object pattern": `const [page, setPage] = useState(1); setPage(2); const {data, refetch} = useRows(['rows', page]);
+			return <Theme.Provider value={{data, refetch}}>{children}</Theme.Provider>;`,
+		"array and nested pattern": `const [page, setPage] = useState(1); setPage(2); const [{rows: [first]}, more = page] = useRows(page);
+			return <Theme.Provider value={{first, more}}>{children}</Theme.Provider>;`,
+		"nested assignment": `const [filter, setFilter] = useState(""); setFilter("a"); let rows; { if (ready) rows = build(filter); }
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"controlling condition": `const [mode, setMode] = useState(""); setMode("a"); let rows; if (mode) { rows = all; }
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"mutation in a loop": `const [filter, setFilter] = useState(""); setFilter("a"); const rows = []; for (const row of pick(filter)) rows.push(row);
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"state copied by an effect": `const [query, setQuery] = useState(""); setQuery("a"); const [rows, setRows] = useState([]);
+			useEffect(() => setRows(pick(all, query)), [query]);
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"state copied through a helper": `const [query, setQuery] = useState(""); setQuery("a"); const [rows, setRows] = useState([]);
+			const load = () => setRows(pick(query)); useEffect(() => { load(); });
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"state set together": `const [busy, setBusy] = useState(false); const [rows, setRows] = useState([]);
+			useEffect(() => { setBusy(false); setRows(all); }, [all]);
+			return <Theme.Provider value={{rows, a}}>{children}</Theme.Provider>;`,
+		"flag beside read data": `const {data, isFetching} = useBoard();
+			return <Theme.Provider value={{data, a}}>{children}</Theme.Provider>;`,
+		"flag of unknown type": `const {isOpen} = useUnknown();
+			return <Theme.Provider value={{a, b}}>{children}</Theme.Provider>;`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{"provider.tsx": `
+				import {createContext, useState, useEffect} from 'react';
+				const Theme = createContext(null);
+				declare function useBoard(): { data: string; isFetching: boolean };
+				export function Provider({children}) {` + component + `}`})
+			file := project.File(t, "provider.tsx")
+			context := rule.NewContext(project.Engine.Scan, project.Engine, file, "perf")
+			var reports int
+			context.Reporter = func(_ *rule.Context, report rule.Report) {
+				reports++
+				if report.Details != nil {
+					t.Error("confirmed a value that can change")
+				}
+			}
+			tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+				if ast.IsJsxOpeningElement(node) {
+					checkReactContextValueRecreated(node, context)
+				}
+			})
+			if reports != 1 {
+				t.Errorf("reports = %d, want 1", reports)
+			}
+		})
+	}
+}
+
+func TestReactContextLeavesCompiledPackagesUnconfirmed(t *testing.T) {
+	const source = `
+	import {createContext} from 'react';
+	const Theme = createContext(null);
+	export function Provider({children, mode}) { return <Theme.Provider value={{mode}}>{children}</Theme.Provider>; }
+	`
+	for name, example := range map[string]struct {
+		file, content string
+		confirmed     bool
+	}{
+		"next option":     {"next.config.mjs", "export default { reactCompiler: true };", false},
+		"babel plugin":    {"babel.config.js", "module.exports = { plugins: ['babel-plugin-react-compiler'] };", false},
+		"runtime":         {"package.json", `{"dependencies":{"react-compiler-runtime":"1.0.0"}}`, false},
+		"after a comment": {"babel.config.js", "// the plugin runs first\nmodule.exports = { plugins: ['babel-plugin-react-compiler'] };", false},
+		"disabled":        {"next.config.mjs", "export default { reactCompiler: false };", true},
+		"commented out":   {"next.config.mjs", "export default {\n// reactCompiler: true,\n};", true},
+		"only installed":  {"package.json", `{"devDependencies":{"babel-plugin-react-compiler":"1.0.0"}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"package.json": "{}", "web/provider.tsx": source}
+			files[example.file] = example.content
+			project := testprogram.New(t, files)
+			file := project.File(t, "web/provider.tsx")
+			context := rule.NewContext(project.Engine.Scan, project.Engine, file, "perf")
+			var confirmed []bool
+			context.Reporter = func(_ *rule.Context, report rule.Report) { confirmed = append(confirmed, report.Details != nil) }
+			tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+				if ast.IsJsxOpeningElement(node) {
+					checkReactContextValueRecreated(node, context)
+				}
+			})
+			if !slices.Equal(confirmed, []bool{example.confirmed}) {
+				t.Errorf("confirmed = %v, want %v", confirmed, example.confirmed)
+			}
+		})
 	}
 }

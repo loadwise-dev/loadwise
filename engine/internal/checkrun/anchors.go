@@ -1,8 +1,7 @@
 package checkrun
 
-// The anchors a saved decision is matched by, for Node callers: the declaration path of
-// lib/shared/analysis/declaration-path.ts, the context fingerprint of context-fingerprint.ts and the normalized line of
-// lib/shared/reporting/baseline-lines.ts. They are the readers a baseline uses, so both sides agree.
+// The anchors a saved decision is matched by, for Node callers: the declaration path, the context fingerprint and the
+// normalized line. They are the readers a baseline uses, so both sides agree.
 
 import (
 	"slices"

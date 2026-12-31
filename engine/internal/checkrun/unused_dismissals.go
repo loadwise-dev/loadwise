@@ -1,10 +1,8 @@
 package checkrun
 
-// --report-unused-dismissals: scanUnusedDismissals of lib/shared/check.ts and findUnusedDismissals of
-// lib/shared/reporting/unused-dismissals.ts.
+// --report-unused-dismissals: scans for dismissal comments that no longer suppress any finding.
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"

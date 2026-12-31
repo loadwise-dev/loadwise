@@ -206,9 +206,11 @@ func findProperty(classDeclaration *ast.Node, name string, typeChecker *checker.
 	if classDeclaration == nil || depth > MaxSchemaDepth {
 		return nil
 	}
-	sourceFile := ast.GetSourceFileOfNode(classDeclaration)
 	for _, member := range classDeclaration.Members() {
-		if ast.IsPropertyDeclaration(member) && tsx.Text(sourceFile, member.Name()) == name {
+		if !ast.IsPropertyDeclaration(member) {
+			continue
+		}
+		if property, ok := coresyntaxast.StaticPropertyName(member.Name(), nil); ok && property == name {
 			return member
 		}
 	}
@@ -470,8 +472,10 @@ func literalList(call *ast.Node) bool {
 
 func literalArguments(call *ast.Node) bool {
 	values := tsx.Arguments(call)
-	if len(values) == 1 && ast.IsArrayLiteralExpression(values[0]) {
-		values = values[0].Elements()
+	if len(values) == 1 {
+		if list := skipOuterExpressions(values[0]); ast.IsArrayLiteralExpression(list) {
+			values = list.Elements()
+		}
 	}
 	return len(values) > 0 && allLiteralValues(values)
 }
@@ -487,6 +491,11 @@ func allLiteralValues(values []*ast.Node) bool {
 }
 
 func isLiteralValue(value *ast.Node) bool {
+	value = skipOuterExpressions(value)
+	if ast.IsPrefixUnaryExpression(value) {
+		unary := value.AsPrefixUnaryExpression()
+		return unary.Operator == ast.KindMinusToken && ast.IsNumericLiteral(skipOuterExpressions(unary.Operand))
+	}
 	return ast.IsStringLiteralLike(value) ||
 		ast.IsNumericLiteral(value) ||
 		value.Kind == ast.KindNullKeyword ||
@@ -641,7 +650,7 @@ func baseShape(name string, call *ast.Node, typeChecker *checker.Checker, depth 
 	}
 	if name == "union" {
 		var members []*ast.Node
-		if first := argumentAt(arguments, 0); first != nil && ast.IsArrayLiteralExpression(first) {
+		if first := skipOuterExpressions(argumentAt(arguments, 0)); first != nil && ast.IsArrayLiteralExpression(first) {
 			members = first.Elements()
 		}
 		shapes := make([]*model.SchemaShape, len(members))

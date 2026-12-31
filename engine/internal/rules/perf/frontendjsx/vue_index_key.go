@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -264,6 +265,7 @@ type indexKey struct {
 	element *template.MarkupElement
 	key     Attribute
 	index   string
+	source  string
 }
 
 // indexKeySearch is what the walk of one template reads and collects.
@@ -320,26 +322,130 @@ func indexKeys(elements []*template.MarkupElement, inTransitionGroup bool, searc
 		if aliases != nil &&
 			keys[0].Value != nil && jskit.Trim(*keys[0].Value) == aliases.index &&
 			(inTransitionGroup || vueIndexKeyHoldsRowState(element, search.readAttributes, *aliases)) {
-			search.found = append(search.found, indexKey{element: element, key: keys[0], index: aliases.index})
+			search.found = append(search.found, indexKey{element: element, key: keys[0], index: aliases.index, source: loopSourceOf(*loops[0].Value)})
 		}
 		indexKeys(element.Children, transitionGroups.Has(element.TagName), search)
 	}
 }
 
+var listPath = jsre.MustCompile(`^[$A-Z_a-z][$\w]*(?:\.[$A-Z_a-z][$\w]*)*$`, "")
+
+var rowMovingMethods = jskit.NewSet("splice", "unshift", "shift", "sort", "reverse")
+
+// Segments that reach the same list by another route: component state, props and a ref's value.
+func listSegments(path []string) string {
+	kept := []string{}
+	for index, segment := range path {
+		if segment == "value" || index == 0 && (segment == "this" || segment == "props") {
+			continue
+		}
+		kept = append(kept, segment)
+	}
+	return strings.Join(kept, ".")
+}
+
+func memberPath(node *ast.Node) []string {
+	node = callsyntax.SkipOuterExpressions(node)
+	switch {
+	case ast.IsIdentifier(node):
+		return []string{node.Text()}
+	case node.Kind == ast.KindThisKeyword:
+		return []string{"this"}
+	case ast.IsPropertyAccessExpression(node):
+		if owner := memberPath(node.Expression()); owner != nil {
+			return append(owner, node.Name().Text())
+		}
+	}
+	return nil
+}
+
+// A parameter or local of a function other than `setup` is not the list the template loops over.
+func isShadowed(node *ast.Node, name string) bool {
+	for function := ast.FindAncestor(node.Parent, ast.IsFunctionLike); function != nil; function = ast.FindAncestor(function.Parent, ast.IsFunctionLike) {
+		for _, parameter := range function.Parameters() {
+			if ast.IsIdentifier(parameter.Name()) && parameter.Name().Text() == name {
+				return true
+			}
+		}
+		if function.Name() != nil && ast.IsIdentifier(function.Name()) && function.Name().Text() == "setup" {
+			continue
+		}
+		declared := false
+		var visit func(*ast.Node) bool
+		visit = func(child *ast.Node) bool {
+			if ast.IsVariableDeclaration(child) && ast.IsIdentifier(child.Name()) && child.Name().Text() == name {
+				declared = true
+			}
+			return declared || child.ForEachChild(visit)
+		}
+		function.ForEachChild(visit)
+		if declared {
+			return true
+		}
+	}
+	return false
+}
+
+// movedLists are the lists the component's scripts remove from or reorder in place.
+func movedLists(file string, text string) *jskit.Set[string] {
+	moved := jskit.NewSet[string]()
+	template.TemplateDocument(file, text, template.DialectVue, &template.TemplateDocumentOptions{
+		Observers: &template.TemplateObservers{
+			Script: func(source string, _ []*template.MarkupAttribute, _ int, _ int) {
+				var visit func(*ast.Node) bool
+				visit = func(node *ast.Node) bool {
+					if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) &&
+						rowMovingMethods.Has(node.Expression().Name().Text()) {
+						path := memberPath(node.Expression().Expression())
+						if len(path) > 0 && (path[0] == "this" || !isShadowed(node, path[0])) {
+							moved.Add(listSegments(path))
+						}
+					}
+					return node.ForEachChild(visit)
+				}
+				parseSnippet("script.ts", source, core.ScriptKindTS).AsNode().ForEachChild(visit)
+			},
+		},
+	})
+	return moved
+}
+
+// loopSourceOf is the list expression of a `v-for` value that loopAliasesOf already matched.
+func loopSourceOf(loop string) string {
+	source, _ := vueIndexKeyLoop.Exec(loop).Group(2)
+	return jskit.Trim(source)
+}
+
+// VueKeySources is what the rule reads about a template besides its markup.
+type VueKeySources struct {
+	ReadAttributes ReadAttributes
+	Numeric        *jskit.Set[string]
+	Scopes         VueLoopScopes
+}
+
 // VueIndexKeyFindings is the vue-index-as-key findings of a Vue template.
-func VueIndexKeyFindings(document *template.MarkupDocument, readAttributes ReadAttributes, at Position, numeric *jskit.Set[string], scopes VueLoopScopes) []*rule.Finding {
-	search := indexKeySearch{readAttributes: readAttributes, numeric: numeric, scopes: scopes}
+func VueIndexKeyFindings(text string, document *template.MarkupDocument, at Position, sources VueKeySources) []*rule.Finding {
+	search := indexKeySearch{readAttributes: sources.ReadAttributes, numeric: sources.Numeric, scopes: sources.Scopes}
 	indexKeys(document.Roots, false, &search)
 	findings := make([]*rule.Finding, 0, len(search.found))
+	var moved *jskit.Set[string]
 	for _, entry := range search.found {
 		position := at(entry.element, entry.key)
-		findings = append(findings, rule.NewFinding(
+		finding := rule.NewFinding(
 			document.File,
 			position.Line,
 			position.Column,
 			vueIndexKeyRule,
 			"This `v-for` is keyed by its index `"+entry.index+"`, which ties each row to its position: when items are inserted, removed or reordered, Vue patches the rows in place, so form input, bound values and transitions stay with the position instead of the item. Key it by a stable identifier from the item.",
-		))
+		)
+		if moved == nil {
+			moved = movedLists(document.File, text)
+		}
+		if listPath.Test(entry.source) && moved.Has(listSegments(strings.Split(entry.source, "."))) {
+			finding.Set("confidence", "confirmed")
+			finding.Set("confidenceReason", evidence.MovedStatefulRows)
+		}
+		findings = append(findings, finding)
 	}
 	return findings
 }

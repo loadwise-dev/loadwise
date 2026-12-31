@@ -76,6 +76,18 @@ func definesDefaultScope(options *ast.Node, typeChecker *checker.Checker) bool {
 	return entries != nil && entries.Has("defaultScope")
 }
 
+// initializesClass reports whether an `init` receiver is the class itself: its name, or `this`/`super` in one of its
+// static members.
+func initializesClass(receiver *ast.Node, declaration *ast.Node) bool {
+	if receiver.Kind == ast.KindThisKeyword || receiver.Kind == ast.KindSuperKeyword {
+		member := ast.GetThisContainer(receiver, false, false)
+		return member != nil && member.Parent == declaration &&
+			(ast.IsClassStaticBlockDeclaration(member) || ast.HasSyntacticModifier(member, ast.ModifierFlagsStatic))
+	}
+	name := declaration.Name()
+	return name != nil && ast.IsIdentifier(receiver) && receiver.Text() == name.Text()
+}
+
 // classHasDefaultScope is `Invoice.init(attributes, { defaultScope })` in the model's file, or `@DefaultScope(...)`.
 func classHasDefaultScope(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	if someOf(perfanalysis.DecoratorsOf(declaration), func(decorator *ast.Node) bool {
@@ -84,7 +96,6 @@ func classHasDefaultScope(declaration *ast.Node, typeChecker *checker.Checker) b
 	}) {
 		return true
 	}
-	nameNode := declaration.Name()
 	found := false
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
@@ -94,9 +105,7 @@ func classHasDefaultScope(declaration *ast.Node, typeChecker *checker.Checker) b
 		if ast.IsCallExpression(node) &&
 			ast.IsPropertyAccessExpression(expressionOf(node)) &&
 			expressionOf(node).Name().Text() == "init" &&
-			ast.IsIdentifier(expressionOf(expressionOf(node))) &&
-			nameNode != nil &&
-			expressionOf(expressionOf(node)).Text() == nameNode.Text() &&
+			initializesClass(expressionOf(expressionOf(node)), declaration) &&
 			definesDefaultScope(argumentAt(tsx.Arguments(node), 1), typeChecker) {
 			found = true
 		} else {
@@ -128,6 +137,10 @@ func sequelizePolicyModelTarget(receiver *ast.Node, typeChecker *checker.Checker
 		}
 		return &sequelizeModelTarget{name: inner.name, scoped: scoped}
 	}
+	// `db.Invoice.findAll()` names the model by the member of a module that collects them.
+	if ast.IsPropertyAccessExpression(node) {
+		node = node.Name()
+	}
 	if !ast.IsIdentifier(node) {
 		return nil
 	}
@@ -137,8 +150,8 @@ func sequelizePolicyModelTarget(receiver *ast.Node, typeChecker *checker.Checker
 	}
 	// `const Invoice = sequelize.define('Invoice', attributes, options)`.
 	var initializer *ast.Node
-	if declaration != nil && ast.IsVariableDeclaration(declaration) {
-		initializer = plain(tsx.Unreparse(declaration.Initializer()))
+	if declaration != nil {
+		initializer = plain(declaredValue(declaration, typeChecker))
 	}
 	if initializer != nil &&
 		ast.IsCallExpression(initializer) &&

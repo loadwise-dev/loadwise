@@ -215,7 +215,7 @@ func (r *run) typeChecksAsBefore(file *sitefix.File, rewritten string) bool {
 	if state.isolated.errors == nil {
 		state.isolated.errors = typeErrors(file.Source, program)
 	}
-	rewrittenSource := sitefix.Parse(file.Absolute, rewritten, file.ScriptKind)
+	rewrittenSource := state.parseRewritten(file, rewritten)
 	rewrittenProgram := programFor(rewrittenSource)
 	if rewrittenProgram == nil {
 		return false

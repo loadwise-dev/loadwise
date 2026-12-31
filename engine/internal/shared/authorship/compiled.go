@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // A mark is code that one tool writes in every output and that nobody types. A tool that people can also use by hand

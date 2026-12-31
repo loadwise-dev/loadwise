@@ -1,4 +1,4 @@
-// Port of lib/performance/evidence/span-timing.ts.
+// Span timing of trace evidence: the time a group of spans covers.
 package perfmisc
 
 import (

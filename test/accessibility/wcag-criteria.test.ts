@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { knownRules } from '../../lib/shared/rules/accessibility/rule-ids.js';
 import { wcagCriteriaByRule } from '../../lib/shared/rules/accessibility/wcag-criteria.js';
-import { explainRule } from '../../lib/shared/explain.js';
 import { formatSarif } from '../../lib/shared/formats/sarif.js';
 
 test('every accessibility rule declares its WCAG 2.2 criteria', () => {
@@ -38,11 +37,6 @@ test('every accessibility rule declares its WCAG 2.2 criteria', () => {
       ],
     },
   );
-});
-
-test('explain prints the criteria of a rule that has them and nothing for one that has none', () => {
-  assert.match(explainRule('a11y-img-missing-alt'), /^WCAG 2\.2: 1\.1\.1$/m);
-  assert.doesNotMatch(explainRule('a11y-button-missing-type'), /WCAG/);
 });
 
 test('SARIF tags accessibility rules with their WCAG criteria and leaves rules without any untagged', () => {

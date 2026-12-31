@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { parseCheckArgs } from '../../../lib/shared/check-args.js';
 import { errorCode } from '../../../lib/shared/system/error-code.js';
-import { gitExecutable, gitOutputAsync, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
+import { gitExecutable, gitOutputOrThrow, runGit } from '../../../lib/shared/system/git.js';
 import { isExpectedCliError } from '../../../lib/shared/system/sentry.js';
 
 const gitNotARepositoryStatus = 128;
@@ -632,7 +632,7 @@ test('a Git that was stopped stays an unexpected failure', (context) => {
   assert.equal(isExpectedCliError(new Error(`${inspection}spawnSync git ETIMEDOUT`)), false);
 });
 
-test('runGit and gitOutputAsync omit connection variables but keep ordinary settings', async (context) => {
+test('runGit omits connection variables but keep ordinary settings', (context) => {
   const repository = temporaryRepository(context);
   const savedDatabase = process.env.DATABASE_URL;
   const savedPassword = process.env.PGPASSWORD;
@@ -654,6 +654,4 @@ test('runGit and gitOutputAsync omit connection variables but keep ordinary sett
   const syncResult = runGit(repository, ['-c', `alias.envprobe=!${probe}`, 'envprobe']);
   assert.equal(syncResult.ok, true, syncResult.error?.message ?? syncResult.stderr);
   assert.deepEqual(JSON.parse(syncResult.stdout), expected);
-  const asyncOutput = await gitOutputAsync(repository, ['-c', `alias.envprobe=!${probe}`, 'envprobe']);
-  assert.deepEqual(JSON.parse(asyncOutput), expected);
 });

@@ -16,7 +16,6 @@ var securityContext = rule.NewKey[*model.SecurityRuleContext](unitID + ".context
 var programTaints = rule.NewKey[model.TaintApi](unitID + ".taint")
 
 // lazyTaint is `get taint()` of the security rule context: createTaint(program) on first use.
-// TODO(F-scan-program): with `security.models` declared the taint must be ObserveTaint(createTaint(program)).
 type lazyTaint struct {
 	context *rule.Context
 }

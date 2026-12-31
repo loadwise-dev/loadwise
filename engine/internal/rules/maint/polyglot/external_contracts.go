@@ -2,10 +2,10 @@ package polyglot
 
 import (
 	"go/ast"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 )
 

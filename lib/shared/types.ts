@@ -81,20 +81,6 @@ export interface Finding {
   [detail: string]: unknown;
 }
 
-/** An edit in offsets of one file's text. */
-export interface TextEdit {
-  start: number;
-  end: number;
-  text: string;
-}
-
-export interface LoadedFile {
-  filename: string;
-  absolute: string;
-  text: string;
-  lineStarts: number[];
-}
-
 /** The project policy rules read; each checker uses the members it knows. */
 export interface RulePolicy {
   security?: SecurityPolicy;
@@ -163,20 +149,4 @@ export interface SkippedFile {
 export interface BatchedConfig {
   config: string;
   batches: number;
-}
-
-/** A monorepo package whose files are reported together. */
-export interface PackageScope {
-  name: string;
-  directory: string;
-}
-
-export interface ScanResult {
-  scannedFiles: number;
-  findings: Finding[];
-  skippedFiles?: SkippedFile[];
-  /** Syntax-only reliability sweep. Checked files are included in scannedFiles. */
-  standaloneCoverage?: { checked: number; skipped: number; excluded: number };
-  batchedConfigs?: BatchedConfig[];
-  packages?: PackageScope[];
 }

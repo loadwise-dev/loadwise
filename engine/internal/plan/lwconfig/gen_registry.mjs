@@ -4,7 +4,8 @@
 //
 // The tables are what the Node CLI computes from lib/shared/rule-registry.ts, lib/shared/reporting/pillar-rules.ts,
 // lib/shared/review-first-rules.ts, lib/shared/config-rule-validation.ts, lib/shared/check-options.ts,
-// lib/shared/fix/fix-usage.ts and lib/shared/system/sentry.ts. Arrays keep the insertion order of the Node sets.
+// and lib/shared/system/sentry.ts, and the options `loadwise fix --help` names. Arrays keep the insertion order of the Node sets.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -19,8 +20,7 @@ const pillarRules = await load('shared/reporting/pillar-rules.js');
 const reviewFirst = await load('shared/review-first-rules.js');
 const config = await load('shared/config.js');
 const checkOptions = await load('shared/check-options.js');
-const fixUsage = await load('shared/fix/fix-usage.js');
-const commandHelp = await load('shared/command-help.js');
+const fixHelp = fs.readFileSync(new URL('../../clihelp/texts/fix.txt', import.meta.url), 'utf8');
 const performance = await load('shared/rules/performance/rule-ids.js');
 const reliability = await load('shared/rules/reliability/rule-ids.js');
 const security = await load('shared/rules/security/rule-ids.js');
@@ -53,7 +53,7 @@ const data = {
   reviewFirstRules: [...reviewFirst.reviewFirstRules],
   ruleOptionSchemas: config.ruleOptionSchemas,
   checkOptions: Object.entries(checkOptions.checkOptions).map(([name, option]) => ({ name, ...option })),
-  fixOptionNames: commandHelp.helpOptionNames(fixUsage.fixUsage),
+  fixOptionNames: [...new Set(fixHelp.match(/--[a-z][a-z0-9-]*/g))].map((option) => option.slice(2)),
   expectedCliError: EXPECTED_CLI_ERROR_RE.source,
 };
 

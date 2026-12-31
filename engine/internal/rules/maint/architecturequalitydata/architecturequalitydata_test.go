@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -20,13 +22,18 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
+var (
+	watchedModuleLiteral = jsre.MustCompile("['\"`](?:node:)?(?:fs|dns|crypto|zlib)['\"`]", "")
+	deprecatedModuleRe   = jsre.MustCompile("['\"`](?:node:)?(?:punycode|domain)['\"`]", "")
+)
+
 func TestNodeCallbackPrefilterMatchesExpression(test *testing.T) {
 	for _, text := range []string{
 		"", "import fs from 'node:fs'", "require(\"dns\")", "const name = `node:zlib`",
 		"/* 'crypto' */", "require(\n\t'fs'\n)", "'fs/promises'", "'node:DNS'", "' fs '",
 		"const π = 'node:crypto'", "日本語", "/* 'dns\" */", "'zlib\u00A0'",
 	} {
-		if hasWatchedModuleLiteral(text) != watchedModuleLiteral.Test(text) {
+		if maintanalysis.TextMarksOf(text).Has(maintanalysis.MarkCallbackModule) != watchedModuleLiteral.Test(text) {
 			test.Errorf("module hint differs for %q", text)
 		}
 	}
@@ -123,7 +130,7 @@ func TestDeprecatedModulePrefilterMatchesOriginal(test *testing.T) {
 		for _, deprecated := range deprecatedMembers {
 			want = want || strings.Contains(text, deprecated.member)
 		}
-		if mentionsWatchedName(text) != want {
+		if maintanalysis.TextMarksOf(text).Has(watchedNameMarks) != want {
 			test.Errorf("deprecated API hint differs for %q", text)
 		}
 	}
@@ -143,7 +150,7 @@ func TestModernSyntaxPrefilterMatchesFullWalk(test *testing.T) {
 	} {
 		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: filename, Path: filename}, text, core.ScriptKindTS)
 		for _, file := range []string{"src/example.ts", "src/example.test.ts"} {
-			want := checkModernSyntaxCandidates(nil, nil, source, file, nil)
+			want := checkModernSyntaxCandidates(nil, nil, maintanalysis.ReadSource(source), file, nil)
 			if got := CheckModernSyntaxWith(nil, nil, source, file, nil); !reflect.DeepEqual(got, want) {
 				test.Errorf("%s differs for %q", file, text)
 			}

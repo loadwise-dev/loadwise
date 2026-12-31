@@ -2,10 +2,11 @@ package authorship
 
 import (
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // unanchored returns a pattern of a page search as it would run over the whole text.

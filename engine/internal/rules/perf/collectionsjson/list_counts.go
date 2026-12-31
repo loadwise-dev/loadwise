@@ -47,7 +47,8 @@ const (
 
 // Conditions that mean the total is optional or only worked out once.
 var (
-	optionalTotalCondition = jsre.MustCompile(`(?:^|[^a-z0-9$])(?:(?:include|with|need|show|fetch|skip|cached)?(?:total|count|totalCount)|cache(?:d|Hit|Miss)?|redis|(?:is)?first(?:Page)?)(?![a-z0-9$])|page\s*(?:===?|<=?)\s*[01]\b|offset\s*===?\s*0|!\s*(?:cursor|skip|offset)`, "i")
+	// Case-sensitive, so a camelCase capital marks where a word starts: "needsTotal" asks about a total, "discount" does not.
+	optionalTotalCondition = jsre.MustCompile(`(?:(?:^|[^A-Za-z0-9$])(?:total|Total|TOTAL|count|Count|COUNT|cached?|Cached?|CACHED?|redis|Redis|REDIS)|[a-z0-9](?:Total|Count|Cached?|Redis))s?(?![a-z0-9$])|cache(?:Hit|Miss)|(?:(?:^|[^A-Za-z0-9$])(?:is)?[fF]irst(?:Page)?|[a-z]FirstPage)(?![A-Za-z0-9$])|[Pp]age\s*(?:===?|<=?)\s*[01]\b|[Oo]ffset\s*===?\s*0|!\s*(?:cursor|skip|offset)`, "")
 	cacheCallee            = jsre.MustCompile(`cache|memo|remember|getOrSet|wrap`, "i")
 	parentKey              = jsre.MustCompile(`^(?:_?id|\w+Id|\w+_id)$`, "")
 	numericCallee          = jsre.MustCompile(`^(?:Math\.|Number$)`, "")

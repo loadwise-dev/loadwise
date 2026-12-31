@@ -45,6 +45,16 @@ func SupportsPrismaQueries(table *model.SchemaTable) bool {
 	return table.Dialect == "postgres" || table.Dialect == "mysql"
 }
 
+// PrismaSchemaFor is the schema behind a model access: the one its client was generated from, else the only schema in
+// the packages around the file that defines the model.
+func PrismaSchemaFor(fileSystem vfs.FS, access *ast.Node, modelName string, typeChecker *checker.Checker) *model.PrismaSchema {
+	if symbol := typeChecker.GetSymbolAtLocation(access.Name()); symbol != nil && len(symbol.Declarations) != 0 {
+		declarationFile := ast.GetSourceFileOfNode(symbol.Declarations[0]).FileName()
+		return LoadPrismaSchema(fileSystem, schemahelpers.ProjectRootOf(fileSystem, declarationFile))
+	}
+	return schemaDefiningModel(fileSystem, ast.GetSourceFileOfNode(access).FileName(), modelName)
+}
+
 // PrismaTableFor is prismaTableFor; extraProviders is the ReadonlySet (membership only), nil for the empty default;
 // the result is nil where TypeScript returns undefined.
 func PrismaTableFor(fileSystem vfs.FS, access *ast.Node, typeChecker *checker.Checker, extraProviders map[string]bool) *model.SchemaTable {
@@ -52,13 +62,7 @@ func PrismaTableFor(fileSystem vfs.FS, access *ast.Node, typeChecker *checker.Ch
 	if modelName == "" {
 		return nil
 	}
-	var schema *model.PrismaSchema
-	if symbol := typeChecker.GetSymbolAtLocation(access.Name()); symbol != nil && len(symbol.Declarations) != 0 {
-		declarationFile := ast.GetSourceFileOfNode(symbol.Declarations[0]).FileName()
-		schema = LoadPrismaSchema(fileSystem, schemahelpers.ProjectRootOf(fileSystem, declarationFile))
-	} else {
-		schema = schemaDefiningModel(fileSystem, ast.GetSourceFileOfNode(access).FileName(), modelName)
-	}
+	schema := PrismaSchemaFor(fileSystem, access, modelName, typeChecker)
 	if schema == nil {
 		return nil
 	}

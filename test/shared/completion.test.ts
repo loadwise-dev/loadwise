@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -82,22 +81,9 @@ test('shell completion emits scripts for supported shells and rejects unknown sh
   assert.match(invalid.stderr, /completion.*bash.*powershell/i);
 });
 
-test('completion reads every help text in process, including wrapped usage lines', (context) => {
-  const directory = tempDirectory(context, 'loadwise-shell-in-process-');
-  // Every child-process entry point throws, so a help text read through a child CLI would fail the run.
-  const preload = path.join(directory, 'no-child-process.mjs');
-  fs.writeFileSync(
-    preload,
-    [
-      "import childProcess from 'node:child_process';",
-      "import { syncBuiltinESMExports } from 'node:module';",
-      "for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {",
-      '  childProcess[name] = () => { throw new Error(`completion started a child process with ${name}`); };',
-      '}',
-      'syncBuiltinESMExports();',
-    ].join('\n'),
-  );
-  const result = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, bin, 'completion', 'bash'], {
+test('completion lists the options of every help text, including wrapped usage lines', (context) => {
+  const directory = tempDirectory(context, 'loadwise-shell-help-texts-');
+  const result = spawnSync(process.execPath, [bin, 'completion', 'bash'], {
     cwd: directory,
     encoding: 'utf8',
     env: { ...process.env, LOADWISE_AGENT: '0' },

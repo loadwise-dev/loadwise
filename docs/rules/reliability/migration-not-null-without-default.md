@@ -13,6 +13,8 @@ related: [migration-volatile-default]
 
 Adding a `NOT NULL` column without a default. PostgreSQL can reject the change when the table has rows, and MySQL can reject inserts from older application versions in strict mode.
 
+A PostgreSQL column whose type is a `NOT NULL` domain counts as `NOT NULL`, unless the column or the domain has a default. The domain must be created in one of the checked migrations.
+
 `loadwise rel migrations` suggests a safer change but does not edit your files. Apply it by hand.
 
 ## Configuration

@@ -60,3 +60,18 @@ test('--reviewed-corpus-change waives the corpus digests only for the baseline b
   assert.ok(!failures.some((failure) => failure.startsWith('The pinned manifest changed')));
   assert.ok(!failures.some((failure) => failure.includes('label digest')));
 });
+
+test('a run that scores nothing fails without --strict', async (context) => {
+  const directory = tempDirectory(context, 'corpus-nothing-');
+  const error = console.error;
+  const log = console.log;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    const args = ['--from', directory, '--repos', 'NodeGoat', '--allow-partial', '--json'];
+    assert.equal(await main(args, path.join(directory, 'scores.json')), 1);
+  } finally {
+    console.error = error;
+    console.log = log;
+  }
+});

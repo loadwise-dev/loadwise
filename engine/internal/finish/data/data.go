@@ -1,11 +1,13 @@
-// Package data embeds the static tables of the Go finisher, generated from the built CLI by
-// scripts/go-engine/finish-data.mjs: fix examples and the rule registry.
+// Package data holds the static tables of the Go finisher: those generated from the built CLI by
+// scripts/go-engine/finish-data.mjs, and the rule registry derived from the rule data of engine/internal/ruledata.
 package data
 
 import (
 	_ "embed"
 	"encoding/json"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/ruledata"
 )
 
 //go:embed finish-data.json
@@ -21,19 +23,12 @@ type Example struct {
 	Before   *string `json:"before"`
 }
 
-// Examples is the examples section.
+// Examples is what a report needs to attach examples: the finisher's language table and the maintainability report
+// examples. The fix examples themselves are looked up in ruledata.
 type Examples struct {
-	ExampleLanguages      map[string]string  `json:"exampleLanguages"`
-	MethodPlaceholder     string             `json:"methodPlaceholder"`
-	SelectPlaceholder     string             `json:"selectPlaceholder"`
-	OrmOwners             []string           `json:"ormOwners"`
-	Resolved              map[string]int     `json:"resolved"`
-	MessageExamples       map[string]int     `json:"messageExamples"`
-	Distinct              []Example          `json:"distinct"`
-	MongooseIndexExamples map[string]Example `json:"mongooseIndexExamples"`
-	ReliabilityRules      []string           `json:"reliabilityRules"`
+	ExampleLanguages map[string]string `json:"exampleLanguages"`
 	// Maintainability holds the raw JSON of each rule's example, whose fields the report copies in their order.
-	Maintainability map[string]json.RawMessage `json:"maintainability"`
+	Maintainability map[string]json.RawMessage `json:"-"`
 }
 
 // PillarRules is one pillar's rule tables.
@@ -69,6 +64,8 @@ type Rules struct {
 	CompletePrivateKeyEvidence string                 `json:"completePrivateKeyEvidence"`
 	SkippedRulesNote           string                 `json:"skippedRulesNote"`
 	ImpactLevels               []string               `json:"impactLevels"`
+	SecurityCwe                map[string][]string    `json:"-"`
+	WcagCriteriaByRule         map[string][]string    `json:"-"`
 }
 
 // Tables is the whole generated file.
@@ -87,6 +84,8 @@ func decodeTables() *Tables {
 	mustDecode("the file", finishData, &tables.Raw)
 	mustDecode("section examples", tables.Raw["examples"], &tables.Examples)
 	mustDecode("section rules", tables.Raw["rules"], &tables.Rules)
+	tables.Examples.Maintainability = ruledata.ReportExamples()
+	fillRules(&tables.Rules)
 	return tables
 }
 

@@ -1,8 +1,6 @@
 package architecturequalitydata
 
 import (
-	"strings"
-
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -39,10 +37,8 @@ var callbackMembers = map[string]map[string]bool{
 
 var promiseModuleFor = map[string]string{"fs": "node:fs/promises", "dns": "node:dns/promises"}
 
-// A file that names none of the modules as a string cannot import them.
 var (
-	watchedModuleLiteral = jsre.MustCompile("['\"`](?:node:)?(?:fs|dns|crypto|zlib)['\"`]", "")
-	watchedModule        = jsre.MustCompile(`^(?:node:)?(?:fs|dns|crypto|zlib)$`, "")
+	watchedModule = jsre.MustCompile(`^(?:node:)?(?:fs|dns|crypto|zlib)$`, "")
 )
 
 // watchedMemberNames is the union of the member sets of callbackMembers (a pure membership test).
@@ -271,16 +267,13 @@ func isCallbackCandidate(node *ast.Node) bool {
 	return len(arguments) >= 2 && isFunctionLiteral(arguments[len(arguments)-1])
 }
 
-func hasWatchedModuleLiteral(text string) bool {
-	return (strings.Contains(text, "fs") || strings.Contains(text, "dns") ||
-		strings.Contains(text, "crypto") || strings.Contains(text, "zlib")) && watchedModuleLiteral.Test(text)
-}
-
 // checkNodeCallbackApis takes isolatedChecker for the type checker of the original program: it is called at most once,
 // on the first candidate, so the checker is built lazily. A nil isolatedChecker, or one that returns nil, skips the
 // rule: ImportedMember needs a checker.
-func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *ast.SourceFile, file string) []*rule.Finding {
-	if !hasWatchedModuleLiteral(sourceFile.Text()) {
+func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, reading *maintanalysis.SourceReading, file string) []*rule.Finding {
+	sourceFile := reading.Source
+	// A file that names none of the modules as a string cannot import them.
+	if !reading.Mentions(maintanalysis.MarkCallbackModule) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
@@ -293,7 +286,7 @@ func checkNodeCallbackApis(isolatedChecker func() *checker.Checker, sourceFile *
 		}
 		return boundNames
 	}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(callKind, func(node *ast.Node) {
 		if !isCallbackCandidate(node) || !mayNameWatchedApi(node.Expression(), watchedNames) {
 			return
 		}

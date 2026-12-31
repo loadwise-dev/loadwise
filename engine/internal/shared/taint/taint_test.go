@@ -204,16 +204,20 @@ func TestOnlyRegexCalls(t *testing.T) {
 		{"const pattern = /a/; pattern.test(x); call(pattern);", false},
 		{"export const pattern = /a/; pattern.test(x);", false},
 		{"const pattern = /a/; function f() { return pattern.exec(x); }", true},
+		{"const pattern = /a/; const options = { pattern: 1 }; pattern.test(x);", true},
+		{"const pattern = /a/; function f(pattern: string) { return pattern; } pattern.test(x);", true},
+		{"const pattern = /a/; const options = { pattern };", false},
+		{"const pattern = /a/; export { pattern as other };", false},
 		{"const { pattern } = source; pattern.test(x);", true},
 	} {
-		file := parseSource(example.source)
+		file, typeChecker := buildProgram(t, example.source)
 		var declaration *ast.Node
 		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
 			if declaration == nil && ast.IsVariableDeclaration(node) {
 				declaration = node
 			}
 		})
-		if got := OnlyRegexCalls(declaration); got != example.want {
+		if got := OnlyRegexCalls(declaration, typeChecker); got != example.want {
 			t.Errorf("OnlyRegexCalls(%q) = %t, want %t", example.source, got, example.want)
 		}
 	}

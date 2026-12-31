@@ -4,8 +4,9 @@ import (
 	"html"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var (

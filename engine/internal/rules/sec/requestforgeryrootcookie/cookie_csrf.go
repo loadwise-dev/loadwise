@@ -1,13 +1,13 @@
 package requestforgeryrootcookie
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
@@ -394,10 +394,67 @@ func factoryRouterProtected(factory *ast.Node, child *ast.Node, context *model.S
 	return protectedRouter
 }
 
+// Keep source order within each router. A terminal handler only affects later mounts on that router.
+func routerCallsInFile(file *ast.SourceFile, context *model.SecurityRuleContext) map[*ast.Node][]*ast.Node {
+	calls := map[*ast.Node][]*ast.Node{}
+	relmisc.WalkNodes(file.AsNode(), func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(expressionOf(node)) {
+			if router := routerBinding(node, context); router != nil {
+				calls[router] = append(calls[router], node)
+			}
+		}
+		return false
+	}, nil)
+	return calls
+}
+
+func unprotectedRouterFactories(router *ast.Node, calls []*ast.Node, context *model.SecurityRuleContext) []*ast.Node {
+	nested := []*ast.Node{}
+	protectedRouter := false
+	terminated := false
+	routerFile := ast.GetSourceFileOfNode(router)
+	for _, node := range calls {
+		method := expressionOf(node).Name().Text()
+		arguments := astkit.Arguments(node)
+		// A route-level check on this router runs before a factory router mounted after it, at a path not compared here.
+		if method != "use" {
+			if routes[method] && slices.ContainsFunc(arguments[min(1, len(arguments)):], func(argument *ast.Node) bool {
+				return hasNonCookieKind(coreproject.MiddlewareKinds(argument, context, method))
+			}) {
+				protectedRouter = true
+			}
+			continue
+		}
+		if slices.ContainsFunc(mountedMiddleware(node, "use", router, context), func(entry mount) bool {
+			return entry.kind != coreproject.MiddlewareKindCookie
+		}) {
+			protectedRouter = true
+		}
+		// A terminal handler registered earlier can end the request before a later mounted factory runs.
+		if !terminated {
+			nested = append(nested, securitybindingsexpress.MountedFactories(node, context.Checker)...)
+		}
+		if slices.ContainsFunc(arguments, coreproject.EndsChain) {
+			// Inside a helper the call may run before a mount that appears earlier in the file, so the order is unknown.
+			parent := tsx.Parent(node)
+			if ast.IsExpressionStatement(parent) && tsx.Parent(parent) == routerFile.AsNode() {
+				terminated = true
+			} else {
+				protectedRouter = true
+			}
+		}
+	}
+	if protectedRouter {
+		return nil
+	}
+	return nested
+}
+
 func factoryCookieScope(childRouter *ast.Node, context *model.SecurityRuleContext) bool {
 	routers := factoryRouterScopes.InProgram(context.Program, func() map[*ast.Node]bool {
 		factories := jskit.NewSet[*ast.Node]()
 		routerIndex := parentMountIndex(context)
+		callsByFile := map[*ast.SourceFile]map[*ast.Node][]*ast.Node{}
 		for _, router := range routerIndex.Keys() {
 			mounts, _ := routerIndex.Get(router)
 			// A provider's path may vary. Only middleware that covers every path under the parent
@@ -420,51 +477,12 @@ func factoryCookieScope(childRouter *ast.Node, context *model.SecurityRuleContex
 			if !covered {
 				continue
 			}
-			nested := []*ast.Node{}
-			protectedRouter := false
-			terminated := false
 			routerFile := ast.GetSourceFileOfNode(router)
-			relmisc.WalkNodes(routerFile.AsNode(), func(node *ast.Node) bool {
-				if !ast.IsCallExpression(node) ||
-					!ast.IsPropertyAccessExpression(expressionOf(node)) ||
-					routerBinding(node, context) != router {
-					return false
-				}
-				method := expressionOf(node).Name().Text()
-				arguments := astkit.Arguments(node)
-				// A route-level check on this router runs before a factory router mounted after it, at a path not compared here.
-				if method != "use" {
-					if routes[method] && slices.ContainsFunc(arguments[min(1, len(arguments)):], func(argument *ast.Node) bool {
-						return hasNonCookieKind(coreproject.MiddlewareKinds(argument, context, method))
-					}) {
-						protectedRouter = true
-					}
-					return false
-				}
-				if slices.ContainsFunc(mountedMiddleware(node, "use", router, context), func(entry mount) bool {
-					return entry.kind != coreproject.MiddlewareKindCookie
-				}) {
-					protectedRouter = true
-				}
-				// A terminal handler registered earlier can end the request before a later mounted factory runs.
-				if !terminated {
-					nested = append(nested, securitybindingsexpress.MountedFactories(node, context.Checker)...)
-				}
-				if slices.ContainsFunc(arguments, coreproject.EndsChain) {
-					// Inside a helper the call may run before a mount that appears earlier in the file, so the order is unknown.
-					parent := tsx.Parent(node)
-					if ast.IsExpressionStatement(parent) && tsx.Parent(parent) == routerFile.AsNode() {
-						terminated = true
-					} else {
-						protectedRouter = true
-					}
-				}
-				return false
-			}, nil)
-			if !protectedRouter {
-				for _, child := range nested {
-					factories.Add(child)
-				}
+			if callsByFile[routerFile] == nil {
+				callsByFile[routerFile] = routerCallsInFile(routerFile, context)
+			}
+			for _, child := range unprotectedRouterFactories(router, callsByFile[routerFile][router], context) {
+				factories.Add(child)
 			}
 		}
 		scopedRouters := map[*ast.Node]bool{}

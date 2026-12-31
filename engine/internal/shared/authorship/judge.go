@@ -4,10 +4,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -41,8 +41,11 @@ type Judge struct {
 	// What the text of a file says about the tool that wrote it.
 	stated  map[string]string
 	origins map[string]string
-	outputs *writtenFiles
 	project *projectIdentity
+	// indexes are read from the whole project and shared by the judge's shards.
+	indexes *projectIndexes
+	// shards are nil until enough findings are open at once (shardsFor).
+	shards []*Judge
 	// The patterns of the project's own packages, nil until read.
 	workspaces []string
 	// Keyed by folder.
@@ -95,8 +98,6 @@ type Judge struct {
 	templates map[string]pageTemplate
 	// The folders that an UPSTREAM.md covers, nil until asked.
 	upstreams map[string]bool
-	// Folder names that a configuration comment states were copied from another repository, nil until read.
-	statedFolders map[string]bool
 	// The folders of the packages that .gitattributes marks as vendored, nil until read.
 	declared []string
 	// The files that the Go generators write, nil until read.
@@ -115,7 +116,7 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 	if files == nil || root == "" || list == nil {
 		return nil
 	}
-	return &Judge{
+	judge := &Judge{
 		files: files, root: strings.TrimSuffix(strings.ReplaceAll(root, "\\", "/"), "/"), list: list,
 		reasons: make(map[string]string), stated: make(map[string]string), origins: make(map[string]string), licensed: make(map[string]bool), vendorDumps: make(map[string]bool),
 		folders: make(map[string]string), independent: make(map[string]bool), importPaths: make(map[string]bool), unserved: make(map[string]bool), documented: make(map[string][]string),
@@ -128,6 +129,8 @@ func NewJudge(files vfs.FS, root string, list func() []string) *Judge {
 		signedModules: make(map[string]bool), templates: make(map[string]pageTemplate), savedTrees: make(map[string]bool),
 		installations: make(map[string]installation), beyond: make(map[string]bool), manifests: make(map[packageKey]*packageManifest),
 	}
+	judge.indexes = newProjectIndexes(judge)
+	return judge
 }
 
 func (copies *Judge) inventory() []string {
@@ -167,33 +170,43 @@ func (copies *Judge) Verdict(ruleID, file string, related []string) string {
 	return groupReason
 }
 
-// Contextualize marks the findings in files this project does not author. It reads the files on up to `workers`
-// goroutines.
+// Contextualize marks the findings in files this project does not author. It works on up to `workers` goroutines.
 func (copies *Judge) Contextualize(findings []*rule.Finding, workers int) {
 	if copies == nil {
 		return
 	}
 	open := slices.DeleteFunc(slices.Clone(findings), func(finding *rule.Finding) bool { return finding.String("contextualReason") != "" })
 	copies.readStatements(open, workers)
-	for _, finding := range open {
-		if finding.RuleID() == duplicateRule {
-			if reason := copies.duplicateReason(append([]site{{finding.File(), finding.Line()}}, relatedSites(finding)...)); reason != "" {
-				finding.Set("contextualReason", reason)
+	// A finding can be a related place of another, so none changes before all are judged.
+	reasons := make([]string, len(open))
+	shards := copies.shardsFor(len(open), workers)
+	parallel.For(len(shards), workers, func(shard int) {
+		for index, finding := range open {
+			if shardOf(finding.File(), len(shards)) == shard {
+				reasons[index] = shards[shard].findingReason(finding)
 			}
-			continue
 		}
-		if !needsEveryFile[finding.RuleID()] && finding.RuleID() != deletionRule && copies.inGeneratedRegion(finding.File(), finding.Line()) {
-			finding.Set("contextualReason", generatedRegionReason)
-			continue
-		}
-		var related []string
-		if needsEveryFile[finding.RuleID()] {
-			related = relatedFiles(finding)
-		}
-		if reason := copies.Verdict(finding.RuleID(), finding.File(), related); reason != "" {
-			finding.Set("contextualReason", reason)
+	})
+	for index, reason := range reasons {
+		if reason != "" {
+			open[index].Set("contextualReason", reason)
 		}
 	}
+}
+
+// findingReason returns why the finding is context, or "".
+func (copies *Judge) findingReason(finding *rule.Finding) string {
+	if finding.RuleID() == duplicateRule {
+		return copies.duplicateReason(append([]site{{finding.File(), finding.Line()}}, relatedSites(finding)...))
+	}
+	if !needsEveryFile[finding.RuleID()] && finding.RuleID() != deletionRule && copies.inGeneratedRegion(finding.File(), finding.Line()) {
+		return generatedRegionReason
+	}
+	var related []string
+	if needsEveryFile[finding.RuleID()] {
+		related = relatedFiles(finding)
+	}
+	return copies.Verdict(finding.RuleID(), finding.File(), related)
 }
 
 // readStatements reads ahead what the judgement of most files needs. The rest depends on other files and runs in order.
@@ -339,8 +352,5 @@ func isPage(file string) bool {
 }
 
 func (copies *Judge) isWritten(file string) bool {
-	if copies.outputs == nil {
-		copies.outputs = findWrittenFiles(copies.inventory(), copies.text)
-	}
-	return copies.outputs.include(file)
+	return copies.indexes.outputs().include(file)
 }

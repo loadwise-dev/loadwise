@@ -23,7 +23,8 @@ rule:
 ---
 # Test sources are ignored. `using var x = ...` and `using (var x = ...)` do not match. HttpClient is deliberately not
 # listed because it is meant to be reused. A declaration is skipped when a later statement in the same block returns the
-# variable, passes it to a constructor (ownership transfer), assigns it elsewhere, or disposes it in using or finally.
+# variable, passes it to a constructor or object initializer (ownership transfer), always assigns it elsewhere, or
+# disposes it in using or finally. An assignment in a branch or callback may not run, so it does not count.
 id: csharp-disposable-without-using
 language: CSharp
 severity: warning
@@ -89,10 +90,27 @@ rule:
                 stopBy: end
                 kind: object_creation_expression
                 has: { kind: argument_list, has: { stopBy: end, pattern: $VAR } }
-            - kind: expression_statement
-              has:
-                kind: assignment_expression
-                has: { field: right, pattern: $VAR }
+            - has:
+                stopBy: end
+                kind: initializer_expression
+                has: { kind: assignment_expression, has: { field: right, pattern: $VAR } }
+            - matches: ownership-assignment
+            - matches: unconditional-container
+              has: { stopBy: { not: { matches: unconditional-container } }, matches: ownership-assignment }
+utils:
+  ownership-assignment:
+    kind: expression_statement
+    has:
+      stopBy: { not: { kind: assignment_expression } }
+      kind: assignment_expression
+      has: { field: right, pattern: $VAR }
+  unconditional-container:
+    any:
+      - kind: block
+      - kind: lock_statement
+      - kind: try_statement
+      - kind: finally_clause
+      - kind: using_statement
 
 ---
 id: csharp-sync-task-wait-in-async

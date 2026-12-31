@@ -7,6 +7,9 @@
 package requestnode2
 
 import (
+	"cmp"
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
@@ -253,64 +256,85 @@ func arithmeticOn(expression, field *ast.Node, typeChecker *checker.Checker) boo
 	return false
 }
 
+// incrementedField is the field of a read record that node increases or decreases. The operator is read first: resolving
+// the record costs far more, and most expressions of a file are something else.
 func incrementedField(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	if ast.IsPrefixUnaryExpression(node) {
+	switch node.Kind {
+	case ast.KindPrefixUnaryExpression:
 		prefix := node.AsPrefixUnaryExpression()
 		if prefix.Operator == ast.KindPlusPlusToken || prefix.Operator == ast.KindMinusMinusToken {
 			return fieldOfReadModel(tsx.Unreparse(prefix.Operand), typeChecker)
 		}
-	}
-	if ast.IsPostfixUnaryExpression(node) {
+	case ast.KindPostfixUnaryExpression:
 		postfix := node.AsPostfixUnaryExpression()
 		if postfix.Operator == ast.KindPlusPlusToken || postfix.Operator == ast.KindMinusMinusToken {
 			return fieldOfReadModel(tsx.Unreparse(postfix.Operand), typeChecker)
 		}
-	}
-	if !ast.IsBinaryExpression(node) {
-		return nil
-	}
-	binary := node.AsBinaryExpression()
-	field := fieldOfReadModel(tsx.Unreparse(binary.Left), typeChecker)
-	if field == nil {
-		return nil
-	}
-	switch binary.OperatorToken.Kind {
-	case ast.KindPlusEqualsToken, ast.KindMinusEqualsToken:
-		return field
-	case ast.KindEqualsToken:
-		if arithmeticOn(tsx.Unreparse(binary.Right), field, typeChecker) {
-			return field
+	case ast.KindBinaryExpression:
+		binary := node.AsBinaryExpression()
+		switch binary.OperatorToken.Kind {
+		case ast.KindPlusEqualsToken, ast.KindMinusEqualsToken:
+			return fieldOfReadModel(tsx.Unreparse(binary.Left), typeChecker)
+		case ast.KindEqualsToken:
+			field := fieldOfReadModel(tsx.Unreparse(binary.Left), typeChecker)
+			if field != nil && arithmeticOn(tsx.Unreparse(binary.Right), field, typeChecker) {
+				return field
+			}
 		}
 	}
 	return nil
 }
 
-// Whether a numeric field of a read record that accepts matches is changed in the function before write.
-func modifiesNumericFieldBefore(write *ast.Node, accepts func(*ast.Node) bool, typeChecker *checker.Checker) bool {
-	scope := tsx.FindAncestor(write, ast.IsFunctionLike)
-	if scope == nil {
-		return false
-	}
-	var visit func(*ast.Node) bool
-	visit = func(node *ast.Node) bool {
-		if node.Pos() >= write.Pos() {
-			return false
-		}
-		field := incrementedField(node, typeChecker)
-		if field != nil {
-			receiver := receiverOf(field)
-			if receiver != nil && accepts(receiver) && isNumberType(field, typeChecker) {
-				return true
-			}
-		}
-		return tsx.ForEachChildUntil(node, visit)
-	}
-	return visit(scope)
+// numericEdit is one change of a numeric field of a read record.
+type numericEdit struct {
+	node   *ast.Node
+	record *ast.Node
 }
 
-func sameSymbol(identifier *ast.Node, typeChecker *checker.Checker) func(*ast.Node) bool {
-	symbol := typeChecker.GetSymbolAtLocation(identifier)
-	return func(receiver *ast.Node) bool { return typeChecker.GetSymbolAtLocation(receiver) == symbol }
+// numericEdits holds the edits of a file in source order, so that each write of a long function looks its record up
+// instead of walking everything before it.
+type numericEdits struct {
+	all      []numericEdit
+	bySymbol map[*ast.Symbol][]numericEdit
+}
+
+var numericEditsKey = rule.NewKey[map[*ast.SourceFile]*numericEdits]("requestnode2.numeric-edits")
+
+func numericEditsOf(file *ast.SourceFile, typeChecker *checker.Checker) *numericEdits {
+	files := numericEditsKey.InChecker(typeChecker, func() map[*ast.SourceFile]*numericEdits {
+		return map[*ast.SourceFile]*numericEdits{}
+	})
+	if known := files[file]; known != nil {
+		return known
+	}
+	edits := &numericEdits{bySymbol: map[*ast.Symbol][]numericEdit{}}
+	tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+		field := incrementedField(node, typeChecker)
+		if field == nil || !isNumberType(field, typeChecker) {
+			return
+		}
+		edit := numericEdit{node: node, record: receiverOf(field)}
+		symbol := typeChecker.GetSymbolAtLocation(edit.record)
+		edits.all = append(edits.all, edit)
+		edits.bySymbol[symbol] = append(edits.bySymbol[symbol], edit)
+	})
+	files[file] = edits
+	return edits
+}
+
+// editsBefore narrows edits to those in the function around write that start before it.
+func editsBefore(write *ast.Node, edits []numericEdit) []numericEdit {
+	scope := tsx.FindAncestor(write, ast.IsFunctionLike)
+	if scope == nil {
+		return nil
+	}
+	firstFrom := func(position int) int {
+		index, _ := slices.BinarySearchFunc(edits, position, func(edit numericEdit, position int) int {
+			return cmp.Compare(edit.node.Pos(), position)
+		})
+		return index
+	}
+	return edits[firstFrom(scope.Pos()):firstFrom(write.Pos())]
 }
 
 // em in const wallet = await em.findOne(Wallet, { id }): the manager whose unit of work loaded
@@ -335,52 +359,49 @@ func readManager(record *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	return tsx.Unreparse(callee.Expression())
 }
 
-// The records a save-style call writes back: account.save() writes account,
-// repository.save(account) and em.persistAndFlush(account) write their arguments, and MikroORM's
-// em.flush() writes every record it loaded.
-func savedRecords(callee, call *ast.Node, typeChecker *checker.Checker) func(*ast.Node) bool {
+// The records a save-style call writes back: account.save() writes account, repository.save(account) and
+// em.persistAndFlush(account) write their arguments.
+func savedRecords(callee, call *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	receiver := ast.SkipOuterExpressions(tsx.Unreparse(callee.Expression()), ast.OEKAll)
 	if callee.Name().Text() == "save" && ast.IsIdentifier(receiver) && isUnlockedModelRead(receiver, typeChecker) {
-		return sameSymbol(receiver, typeChecker)
+		return []*ast.Node{receiver}
 	}
-	if requestframework.IsEntityWrite(callee, typeChecker) {
-		var matchers []func(*ast.Node) bool
-		for _, argument := range requestframework.SavedEntityArguments(call) {
-			record := tsx.Unreparse(argument)
-			if ast.IsIdentifier(record) && isUnlockedModelRead(record, typeChecker) {
-				matchers = append(matchers, sameSymbol(record, typeChecker))
-			}
-		}
-		if len(matchers) == 0 {
-			return nil
-		}
-		return func(receiver *ast.Node) bool {
-			for _, matches := range matchers {
-				if matches(receiver) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	flushed := requestframework.FlushedLibrary(callee, typeChecker)
-	if flushed == nil {
+	if !requestframework.IsEntityWrite(callee, typeChecker) {
 		return nil
 	}
-	return func(receiver *ast.Node) bool {
-		return unlockedReadLibrary(receiver, typeChecker) == flushed &&
-			requestframework.SameManager(readManager(receiver, typeChecker), tsx.Unreparse(callee.Expression()), typeChecker)
+	var records []*ast.Node
+	for _, argument := range requestframework.SavedEntityArguments(call) {
+		record := tsx.Unreparse(argument)
+		if ast.IsIdentifier(record) && isUnlockedModelRead(record, typeChecker) {
+			records = append(records, record)
+		}
 	}
+	return records
+}
+
+// flushesEditedRecord: MikroORM's em.flush() writes every record it loaded.
+func flushesEditedRecord(call, callee *ast.Node, typeChecker *checker.Checker) bool {
+	flushed := requestframework.FlushedLibrary(callee, typeChecker)
+	if flushed == nil {
+		return false
+	}
+	edits := numericEditsOf(ast.GetSourceFileOfNode(call), typeChecker)
+	return slices.ContainsFunc(editsBefore(call, edits.all), func(edit numericEdit) bool {
+		return unlockedReadLibrary(edit.record, typeChecker) == flushed &&
+			requestframework.SameManager(readManager(edit.record, typeChecker), tsx.Unreparse(callee.Expression()), typeChecker) &&
+			!sharesTransactionCallback(edit.record, call, typeChecker)
+	})
 }
 
 func checkSavedAfterNumericEdit(call, callee *ast.Node, context *rule.Context) bool {
-	records := savedRecords(callee, call, context.Checker)
-	if records == nil {
-		return false
+	for _, record := range savedRecords(callee, call, context.Checker) {
+		edits := numericEditsOf(ast.GetSourceFileOfNode(call), context.Checker)
+		edited := editsBefore(call, edits.bySymbol[context.Checker.GetSymbolAtLocation(record)])
+		if len(edited) > 0 && !sharesTransactionCallback(record, call, context.Checker) {
+			return true
+		}
 	}
-	return modifiesNumericFieldBefore(call, func(record *ast.Node) bool {
-		return records(record) && !sharesTransactionCallback(record, call, context.Checker)
-	}, context.Checker)
+	return flushesEditedRecord(call, callee, context.Checker)
 }
 
 // A PostgreSQL transaction can use READ COMMITTED. A second argument may

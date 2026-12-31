@@ -39,7 +39,7 @@ var sourceExtension = jsre.MustCompile(`(?:\.d)?\.[cm]?[jt]sx?$`, "")
 var trailingIndex = jsre.MustCompile(`\/index$`, "")
 
 // recordedUsage is one table for the whole process, which the exported functions below share. The signatures of the
-// exported functions carry no scan, so the table cannot be a rule.Key. TODO(F-scan-program): per-scan state once
+// exported functions carry no scan, so the table cannot be a rule.Key. TODO: per-scan state once
 // RecordModelUsage, TakeModelUsage, AddModelUsage and FlushModelWarnings receive the scan; programs run on parallel
 // goroutines, so the table is guarded by its mutex.
 var recordedUsage = struct {
@@ -132,7 +132,7 @@ func resolvesInProject(module string, exported string, root string, sources []*a
 	if exported == "default" {
 		return true
 	}
-	return jsre.MustCompile(`(?<![\w$])`+strings.ReplaceAll(exported, "$", `\$`)+`(?![\w$])`, "").Test(file.Text())
+	return jsre.MustCompile(`(?<![\w$])`+system.EscapeRegExp(exported)+`(?![\w$])`, "").Test(file.Text())
 }
 
 // labelOf's method is "" when undefined.
@@ -201,7 +201,7 @@ func RecordModelUsage(program *compiler.Program, models *coreproject.ProjectMode
 			states.Set(configPath, state)
 		}
 	}
-	// registerFlush: Node writes the warnings when the process exits; the Go engine has no exit hook of its own.
+	// The warnings are written by the caller after the scan (FlushModelWarnings): the engine has no exit hook.
 }
 
 // ModelUsageDeclaration is one [configPath, state] pair of a ModelUsage root.

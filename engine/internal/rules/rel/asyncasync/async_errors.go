@@ -1,12 +1,15 @@
-// Package asyncasync ports the async rules of lib/performance/async (unit R-rel-async-async).
+// Package asyncasync holds the async reliability rules (unit R-rel-async-async).
 package asyncasync
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
@@ -1081,6 +1084,61 @@ func registersPredicate(node *ast.Node, context *rule.Context) bool {
 	return len(context.Checker.GetSignaturesOfType(context.Checker.GetTypeAtLocation(eventName), checker.SignatureKindCall)) > 0
 }
 
+// unhandledInCallback proves the failure: the callback waits for an operation that can reject, or for code its
+// caller supplied, and nothing around it catches.
+func unhandledInCallback(callback *ast.Node, context *rule.Context) bool {
+	if uncaughtRejection(nil, callback, context, newRejectionSearch()) {
+		return true
+	}
+	return containsCall(callback.Body(), func(call *ast.Node) bool {
+		await := tsx.Parent(sharedmisc.OutermostExpression(call))
+		return ast.IsAwaitExpression(await) && suppliedCallback(call, context) && !insideTry(await, callback, false)
+	})
+}
+
+// receivesRejection reports a registration that deals with the failure itself: a project method named `on` that
+// catches around its listeners, or a `beforeExit` handler, whose process is ending anyway.
+func receivesRejection(node *ast.Node, method string, context *rule.Context) bool {
+	if !emitterMethods[method] {
+		return false
+	}
+	if event := argumentAt(node, 0); ast.IsStringLiteralLike(event) && event.Text() == "beforeExit" {
+		return true
+	}
+	registration := calleeImplementation(node, context)
+	return registration != nil && handlesFailures(registration.Body())
+}
+
+func handlesFailures(node *ast.Node) bool {
+	if node.Kind == ast.KindTryStatement && node.AsTryStatement().CatchClause != nil {
+		return true
+	}
+	if ast.IsCallExpression(node) {
+		if name, _ := coresyntaxast.StaticMemberName(skipOuterExpressions(expressionOf(node))); name == "catch" {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, handlesFailures)
+}
+
+// hostIgnoresResult rules out a hook that uses the promise. A declared callback type settles it: only a void result is
+// dropped. An untyped registration is withheld when the callback is written for such a hook.
+func hostIgnoresResult(callback *ast.Node, context *rule.Context) bool {
+	if declared := context.Checker.GetContextualType(callback, checker.ContextFlagsNone); declared != nil {
+		signatures := context.Checker.GetSignaturesOfType(declared, checker.SignatureKindCall)
+		if len(signatures) > 0 {
+			return !slices.ContainsFunc(signatures, func(signature *checker.Signature) bool {
+				result := context.Checker.GetReturnTypeOfSignature(signature)
+				return result.Flags()&(checker.TypeFlagsVoid|checker.TypeFlagsUndefined) == 0
+			})
+		}
+	}
+	return !slices.ContainsFunc(callback.Parameters(), func(parameter *ast.Node) bool {
+		name := parameter.Name()
+		return ast.IsIdentifier(name) && (name.Text() == "next" || name.Text() == "done")
+	}) && !returnsSomething(callback.Body())
+}
+
 func checkCallback(node, callee *ast.Node, method string, context *rule.Context) {
 	callback := registeredCallback(node, callee, method, context)
 	if callback == nil {
@@ -1088,6 +1146,9 @@ func checkCallback(node, callee *ast.Node, method string, context *rule.Context)
 	}
 	if emitterMethods[method] && (isWorkerPortHandler(callee, context) || registersPredicate(node, context) ||
 		(method == "on" && isProbotRegistration(callee, context))) {
+		return
+	}
+	if context.Scan.ProofOnly(callbackRule) && !unhandledInCallback(callback, context) {
 		return
 	}
 	containment := callbackAwaitContainment(callback, context, false)
@@ -1107,7 +1168,12 @@ func checkCallback(node, callee *ast.Node, method string, context *rule.Context)
 			reason = "Runs in a test fixture rather than a production process."
 		}
 	}
-	context.Report(callback, callbackRule, message, reason, nil)
+	var details *rule.Object
+	if containment == containmentUnproven && reason == "" && unhandledInCallback(callback, context) &&
+		!receivesRejection(node, method, context) && (!emitterMethods[method] || hostIgnoresResult(callback, context)) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DroppedCallback)
+	}
+	context.Report(callback, callbackRule, message, reason, details)
 }
 
 // Check is check.

@@ -58,8 +58,23 @@ type flatField struct {
 	fieldType  *schemaType
 	required   bool
 	enumValues any
+	itemEnum   itemEnum
 	segments   []string
 	branches   []string
+}
+
+// itemEnum is the values an array's items may have, nil without a list.
+type itemEnum struct {
+	values   any
+	segments []string
+}
+
+func arrayItemEnum(document *openAPISources, array resolvedNode) itemEnum {
+	if kinds, _ := declaredTypes(array.schema); !slices.Contains(kinds, "array") {
+		return itemEnum{}
+	}
+	items := resolveSchema(document, memberOf(array.schema, "items"), appendSegments(array.segments, "items"))
+	return itemEnum{values: memberOf(items.schema, "enum"), segments: appendSegments(items.segments, "enum")}
 }
 
 type flattenedFields struct {
@@ -340,6 +355,17 @@ func copySet(set map[record]bool) map[record]bool {
 	return copied
 }
 
+// mergeEarlierField adds what another composite part already declared about the same field.
+func mergeEarlierField(field, previous *flatField) {
+	field.fieldType = combinedType(previous.fieldType, field.fieldType)
+	field.required = field.required || previous.required
+	field.enumValues = combinedEnums(previous.enumValues, field.enumValues)
+	field.itemEnum.values = combinedEnums(previous.itemEnum.values, field.itemEnum.values)
+	if field.itemEnum.segments == nil {
+		field.itemEnum.segments = previous.itemEnum.segments
+	}
+}
+
 func flattenInto(flattened *flattenedFields, source schemaSource, state flattenState) error {
 	if state.depth > maxSchemaDepth {
 		return nil
@@ -426,6 +452,7 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 				fieldType:  fieldType,
 				required:   required[name],
 				enumValues: memberOf(propertyResolved.schema, "enum"),
+				itemEnum:   arrayItemEnum(document, propertyResolved),
 				segments:   propertySegments,
 				branches:   objectBranches,
 			}
@@ -433,9 +460,7 @@ func flattenInto(flattened *flattenedFields, source schemaSource, state flattenS
 				field.segments = propertyResolved.segments
 			}
 			if hasPrevious {
-				field.fieldType = combinedType(previous.fieldType, fieldType)
-				field.required = field.required || previous.required
-				field.enumValues = combinedEnums(previous.enumValues, field.enumValues)
+				mergeEarlierField(field, previous)
 			} else {
 				field.enumValues = combinedEnums(nil, field.enumValues)
 			}

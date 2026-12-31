@@ -3,7 +3,6 @@ package frontendjsx
 // Vue `onMounted` and options-API `mounted` cleanup: reports resources started on mount that no unmount hook releases.
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -24,6 +23,19 @@ func enclosingScope(node *ast.Node) *ast.Node {
 		current = tsx.Parent(current)
 	}
 	return current
+}
+
+var scopeTeardownsKey = rule.NewKey[map[*ast.Node]*frontendlifecycle.Teardowns]("frontendjsx.scope-teardowns")
+
+// scopeTeardowns is read once for all the mount hooks of a setup function.
+func scopeTeardowns(scope *ast.Node, typeChecker *checker.Checker) *frontendlifecycle.Teardowns {
+	scopes := scopeTeardownsKey.InChecker(typeChecker, func() map[*ast.Node]*frontendlifecycle.Teardowns {
+		return map[*ast.Node]*frontendlifecycle.Teardowns{}
+	})
+	if scopes[scope] == nil {
+		scopes[scope] = frontendlifecycle.ReadTeardowns(scopeUnmountBodies(scope, typeChecker), typeChecker)
+	}
+	return scopes[scope]
 }
 
 func scopeUnmountBodies(scope *ast.Node, typeChecker *checker.Checker) []frontendlifecycle.TeardownBody {
@@ -98,23 +110,41 @@ func containsSpread(elements []*ast.Node) bool {
 	return false
 }
 
+var releasedHandlesKey = rule.NewKey[map[*ast.Node]*ast.Node]("frontendjsx.released-handles")
+
+// releasedHandle is what a call named after the release acts on, or nil. Each call is read once, however many resources
+// it is compared with.
+func releasedHandle(call *ast.Node, release string, typeChecker *checker.Checker) *ast.Node {
+	handles := releasedHandlesKey.InChecker(typeChecker, func() map[*ast.Node]*ast.Node { return map[*ast.Node]*ast.Node{} })
+	handle, known := handles[call]
+	if !known {
+		handle = readReleasedHandle(call, release, typeChecker)
+		handles[call] = handle
+	}
+	return handle
+}
+
+func readReleasedHandle(call *ast.Node, release string, typeChecker *checker.Checker) *ast.Node {
+	callee := callsyntax.SkipOuterExpressions(call.Expression())
+	if release == "clearInterval" {
+		arguments := tsx.Arguments(call)
+		if !frontendlifecycle.IsTimerGlobal(callee, typeChecker) || len(arguments) == 0 {
+			return nil
+		}
+		return frontendlifecycle.AliasTarget(arguments[0], typeChecker)
+	}
+	member, ok := coresyntaxast.MemberAccess(callee)
+	if !ok {
+		return nil
+	}
+	return frontendlifecycle.AliasTarget(member.Receiver, typeChecker)
+}
+
 func matchingVueRelease(node *ast.Node, release string, call *ast.Node, typeChecker *checker.Checker) bool {
 	if release == "removeEventListener" {
 		return frontendlifecycle.Releases(node, release, call, typeChecker)
 	}
-	timer := release == "clearInterval"
-	callee := callsyntax.SkipOuterExpressions(call.Expression())
-	arguments := tsx.Arguments(call)
-	if timer && (!frontendlifecycle.IsTimerGlobal(callee, typeChecker) || len(arguments) == 0) {
-		return false
-	}
-	var target *ast.Node
-	if timer {
-		target = arguments[0]
-	} else if member, ok := coresyntaxast.MemberAccess(callee); ok {
-		target = member.Receiver
-	}
-	receiver := frontendlifecycle.AliasTarget(target, typeChecker)
+	receiver := releasedHandle(call, release, typeChecker)
 	if receiver == nil {
 		return false
 	}
@@ -158,7 +188,7 @@ func overwritingLeak(later []*acquiredLeak, earlier *acquiredLeak, typeChecker *
 }
 
 // unmatchedVueLeak is the first interval that nothing can clear, else the first without a release, else nil.
-func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns func() []frontendlifecycle.TeardownBody) *acquiredLeak {
+func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns func() *frontendlifecycle.Teardowns) *acquiredLeak {
 	typeChecker := context.Checker
 	var firstUnproven *acquiredLeak
 	// Invoked helpers can be declared after their call sites, so compare traversal order.
@@ -176,6 +206,10 @@ func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns fu
 		return nil
 	}
 	teardowns := getTeardowns()
+	releaseNames := make([]string, len(calls))
+	for index, call := range calls {
+		releaseNames[index], _ = frontendlifecycle.VueReleaseName(call, typeChecker)
+	}
 	for index, entry := range acquired {
 		node, leak, firstCall := entry.node, entry.leak, entry.firstCall
 		overwritten := overwritingLeak(acquired[index+1:], entry, typeChecker)
@@ -186,21 +220,18 @@ func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns fu
 		// Distinct writes to a local can still be released through a saved alias.
 		canCompareSnapshots := overwritten != nil && overwritten.node != node && target != nil && ast.IsIdentifier(target)
 		// A release after the overwrite reaches only the later handle.
-		candidates := calls[firstCall:]
+		end := len(calls)
 		if overwritten != nil && !canCompareSnapshots {
-			candidates = calls[firstCall:overwritten.firstCall]
+			end = overwritten.firstCall
 		}
-		released := slices.ContainsFunc(candidates, func(call *ast.Node) bool {
-			name, ok := frontendlifecycle.VueReleaseName(call, typeChecker)
-			return ok && name == leak.Release && matches(call)
-		})
+		released := false
+		for callIndex := firstCall; callIndex < end && !released; callIndex++ {
+			released = releaseNames[callIndex] == leak.Release && matches(calls[callIndex])
+		}
 		if released {
 			continue
 		}
-		mayRelease := overwritten == nil && slices.ContainsFunc(teardowns, func(body frontendlifecycle.TeardownBody) bool {
-			return frontendlifecycle.TeardownMayRelease(body, typeChecker, leak.Release, matches)
-		})
-		if mayRelease {
+		if overwritten == nil && teardowns.MayRelease(leak.Release, matches) {
 			continue
 		}
 		// A listener is no proof here: page layouts, which live as long as the page, often leave theirs in place.
@@ -229,8 +260,8 @@ func CheckVueMounted(call *ast.Node, context *rule.Context) {
 	if !collections.IsVueImport(call.Expression(), context.Checker, "onMounted") {
 		return
 	}
-	unmatched := unmatchedVueLeak(callback, context, func() []frontendlifecycle.TeardownBody {
-		return scopeUnmountBodies(enclosingScope(call), context.Checker)
+	unmatched := unmatchedVueLeak(callback, context, func() *frontendlifecycle.Teardowns {
+		return scopeTeardowns(enclosingScope(call), context.Checker)
 	})
 	if unmatched == nil {
 		return
@@ -271,8 +302,8 @@ func CheckVueOptionsMounted(call *ast.Node, context *rule.Context) {
 	if body == nil || tsx.Parent(mounted) != options {
 		return
 	}
-	unmatched := unmatchedVueLeak(body, context, func() []frontendlifecycle.TeardownBody {
-		return frontendlifecycle.TeardownBodies(effective, context.Checker)
+	unmatched := unmatchedVueLeak(body, context, func() *frontendlifecycle.Teardowns {
+		return frontendlifecycle.ReadTeardowns(frontendlifecycle.TeardownBodies(effective, context.Checker), context.Checker)
 	})
 	if unmatched == nil {
 		return

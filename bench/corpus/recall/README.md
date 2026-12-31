@@ -83,7 +83,8 @@ Loadwise is scored on whether it reports that bug at the commit before the fix.
 
 ## Case set
 
-`cases.json` holds 101 cases: 31 performance, 29 reliability, 21 security and 20 accessibility.
+`cases.json` holds 100 cases: 31 performance, 28 reliability, 21 security and 20 accessibility. The passes below added
+101; one cal.com case was later removed because `sampled-cases.json` has the same one.
 
 The pilot's 40 cases come from n8n, cal.com, directus, Ghost and immich (manifest URLs), mined from commits since
 2023-12-16. Mining used the default keyword families plus a second pass for parallelization, listener cleanup, missing

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inspectPlan } from '../../../lib/performance/evidence/plans.js';
-import type { JsonObject, JsonValue } from '../../../lib/performance/types/db-plan.js';
+import type { JsonValue } from '../../../lib/performance/types/db-plan.js';
+
+type JsonObject = { [key: string]: JsonValue };
 
 function postgres(type: string, rows: JsonValue, loops: JsonValue, extra: JsonObject = {}): JsonObject {
   return { 'Node Type': type, 'Actual Rows': rows, 'Actual Loops': loops, ...extra };

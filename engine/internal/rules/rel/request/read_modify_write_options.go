@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -661,16 +662,21 @@ func rebindsSource(statement *ast.Node, source, alias *ast.Symbol, typeChecker *
 	return replacement != source && replacement != alias
 }
 
+// capturedAt is where an alias takes the object its source holds.
+func capturedAt(alias *ast.Node, typeChecker *checker.Checker) int {
+	if declaration := variableDeclaration(alias, typeChecker); declaration != nil {
+		return declaration.End()
+	}
+	return alias.End()
+}
+
 func optionBindingMatcher(alias, source *ast.Node, history []*ast.Node, typeChecker *checker.Checker) matchesOptionBinding {
 	aliasSymbol := typeChecker.GetSymbolAtLocation(alias)
 	var sourceSymbol *ast.Symbol
 	if source != nil {
 		sourceSymbol = typeChecker.GetSymbolAtLocation(source)
 	}
-	capturedAt := alias.End()
-	if declaration := variableDeclaration(alias, typeChecker); declaration != nil {
-		capturedAt = declaration.End()
-	}
+	capturedAt := capturedAt(alias, typeChecker)
 	var detachedAt *ast.Node
 	if sourceSymbol != nil && aliasSymbol != nil {
 		for _, statement := range history {
@@ -700,25 +706,76 @@ func optionBindingMatcher(alias, source *ast.Node, history []*ast.Node, typeChec
 	}
 }
 
-func applyPreDeclarationLockWrites(history []*ast.Node, declarationEnd int, state *guardState, typeChecker *checker.Checker) *guardState {
-	if state.lockSymbol == nil {
-		return state
+// optionsHistory names one options object: its binding, and what guards it at first.
+type optionsHistory struct {
+	alias, source *ast.Symbol
+	capturedAt    int
+	declaration   *ast.Node
+	transaction   bool
+	lock          bool
+	lockMode      bool
+	lockSymbol    *ast.Symbol
+}
+
+// guardAfter is the state of an options object after a statement. The statement settles what ran before it: the
+// earlier statements of its block and of the blocks around that.
+type guardAfter struct {
+	history   optionsHistory
+	statement *ast.Node
+}
+
+// guardStates keeps the states later calls continue from, so that one options object passed to every call of a long
+// function is not followed from its declaration each time. A nil state is code that does not run on.
+var guardStates = rule.NewKey[map[guardAfter]*guardState]("request.guardStates")
+
+func historyOf(alias, source, declaration *ast.Node, state *guardState, typeChecker *checker.Checker) optionsHistory {
+	history := optionsHistory{
+		alias: typeChecker.GetSymbolAtLocation(alias), declaration: declaration, lockSymbol: state.lockSymbol,
+		transaction: state.active.Has("transaction"), lock: state.active.Has(lockKey), lockMode: state.active.Has("lockMode"),
 	}
-	lockDeclaration := state.lockSymbol.ValueDeclaration
-	nextState := state
-	for _, statement := range history {
-		if statement.End() > declarationEnd {
+	if source != nil {
+		history.source, history.capturedAt = typeChecker.GetSymbolAtLocation(source), capturedAt(alias, typeChecker)
+	}
+	return history
+}
+
+// guardStateAfter follows the writes of the statements up to the last one. Before the declaration only writes to a lock
+// that the options start with count.
+func guardStateAfter(statements []*ast.Node, history optionsHistory, state *guardState, isVariable matchesOptionBinding, typeChecker *checker.Checker) *guardState {
+	known := guardStates.InChecker(typeChecker, func() map[guardAfter]*guardState { return map[guardAfter]*guardState{} })
+	beforeDeclaration := func(statement *ast.Node) bool {
+		return history.declaration != nil && statement.End() <= history.declaration.End()
+	}
+	next := len(statements)
+	for ; next > 0; next-- {
+		if history.lockSymbol == nil && beforeDeclaration(statements[next-1]) {
 			break
 		}
-		if lockDeclaration != nil && statement.End() <= lockDeclaration.End() {
-			continue
-		}
-		nextState = afterGuardStatement(statement, nextState, func(*ast.Node, bool) bool { return false }, typeChecker)
-		if nextState == nil {
-			return nil
+		if reached, found := known[guardAfter{history, statements[next-1]}]; found {
+			if reached == nil {
+				return nil
+			}
+			state = cloneGuardState(reached)
+			break
 		}
 	}
-	return nextState
+	for index := next; index < len(statements); index++ {
+		statement := statements[index]
+		if !beforeDeclaration(statement) {
+			state = afterGuardStatement(statement, state, isVariable, typeChecker)
+		} else if lockDeclaration := history.lockSymbol.ValueDeclaration; lockDeclaration == nil || statement.End() > lockDeclaration.End() {
+			state = afterGuardStatement(statement, state, func(*ast.Node, bool) bool { return false }, typeChecker)
+		}
+		endsBlock := index == len(statements)-1 || tsx.Parent(statements[index+1]) != tsx.Parent(statement)
+		if state == nil {
+			known[guardAfter{history, statement}] = nil
+			return nil
+		}
+		if endsBlock {
+			known[guardAfter{history, statement}] = cloneGuardState(state)
+		}
+	}
+	return state
 }
 
 // Follow direct reassignments and writes to the options up to the call. Later changes cannot protect
@@ -739,24 +796,10 @@ func hasActiveOptions(value, alias, source *ast.Node, typeChecker *checker.Check
 	if state.active.Has(lockKey) {
 		state.lockSymbol = initialLockSymbol(initial, typeChecker)
 	}
-	history := guardHistory(value)
-	if declaration != nil {
-		state = applyPreDeclarationLockWrites(history, declaration.End(), state, typeChecker)
-		if state == nil {
-			return false
-		}
-	}
-	isVariable := optionBindingMatcher(alias, source, history, typeChecker)
-	for _, statement := range history {
-		if declaration != nil && statement.End() <= declaration.End() {
-			continue
-		}
-		state = afterGuardStatement(statement, state, isVariable, typeChecker)
-		if state == nil {
-			return false
-		}
-	}
-	return state.active.Len() > 0
+	statements := guardHistory(value)
+	state = guardStateAfter(statements, historyOf(alias, source, declaration, state, typeChecker), state,
+		optionBindingMatcher(alias, source, statements, typeChecker), typeChecker)
+	return state != nil && state.active.Len() > 0
 }
 
 // HasTransactionOption checks inline options, a local options object, or options supplied by the caller.

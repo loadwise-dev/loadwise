@@ -58,11 +58,12 @@ func printStored(options checkrun.Options, stored *replay.Stored, started time.T
 	if file := os.Getenv(timingsVariable); file != "" {
 		appendTimings(file, fmt.Sprintf("replayed, process %v", time.Since(started)))
 	}
-	os.Exit(stored.Code)
+	exit(stored.Code)
 }
 
 // storeReplay keeps the result of a check that ran. It reads every folder the check observed, so it comes after the
-// output.
+// output. It comes before exit tells the launcher the status: on Windows, Node takes its child processes down when it
+// ends, so nothing would be stored after that.
 func storeReplay(attempt *replay.Attempt, result *checkrun.Result) {
 	checkrun.RecordLauncher(result.Launcher)
 	attempt.Store(replay.Outcome{Stdout: result.Stdout, Stderr: result.Stderr, Code: result.Code})

@@ -4,10 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -98,8 +98,8 @@ func missingCommit(directory, ref, flag string) error {
 		"fetch it first (for example `git fetch origin main`); in GitHub Actions set `fetch-depth: 0` on actions/checkout.")
 }
 
-// RunGit runs a git command with the repository hardening of system.RunGit and formats failures
-// identically to lib/shared/changed-lines.ts runGit.
+// RunGit runs a git command with the repository hardening of system.RunGit and names the
+// flag that needed it in failures.
 func RunGit(directory string, args []string, flag string) (string, error) {
 	result := readGit(directory, args)
 	if reason := failureReason(directory, result); reason != "" {
@@ -131,7 +131,7 @@ func unopenedNotices(directory, stderr string, noticed map[string]bool) []string
 	return notices
 }
 
-// ValidatedRef validates a --changed-since ref argument identically to lib/shared/changed-lines.ts.
+// ValidatedRef validates a --changed-since ref argument. A leading dash would be read as a git option.
 func ValidatedRef(since string) (string, error) {
 	if since == "" || strings.HasPrefix(since, "-") {
 		return "", errors.New(`--changed-since needs a git ref such as origin/main; refs starting with "-" are rejected.`)
@@ -139,7 +139,7 @@ func ValidatedRef(since string) (string, error) {
 	return since, nil
 }
 
-// ComparisonBase resolves the merge base of ref and HEAD, matching lib/shared/changed-lines.ts.
+// ComparisonBase resolves the merge base of ref and HEAD.
 // It returns an optional stderr notice if ref and HEAD share no merge base.
 func ComparisonBase(directory, ref, flag string, noticed map[string]bool) (string, string, error) {
 	if ref == headRef {

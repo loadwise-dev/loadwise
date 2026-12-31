@@ -1,18 +1,17 @@
 package checkrun
 
-// One refresh of `loadwise perf|rel|a11y --watch`, as lib/performance/cli/watch-rescan.ts runs it: the watching
-// process starts it with LOADWISE_INTERNAL_WATCH_SCAN=1, drops --watch from the command line and writes on standard
-// input what only it remembers.
+// One refresh of `loadwise perf|rel|a11y --watch`: the watching process starts it with LOADWISE_INTERNAL_WATCH_SCAN=1,
+// drops --watch from the command line and writes on standard input what only it remembers.
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"

@@ -42,7 +42,6 @@ interface Snapshot {
 const sampleCount = 3;
 const workloads = [
   ['scanner', ['dist/bench/scanner.js', 'dist/bench/large.js']],
-  ['traces', ['dist/bench/traces.js']],
   ['patterns', ['dist/bench/patterns.js']],
 ] as const;
 

@@ -1,7 +1,7 @@
 package checkrun
 
-// --baseline and --write-baseline: applyBaselineOptions of lib/shared/reporting/baseline.ts. The file is shared with
-// the Node CLI, so its fingerprints, its JSON text and its claim file are the ones that code writes.
+// --baseline and --write-baseline. Saved baseline files must keep matching, so the fingerprints, the JSON text and the
+// claim file name stay as they are.
 
 import (
 	"errors"
@@ -54,6 +54,10 @@ type baselineScan struct {
 	ignoredRules []string
 	minImpact    string
 	partial      bool
+	// dependencies says the scan looked packages up; without it nothing is known about the recorded dependency rows.
+	dependencies bool
+	// neverSent counts packages that were not looked up on purpose, whose recorded rows a prune keeps.
+	neverSent    int
 	projectRules []lwconfig.DeclarativeImportRule
 }
 
@@ -100,12 +104,16 @@ func (c *Context) baselineFor(scan baselineScan) finish.ApplyBaseline {
 			return finish.BaselineResult{Err: err}
 		}
 		fresh, remaining := matchBaseline(document, scan.pillar, findings, c.findingKeys(file, scan, findings))
+		fresh, _ = c.claimRenamed(file, scan, document, fresh, remaining)
 		note := &text.Baseline{Hidden: len(findings) - len(fresh)}
 		skipped, _ := report.Get("skippedFiles").([]any)
-		if !scan.partial && len(skipped) == 0 && !c.limitedToPaths(file, scan.scannedPaths) {
+		// Entries of packages that were never looked up are not stale.
+		if !scan.partial && len(skipped) == 0 && neverSent(report) == 0 && !c.limitedToPaths(file, scan.scannedPaths) {
 			stale := 0
-			for _, count := range remaining {
-				stale += int(count)
+			for key, count := range remaining {
+				if scan.dependencies || !strings.HasPrefix(key, dependencyRuleID+"\x00") {
+					stale += int(count)
+				}
 			}
 			note.Stale = &stale
 		}
@@ -163,6 +171,9 @@ func readBaseline(file, target string) (*jsv.Object, error) {
 	// Node decodes invalid UTF-8 to replacement characters and writes them back.
 	contents := strings.TrimPrefix(system.DecodeUTF8(raw), "\uFEFF")
 	parsed, err := jsv.Parse(contents)
+	if errors.Is(err, jskit.ErrJSONTooDeep) {
+		return nil, &baselineError{"Baseline file " + err.Error() + ": " + file + recreateBaseline}
+	}
 	if err != nil {
 		return nil, &baselineError{"Baseline file contains invalid JSON: " + file + recreateBaseline}
 	}
@@ -278,21 +289,13 @@ func recordedContexts(entry *jsv.Object) []string {
 	return contexts
 }
 
-func stringValues(values []string) []any {
-	list := make([]any, len(values))
-	for index, value := range values {
-		list[index] = value
-	}
-	return list
-}
-
 // currentShape is a kept row with an older single `context` moved into `contexts`.
 func currentShape(entry *jsv.Object) *jsv.Object {
 	row := entry.Clone()
 	row.Delete("context")
 	if contexts := recordedContexts(entry); len(contexts) > 0 {
 		slices.SortFunc(contexts, jskit.CompareStrings)
-		row.Set("contexts", stringValues(contexts))
+		row.Set("contexts", jskit.AnyItems(contexts))
 	}
 	return row
 }
@@ -507,7 +510,7 @@ func updatedBaseline(document *jsv.Object, pillar string, keys []findingKey, isO
 		// One source line can occur in many declarations. Sort its contexts once, after counting all copies.
 		if len(entry.contexts) > 0 {
 			slices.SortFunc(entry.contexts, jskit.CompareStrings)
-			entry.value.Set("contexts", stringValues(slices.Compact(entry.contexts)))
+			entry.value.Set("contexts", jskit.AnyItems(slices.Compact(entry.contexts)))
 		}
 		values[index] = entry.value
 	}
@@ -590,7 +593,7 @@ func (c *Context) outsideScan(baselineFile string, scan baselineScan) (func(base
 		})
 	}
 	return func(entry baselineKey) bool {
-		if slices.Contains(scan.ignoredRules, entry.ruleID) {
+		if entry.ruleID == dependencyRuleID && !scan.dependencies || slices.Contains(scan.ignoredRules, entry.ruleID) {
 			return true
 		}
 		if scan.minImpact != "" {

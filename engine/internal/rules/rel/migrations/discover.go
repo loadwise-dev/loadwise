@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -140,7 +141,15 @@ func listMigrationFiles(fileSystem vfs.FS, directory string) []string {
 		return []string{plan}
 	}
 	files := []string{}
-	for _, entry := range migrationEntries(fileSystem, directory) {
+	entries := migrationEntries(fileSystem, directory)
+	names := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		names[strings.ToLower(entry.name)] = true
+	}
+	for _, entry := range entries {
+		if isRollbackScript(entry.name, names) {
+			continue
+		}
 		target := path.Join(directory, entry.name)
 		if entry.isDir {
 			if entry.name == "snapshots" && path.Base(directory) == "migrations" && fileSystem.DirectoryExists(path.Join(directory, "app")) {
@@ -183,13 +192,12 @@ func findMigrationDirectories(fileSystem vfs.FS, root string) []string {
 	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
 	var (
 		mu    sync.Mutex
-		wg    sync.WaitGroup
+		wg    parallel.Group
 		found []string
 		sem   = make(chan struct{}, workers)
 		walk  func(item dirItem)
 	)
 	walk = func(item dirItem) {
-		defer wg.Done()
 		var subdirs []dirItem
 		dirEntries, err := observed.ReadDir(item.directory)
 		if err != nil {
@@ -216,18 +224,15 @@ func findMigrationDirectories(fileSystem vfs.FS, root string) []string {
 		for _, sub := range subdirs {
 			select {
 			case sem <- struct{}{}:
-				wg.Add(1)
-				go func(next dirItem) {
+				wg.Go(func() {
 					defer func() { <-sem }()
-					walk(next)
-				}(sub)
+					walk(sub)
+				})
 			default:
-				wg.Add(1)
 				walk(sub)
 			}
 		}
 	}
-	wg.Add(1)
 	walk(dirItem{directory: root, depth: 0})
 	wg.Wait()
 	slices.Sort(found)
@@ -336,15 +341,11 @@ func nestedMigrationFiles(fileSystem vfs.FS, migrations string, entries []migrat
 func statMigrationFiles(migrations string, entries []migrationEntry) []string {
 	present := make([]string, len(entries))
 	workers := min(max(runtime.GOMAXPROCS(0), 1), 8)
-	var wg sync.WaitGroup
+	var wg parallel.Group
 	chunk := (len(entries) + workers - 1) / workers
 	for start := 0; start < len(entries); start += chunk {
 		end := min(start+chunk, len(entries))
-		wg.Add(1)
-		go func(lo, hi int) {
-			defer wg.Done()
-			statMigrationChunk(migrations, entries[lo:hi], present[lo:hi])
-		}(start, end)
+		wg.Go(func() { statMigrationChunk(migrations, entries[start:end], present[start:end]) })
 	}
 	wg.Wait()
 	return present

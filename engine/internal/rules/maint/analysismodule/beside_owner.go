@@ -5,7 +5,10 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/authorship"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -99,6 +102,35 @@ func startComponentImports(project scannedProject, files projectFiles, options m
 		imports, report := await()
 		report()
 		return imports
+	}
+}
+
+// startSourceContext gives the findings their context from who wrote each file, beside the checks of the whole module
+// graph. The returned function waits for that and does the same for the findings those checks added. The work beside
+// the owner is alone in touching the findings and the judge until then. A host without scan workers does it all when
+// asked.
+func startSourceContext(project scannedProject, findings []*rule.Finding, known architecturequalitydata.ProjectSources, inventory []string) func(added []*rule.Finding) {
+	contextualize := func(files vfs.FS, judge *authorship.Judge, findings []*rule.Finding) {
+		known := known
+		known.Files = files
+		attachContextualReasons(findings, known)
+		judge.Contextualize(findings, project.host.WorkerLimit)
+	}
+	if project.host.Beside == nil {
+		return func(added []*rule.Finding) {
+			judge := authorship.NewJudge(project.fileSystem, project.root, func() []string { return inventory })
+			contextualize(project.fileSystem, judge, append(slices.Clone(findings), added...))
+		}
+	}
+	await := startBeside(project, func(beside scannedProject) func(added []*rule.Finding) {
+		judge := authorship.NewJudge(beside.fileSystem, project.root, func() []string { return inventory })
+		contextualize(beside.fileSystem, judge, findings)
+		return func(added []*rule.Finding) { contextualize(beside.fileSystem, judge, added) }
+	})
+	return func(added []*rule.Finding) {
+		contextualizeAdded, report := await()
+		contextualizeAdded(added)
+		report()
 	}
 }
 

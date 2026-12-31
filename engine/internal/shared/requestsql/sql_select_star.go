@@ -303,7 +303,7 @@ func indexOfTopLevelFrom(sql string, start int) int {
 			depth++
 		} else if character == ')' {
 			depth = max(0, depth-1)
-		} else if depth == 0 && startsWithFromWord(sql[index:]) && followsWhitespace(sql, index) {
+		} else if depth == 0 && startsWithFromWord(sql[index:]) && startsNewToken(sql, index) {
 			return index
 		}
 	}
@@ -318,13 +318,13 @@ func startsWithFromWord(text string) bool {
 	return len(text) == 4 || !isWordByte(text[4])
 }
 
-// followsWhitespace ports /\s/.test(sql[index - 1] ?? ' ').
-func followsWhitespace(sql string, index int) bool {
+// startsNewToken holds after whitespace and after `*` or `)`, which end a token themselves: `SELECT *FROM t`.
+func startsNewToken(sql string, index int) bool {
 	if index < 1 {
 		return true
 	}
 	previous, _ := utf8.DecodeLastRuneInString(sql[:index])
-	return jskit.IsWhitespace(previous)
+	return previous == '*' || previous == ')' || jskit.IsWhitespace(previous)
 }
 
 func splitTopLevelCommas(text string) []string {

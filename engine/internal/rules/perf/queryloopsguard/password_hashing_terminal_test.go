@@ -46,7 +46,7 @@ func TestPasswordHashSaltFeedingAHash(t *testing.T) {
 	} {
 		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/a.ts", Path: "/a.ts"}, example.source, core.ScriptKindTS)
 		for _, node := range tsx.Preorder(file) {
-			if ast.IsCallExpression(node) && node.Expression().Text() == "genSaltSync" && saltsReportedHash(node) != example.want {
+			if ast.IsCallExpression(node) && node.Expression().Text() == "genSaltSync" && saltsReportedHash(node, (*ast.Node).Text) != example.want {
 				t.Errorf("%q: want %v", example.source, example.want)
 			}
 		}

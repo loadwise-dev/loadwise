@@ -198,7 +198,8 @@ utils:
               has:
                 kind: namespace_use_clause
                 all:
-                  - has: { kind: name, regex: '^Model$' }
+                  # The imported name comes first. A later name is the alias, as in Builder as Model.
+                  - has: { kind: name, nthChild: 1, regex: '^Model$' }
                   - any:
                       - has: { field: alias, pattern: $BASE }
                       - all:

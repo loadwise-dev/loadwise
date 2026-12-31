@@ -27,6 +27,7 @@ const usageExitCode = 2
 
 func main() {
 	copy(os.Args[1:], system.EnteredArguments(os.Args[1:]))
+	takeExitNotice()
 	command := ""
 	if len(os.Args) > 1 {
 		command = os.Args[1]
@@ -80,6 +81,9 @@ func main() {
 			fail(err)
 		}
 	default:
+		if run, ported := portedCommands[command]; ported {
+			exit(run(os.Args[2:]))
+		}
 		fmt.Fprintln(os.Stderr, "usage: loadwise-engine scan < request.json | loadwise-engine serve | loadwise-engine hello")
 		os.Exit(usageExitCode)
 	}

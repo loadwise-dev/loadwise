@@ -5,20 +5,20 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 var watchSignal = regexp.MustCompile(`^watch-[0-9a-f]{32}$`)
 
-// notifyEditor is notifyEditor of lib/shared/agent/notify-editor.ts, which each checker child of a check calls on
-// the checked folder after printing its report: it asks a listening editor watch to refresh by deleting its
-// registered signal files. Failures are ignored, as there.
+// notifyEditor is called by each checker child of a check on the checked folder after printing its report: it asks a
+// listening editor watch to refresh by deleting its registered signal files. Failures are ignored, so a report never
+// fails over an editor.
 func (c *Context) notifyEditor(input string) {
 	observed.Did(EditorRefresh, input)
 	if c.Getenv("LOADWISE_EDITOR_SCAN") == "1" || c.Getenv("LOADWISE_SKIP_EDITOR_REFRESH") == "1" {

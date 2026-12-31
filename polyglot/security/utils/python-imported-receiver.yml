@@ -1,0 +1,45 @@
+# The object of `$MODULE.name(...)` is bound by an import, under its own name or an alias
+# (`import cPickle as pickle`, `from gevent import subprocess`), by a wildcard import that may bind it, or by a
+# dynamic import (`pickle = importlib.import_module(...)`), and no enclosing parameter shadows it.
+id: python-imported-receiver
+language: Python
+rule:
+  all:
+    - has:
+        field: function
+        has: { field: object, kind: identifier, pattern: $MODULE }
+    - inside:
+        any: [{ kind: module }, { kind: function_definition }, { kind: class_definition }]
+        stopBy: end
+        has:
+          stopBy:
+            any: [{ kind: function_definition }, { kind: class_definition }, { kind: lambda }]
+          any:
+            - any: [{ kind: import_statement }, { kind: import_from_statement }]
+              has:
+                not: { inside: { kind: import_from_statement, field: module_name } }
+                any:
+                  - kind: dotted_name
+                    has: { kind: identifier, pattern: $MODULE }
+                  - kind: aliased_import
+                    has: { field: alias, pattern: $MODULE }
+            - kind: import_from_statement
+              has: { kind: wildcard_import }
+            - kind: assignment
+              all:
+                - has: { field: left, kind: identifier, pattern: $MODULE }
+                - has: { field: right, regex: '^(?:__import__|(?:\w+\.)*import_module|(?:\w+\.)*importorskip)\(' }
+    - not:
+        inside:
+          stopBy: end
+          any: [{ kind: function_definition }, { kind: lambda }]
+          has:
+            field: parameters
+            has:
+              any:
+                - kind: identifier
+                  pattern: $MODULE
+                - any: [{ kind: typed_parameter }, { kind: list_splat_pattern }, { kind: dictionary_splat_pattern }]
+                  has: { kind: identifier, pattern: $MODULE }
+                - any: [{ kind: default_parameter }, { kind: typed_default_parameter }]
+                  has: { field: name, pattern: $MODULE }

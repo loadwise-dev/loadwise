@@ -1,8 +1,7 @@
 package architecture
 
-// These tests compare the Go port with the output of lib/maintainability compiled by the repository (dist/lib) on the
-// sources in testdata/node_parity. The *_expected files are what Node printed for the *_cases files; regenerate them
-// with a script that calls the same functions when the TypeScript changes.
+// These tests compare the Go code with recorded output of the original TypeScript maintainability implementation on the
+// sources in testdata/node_parity. The *_expected files are what Node printed for the *_cases files.
 
 import (
 	"bytes"

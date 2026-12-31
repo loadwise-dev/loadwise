@@ -2,12 +2,12 @@
 package coreautofocustemplate
 
 import (
-	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
@@ -513,7 +513,7 @@ func analyzeTemplateFile(fileSystem vfs.FS, file string, text string, parsed *te
 	findings := corerules.CheckMarkupInFileSystem(fileSystem, document)
 	findings = append(findings, coreautofocus.CompetingAutofocusFindings(document)...)
 	if len(findings) != 0 && extension == ".html" && strings.Contains(file, "dist-") &&
-		sharedmisc.IsDistributionCopy(fileSystem, system.CurrentDirectory(fileSystem), file, text) {
+		sharedmisc.IsDistributionCopy(fileSystem, system.CheckedDirectory(fileSystem), system.AbsolutePath(fileSystem, file), text) {
 		for index, finding := range findings {
 			if finding.String("contextualReason") == "" {
 				findings[index] = withContextualReason(finding, "This template matches the source copied into a compiler output directory. Update the source template and rebuild.")

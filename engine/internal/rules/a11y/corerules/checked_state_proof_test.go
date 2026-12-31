@@ -81,8 +81,8 @@ func TestImageInsideButtonWithAnotherRole(t *testing.T) {
 		explained    bool
 	}{
 		{"switch hides its content", `<button role="switch" aria-checked="true" aria-label="Wifi"><svg role="img"></svg></button>`, true},
-		{"menu item shows its content", `<button role="menuitem" aria-label="Copy"><svg role="img"></svg></button>`, false},
-		{"role only known at run time", `<button :role="kind" aria-label="Copy"><svg role="img"></svg></button>`, false},
+		{"menu item with its own name", `<button role="menuitem" aria-label="Copy"><svg role="img"></svg></button>`, true},
+		{"role only known at run time", `<button :role="kind" aria-label="Copy"><svg role="img"></svg></button>`, true},
 	} {
 		explainedState(t, sample.name, "a11y-svg-image-missing-name", "/app/src/Tool.vue", template.DialectVue,
 			map[string]string{"/app/src/Tool.vue": "<template>" + sample.markup + "</template>"}, sample.explained)

@@ -1,4 +1,4 @@
-// Port of lib/shared/workspaces.ts.
+// Monorepo workspace discovery. Kept in step with lib/shared/workspaces.ts, which the Node API uses.
 // Finds the packages of a monorepo and the TypeScript config each one analyses with. Supports npm/yarn
 // `workspaces` (array or { packages }), pnpm-workspace.yaml and lerna.json, with the globs of lib/shared/system/glob.ts.
 package sharedcore
@@ -104,9 +104,9 @@ func workspacePatterns(fileSystem vfs.FS, root string, resolvePath workspacePath
 }
 
 // A recursive glob can match an inaccessible directory before it tries to list its children. The file system reports
-// no error, so the EACCES/EPERM/ENOTDIR/ENOENT note TypeScript records (noteUnreadable, which stays in Node) has no
-// counterpart: an unreadable path is simply absent.
-// TODO(F-scan-program): Node cannot receive the "skipped this workspace candidate" coverage note of this function.
+// no error, so an unreadable path is simply absent.
+// TODO: note "skipped this workspace candidate" for a path that exists but cannot be read, as lib/shared/workspaces.ts
+// does.
 func workspaceGlobStat(fileSystem vfs.FS, filename string, resolvePath workspacePath) *fileStat {
 	return statIfPresent(fileSystem, resolvePath(filename))
 }

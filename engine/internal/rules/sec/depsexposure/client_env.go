@@ -178,20 +178,6 @@ func prefixesFor(receiver *ast.Node, context *rule.Context) (envPrefixSet, []str
 	return envPrefixesNone, nil
 }
 
-var notedKeys = rule.NewKey[map[string]bool]("depsexposure.notedKeys")
-
-// noteOnce is noteOnce of lib/shared/reporting/coverage-notes.ts: one line on stderr per key.
-// TODO(F-scan-program): Node keeps noteOnce; the engine reply carries the notes of the program, and Node prints each
-// distinct line once.
-func noteOnce(context *rule.Context, key string, message string) {
-	noted := notedKeys.InProgram(context.Program, func() map[string]bool { return map[string]bool{} })
-	if noted[key] {
-		return
-	}
-	noted[key] = true
-	context.Program.Note(message)
-}
-
 // CheckEnvRead expects the node to be a PropertyAccessExpression or ElementAccessExpression.
 func CheckEnvRead(node *ast.Node, context *rule.Context) {
 	// `process.env[name]` with a variable key names nothing the build can inline.
@@ -214,8 +200,7 @@ func CheckEnvRead(node *ast.Node, context *rule.Context) {
 			report(node, name, ngxEnvPrefix, context)
 		}
 		if match == secexposure.PrefixMatchUnknown {
-			noteOnce(
-				context,
+			context.Program.NoteOnce(
 				"ngx-env-prefix:"+fileName,
 				"Note: Could not determine Angular client environment exposure in "+fileName+" from the configured build prefix.",
 			)

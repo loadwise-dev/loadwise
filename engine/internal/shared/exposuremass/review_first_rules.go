@@ -1,4 +1,5 @@
-// Port of lib/shared/review-first-rules.ts.
+// The review-first findings: the reasons that keep them out of review-first. Kept in step with
+// lib/shared/review-first-rules.ts, which the Node API and the GitHub Action use.
 package exposuremass
 
 // The secret scanners give this reason to a value in a known provider token format (AKIA, ghp_, sk_live_, xox,

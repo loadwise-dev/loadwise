@@ -51,6 +51,10 @@ func TestTopLevelSelectStar(t *testing.T) {
 		{"select\u00a0* from x", found("x")},
 		{"select * from\u00a0x", found("x")},
 		{"select a,* from t", found("t")},
+		{"SELECT *FROM users", found("users")},
+		{"select u.*FROM users u", found("users u")},
+		{"select count(*)from t", nil},
+		{"select price*from_rate from t", nil},
 		{"with x as (select 1)", nil},
 		{"select \"t\".* from `t`", found("\"\"")},
 	}

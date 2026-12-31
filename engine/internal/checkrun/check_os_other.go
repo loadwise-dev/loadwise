@@ -3,11 +3,10 @@
 package checkrun
 
 import (
-	"errors"
 	"os"
 	"syscall"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/fixhistory"
 )
 
 // userStateDirectory is storageAt's check of the state base: the user's own, closed to others' writes.
@@ -24,15 +23,7 @@ func privateDirectory(info os.FileInfo) bool {
 
 // linkCount is fs.statSync(path).nlink.
 func linkCount(path string) (uint64, error) {
-	info, err := observed.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, errors.New("no link count")
-	}
-	return uint64(stat.Nlink), nil
+	return fixhistory.LinkCount(path)
 }
 
 // trustedReportDirectory is reportBase's check: the user's or root's, and if others can write to it, sticky.

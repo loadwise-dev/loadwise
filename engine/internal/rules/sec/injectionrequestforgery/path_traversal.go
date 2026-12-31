@@ -319,6 +319,8 @@ func UncontainedPathTrace(call *ast.Node, context *model.SecurityRuleContext) *m
 		if queryloopsguard.IsContainedPath(call, containmentTarget, context) ||
 			requestforgerycollection.IsContainedByHelper(call, argument, context) ||
 			requestforgerycollection.IsRelativelyContained(call, containmentTarget, context) ||
+			requestforgerycollection.IsJoinedWithoutParentSegments(call, argument, context) ||
+			requestforgerycollection.IsCanonicallyContained(call, context) ||
 			queryloopsguard.IsProjectValidated(call, argument, validatedKinds, context) {
 			continue
 		}

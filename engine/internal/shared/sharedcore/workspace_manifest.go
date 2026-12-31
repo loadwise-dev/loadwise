@@ -1,4 +1,4 @@
-// Port of lib/shared/workspace-manifest.ts.
+// Workspace manifest reading. Kept in step with lib/shared/workspace-manifest.ts, which the Node API uses.
 package sharedcore
 
 import (

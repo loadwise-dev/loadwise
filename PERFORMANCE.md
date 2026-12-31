@@ -1,6 +1,6 @@
 # Checker performance
 
-Loadwise 0.13 scans with an engine written in Go. Older measurements below use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` script named in those sections no longer exist.
+Loadwise 0.13 scans with an engine written in Go. The measurements from [version 0.11.0](#version-0110-development-measurements) on were taken before 0.13 and use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` and `bench:traces` scripts named in those sections no longer exist.
 
 ## Measuring a 0.13 check
 
@@ -40,23 +40,6 @@ n8n required eight batches, which limits cross-file analysis. Teable reached the
 ## Limiting memory and workers
 
 `GOMEMLIMIT`, for example `8GiB`, gives the engine a soft memory limit. Leave room for the launcher and other work on the same machine. `--concurrency <n|auto|off>` limits how many TypeScript programs are built in parallel. `LOADWISE_MAINT_WORKERS` sets an upper bound for maintainability workers.
-
-## Multi-file fix verification
-
-Build the checkout with `npm run build`, then run `node bench/fix-verification.mjs`. To compare revisions, build a second checkout with the same dependency versions and pass `--baseline <second-checkout>/dist/lib/shared/fix.js`. Each scenario runs in a fresh process against 32 background modules. The clean and formatted batches edit eight files. The third scenario introduces a diagnostic in an earlier staged file and requires the verifier to isolate the responsible fix.
-
-The script now reports time and peak RSS only. The table compares two Loadwise 0.8.0 revisions from December 2, 2026. The single Windows x64 run used Node 26.13.1 and TypeScript 6.0.3 and loaded both revisions directly from source. Counts cover reads of the fixture's root tsconfig and TypeScript's `beforeProgram` events. Time covers the bulk fix call, including formatting where requested. Peak RSS covers the verifier process over its lifetime and excludes the formatter child.
-
-| Scenario           | Revision   | Config reads | Programs | Time (ms) | Peak RSS (MiB) |
-| ------------------ | ---------- | -----------: | -------: | --------: | -------------: |
-| Clean              | `c07c71f5` |            1 |        2 |       320 |          217.2 |
-| Clean              | `868d4b8b` |            1 |        2 |       292 |          217.6 |
-| Formatted          | `c07c71f5` |            2 |        4 |       856 |          258.8 |
-| Formatted          | `868d4b8b` |            2 |        4 |       861 |          252.0 |
-| Earlier-file error | `c07c71f5` |            6 |       12 |     1,076 |          289.1 |
-| Earlier-file error | `868d4b8b` |            4 |       10 |       820 |          286.7 |
-
-Reusing the before-program across sibling trials saved two config reads and two program builds in the earlier-file split. The comparison checks every accepted ID, refusal reason, and resulting file text, including the required TS2322 diagnostic. The timing and memory values are observations from this machine.
 
 ## Version 0.11.0 development measurements
 
@@ -208,7 +191,7 @@ The trace benchmark used 24,000 spans (11.1 MiB of JSON), including 4,800 eligib
 | Inspect already-parsed export | 23.9 ms | 19.5 ms |
 | Parse JSON string and inspect | 66.5 ms | 59.4 ms |
 
-These are local medians from an interleaved run against the saved pre-optimization implementation. The trace numbers exclude process startup and disk I/O. Run `npm run bench:traces` to reproduce the workload, or add `-- --cache-lookups` for the 720-finding fixture with identical key reads.
+These are local medians from an interleaved run against the saved pre-optimization implementation. The trace numbers exclude process startup and disk I/O.
 
 ## Application behavior (0.2.1 and earlier, SQLite part re-run in 0.6.0 above)
 

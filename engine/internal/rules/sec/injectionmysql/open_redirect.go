@@ -15,6 +15,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -560,6 +561,11 @@ func parsesTarget(node *ast.Node, target *ast.Node, typeChecker *checker.Checker
 func originPropertyMatchesTarget(side *ast.Node, target *ast.Node, sink *ast.Node, typeChecker *checker.Checker, accepted []targetParse) bool {
 	if ast.IsIdentifier(side) {
 		declaration := astkit.ValueDeclaration(side, typeChecker)
+		// `const host = new URL(target).hostname`
+		if initializer := sharedmisc.ConstInitializer(side, typeChecker); initializer != nil {
+			value := strip(tsx.Unreparse(initializer))
+			return ast.IsPropertyAccessExpression(value) && originPropertyMatchesTarget(value, target, sink, typeChecker, accepted)
+		}
 		if declaration == nil || !ast.IsBindingElement(declaration) || !ast.IsObjectBindingPattern(tsx.Parent(declaration)) {
 			return false
 		}
@@ -626,24 +632,187 @@ func usesInlineHostCollection(condition *ast.Node, typeChecker *checker.Checker)
 	return ast.IsIdentifier(constructor) && constructor.Text() == "Set" && coresyntaxast.IsGlobalIdentifier(constructor, typeChecker)
 }
 
+// The dot in front keeps `evil-example.com` out, and the second label keeps out `.com`, which everyone can register under.
+var subdomainSuffix = jsre.MustCompile(`^(?:\.[a-z\d-]+){2,}$`, "i")
+
+// Everyone can register under a country's `.co.uk`, and under a host that gives each customer a subdomain.
+var countryRegistry = jsre.MustCompile(`^\.(?:ac|co|com|edu|gob|gouv|gov|ne|net|or|org)\.[a-z]{2}$`, "i")
+
+var sharedHosts = map[string]bool{
+	".amazonaws.com": true, ".amplifyapp.com": true, ".appspot.com": true, ".azurewebsites.net": true, ".blogspot.com": true,
+	".cloudfront.net": true, ".deno.dev": true, ".firebaseapp.com": true, ".fly.dev": true, ".github.io": true,
+	".gitlab.io": true, ".glitch.me": true, ".herokuapp.com": true, ".myshopify.com": true, ".netlify.app": true,
+	".ngrok-free.app": true, ".ngrok.app": true, ".ngrok.io": true, ".onrender.com": true, ".pages.dev": true,
+	".railway.app": true, ".repl.co": true, ".replit.app": true, ".replit.dev": true, ".run.app": true, ".surge.sh": true,
+	".up.railway.app": true, ".vercel.app": true, ".web.app": true, ".workers.dev": true,
+}
+
+// belongsToOneOwner is true for a suffix like `.example.com`, below which only its owner can create hosts.
+func belongsToOneOwner(suffix string) bool {
+	return subdomainSuffix.Test(suffix) && !countryRegistry.Test(suffix) && !sharedHosts[strings.ToLower(suffix)]
+}
+
+// hostWithFixedSuffix is the host in `host.endsWith('.example.com')`, or nil. The same check on a whole URL accepts
+// `https://evil.com/.example.com`, so the caller has to know the host was parsed.
+func hostWithFixedSuffix(condition *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	found := secmisc.RequestTargetHelpersMethodCall(condition, "endsWith")
+	if found == nil || len(tsx.Arguments(found.Call)) != 1 {
+		return nil
+	}
+	suffix := strip(astkit.Argument(found.Call, 0))
+	if ast.IsIdentifier(suffix) {
+		suffix = strip(sharedmisc.ConstInitializer(suffix, typeChecker))
+	}
+	if suffix == nil || !ast.IsStringLiteralLike(suffix) || !belongsToOneOwner(suffix.Text()) {
+		return nil
+	}
+	return strip(found.Receiver)
+}
+
 func hasParsedOriginGuard(sink *ast.Node, target *ast.Node, typeChecker *checker.Checker, accepted []targetParse) bool {
 	value := secmisc.StableIdentifier(target, sink, typeChecker, false)
 	if value == nil {
 		return false
 	}
 	return taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool {
+		if host := hostWithFixedSuffix(condition, typeChecker); host != nil {
+			return truth && originPropertyMatchesTarget(host, value, sink, typeChecker, accepted)
+		}
 		if ast.IsCallExpression(condition) && !usesInlineHostCollection(condition, typeChecker) {
 			return false
 		}
-		return queryloopsguard.CheckedAgainstLiteral(
-			condition,
-			truth,
-			func(side *ast.Node) bool {
-				return originPropertyMatchesTarget(strip(side), value, sink, typeChecker, accepted)
-			},
-			typeChecker,
-		)
+		matches := func(side *ast.Node) bool {
+			return originPropertyMatchesTarget(strip(side), value, sink, typeChecker, accepted)
+		}
+		return queryloopsguard.CheckedAgainstLiteral(condition, truth, matches, typeChecker) ||
+			equalsNamedOrigin(condition, truth, matches, typeChecker)
 	})
+}
+
+// equalsNamedOrigin: `new URL(next, PROBE).origin === PROBE`, where `PROBE` is a const string.
+func equalsNamedOrigin(condition *ast.Node, truth bool, matches func(side *ast.Node) bool, typeChecker *checker.Checker) bool {
+	equality := ast.KindExclamationEqualsEqualsToken
+	if truth {
+		equality = ast.KindEqualsEqualsEqualsToken
+	}
+	if !ast.IsBinaryExpression(condition) || condition.AsBinaryExpression().OperatorToken.Kind != equality {
+		return false
+	}
+	isNamedText := func(side *ast.Node) bool {
+		if !ast.IsIdentifier(side) {
+			return false
+		}
+		text := sharedmisc.ConstInitializer(side, typeChecker)
+		return text != nil && ast.IsStringLiteralLike(text)
+	}
+	left, right := strip(condition.AsBinaryExpression().Left), strip(condition.AsBinaryExpression().Right)
+	return isNamedText(right) && matches(left) || isNamedText(left) && matches(right)
+}
+
+// isKeptOnBaseOrigin: a target that begins with `/` and, resolved against any base, stays on a literal origin.
+//
+//	if (!next.startsWith('/') || new URL(next, 'https://probe.invalid').origin !== 'https://probe.invalid') return;
+//
+// The parser the browser uses decided that no `//` or `/\` form leaves the page's own site. Without the first check
+// `https:evil.com` would pass, which leaves an `http:` page.
+func isKeptOnBaseOrigin(sink *ast.Node, target *ast.Node, typeChecker *checker.Checker) bool {
+	value := secmisc.StableIdentifier(target, sink, typeChecker, false)
+	if value == nil || !hasParsedOriginGuard(sink, target, typeChecker, []targetParse{targetParseBased}) {
+		return false
+	}
+	return taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool {
+		found := secmisc.RequestTargetHelpersMethodCall(condition, "startsWith")
+		if !truth || found == nil || len(tsx.Arguments(found.Call)) != 1 || !secmisc.SameValue(found.Receiver, value, typeChecker) {
+			return false
+		}
+		prefix := strip(astkit.Argument(found.Call, 0))
+		return ast.IsStringLiteralLike(prefix) && strings.HasPrefix(prefix.Text(), "/")
+	})
+}
+
+// startsWithPageParameter: `/${params.slug}/settings` in a Next.js page. The segment is still encoded, so the text
+// cannot become `//evil.com`; a call on the way, such as decodeURIComponent, could change that.
+func startsWithPageParameter(target *ast.Node, context *model.SecurityRuleContext) bool {
+	value := strip(target)
+	if ast.IsIdentifier(value) {
+		value = strip(sharedmisc.ConstInitializer(value, context.Checker))
+	}
+	var first *ast.Node
+	if value != nil && ast.IsTemplateExpression(value) && value.AsTemplateExpression().Head.Text() == "/" {
+		first = strip(tsx.Unreparse(value.AsTemplateExpression().TemplateSpans.Nodes[0].AsTemplateSpan().Expression))
+	} else if value != nil && ast.IsBinaryExpression(value) && value.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusToken {
+		if left := strip(tsx.Unreparse(value.AsBinaryExpression().Left)); ast.IsStringLiteralLike(left) && left.Text() == "/" {
+			first = strip(tsx.Unreparse(value.AsBinaryExpression().Right))
+		}
+	}
+	if first == nil {
+		return false
+	}
+	if ast.IsIdentifier(first) {
+		if initializer := sharedmisc.ConstInitializer(first, context.Checker); initializer != nil {
+			first = strip(initializer)
+		} else if declaration := astkit.ValueDeclaration(first, context.Checker); declaration == nil || !ast.IsBindingElement(declaration) || declaration.Initializer() != nil {
+			return false
+		}
+	}
+	if !ast.IsIdentifier(first) && !ast.IsPropertyAccessExpression(first) {
+		return false
+	}
+	trace := context.Taint.Trace(first, model.SinkKindRedirect, nil)
+	return trace != nil && trace.Hops == 0 && taintpath.IsNextPageParams(trace.SourceNode, context.Checker) && readsOnlyFields(first, trace.SourceNode, context.Checker, 0)
+}
+
+// readsOnlyFields: the value is a field of the source, through consts and destructuring but no call or operator.
+func readsOnlyFields(node *ast.Node, source *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	value := strip(node)
+	for value != nil && value != source && ast.IsPropertyAccessExpression(value) {
+		value = strip(tsx.Unreparse(value.Expression()))
+	}
+	if value == nil || value == source {
+		return value != nil
+	}
+	if !ast.IsIdentifier(value) || depth > maxPathHelperDepth {
+		return false
+	}
+	declaration := astkit.ValueDeclaration(value, typeChecker)
+	for declaration != nil && declaration != source && ast.IsBindingElement(declaration) && declaration.Initializer() == nil {
+		declaration = tsx.Parent(tsx.Parent(declaration))
+	}
+	if declaration == source {
+		return declaration != nil
+	}
+	return declaration != nil && ast.IsVariableDeclaration(declaration) && coresyntaxast.HasBitFlag(tsx.Parent(declaration).Flags, ast.NodeFlagsConst) &&
+		readsOnlyFields(declaration.Initializer(), source, typeChecker, depth+1)
+}
+
+// isCheckedByHelper: `redirect(safeUrl(next))`, where the helper returns fixed text, nothing, or a value its own checks
+// kept on this site. A return whose request value is not seen there proves nothing.
+func isCheckedByHelper(target *ast.Node, context *model.SecurityRuleContext) bool {
+	call := strip(target)
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	signature := context.Checker.GetResolvedSignature(call)
+	if signature == nil || signature.Declaration() == nil {
+		return false
+	}
+	declaration := signature.Declaration()
+	if !ast.IsFunctionLike(declaration) || ast.GetSourceFileOfNode(declaration).IsDeclarationFile {
+		return false
+	}
+	checked := false
+	for _, returned := range returnedExpressions(declaration) {
+		value := strip(returned)
+		if value == nil || ast.IsStringLiteralLike(value) || value.Kind == ast.KindNullKeyword ||
+			coresyntaxast.IsUnshadowedGlobal(value, "undefined", context.Checker) {
+			continue
+		}
+		if !ast.IsIdentifier(value) || !isKeptOnBaseOrigin(value, value, context.Checker) {
+			return false
+		}
+		checked = true
+	}
+	return checked
 }
 
 // configuredPredicate returns nil for undefined.
@@ -678,14 +847,50 @@ func configuredPredicate(sink *ast.Node, target *ast.Node, context *model.Securi
 	return nil
 }
 
-// The branches of `ok ? next : '/'`, written in the redirect call or in the const it reads. A const
-// already followed on this path is not followed again, so declarations that read each other end.
-func conditionalBranches(target *ast.Node, typeChecker *checker.Checker, visited map[*ast.Node]bool) (branches []*ast.Node, ok bool) {
+// hasConfiguredOriginGuard: `new URL(next).origin === new URL(process.env.APP_URL).origin`. The parsed site of the
+// target equals a value no request supplies.
+func hasConfiguredOriginGuard(sink *ast.Node, target *ast.Node, context *model.SecurityRuleContext) bool {
+	value := secmisc.StableIdentifier(target, sink, context.Checker, false)
+	if value == nil {
+		return false
+	}
+	isTargetOrigin := func(side *ast.Node) bool {
+		return originPropertyMatchesTarget(strip(side), value, sink, context.Checker, []targetParse{targetParseRaw})
+	}
+	return taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool {
+		if !ast.IsBinaryExpression(condition) {
+			return false
+		}
+		binary := condition.AsBinaryExpression()
+		switch binary.OperatorToken.Kind {
+		case ast.KindEqualsEqualsEqualsToken, ast.KindEqualsEqualsToken:
+			if !truth {
+				return false
+			}
+		case ast.KindExclamationEqualsEqualsToken, ast.KindExclamationEqualsToken:
+			if truth {
+				return false
+			}
+		default:
+			return false
+		}
+		left, right := tsx.Unreparse(binary.Left), tsx.Unreparse(binary.Right)
+		if isTargetOrigin(right) {
+			left, right = right, left
+		}
+		return isTargetOrigin(left) && context.Taint.Trace(right, model.SinkKindRedirect, nil) == nil
+	})
+}
+
+// The branches of `ok ? next : '/'` or `stored || '/'`, written in the redirect call or in the const it reads. A const
+// already followed on this path is not followed again, so declarations that read each other end. isFallback marks
+// the operands of `||` or `??`.
+func conditionalBranches(target *ast.Node, typeChecker *checker.Checker, visited map[*ast.Node]bool) (branches []*ast.Node, isFallback bool, ok bool) {
 	value := strip(target)
 	if ast.IsIdentifier(value) {
 		declaration := secmisc.ConstantDeclaration(value, typeChecker)
 		if declaration != nil && visited[declaration] {
-			return nil, false
+			return nil, false, false
 		}
 		if declaration != nil {
 			visited[declaration] = true
@@ -696,9 +901,28 @@ func conditionalBranches(target *ast.Node, typeChecker *checker.Checker, visited
 	}
 	if ast.IsConditionalExpression(value) {
 		conditional := value.AsConditionalExpression()
-		return []*ast.Node{tsx.Unreparse(conditional.WhenTrue), tsx.Unreparse(conditional.WhenFalse)}, true
+		return []*ast.Node{tsx.Unreparse(conditional.WhenTrue), tsx.Unreparse(conditional.WhenFalse)}, false, true
 	}
-	return nil, false
+	if ast.IsBinaryExpression(value) {
+		binary := value.AsBinaryExpression()
+		if operator := binary.OperatorToken.Kind; operator == ast.KindBarBarToken || operator == ast.KindQuestionQuestionToken {
+			return []*ast.Node{tsx.Unreparse(binary.Left), tsx.Unreparse(binary.Right)}, true, true
+		}
+	}
+	return nil, false, false
+}
+
+// fallbackTrace is the trace of the operand a link controls, with every assignment on the way. The operand's own trace
+// leaves out the const it names; the whole target's has it, but starts at the first operand that carries request data,
+// which can be the safe one.
+func fallbackTrace(whole *model.Trace, operand *ast.Node, operandTrace *model.Trace, context *model.SecurityRuleContext) *model.Trace {
+	if whole.SourceNode == operandTrace.SourceNode {
+		return whole
+	}
+	if full := context.Taint.Trace(operand, model.SinkKindRedirect, nil); full != nil && full.SourceNode == operandTrace.SourceNode {
+		return full
+	}
+	return operandTrace
 }
 
 func wholeTargetTrace(site *ast.Node, target *ast.Node, context *model.SecurityRuleContext) *model.Trace {
@@ -721,6 +945,11 @@ func wholeTargetTrace(site *ast.Node, target *ast.Node, context *model.SecurityR
 		queryloopsguard.IsProjectValidated(site, target, validatedKinds, context) ||
 		hasParsedOriginGuard(site, target, context.Checker, []targetParse{targetParseRaw}) ||
 		requestforgeryupload.IsParsedHostAllowlisted(site, target, context.Checker) ||
+		hasFixedPrefixGuard(site, target, context) ||
+		hasConfiguredOriginGuard(site, target, context) ||
+		isKeptOnBaseOrigin(site, target, context.Checker) ||
+		startsWithPageParameter(target, context) ||
+		isCheckedByHelper(target, context) ||
 		queryloopsguard.IsAllowedHost(site, parsedUrlTarget(target), context, false, usesInlineHostCollection) ||
 		isFixedQueryOnlyRedirect(site, target, context) {
 		return nil
@@ -742,7 +971,7 @@ func unguardedTrace(site *ast.Node, target *ast.Node, context *model.SecurityRul
 	if trace == nil {
 		return nil
 	}
-	branches, hasBranches := conditionalBranches(target, context.Checker, visited)
+	branches, isFallback, hasBranches := conditionalBranches(target, context.Checker, visited)
 	if !hasBranches {
 		return trace
 	}
@@ -753,6 +982,9 @@ func unguardedTrace(site *ast.Node, target *ast.Node, context *model.SecurityRul
 		}
 		branchTrace := unguardedTrace(branch, branch, context, visitedCopy)
 		if branchTrace != nil {
+			if isFallback {
+				return fallbackTrace(trace, branch, branchTrace, context)
+			}
 			return branchTrace
 		}
 	}

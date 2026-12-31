@@ -85,7 +85,7 @@ npx loadwise perf loadwise-demo.ts --all-findings
 npx loadwise explain array-repeated-membership
 ```
 
-The sample reports three findings. Their rules are hidden by default, so the command needs `--all-findings`, and hidden findings do not change the exit code. The membership finding shows repeated array searches for allowed customer IDs. Read its diff and note, then replace `FINDING_ID` below with the ID printed after `#` on that finding.
+The sample reports three findings. The confirmed `reduce-copy-accumulator` finding shows by default. The other two are hidden by default, so the command needs `--all-findings`, and hidden findings do not change the exit code. The membership finding shows repeated array searches for allowed customer IDs. Read its diff and note, then replace `FINDING_ID` below with the ID printed after `#` on that finding.
 
 ```sh
 npx loadwise perf loadwise-demo.ts --fix --only FINDING_ID

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { childEnvironment } from '../../../lib/shared/system/child-environment.js';
+import {
+  childEnvironment,
+  cliEnvironment,
+  engineEnvironment,
+  networkEnvironment,
+} from '../../../lib/shared/system/child-environment.js';
 
 const connectionString = ['postgres://user', 'not-a-secret@localhost/db'].join(':');
 
@@ -81,4 +86,46 @@ test('childEnvironment never reads unlisted parent values or unrelated Git setti
       GIT_CONFIG_VALUE_0: '.hooks',
     },
   );
+});
+
+const proxySettings = {
+  HTTPS_PROXY: 'http://user:placeholder@proxy.example:8080',
+  http_proxy: 'http://proxy.example:8080',
+  ALL_PROXY: 'socks5://proxy.example',
+  no_proxy: 'localhost',
+  NODE_USE_ENV_PROXY: '1',
+  npm_config_proxy: 'http://proxy.example:8080',
+  npm_config_https_proxy: 'http://proxy.example:8080',
+  npm_config_noproxy: 'localhost',
+};
+
+test('only launches that use the network receive the proxy settings, and never a token', () => {
+  const parent = {
+    PATH: '/bin',
+    ...proxySettings,
+    NPM_TOKEN: 'placeholder',
+    npm_config__authToken: 'placeholder',
+    DATABASE_URL: connectionString,
+  };
+  for (const platform of ['linux', 'win32'] as const) {
+    withParent(parent, platform, () => {
+      const online = { PATH: '/bin', ...proxySettings };
+      assert.deepEqual(childEnvironment(), { PATH: '/bin' });
+      assert.deepEqual(networkEnvironment(), online);
+      assert.deepEqual(engineEnvironment(['check'], {}), { PATH: '/bin' });
+      assert.deepEqual(engineEnvironment(['sec-deps', '--online'], {}), online);
+      assert.deepEqual(engineEnvironment(['check', '--', '--online'], {}), { PATH: '/bin' });
+      assert.deepEqual(cliEnvironment(['check', '--online'], {}), online);
+      assert.deepEqual(cliEnvironment(['check', '--', '--online'], {}), { PATH: '/bin' });
+    });
+  }
+});
+
+test('the crash report destination reaches another CLI process but no other child', () => {
+  const parent = { LOADWISE_SENTRY_DSN: 'https://key@sentry.example/1' };
+  withParent(parent, 'linux', () => {
+    assert.deepEqual(cliEnvironment(['check'], {}), parent);
+    assert.deepEqual(engineEnvironment(['check'], {}), {});
+    assert.deepEqual(networkEnvironment(), {});
+  });
 });

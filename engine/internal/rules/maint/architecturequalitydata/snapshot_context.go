@@ -137,7 +137,6 @@ var namedCopyright = jsre.MustCompile(`^[ \t]*(?:copyright(?:[ \t]+\(c\))?|©)[ 
 // every read is reported to the outcome cache. The file system decodes a byte order mark (UTF-16 text is converted,
 // the UTF-8 mark dropped) where Node reads raw bytes, so both are recovered from the size on disk: a UTF-16 file is
 // not UTF-8 and reads as unreadable, a UTF-8 mark is put back.
-// TODO(F-scan-program): Node keeps readBoundedFixText; confirm the engine's file system reports bytes the same way.
 func readBoundedFixText(fileSystem vfs.FS, filename string, maximumBytes int) (string, bool) {
 	info := fileSystem.Stat(filename)
 	if info == nil || !info.Mode().IsRegular() || info.Size() > int64(maximumBytes) {

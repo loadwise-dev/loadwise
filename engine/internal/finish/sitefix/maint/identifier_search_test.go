@@ -189,3 +189,70 @@ func TestIdentifierSearchReadsLaterFilesTogether(t *testing.T) {
 		t.Fatalf("used %v failed %v, %d files read together", used, failed, most.Load())
 	}
 }
+
+func TestMethodFilterPreservesSubstringAndUnknownQueries(t *testing.T) {
+	files := searchedFiles("own", "other", "broken")
+	project := &searchedProject{texts: map[string]string{"own": "abc_Method", "other": "xxMethodWithPrefix relévé $bar_command"}}
+	search := identifierSearch{filter: newMethodFilter([]string{"Method", "relé", "_command", "absent"})}
+	for _, name := range []string{"Method", "relé", "_command", "absent", "abc", "xxMethodWithPrefix"} {
+		got, failed := search.find(files, "/own", name, project.text)
+		want, wantFailed := searchEveryFile(files, "/own", name, project.texts)
+		if got != want || failed != wantFailed {
+			t.Fatalf("%s: got %v %v, want %v %v", name, got, failed, want, wantFailed)
+		}
+	}
+}
+
+// The filter moves through a text in steps longer than a character, which must not step over a name.
+func TestMethodFilterFindsEveryName(t *testing.T) {
+	random := rand.New(rand.NewPCG(3, 4))
+	fragments := []string{"load", "Page", "ab", "a", "_", "é", " ", ".", "\n", "loadPage", "xPageload", "babab"}
+	compose := func(length int) string {
+		var text strings.Builder
+		for range length {
+			text.WriteString(fragments[random.IntN(len(fragments))])
+		}
+		return text.String()
+	}
+	for range 2000 {
+		names := []string{"loadPage", "Pageab", "babab_", "loadé", "Page"}[:1+random.IntN(5)]
+		files := searchedFiles("f0", "f1", "f2")
+		texts := map[string]string{"f0": compose(random.IntN(20)), "f1": compose(random.IntN(20)), "f2": compose(random.IntN(20))}
+		project := &searchedProject{texts: texts}
+		search := &identifierSearch{filter: newMethodFilter(names)}
+		for _, name := range names {
+			current := files[random.IntN(len(files))].absolute
+			used, failed := search.find(files, current, name, project.text)
+			wantUsed, wantFailed := searchEveryFile(files, current, name, texts)
+			if used != wantUsed || failed != wantFailed {
+				t.Fatalf("names %q, %q outside %s in %q: used %v failed %v", names, name, current, texts, used, failed)
+			}
+		}
+	}
+}
+
+func BenchmarkMethodFilter(b *testing.B) {
+	files := make([]applicationFile, 512)
+	texts := map[string]string{}
+	for index := range files {
+		name := strconv.Itoa(index)
+		files[index] = applicationFile{file: name, absolute: "/" + name}
+		texts[name] = strings.Repeat("const value = readProperty(input.id); SomeObject.method"+name+"(value);\n", 120)
+	}
+	read := func(file applicationFile) (string, bool) { return texts[file.file], true }
+	names := []string{"getPendingItems", "findActivePage", "checkProject", "extractDetails", "saveResponse"}
+	for _, mode := range []string{"all", "filtered"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				var search identifierSearch
+				if mode == "filtered" {
+					search.filter = newMethodFilter(names)
+				}
+				for _, name := range names {
+					search.find(files, "/own", name, read)
+				}
+			}
+		})
+	}
+}

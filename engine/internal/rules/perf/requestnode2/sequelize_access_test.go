@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -62,5 +63,48 @@ func TestSequelizeStaticReadMembers(t *testing.T) {
 	}
 	if !slices.Equal(reports, want) {
 		t.Fatalf("reads missing raw = %v, want %v", reports, want)
+	}
+}
+
+func TestSequelizeConfirmsOnlyHandlerReads(t *testing.T) {
+	project := testprogram.New(t, map[string]string{
+		"node_modules/sequelize/package.json": `{"name":"sequelize","types":"index.d.ts"}`,
+		"node_modules/sequelize/index.d.ts": `
+			export class Model {
+				static init(attributes: object, options: object): void;
+				static findAll(options?: object): Promise<Model[]>;
+			}
+			export const DataTypes: { STRING: string };
+		`,
+		"routes.ts": `
+			import { Model, DataTypes } from "sequelize";
+			class Address extends Model {}
+			Address.init({name: DataTypes.STRING}, {modelName: "address"});
+			export function list() {
+				return async (req: any, res: any) => { res.json(await Address.findAll({limit: 1})); };
+			}
+			export async function repository() { return await Address.findAll({limit: 2}); }
+		`,
+	})
+	file := project.File(t, "routes.ts")
+	for _, example := range []struct {
+		onlyProof bool
+		want      []bool
+	}{{false, []bool{true, false}}, {true, []bool{true}}} {
+		scan := project.Engine.Scan
+		scan.ProofOnlyRules = map[string]bool{sequelizeRawRuleID: example.onlyProof}
+		context := rule.NewContext(scan, project.Engine, file, "performance")
+		var confirmed []bool
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			confirmed = append(confirmed, report.Details != nil && report.Details.String("confidenceReason") == evidence.UnneededInstances)
+		}
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsCallExpression(node) {
+				checkSequelizeMissingRaw(node, file, context)
+			}
+		}
+		if !slices.Equal(confirmed, example.want) {
+			t.Errorf("onlyProof=%v confirmed = %v, want %v", example.onlyProof, confirmed, example.want)
+		}
 	}
 }

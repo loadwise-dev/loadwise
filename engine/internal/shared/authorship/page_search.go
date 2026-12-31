@@ -1,9 +1,10 @@
 package authorship
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // A documentation page can hold megabytes, and a pattern over all of it costs a hundred times more than a text search.

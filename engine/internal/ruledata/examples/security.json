@@ -1,0 +1,523 @@
+{
+  "examples": {
+    "drizzle-scope-unverified": [
+      "const rows = await db.select().from(invoices).where(\n  and(filter, eq(invoices.organizationId, currentOrganization()))\n);",
+      "Read example. Use the actual scoped property and trusted helper declared for your table. Preserve the predicate and ownership on writes."
+    ],
+    "pg-dynamic-query-text": [
+      "const { rows } = await client.query('SELECT id FROM users WHERE email = $1', [email]);",
+      "Bind values as parameters. For dynamic identifiers or sort directions, choose among fixed, allowlisted SQL fragments."
+    ],
+    "prisma-scope-unverified": [
+      "const rows = await prisma.invoice.findMany({\n  where: { AND: [filter, { organizationId: currentOrganization() }] }\n});",
+      "Read example. Substitute the field and trusted scope helper declared by your policy. Protected writes must also preserve ownership in their input data."
+    ],
+    "code-injection": [
+      "const operations = { sum: (a, b) => a + b, max: Math.max };\nconst operation = operations[req.body.operation];\nif (!operation) throw new BadRequestException('Unknown operation');",
+      "Map input to a fixed set of functions, or parse it as data, instead of evaluating it."
+    ],
+    "command-injection": [
+      "await execFile('convert', [file, 'out.png']);",
+      "Without a shell, each array element reaches the program as one argument, so metacharacters stay literal."
+    ],
+    "drizzle-sql-raw-dynamic": [
+      "const SORT_COLUMNS = { name: users.name, created: users.createdAt };\nconst rows = await db.select().from(users).orderBy(SORT_COLUMNS[sort] ?? users.createdAt);",
+      "Use the `sql` tag for values and choose columns from a fixed map; keep `sql.raw` for constant text."
+    ],
+    "escape-replace-incomplete": [
+      "const cell = text.replaceAll('\\\\', '\\\\\\\\').replaceAll('|', '\\\\|');",
+      "Escape every match, and escape backslashes before any delimiter you escape with a backslash."
+    ],
+    "insecure-deserialization": [
+      "const profile = ProfileSchema.parse(JSON.parse(req.cookies.profile));",
+      "Parse the input as data and validate it with a schema; never revive functions from client text."
+    ],
+    "knex-raw-dynamic-text": [
+      "const rows = await knex('users').whereRaw('lower(email) = ?', [email]).orderByRaw('?? desc', [column]);",
+      "Bind values with `?` and identifiers with `??`; choose identifiers from an allowlist."
+    ],
+    "kysely-sql-raw-dynamic": [
+      "const SORT_COLUMNS = { name: 'name', created: 'created_at' };\nconst column = Object.hasOwn(SORT_COLUMNS, sort) ? SORT_COLUMNS[sort] : 'created_at';\nconst rows = await db.selectFrom('users').selectAll().where('email', '=', email).orderBy(column).execute();",
+      "Bind values through the builder or the `sql` tag and choose names from a fixed map; keep `sql.raw` for constant text."
+    ],
+    "ldap-filter-injection": [
+      "const filter = `(uid=${escapeFilterValue(req.query.uid)})`;\nconst { searchEntries } = await client.search(baseDn, { scope: 'sub', filter });",
+      "Escape each interpolated value for an LDAP filter (RFC 4515) or build the filter with the library helper."
+    ],
+    "mikro-orm-dynamic-query-text": [
+      "const rows = await em.execute('SELECT id FROM users WHERE email = ?', [email]);",
+      "Pass values as `?` parameters or use the `sql` tag; choose table and column names from a fixed allowlist."
+    ],
+    "mysql-dynamic-query-text": [
+      "const [rows] = await pool.execute('SELECT id FROM users WHERE email = ?', [email]);",
+      "Pass values as placeholders; choose table and column names from a fixed allowlist."
+    ],
+    "mysql-object-placeholder-injection": [
+      "const [rows] = await pool.query('SELECT id FROM users WHERE email = ?', [String(req.body.email)]);",
+      "A string binds as one escaped value, so an object such as `{ \"email\": 1 }` cannot become a `email = 1` comparison. Validating the body with a schema also works."
+    ],
+    "nosql-operator-injection": [
+      "const user = await User.findOne({ email: { $eq: req.body.email } });",
+      "`$eq` matches the value literally, so an object such as `{ \"$ne\": null }` cannot change the query. Validating the body with a schema also works."
+    ],
+    "prisma-operator-injection": [
+      "const user = await prisma.user.findFirst({ where: { resetToken: { equals: String(req.body.token) } } });",
+      "A string compares literally, so an object such as `{ \"not\": \"\" }` cannot become a filter. Validating the body with a schema also works."
+    ],
+    "prisma-raw-unsafe-dynamic": [
+      "const users = await prisma.$queryRaw`SELECT id FROM \"User\" WHERE email = ${email}`;",
+      "The tagged template binds each value. For dynamic identifiers, use `Prisma.sql` fragments chosen from an allowlist."
+    ],
+    "regex-catastrophic-backtracking": [
+      "if (/^\\w+(\\s\\w+)*$/.test(req.body.name.slice(0, 100))) accept();",
+      "Match each part of the text one way only, and cut the input to a fixed length before matching."
+    ],
+    "regex-from-input": [
+      "const escaped = term.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst pattern = new RegExp(escaped, 'i');",
+      "Escape the input so it matches literally, or compare strings without a pattern."
+    ],
+    "request-selected-executable": [
+      "const programs = new Map([['summary', '/opt/tools/report-summary'], ['status', '/opt/tools/report-status']]);\nconst executable = programs.get(req.query.report);\nif (!executable) throw new Error('Unknown report');\nspawn(executable, [], { shell: false });",
+      "Map request choices to approved executable paths and reject unknown choices before launching a process."
+    ],
+    "sequelize-dynamic-query-text": [
+      "const rows = await sequelize.query('SELECT id FROM users WHERE email = :email', {\n  replacements: { email },\n  type: QueryTypes.SELECT,\n});",
+      "Pass values as `replacements` or `bind`; keep the SQL text constant."
+    ],
+    "sqlite-dynamic-query-text": [
+      "const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);",
+      "Keep the SQL text constant and pass values separately: to the statement with better-sqlite3 or `node:sqlite`, or after the text with sqlite3 (`db.get(text, [email], callback)`); choose identifiers from a fixed allowlist."
+    ],
+    "template-injection": [
+      "const html = ejs.render(INVOICE_TEMPLATE, { name: req.body.name });",
+      "Keep the template fixed and pass request data only in the data object."
+    ],
+    "typeorm-dynamic-query-text": [
+      "const users = await repo.createQueryBuilder('user')\n  .where('user.email = :email', { email })\n  .orderBy(SORT_COLUMNS[sort] ?? 'user.createdAt')\n  .getMany();",
+      "Bind values as `:name` parameters and choose columns and directions from a fixed map."
+    ],
+    "xpath-injection": [
+      "const users = xpath.parse('//user[name=$name]').select({ node: doc, variables: { name: req.query.name } });",
+      "Pass request values as XPath variables so they are compared as strings, never parsed as expression text."
+    ],
+    "open-redirect": [
+      "const next = String(req.query.next ?? '/');\nconst target = next.startsWith('/') && !next.startsWith('//') && !/[\\\\\\t\\r\\n]/.test(next) ? next : '/';\nres.redirect(target);",
+      "Redirect only to paths on this site, or compare `new URL(next).host` with an allowlist before redirecting."
+    ],
+    "path-traversal": [
+      "const fullPath = path.resolve(uploadRoot, req.params.name);\nif (!fullPath.startsWith(uploadRoot + path.sep)) throw new ForbiddenException();\nconst content = await readFile(fullPath);",
+      "Resolve against an absolute base directory and check the directory boundary. For generated filenames, reject names outside the complete expected format before the read. If that guard already protects the same value, record it in a review comment."
+    ],
+    "ssrf-request-url": [
+      "const allowedHosts = new Set(['api.example.com']);\nconst target = new URL(input);\nif (!allowedHosts.has(target.hostname)) throw new BadRequestException();\nawait fetch(target);",
+      "Allow known hosts only, or keep a fixed origin and let the caller choose only the path: `fetch(`${API_ORIGIN}/items/${id}`)`."
+    ],
+    "upload-client-filename": [
+      "const storage = diskStorage({\n  destination: uploadDirectory,\n  filename: (req, file, cb) => cb(null, randomUUID() + extensionFor(file.mimetype)),\n});",
+      "Store uploads under a generated name and an extension from an allowlist; save `file.originalname` in the database if users need it."
+    ],
+    "zip-slip-extraction": [
+      "const target = path.resolve(destination, entry.entryName);\nif (!target.startsWith(destination + path.sep)) continue;\nawait writeFile(target, entry.getData());",
+      "Resolve each entry against the destination and skip entries that leave it, or extract with a library that checks this."
+    ],
+    "auth-route-without-rate-limit": [
+      "app.post('/login', rateLimit({ windowMs: 60_000, max: 5 }), loginHandler);",
+      "Limit attempts per IP and per account; a gateway or proxy limit also counts."
+    ],
+    "bcrypt-low-cost": [
+      "const hash = await bcrypt.hash(password, authPolicy.bcryptCost);",
+      "Set authPolicy.bcryptCost to a value that meets your configured minimum (10 by default). Measure hashing time on your hardware before raising the cost."
+    ],
+    "discarded-signature-verification-result": [
+      "const verified = verify('sha256', body, publicKey, signature);\nif (!verified) throw new Error('Invalid signature');",
+      "Check the returned boolean before accepting signed data. The callback overload supplies the decision to the callback."
+    ],
+    "hardcoded-secret": [
+      "const secret = process.env.JWT_SECRET;\nif (!secret) throw new Error('JWT_SECRET is not set');\nconst token = jwt.sign(payload, secret, { expiresIn: '15m' });",
+      "Read the credential from the environment or a secret manager, and rotate the value that was committed."
+    ],
+    "insecure-cipher": [
+      "const iv = crypto.randomBytes(12);\nconst cipher = crypto.createCipheriv('aes-256-gcm', key, iv);\nconst encrypted = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);\nconst tag = cipher.getAuthTag();",
+      "Use an authenticated mode with a fresh random IV for every message and store the IV and auth tag with the ciphertext."
+    ],
+    "insecure-random-for-secret": [
+      "import { randomBytes, randomInt } from 'node:crypto';\nconst resetToken = randomBytes(32).toString('hex');\nconst otp = randomInt(100000, 1000000);",
+      "Use crypto.randomBytes for tokens, crypto.randomInt for numeric codes and crypto.randomUUID for identifiers."
+    ],
+    "jwt-decode-for-auth": [
+      "const claims = jwt.verify(token, publicKey, { algorithms: ['RS256'] });\nrequest.user = { id: claims.sub };",
+      "Verify the signature with the expected algorithms before reading any claim, then use the verified payload."
+    ],
+    "jwt-none-algorithm": [
+      "jwt.verify(token, publicKey, { algorithms: ['RS256'] });",
+      "List only the algorithms you sign with; never include none."
+    ],
+    "jwt-sign-without-expiry": [
+      "const accessToken = jwt.sign({ sub: user.id }, secret, { expiresIn: '15m' });",
+      "Give access tokens a short lifetime and issue refresh tokens for longer sessions."
+    ],
+    "jwt-verify-without-algorithms": [
+      "const claims = jwt.verify(token, publicKey, { algorithms: ['RS256'] });",
+      "Pin the algorithms you sign with, so the token header cannot choose how it is checked."
+    ],
+    "plaintext-password-storage": [
+      "const passwordHash = await bcrypt.hash(body.password, 12);\nawait prisma.user.create({ data: { email: body.email, passwordHash } });",
+      "Store only a slow, salted hash of the password, never the password itself."
+    ],
+    "secret-compared-non-constant-time": [
+      "const received = Buffer.from(signature);\nconst expected = Buffer.from(computedSignature);\nconst valid = received.length === expected.length && crypto.timingSafeEqual(received, expected);",
+      "Compare secrets with crypto.timingSafeEqual on buffers of equal length."
+    ],
+    "tls-verification-disabled": [
+      "const ssl = { rejectUnauthorized: true, ca: fs.readFileSync(caBundlePath) };\nconst pool = mysql.createPool({ host: databaseHost, ssl: { ...ssl, verifyIdentity: true } });",
+      "For mysql2, verify both the certificate and the server name. Supply the private CA when needed. Check the certificate name, trust chain and connectivity before rollout."
+    ],
+    "weak-hash": [
+      "const tokenHash = crypto.createHash('sha256').update(req.cookies.session_token).digest('hex');",
+      "Hash credentials with SHA-256 or stronger; use HMAC-SHA-256 with a server key when the digest is stored for lookup."
+    ],
+    "weak-password-hash": [
+      "const passwordHash = await bcrypt.hash(password, 12);\nconst matches = await bcrypt.compare(attempt, passwordHash);",
+      "Hash passwords with bcrypt, argon2 or crypto.scrypt. Existing hashes need a migration: re-hash each password at its next successful login."
+    ],
+    "angular-bypass-security-trust": [
+      "this.sanitizer.bypassSecurityTrustHtml(DOMPurify.sanitize(html))",
+      "Sanitize before bypassing, or don't bypass."
+    ],
+    "client-env-secret-exposed": [
+      "// server-only code\nconst stripe = new Stripe(process.env.STRIPE_SECRET_KEY);",
+      "Read the secret on the server under an unprefixed name; ship only publishable keys to the browser."
+    ],
+    "cookie-missing-security-flags": [
+      "res.cookie('session', token, {\n  httpOnly: true,\n  secure: process.env.NODE_ENV === 'production',\n  sameSite: 'lax',\n});",
+      "httpOnly keeps scripts from reading the cookie, secure limits it to HTTPS and sameSite limits cross-site sends."
+    ],
+    "cors-credentials-any-origin": [
+      "app.use(cors({\n  origin: ['https://app.example.com'],\n  credentials: true,\n}));",
+      "Name the origins that may send credentials. Read them from configuration when they differ per environment."
+    ],
+    "cors-origin-regex-unanchored": [
+      "app.use(cors({\n  origin: /^https:\\/\\/(?:[\\w-]+\\.)*example\\.com$/,\n  credentials: true,\n}));",
+      "Start the host after `//` or a dot, escape its dots and end it with `$`, so look-alike hosts such as evilexample.com do not match."
+    ],
+    "database-error-in-response": [
+      "try {\n  await prisma.user.create({ data });\n} catch (error) {\n  logger.error(error);\n  res.status(500).json({ error: 'Internal error' });\n}",
+      "Log the driver error on the server and return a generic message."
+    ],
+    "dom-xss-sink": [
+      "el.textContent = location.hash;",
+      "Use textContent, or DOMPurify.sanitize() if markup is needed."
+    ],
+    "error-stack-in-response": [
+      "logger.error(err);\nres.status(500).json({ message: 'Internal server error' });",
+      "Log the error on the server and return a generic message. Return err.message only when it is written for clients."
+    ],
+    "express-missing-helmet": [
+      "const app = express();\napp.use(helmet());\napp.listen(3000);",
+      "Set the headers in the app, or confirm your proxy or CDN sets them."
+    ],
+    "frontend-storage-secret-token": [
+      "// send the token in an HttpOnly, Secure, SameSite cookie from the server",
+      "Page scripts cannot read an HttpOnly cookie."
+    ],
+    "graphql-introspection-enabled": [
+      "new ApolloServer({\n  typeDefs,\n  introspection: process.env.NODE_ENV !== 'production',\n});",
+      "Turn introspection and the playground on only outside production."
+    ],
+    "graphql-query-depth-unbounded": [
+      "new ApolloServer({ typeDefs, resolvers, validationRules: [depthLimit(7)] });",
+      "A depth or cost limit rejects abusive nested queries before they run."
+    ],
+    "js-yaml-unsafe-schema": [
+      "import yaml from 'js-yaml';\nconst config = yaml.load(input, { schema: yaml.JSON_SCHEMA });",
+      "Choose a data-only schema that covers the supported input types."
+    ],
+    "jsx-javascript-url": [
+      "const safeHref = /^https?:\\/\\//i.test(next) || /^\\/(?!\\/)/.test(next) ? next : '/';",
+      "Allow only http(s) or same-site relative URLs, then render the checked value in the href."
+    ],
+    "mass-assignment": [
+      "await prisma.user.create({\n  data: { name: body.name, email: body.email },\n});",
+      "Copy the fields callers may set, or parse the body with a schema that strips unknown keys."
+    ],
+    "nest-validation-without-whitelist": [
+      "app.useGlobalPipes(new ValidationPipe({\n  whitelist: true,\n  forbidNonWhitelisted: true,\n}));",
+      "whitelist strips properties without a validation decorator; forbidNonWhitelisted rejects the request instead."
+    ],
+    "next-image-any-remote-host": [
+      "const nextConfig = {\n  images: { remotePatterns: [{ protocol: 'https', hostname: 'images.example-cdn.com' }] },\n};",
+      "Name the hosts your images come from."
+    ],
+    "password-hash-in-response": [
+      "const user = await prisma.user.findUnique({ where: { id }, omit: { passwordHash: true } });\nres.json(user);",
+      "Leave the password hash out at the read so no response can include it."
+    ],
+    "postmessage-missing-origin-check": [
+      "window.addEventListener('message', (event) => {\n  if (event.origin !== EXPECTED_ORIGIN) return;\n  use(event.data);\n});",
+      "Check who sent the message, and name the target origin instead of '*' when sending."
+    ],
+    "prototype-pollution": [
+      "const blocked = new Set(['__proto__', 'constructor', 'prototype']);\nif (blocked.has(key)) throw new Error('Invalid key');\ntarget[key] = value;",
+      "Reject the keys that reach the prototype, or copy only fields you list."
+    ],
+    "raw-content-disposition-filename": [
+      "res.attachment(downloadName);",
+      "Use the response attachment API to construct the Content-Disposition header with the filename."
+    ],
+    "react-dangerously-set-inner-html": [
+      "createElement('div', { dangerouslySetInnerHTML: { __html: DOMPurify.sanitize(html) } })",
+      "Sanitize first, or render JSX."
+    ],
+    "reflected-xss-response": [
+      "res.send(`<p>Hello ${escapeHtml(req.query.name)}</p>`);",
+      "Escape values placed in HTML (escape-html, he), or return JSON."
+    ],
+    "secret-in-log": [
+      "logger.info({ userId: user.id, tokenId: token.id });",
+      "Log an identifier or a redacted value, never the secret itself."
+    ],
+    "secret-in-url-query": [
+      "await fetch(`${base}/items`, { headers: { Authorization: `Bearer ${apiKey}` } });",
+      "Send credentials in a header or the body; URLs end up in logs and Referer headers."
+    ],
+    "storage-object-public-acl": [
+      "await s3.send(new PutObjectCommand({ Bucket, Key, Body }));\nreturn getSignedUrl(s3, new GetObjectCommand({ Bucket, Key }), { expiresIn: 300 });",
+      "Keep objects private and hand out short-lived presigned URLs."
+    ],
+    "template-autoescape-disabled": [
+      "nunjucks.configure('views', { autoescape: true });\nswig.setDefaults({ autoescape: true });",
+      "Leave escaping on and mark a trusted value with the engine's safe filter or triple braces, one value at a time."
+    ],
+    "trust-boundary-violation": [
+      "const banner = String(req.body.banner);\nif (!/^[\\w .,!-]{1,120}$/.test(banner)) return res.status(400).end();\nreq.app.locals.banner = banner;",
+      "Validate request data before it becomes shared state, or keep it in res.locals or the user session."
+    ],
+    "vue-v-html-unsanitized": [
+      "h('div', { innerHTML: DOMPurify.sanitize(html) })",
+      "Sanitize first, or use text children."
+    ],
+    "webhook-body-without-verification": [
+      "const event = stripe.webhooks.constructEvent(req.body, req.get('stripe-signature'), endpointSecret);\nawait store.receipt.create({ data: { reference: event.id } });",
+      "Pass the raw request body to Stripe and use the verified event for the database write."
+    ],
+    "xml-external-entities": [
+      "const document = parseXml(xml);",
+      "Call the parser without noent and dtdload so external entities are not loaded."
+    ],
+    "dependency-known-vulnerability": [
+      "// Direct dependency: npm install lodash@4.17.21\n// Transitive: add \"overrides\": { \"lodash\": \"4.17.21\" } to package.json",
+      "Upgrade to the fixed version named in the finding. For a transitive dependency, pin it with overrides (npm), pnpm.overrides or resolutions (yarn), then reinstall."
+    ],
+    "azure-pipelines-script-injection": [
+      "- bash: echo \"$BRANCH\"\n  env:\n    BRANCH: $(Build.SourceBranchName)",
+      "Map the value to an environment variable with env: so the shell reads it as data instead of script text."
+    ],
+    "bitbucket-pipelines-script-injection": [
+      "script:\n  - ./deploy.sh \"$BITBUCKET_BRANCH\"",
+      "Pass the branch name as an argument instead of building eval or sh -c text from it."
+    ],
+    "bitbucket-pipelines-unpinned-image": [
+      "image: node:22.11-alpine",
+      "Pin a version tag, or an image digest for fully reproducible builds."
+    ],
+    "circleci-script-injection": [
+      "- run:\n    environment:\n      BRANCH: << pipeline.git.branch >>\n    command: echo \"$BRANCH\"",
+      "Set the value under environment: and read the variable, so the shell treats it as data."
+    ],
+    "circleci-unpinned-image": [
+      "docker:\n  - image: cimg/node:22.11",
+      "Pin a version tag, or an image digest for fully reproducible builds."
+    ],
+    "circleci-unpinned-orb": [
+      "orbs:\n  slack: example/slack@4.13.3",
+      "Pin a full released version; published orb versions do not change."
+    ],
+    "committed-secret": [
+      "# .gitignore\n.env\n# keep .env.example with placeholders only",
+      "Remove the file from git, rotate the exposed credential and load the real value from the environment or a secret manager."
+    ],
+    "compose-hardcoded-secret": [
+      "environment:\n  - JWT_SECRET=${JWT_SECRET}",
+      "Substitute the value from the shell or an env file that is not committed, or use a compose secret."
+    ],
+    "config-cors-credentials-any-origin": [
+      "add_header Access-Control-Allow-Origin https://app.example.com always;\nadd_header Access-Control-Allow-Credentials true always;",
+      "Allow credentials only for listed origins; use a map over $http_origin when there are several."
+    ],
+    "config-unsafe-security-header": [
+      "add_header X-Frame-Options DENY always;\nadd_header Content-Security-Policy \"script-src 'self'\" always;",
+      "Use DENY or SAMEORIGIN for framing and keep 'unsafe-eval' out of script-src."
+    ],
+    "dockerfile-add-remote-url": [
+      "RUN curl -fsSL -o app.tgz https://example.com/app.tgz \\\n && echo \"<sha256>  app.tgz\" | sha256sum -c -",
+      "Download with curl and verify a checksum, or COPY a file you vendored."
+    ],
+    "dockerfile-npm-install": [
+      "COPY package.json package-lock.json ./\nRUN npm ci",
+      "npm ci installs exactly the lockfile versions and fails when package.json and the lockfile disagree."
+    ],
+    "dockerfile-runs-as-root": [
+      "RUN adduser --system app\nUSER app",
+      "Create or reuse a non-root account in the final stage and switch to it with USER."
+    ],
+    "dockerfile-secret-in-build": [
+      "RUN --mount=type=secret,id=npm_token \\\n  NPM_TOKEN=$(cat /run/secrets/npm_token) npm ci",
+      "Use a build secret mount instead of ARG, ENV or COPY, so the value never reaches an image layer."
+    ],
+    "dockerfile-unpinned-base-image": [
+      "FROM node:22.11-alpine",
+      "Pin a version tag, or an image digest for fully reproducible builds."
+    ],
+    "github-actions-pull-request-target-checkout": [
+      "on: pull_request\nsteps:\n  - uses: actions/checkout@<sha>",
+      "Build untrusted pull request code in a pull_request workflow, which gets a read-only token and no secrets."
+    ],
+    "github-actions-script-injection": [
+      "env:\n  TITLE: ${{ github.event.issue.title }}\nrun: echo \"$TITLE\"",
+      "Pass event text through env: so the shell reads it as data instead of expanding it into the script."
+    ],
+    "github-actions-unpinned-action": [
+      "- uses: owner/action@0123456789abcdef0123456789abcdef01234567 # v2.1.0",
+      "Pin the full commit SHA and keep the release in a comment so Dependabot or Renovate can update it."
+    ],
+    "gitlab-ci-script-injection": [
+      "script:\n  - python3 -c 'import os; print(os.environ[\"CI_COMMIT_TITLE\"])'",
+      "Read the value from the environment inside the code, or pass it as an argument, instead of pasting it into eval or -c text."
+    ],
+    "gitlab-ci-unpinned-image": [
+      "image: node:22.11-alpine",
+      "Pin a version tag, or an image digest for fully reproducible builds."
+    ],
+    "gitlab-ci-unpinned-include": [
+      "include:\n  - project: my-group/ci-templates\n    ref: 0123456789abcdef0123456789abcdef01234567\n    file: /build.yml",
+      "Pin ref: to a commit SHA or a protected tag, and give remote includes an integrity: hash."
+    ],
+    "hosting-redirect-external-wildcard": [
+      "{ \"source\": \"/docs/:path*\", \"destination\": \"https://docs.example.com/:path*\" }",
+      "Keep the destination host fixed and let only the path come from the request."
+    ],
+    "jenkinsfile-credential-interpolation": [
+      "withCredentials([string(credentialsId: 'api-token', variable: 'TOKEN')]) {\n  sh 'curl -H \"Authorization: Bearer $TOKEN\" https://api.example.com'\n}",
+      "Single quotes let the shell read the secret from the environment, so it never appears in the step arguments."
+    ],
+    "jenkinsfile-script-injection": [
+      "sh 'git checkout \"$BRANCH_NAME\"'",
+      "Single quotes pass the value to the shell as an environment variable instead of splicing it into the script."
+    ],
+    "kubernetes-privileged-container": [
+      "securityContext:\n  privileged: false",
+      "Review the capabilities the workload actually needs before changing its security context."
+    ],
+    "nginx-proxy-pass-request-host": [
+      "location /api/ {\n  proxy_pass http://api_upstream;\n  proxy_set_header Host $host;\n}",
+      "Proxy to a named upstream or a fixed host; pass the client Host as a header if the backend needs it."
+    ],
+    "package-script-remote-code": [
+      "\"postinstall\": \"node scripts/install-binary.js\"",
+      "Vendor the downloaded file, or download it in a script that verifies a pinned checksum before running it."
+    ],
+    "package-script-tls-verification-disabled": [
+      "\"build\": \"NODE_EXTRA_CA_CERTS=./certs/corp-ca.pem next build\"",
+      "Trust the extra certificate authority instead of turning verification off."
+    ],
+    "template-javascript-url": [
+      "<a :href=\"safeUrl(link)\">Open</a>",
+      "Bind only URLs whose scheme you checked, for example with new URL(link, location.origin).protocol === \"https:\"."
+    ],
+    "template-raw-html-binding": [
+      "<div>{{ preview }}</div>",
+      "Use escaped interpolation for text, with {{ preview }} in Vue or {preview} in Svelte. Review the source and sanitization when rich content is required."
+    ],
+    "terraform-admin-port-open-to-world": [
+      "ingress {\n  from_port   = 22\n  to_port     = 22\n  protocol    = \"tcp\"\n  cidr_blocks = [var.admin_cidr]\n}",
+      "Limit the source to known networks, or reach the host through a bastion, VPN or session manager."
+    ],
+    "terraform-database-publicly-accessible": [
+      "resource \"aws_db_instance\" \"main\" {\n  publicly_accessible  = false\n  db_subnet_group_name = aws_db_subnet_group.private.name\n}",
+      "Keep the database on private subnets and connect from the application network."
+    ],
+    "terraform-hardcoded-credential": [
+      "resource \"aws_db_instance\" \"main\" {\n  password = var.db_password\n}",
+      "Pass the value in through a sensitive variable, the environment or a secret manager, and rotate the committed one."
+    ],
+    "terraform-storage-bucket-public": [
+      "resource \"aws_s3_bucket_public_access_block\" \"assets\" {\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls      = true\n  restrict_public_buckets = true\n}",
+      "Keep the bucket private and serve public files through a CDN origin access control or signed URLs."
+    ],
+    "terraform-storage-encryption-disabled": [
+      "resource \"aws_ebs_volume\" \"data\" {\n  encrypted = true\n}",
+      "Turn encryption on; a customer-managed KMS key adds key rotation and access control."
+    ],
+    "web-server-directory-listing": [
+      "location /files/ {\n  autoindex off;\n}",
+      "Serve an index page or return 403 for folders that are not meant to be browsed."
+    ],
+    "web-server-legacy-tls": [
+      "ssl_protocols TLSv1.2 TLSv1.3;",
+      "Allow only TLS 1.2 and 1.3."
+    ],
+    "web-server-version-exposed": [
+      "server_tokens off;",
+      "Hide the version; in Apache use ServerTokens Prod."
+    ],
+    "express-cookie-auth-missing-csrf": [
+      "app.use(cookieParser());\napp.use(doubleCsrfProtection);\napp.post('/transfer', (req, res) => res.send('ok'));",
+      "Enable CSRF middleware or `sameSite: \"strict\"` cookies for state-changing routes using cookie auth."
+    ],
+    "graphql-batching-unbounded": [
+      "const server = new ApolloServer({\n  typeDefs,\n  resolvers,\n  allowBatchedHttpRequests: true,\n  validationRules: [depthLimit(5)],\n});",
+      "Enforce a batch size, query depth, or complexity limit whenever GraphQL batching is enabled."
+    ],
+    "jwt-weak-secret-literal": [
+      "const secret = process.env.JWT_SECRET;\nif (!secret) throw new Error('Missing JWT_SECRET');\nconst token = jwt.sign({ sub: userId }, secret, { expiresIn: '15m' });",
+      "Load a high-entropy >= 256-bit secret from environment or KMS instead of a weak literal."
+    ],
+    "knex-scope-unverified": [
+      "const invoices = await db('invoice')\n  .where({ organization_id: requireOrg() })\n  .select('id', 'total');",
+      "Use the scoped column and the authorization helper named by the Knex policy."
+    ],
+    "kysely-scope-unverified": [
+      "const invoices = await db.selectFrom('invoice')\n  .where('organizationId', '=', requireOrg())\n  .selectAll()\n  .execute();",
+      "Use the scoped field and the authorization helper named by the Kysely policy."
+    ],
+    "mikro-orm-scope-unverified": [
+      "const invoices = await em.find(Invoice, {\n  organizationId: requireOrg(),\n});",
+      "Use the scoped property and the authorization helper named by the MikroORM policy."
+    ],
+    "mongodb-scope-unverified": [
+      "const invoices = await db.collection('invoices')\n  .find({ organizationId: requireOrg() })\n  .toArray();",
+      "Use the scoped field and the authorization helper named by the MongoDB policy."
+    ],
+    "mongoose-scope-unverified": [
+      "const invoices = await Invoice.find({\n  organizationId: requireOrg(),\n}).lean();",
+      "Use the scoped path and the authorization helper named by the Mongoose policy."
+    ],
+    "sequelize-scope-unverified": [
+      "const invoices = await Invoice.findAll({\n  where: { organizationId: requireOrg() },\n});",
+      "Use the scoped attribute and the authorization helper named by the Sequelize policy."
+    ],
+    "server-action-missing-auth": [
+      "'use server';\nexport async function deleteAccount(id: string) {\n  const session = await auth();\n  if (!session) throw new Error('Unauthorized');\n  await db.user.delete({ where: { id } });\n}",
+      "Verify the caller session before mutating state in a Server Action."
+    ],
+    "ssrf-redirect-bypass": [
+      "if (!isAllowedUrl(targetUrl)) throw new Error('Blocked');\nconst res = await fetch(targetUrl, { redirect: 'error' });",
+      "Disable automatic HTTP redirects (`redirect: \"error\"` or `\"manual\"`) on dynamic outbound requests."
+    ],
+    "typeorm-scope-unverified": [
+      "const invoices = await invoiceRepository.find({\n  where: { organizationId: requireOrg() },\n});",
+      "Use the scoped property and the authorization helper named by the TypeORM policy."
+    ],
+    "vm-sandbox-escape": [
+      "import ivm from 'isolated-vm';\nconst isolate = new ivm.Isolate({ memoryLimit: 32 });\nconst result = await isolate.compileScript(code).then((s) => s.run(isolate.createContextSync()));",
+      "Replace `node:vm` / `vm2` with `isolated-vm` or an OS-level sandbox for untrusted code."
+    ]
+  },
+  "polyglot": {
+    "csharp-ef-from-sql-raw": {
+      "language": "csharp",
+      "code": "var orders = db.Orders.FromSqlInterpolated(\n    $\"SELECT * FROM Orders WHERE CustomerId = {customerId}\");",
+      "note": "Review before changing the query. Interpolation in this API binds values. Keep SQL identifiers fixed or choose them from a trusted allowlist."
+    }
+  }
+}

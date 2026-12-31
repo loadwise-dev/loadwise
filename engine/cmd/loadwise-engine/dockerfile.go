@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/loadwise-dev/loadwise/engine/internal/clihelp"
 	"os"
 	"slices"
 	"strings"
@@ -19,12 +20,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-const dockerfileUsage = `Usage:
-  loadwise sec dockerfile <paths...> [--format text|json|sarif|github] [--json] [--min-impact low|medium|high|critical] [--all-findings] [--loadwise-config <file>]
-
-Checks only the named Dockerfiles.
-Exit codes: 0 passed, 1 findings, 2 invalid input or configuration.
-`
+var dockerfileUsage = clihelp.Text("sec dockerfile") + "\n"
 
 var dockerfileOptions = []lwconfig.Option{
 	{Name: "help", Type: "boolean", Short: "h"},

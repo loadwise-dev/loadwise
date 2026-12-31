@@ -113,7 +113,7 @@ func readConfigFile(fileSystem vfs.FS, directory, name string) (text *string, fo
 	if !metadata.Mode().IsRegular() || metadata.Size() > configLimit {
 		return nil, true
 	}
-	// TODO(F-scan-program): supply raw bytes and distinguish ENOENT from other stat failures for readBoundedFixText.
+	// TODO: read the raw bytes (ReadFile drops a byte order mark) and tell other stat failures from a missing file.
 	contents, ok := fileSystem.ReadFile(path)
 	if !ok || int64(len(contents)) > metadata.Size() || !utf8.ValidString(contents) {
 		return nil, true

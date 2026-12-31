@@ -30,7 +30,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'maintainability/unused/named-export-list-fixes': 46,
   'shared/config': 46,
   'performance/query-cli': 46,
-  'shared/fix-selection-unit': 45,
   'security/files-scope': 44,
   'shared/fix/fix-convergence': 43,
   'shared/fix/fix-hidden': 42,
@@ -51,7 +50,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'shared/reporting/baseline': 31,
   'performance/agent-mode': 31,
   'shared/completion': 31,
-  'shared/agent/model-suggestions': 29,
   'accessibility/cli': 29,
   'shared/fix/fix-polyglot-preview': 29,
   'shared/system/windows-orphans': 27,
@@ -100,7 +98,6 @@ export const slowSuiteWeights: Readonly<Record<string, number>> = {
   'performance/vue-markup-coverage': 13,
   'shared/docs-sync': 13,
   'shared/pack-smoke': 12,
-  'shared/fix/fix-scan': 12,
 };
 
 // These suites run one at a time after the parallel group. Their seconds cannot be

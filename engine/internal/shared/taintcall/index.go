@@ -252,6 +252,8 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 				}
 			} else if result.ObjectFields != nil && result.Wrapper == nil {
 				result = ObjectField(result, fieldName)
+			} else if fieldName != nil && result.Taint == model.TaintKindWhole && isRouteNumber(result.SourceNode, *fieldName, element, typeChecker) {
+				return nil
 			} else {
 				result = BoundField(result, fieldName, state.SinkKind, program)
 			}
@@ -326,6 +328,9 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		writes := taint.FieldWritesTo(declaration, scope, typeChecker)
 		for _, write := range writes {
 			path, assignment := write.Path, write.Assignment
+			if len(path) == 1 && path[0] == nil {
+				path = []*string{comparedKey(assignment, typeChecker)}
+			}
 			if reaches != nil && !reaches(assignment) {
 				continue
 			}
@@ -427,6 +432,12 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		if ast.IsSpreadElement(expression) {
 			return next(expression.Expression())
 		}
+		if expression.Kind == ast.KindThisKeyword {
+			if egg := taintpath.EggInstance(enclosingClass(expression), typeChecker); egg != nil {
+				label := nodeText(expression)
+				return &model.TaintResult{Container: egg, Label: &label, Hops: state.Hops, Steps: []model.TraceStep{step(expression)}}
+			}
+		}
 		return nil
 	}
 
@@ -447,6 +458,14 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		receiver := next(expression.Expression())
 		if receiver == nil {
 			return nil
+		}
+		// A return summary tells only that an argument reaches the returned object, not which field it reaches.
+		if name != nil && receiver.Container == nil && receiver.ObjectFields == nil && receiver.Wrapper == nil {
+			if call := returnedObjectCall(expression.Expression(), typeChecker); call != nil && Propagation(call, typeChecker) == nil {
+				if fn := summaries.LocalCallee(call); fn != nil && leavesFieldClean(fn, *name, state, summaries, resolve) {
+					return nil
+				}
+			}
 		}
 		if receiver.Wrapper != nil {
 			return withStep(FieldOf(receiver, name, state.SinkKind, program), expression)
@@ -476,13 +495,18 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 			container.Label = &label
 			return &container
 		}
+		if name != nil && receiver.Taint == model.TaintKindWhole && isRouteNumber(receiver.SourceNode, *name, expression, typeChecker) {
+			return nil
+		}
 		// `req.body` read as `req.body.name`, `@Body() dto` read as `@Body() dto.name`.
-		receiverText := nodeText(strip(tsx.Unreparse(expression.Expression())))
 		field := FieldOf(receiver, name, state.SinkKind, program)
 		if field == nil || receiver.Label == nil || *receiver.Label == "" {
 			return field
 		}
 		receiverLabel := *receiver.Label
+		original := tsx.Unreparse(expression.Expression())
+		stripped := strip(original)
+		receiverText := nodeText(stripped)
 		if len(receiverLabel) >= len(receiverText) && receiverLabel[len(receiverLabel)-len(receiverText):] == receiverText {
 			prefix := ""
 			if receiverText != "" {
@@ -496,7 +520,10 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		if receiver.Hops == 0 {
 			return field
 		}
-		suffix := jskit.SliceFrom(nodeText(expression), jskit.Length(nodeText(tsx.Unreparse(expression.Expression()))))
+		if original != stripped {
+			receiverText = nodeText(original)
+		}
+		suffix := jskit.SliceFrom(nodeText(expression), jskit.Length(receiverText))
 		label := taintpath.OneLine(receiverLabel+suffix, MaxLabelLength)
 		labelled := *field
 		labelled.Label = &label
@@ -741,16 +768,24 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		return nil
 	}
 
-	isSearchParams := func(expression *ast.Node) bool {
+	// `searchParams`, `new URLSearchParams(...)` or an awaited `formData()`, whose `get` reads one of the values.
+	isKeyedRequestData := func(expression *ast.Node) bool {
 		value := strip(expression)
 		seen := map[*ast.Node]bool{}
 		for ast.IsIdentifier(value) && !seen[value] {
 			seen[value] = true
+			if isSearchParamsBinding(taintpath.DeclarationOf(value, typeChecker)) {
+				return true
+			}
 			initializer := sharedmisc.ConstInitializer(value, typeChecker)
 			if initializer == nil {
 				return false
 			}
-			value = initializer
+			value = strip(initializer)
+		}
+		if ast.IsCallExpression(value) {
+			name, hasName := coresyntaxast.StaticMemberName(strip(tsx.Unreparse(value.Expression())))
+			return hasName && name == "formData"
 		}
 		if ast.IsNewExpression(value) {
 			return taintpath.IsUrlConstructor(strip(tsx.Unreparse(value.Expression())), typeChecker, "URLSearchParams")
@@ -769,6 +804,9 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		if state.SinkKind == model.SinkKindLdap && taintpath.IsLdapFilterEscape(call, typeChecker) {
 			return nil
 		}
+		if !state.Decoded && taintpath.StripsSinkSyntax(call, state.SinkKind, typeChecker) {
+			return nil
+		}
 		callee := strip(tsx.Unreparse(call.Expression()))
 		if ast.IsPropertyAccessExpression(callee) {
 			receiver := resolve(callee.Expression(), state)
@@ -781,9 +819,12 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 				result.Steps = append(slices.Clone(receiver.Steps), step(call))
 				return result
 			}
-			if receiver != nil && (callee.Name().Text() == "get" || callee.Name().Text() == "getAll") && isSearchParams(callee.Expression()) {
+			if receiver != nil && keyedReaders[callee.Name().Text()] && isKeyedRequestData(callee.Expression()) {
 				return taintpath.PartOf(receiver, false)
 			}
+		}
+		if headers := taintpath.NextHeadersCall(call, typeChecker); headers != nil {
+			return &model.TaintResult{Container: headers.Container, Label: &headers.Label, SourceNode: call, Hops: state.Hops, Steps: []model.TraceStep{step(call)}}
 		}
 		if h3 := taintpath.H3SourceCall(call, typeChecker); h3 != nil {
 			if h3.Container != nil {
@@ -812,8 +853,13 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 		}
 		// Inside a return summary the nested lookup is bounded by the summaries' own cycle guard and
 		// depth limit.
-		indexes := summaries.ReturnSummary(fn, state.SinkKind, func(expression *ast.Node, index int) bool {
-			return resolve(expression, model.TaintState{SinkKind: state.SinkKind, Hops: 0, Summary: &model.SummaryState{Fn: fn, Index: index}}) != nil
+		// The kind only keys the summaries, which differ below a decoder.
+		summaryKind := state.SinkKind
+		if state.Decoded {
+			summaryKind += "+decoded"
+		}
+		indexes := summaries.ReturnSummary(fn, summaryKind, func(expression *ast.Node, index int) bool {
+			return resolve(expression, model.TaintState{SinkKind: state.SinkKind, Hops: 0, Summary: &model.SummaryState{Fn: fn, Index: index}, Decoded: state.Decoded}) != nil
 		})
 		for _, index := range indexes {
 			if result := returnedArgument(call, fn, index, state); result != nil {
@@ -913,6 +959,21 @@ func CreateTaint(program *compiler.Program) *model.TaintApi {
 	}
 	taintSlotOfProgram.cached = &cachedTaint{api: &api, maxHops: maxHops}
 	return &api
+}
+
+// keyedReaders read values out of a `URLSearchParams` or `FormData`.
+var keyedReaders = map[string]bool{"get": true, "getAll": true, "entries": true}
+
+// isSearchParamsBinding: `const { searchParams } = new URL(request.url)`, under whatever local name.
+func isSearchParamsBinding(declaration *ast.Node) bool {
+	if declaration == nil || !ast.IsBindingElement(declaration) || !ast.IsObjectBindingPattern(tsx.Parent(declaration)) {
+		return false
+	}
+	name := declaration.PropertyName()
+	if name == nil {
+		name = declaration.Name()
+	}
+	return ast.IsIdentifier(name) && name.Text() == "searchParams"
 }
 
 // boundTarget is what a binding element or a destructuring assignment writes to.

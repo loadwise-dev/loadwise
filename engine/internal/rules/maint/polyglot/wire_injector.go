@@ -1,8 +1,9 @@
 package polyglot
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const wireInjectorReason = "Wire reads this function as a template: its parameters list the inputs of the generated function. Wire uses them by their types, not by their order, and rejects two inputs of the same type."

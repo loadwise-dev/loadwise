@@ -32,9 +32,9 @@ func TestUsesNearestInstalledTypeScript(t *testing.T) {
 	}
 }
 
-// The trials of lib/shared/fix/fix-private-types.ts: an application that checks cleanly, the same with two types made
-// private, where only the one another module's emitted declaration must name is an error, and a config the recipe
-// does not verify.
+// The trials of the verified-private-types recipe: an application that checks cleanly, the same with two types made
+// private, where only the one another module's emitted declaration must name is an error, and a config the recipe does
+// not verify.
 func TestProjectErrorsOfPrivateTypes(t *testing.T) {
 	project := t.TempDir()
 	write := func(name, text string) string {

@@ -1,8 +1,9 @@
 package authorship
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const generatedRegionReason = "This code sits between the markers of a generated block in this file. Change the source that the block is generated from."

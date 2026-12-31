@@ -5,8 +5,8 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { pillarOrder } from '../../lib/shared/rule-registry.js';
 import { scanResponse } from '../../lib/shared/reporting/scan-response.js';
 import { scan } from '../../lib/shared/node-scan.js';
-import type { ScanResult, ScanFinding, ScanFix, CheckerResult } from '../../types/scan.js';
-import type { Finding, FindingFix, ScanResult as SourceReport } from '../../lib/shared/types.js';
+import type { ScanResult, ScanFinding, ScanFix } from '../../types/scan.js';
+import type { Finding, FindingFix } from '../../lib/shared/types.js';
 
 function schema(name: string) {
   return JSON.parse(fs.readFileSync(packagePath('schema/loadwise.' + name + '.schema.json'), 'utf8'));
@@ -197,8 +197,4 @@ test('invalid Node input matches the public example and has no report', async ()
 
 // Compile against the internal emitter shapes without exposing internal imports in the package.
 type Compatible<T, Actual extends T> = Actual;
-export type ContractChecks = [
-  Compatible<ScanFinding, Finding>,
-  Compatible<ScanFix, FindingFix>,
-  Compatible<CheckerResult, SourceReport & Record<string, unknown>>,
-];
+export type ContractChecks = [Compatible<ScanFinding, Finding>, Compatible<ScanFix, FindingFix>];

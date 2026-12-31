@@ -6,19 +6,43 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
+const (
+	identifierStart     = 1
+	identifierCharacter = 2
+)
+
+// identifierClass classifies every byte once, because CallerNames reads the full text of every project file.
+var identifierClass = func() (classes [256]uint8) {
+	for character := range classes {
+		switch {
+		case character == '_' || character == '$' || character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z':
+			classes[character] = identifierStart | identifierCharacter
+		case character >= '0' && character <= '9':
+			classes[character] = identifierCharacter
+		}
+	}
+	return classes
+}()
+
 // isIdentifierCharacter is `[\w$]`.
 func isIdentifierCharacter(character byte) bool {
-	return character == '_' || character == '$' || character >= '0' && character <= '9' ||
-		character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
+	return identifierClass[character]&identifierCharacter != 0
 }
 
 func isIdentifierStart(character byte) bool {
-	return character == '_' || character == '$' || character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
+	return identifierClass[character]&identifierStart != 0
 }
 
 // skipSpace returns the offset after the JavaScript white space (`\s`) that starts at `offset`.
 func skipSpace(text string, offset int) int {
 	for offset < len(text) {
+		if text[offset] == ' ' {
+			offset++
+			continue
+		}
+		if text[offset] > ' ' && text[offset] < utf8.RuneSelf {
+			break
+		}
 		character, size := utf8.DecodeRuneInString(text[offset:])
 		if !jskit.IsWhitespace(character) {
 			break

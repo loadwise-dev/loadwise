@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
@@ -320,7 +321,7 @@ func immutableRegexLiteral(node *ast.Node, typeChecker *checker.Checker) *ast.No
 			}
 		}
 	}
-	if declaration == nil || !coresyntaxast.HasBitFlag(declaration.Parent.Flags, ast.NodeFlagsConst) || !taint.OnlyRegexCalls(declaration) {
+	if declaration == nil || !coresyntaxast.HasBitFlag(declaration.Parent.Flags, ast.NodeFlagsConst) || !taint.OnlyRegexCalls(declaration, typeChecker) {
 		return nil
 	}
 	if initializer := sharedmisc.ConstInitializer(pattern, typeChecker); initializer != nil {
@@ -357,22 +358,29 @@ func ClosesForSink(node *ast.Node, sinkKind model.SinkKind, typeChecker *checker
 	if !sourceReadable || allows {
 		return false
 	}
-	return sinkKind != model.SinkKindPath || matchesNoDotSegment(literal)
+	if sinkKind != model.SinkKindPath {
+		return true
+	}
+	if typeChecker == nil {
+		return matchesNoDotSegment(literal)
+	}
+	verdicts := dotSegmentVerdicts.InChecker(typeChecker, func() *rule.Memo[string, bool] {
+		return &rule.Memo[string, bool]{}
+	})
+	return verdicts.Get(literal, func() bool { return matchesNoDotSegment(literal) })
 }
 
-var generatedOrStickyFlags = jsre.MustCompile(`[gy]`, "g")
+var dotSegmentVerdicts = rule.NewKey[*rule.Memo[string, bool]]("dot-segment-verdicts")
 
 // A lone `.` or `..` is a path segment that climbs or stays, so `path.join(base, '..')` escapes one
 // level. A pattern that cannot be built, or that matches either, does not close the value.
-func matchesNoDotSegment(literal string) (closes bool) {
+func matchesNoDotSegment(literal string) bool {
 	flagStart := strings.LastIndexByte(literal, '/')
-	// new RegExp(...) throws on a pattern or flags it cannot build; jsre panics the same way.
-	defer func() {
-		if recover() != nil {
-			closes = false
-		}
-	}()
-	pattern := jsre.MustCompile(literal[1:flagStart], generatedOrStickyFlags.Replace(literal[flagStart+1:], func(match *jsre.Match) string { return "" }))
+	flags := strings.ReplaceAll(strings.ReplaceAll(literal[flagStart+1:], "g", ""), "y", "")
+	pattern, err := jsre.Compile(literal[1:flagStart], flags)
+	if err != nil {
+		return false
+	}
 	return !pattern.Test(".") && !pattern.Test("..")
 }
 

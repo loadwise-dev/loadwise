@@ -75,6 +75,7 @@
   "files": [
     "dist/bin/",
     "dist/lib/",
+    "engine/internal/ruledata/**/*.json",
     "types/scan.d.ts",
     "!dist/**/*.map",
     "integrations/sublime/",
@@ -120,7 +121,6 @@
     "bench:fixes": "node dist/scripts/fix-bench.js",
     "bench:patterns": "node dist/bench/patterns.js",
     "bench:scan": "node dist/bench/scanner.js",
-    "bench:traces": "node dist/bench/traces.js",
     "bench:incremental": "node dist/bench/incremental.js",
     "bench:perf-gate": "node dist/bench/perf-gate.js",
     "bench:detection": "node dist/bench/detection/runner.js",
@@ -152,14 +152,6 @@
     "prepare": "node scripts/setup-dev-hooks.mjs",
     "lint:fix": "oxlint --fix ."
   },
-  "dependencies": {
-    "@turingpointde/cvss.js": "2.1.0",
-    "libpg-query": "18.3.0",
-    "semver": "7.8.6",
-    "vscode-languageserver": "11.0.2",
-    "vscode-languageserver-textdocument": "1.0.16",
-    "yaml": "2.9.1"
-  },
   "optionalDependencies": {
     "@ast-grep/cli-darwin-arm64": "0.51.4",
     "@ast-grep/cli-darwin-x64": "0.51.4",
@@ -174,8 +166,11 @@
     "@types/node": "22.20.8",
     "@types/semver": "7.8.0",
     "fast-check": "5.0.1",
+    "libpg-query": "18.3.0",
     "oxlint": "1.99.0",
     "prettier": "3.10.3",
-    "typescript": "6.0.3"
+    "semver": "7.8.6",
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }

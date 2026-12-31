@@ -10,6 +10,7 @@ rule:
     - pattern: cPickle.load($$$ARGS)
     - pattern: marshal.loads($$$ARGS)
     - pattern: marshal.load($$$ARGS)
+  matches: python-imported-receiver
 
 ---
 id: python-unsafe-yaml-load
@@ -306,6 +307,7 @@ rule:
             has:
               kind: keyword_argument
               regex: '^shell\s*=\s*True$'
+  matches: python-imported-receiver
 
 ---
 id: python-requests-tls-verify-disabled

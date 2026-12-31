@@ -3,10 +3,10 @@ package schema
 import (
 	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 

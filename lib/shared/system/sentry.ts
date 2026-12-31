@@ -1,6 +1,7 @@
 // Opt-in Sentry crash reporting sends diagnostic metadata about Loadwise itself.
 import crypto from 'node:crypto';
 import { errorCode, errorMessage } from './error-code.js';
+import { crashReportsWanted } from './launcher-request.js';
 import { terminalSafe } from './terminal-safe.js';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -184,9 +185,8 @@ function buildEnvelope(
 function resolveCrashReportTarget(options: { flagEnabled?: boolean; env?: NodeJS.ProcessEnv } = {}): ParsedDsn | null {
   const env = options.env ?? process.env;
   if (!options.env && env.NODE_TEST_CONTEXT) return null;
+  if (!crashReportsWanted(options.flagEnabled === true, env)) return null;
   if (env.LOADWISE_SENTRY_DSN) return parseSentryDsn(env.LOADWISE_SENTRY_DSN);
-  const envEnabled = env.LOADWISE_CRASH_REPORTS === '1' || env.LOADWISE_CRASH_REPORTS === 'true';
-  if (!options.flagEnabled && !envEnabled) return null;
   return {
     envelopeUrl: `https://${DEFAULT_SENTRY_HOST}/api/${DEFAULT_SENTRY_PROJECT_ID}/envelope/`,
     authHeader: `Sentry sentry_version=7, sentry_client=loadwise/${packageManifest.version}, sentry_key=${DEFAULT_SENTRY_CLIENT_ID}`,

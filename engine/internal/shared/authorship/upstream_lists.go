@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const upstreamListedReason = "An UPSTREAM.md of this repository says that this folder is copied from another project and updated by copying it again. Change it upstream instead."

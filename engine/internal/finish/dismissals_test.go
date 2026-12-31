@@ -142,7 +142,7 @@ func TestDismissalWindowsCase(t *testing.T) {
 }
 
 func TestDismissalEditorOccurrence(t *testing.T) {
-	// Values from identifyOccurrences in lib/editor/diagnostics.ts.
+	// Values the editor diagnostics give for these occurrences.
 	const scoped = "c89be0c21882e3ccebcdbdea4735fc040f4942b2ff24c2dbdaf34a932db95a05"
 	const plain = "d14d8d8bed8e92d7a4147496abe8ab254c75c89f26a09c03b9522cf254948897"
 	for _, test := range []struct {

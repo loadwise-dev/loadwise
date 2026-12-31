@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -130,29 +132,53 @@ func (d *Dismissals) LoadDirectory(directory string) {
 	d.loadDirectory(directory)
 }
 
-func (d *Dismissals) loadDirectory(directory string) {
+func (d *Dismissals) loadDirectory(directory string) { d.loadDirectories([]string{directory}) }
+
+// loadDirectories reads the dismissal files of the directories and of those above them, together: a project has
+// thousands of directories, and asking the disk about each in turn held up the report.
+func (d *Dismissals) loadDirectories(directories []string) {
+	var unread []string
+	for _, directory := range directories {
+		unread = d.markDirectory(unread, directory)
+	}
+	type dismissalFile struct {
+		name    string
+		entries []*savedDismissal
+		err     error
+	}
+	read := make([]dismissalFile, len(unread))
+	parallel.For(len(unread), runtime.GOMAXPROCS(0), func(index int) {
+		name := d.env.Path.Join(unread[index], ".loadwise", "dismissed.json")
+		entries, err := d.readDismissals(name, unread[index])
+		read[index] = dismissalFile{name, entries, err}
+	})
+	for _, file := range read {
+		if file.err != nil {
+			d.warnings = append(d.warnings, fmt.Sprintf("Could not use %s: %v. Ignoring this dismissal file.", file.name, file.err))
+			continue
+		}
+		for _, entry := range file.entries {
+			target := dismissalKey{d.key(entry.Target), entry.RuleID}
+			d.entries[target] = append(d.entries[target], entry)
+		}
+	}
+}
+
+// markDirectory adds to unread the directory and those above it that were not loaded yet, outermost first.
+func (d *Dismissals) markDirectory(unread []string, directory string) []string {
 	key := d.key(directory)
 	if d.directories[key] {
-		return
+		return unread
 	}
 	relative := d.env.RelativePosix(d.root, directory)
 	if d.env.Path.IsAbsolute(relative) || system.IsParentRelative(relative) {
-		return
+		return unread
 	}
 	if relative != "" {
-		d.loadDirectory(d.env.Path.Dirname(directory))
+		unread = d.markDirectory(unread, d.env.Path.Dirname(directory))
 	}
 	d.directories[key] = true
-	filename := d.env.Path.Join(directory, ".loadwise", "dismissed.json")
-	entries, err := d.readDismissals(filename, directory)
-	if err != nil {
-		d.warnings = append(d.warnings, fmt.Sprintf("Could not use %s: %v. Ignoring this dismissal file.", filename, err))
-		return
-	}
-	for _, entry := range entries {
-		target := dismissalKey{d.key(entry.Target), entry.RuleID}
-		d.entries[target] = append(d.entries[target], entry)
-	}
+	return append(unread, directory)
 }
 
 // Recording absence as well as content keeps replay correct on creation,

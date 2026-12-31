@@ -1,6 +1,6 @@
 package coreautofocus
 
-import "regexp"
+import regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 
 // Older code asks for the Escape key by its number, `event.keyCode === 27`, or by a constant for that number.
 

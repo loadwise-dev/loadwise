@@ -6,10 +6,10 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -74,6 +74,30 @@ type LoadedMigration struct {
 	DisplayPath string
 	SourcePath  string // optional Prisma 8 migration.ts accompanying the executable plan
 	plan        *prismaPlan
+	// utf16Text is the decoded text of a UTF-16 file. Text keeps what a UTF-8 read gives, which baselines hash.
+	utf16Text string
+}
+
+// checkedText is the text the rules read.
+func (migration *LoadedMigration) checkedText() string {
+	if migration.utf16Text != "" {
+		return migration.utf16Text
+	}
+	return migration.Text
+}
+
+// readUTF16 decodes a script that SQL Server Management Studio or PowerShell saved as UTF-16. Read as UTF-8 it holds
+// no statement the MySQL and SQL Server extractors recognize, so it would pass unchecked. The other extractors report
+// such a file as unparsed.
+func (migration *LoadedMigration) readUTF16(fileSystem vfs.FS, file string) {
+	if migration.Framework == "code" || migration.Dialect != "mysql" && migration.Dialect != "sqlserver" ||
+		!strings.HasPrefix(migration.Text, "\uFFFD\uFFFD") {
+		return
+	}
+	// Unlike readText, ReadFile follows a UTF-16 byte order mark.
+	if decoded, ok := fileSystem.ReadFile(file); ok {
+		migration.utf16Text = decoded
+	}
 }
 
 // SkippedExternal counts external migration files skipped for a dialect in map insertion order.
@@ -377,6 +401,7 @@ func loadMigration(fileSystem vfs.FS, file MigrationFile, root string, allowedRo
 		return nil, false, nil
 	}
 	migration = &LoadedMigration{MigrationFile: file, Text: text, DisplayPath: migrationDisplayPath(file.Path, root)}
+	migration.readUTF16(fileSystem, readPath)
 	if file.Framework == "prisma8" {
 		err = migration.loadPrismaPlan(fileSystem, readPath, root)
 	}
@@ -435,7 +460,7 @@ func LoadMigrations(fileSystem vfs.FS, files []MigrationFile, root string, selec
 // inParallel calls work for every index below count on at most eight goroutines.
 func inParallel(count int, work func(index int)) {
 	var next atomic.Int64
-	var group sync.WaitGroup
+	var group parallel.Group
 	for range min(max(runtime.GOMAXPROCS(0), 1), 8, count) {
 		group.Go(func() {
 			for index := int(next.Add(1) - 1); index < count; index = int(next.Add(1) - 1) {
@@ -512,7 +537,7 @@ func CheckMigrations(
 		if migration.plan != nil {
 			result.sqlExtraction, result.err = migration.plan.extract(migration.Dialect)
 		} else if result.isSQLFile {
-			result.sqlExtraction, result.err = extractSQLText(migration.Text, migration.Dialect, migration.DisplayPath)
+			result.sqlExtraction, result.err = extractSQLText(appliedSQL(migration), migration.Dialect, migration.DisplayPath)
 		} else {
 			result.codeExtraction, result.err = extractCodeFile(migration.Text, migration.DisplayPath, migration.Dialect)
 		}
@@ -553,7 +578,7 @@ func CheckMigrations(
 		if err != nil {
 			return nil, nil, err
 		}
-		lines := splitLines(migration.Text)
+		lines := splitLines(migration.checkedText())
 		reviewPath := migration.DisplayPath
 		if migration.plan != nil {
 			isSQLFile = false

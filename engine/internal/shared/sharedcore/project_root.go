@@ -1,4 +1,4 @@
-// Port of lib/shared/project-root.ts.
+// Project root discovery. Kept in step with lib/shared/project-root.ts, which the Node API and the GitHub Action use.
 package sharedcore
 
 import (

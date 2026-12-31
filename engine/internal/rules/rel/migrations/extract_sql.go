@@ -166,7 +166,8 @@ func describeType(typeName any) *columnType {
 	if typeName == nil {
 		return nil
 	}
-	described := &columnType{Name: lastName(items(field(typeName, "names"))), Modifiers: []*number{}}
+	names := items(field(typeName, "names"))
+	described := &columnType{Name: lastName(names), schema: typeSchema(names), Modifiers: []*number{}}
 	for _, modifier := range items(field(typeName, "typmods")) {
 		if value, ok := field(modifier, "A_Const", "ival", "ival").(float64); ok {
 			described.Modifiers = append(described.Modifiers, &number{set: true, value: value})
@@ -336,8 +337,26 @@ func alterCommandFields(operation *migrationOperation, command any) any {
 		}
 		operation.Kind, operation.Subtype = "alter-table-other", optionalText(field(command, "subtype"))
 		operation.ColumnName = nullableText(name)
+		operation.allowsQueries = takesShareUpdateExclusiveLock(subtype, definition)
 	}
 	return nil
+}
+
+// takesShareUpdateExclusiveLock covers the settings the ALTER TABLE manual lists at that level: statistics targets,
+// attribute options, CLUSTER ON and every storage parameter except user_catalog_table.
+func takesShareUpdateExclusiveLock(subtype string, definition any) bool {
+	switch subtype {
+	case "AT_SetStatistics", "AT_SetOptions", "AT_ResetOptions", "AT_ClusterOn", "AT_DropCluster":
+		return true
+	case "AT_SetRelOptions", "AT_ResetRelOptions":
+		for _, option := range items(field(definition, "List", "items")) {
+			if field(option, "DefElem", "defname") == "user_catalog_table" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 type operationBase struct {
@@ -398,6 +417,10 @@ func postgresOperations(statement postgresStatement, base operationBase) []unpla
 		return single(operation)
 	case "DropStmt":
 		return dropOperations(body, base)
+	case "DropdbStmt":
+		return single(base.operation("drop-database"))
+	case "CreateDomainStmt", "AlterDomainStmt":
+		return single(domainOperation(statement.kind, body, base))
 	case "AlterTableStmt":
 		if field(body, "objtype") != "OBJECT_TABLE" {
 			return single(base.operation("other"))
@@ -423,6 +446,12 @@ func postgresOperations(statement postgresStatement, base operationBase) []unpla
 	case "VariableSetStmt":
 		return single(settingsOperation(base, variableSettings(body), "other"))
 	case "SelectStmt":
+		// SELECT ... INTO creates its target, like CREATE TABLE AS.
+		if target := field(body, "intoClause", "rel"); target != nil {
+			operation := base.operation("create-table")
+			operation.setRelation(target)
+			return single(operation)
+		}
 		return single(settingsOperation(base, selectedSettings(body), "data"))
 	case "TransactionStmt":
 		return single(transactionOperation(body, base))
@@ -433,6 +462,9 @@ func postgresOperations(statement postgresStatement, base operationBase) []unpla
 		operation.setRelation(field(body, "relation"))
 		return single(operation)
 	case "AlterObjectSchemaStmt":
+		if field(body, "objectType") == "OBJECT_DOMAIN" {
+			return single(renamedDomain(body, base, "move", "newschema"))
+		}
 		operation := base.operation("other")
 		operation.setRelation(field(body, "relation"))
 		if field(body, "objectType") == "OBJECT_TABLE" {
@@ -537,6 +569,8 @@ func dropOperations(body any, base operationBase) []unplaced {
 		names = append(names, objectNames(object)...)
 	}
 	switch field(body, "removeType") {
+	case "OBJECT_DOMAIN":
+		return droppedDomains(body, base)
 	case "OBJECT_SCHEMA":
 		if field(body, "behavior") == "DROP_CASCADE" {
 			return single(base.operation("drop-schema-cascade"))
@@ -578,6 +612,8 @@ func renameOperation(body any, base operationBase) *migrationOperation {
 	case renameType == "OBJECT_TABLE":
 		operation = base.operation("rename-table")
 		operation.setRelation(field(body, "relation"))
+	case renameType == "OBJECT_DOMAIN":
+		return renamedDomain(body, base, "rename", "newname")
 	default:
 		return base.operation("other")
 	}
@@ -727,7 +763,7 @@ func relocateParseError(failure *parseError, lineStarts []int, mapOffset offsetM
 }
 
 var (
-	mysqlCreateTable      = jsre.MustCompile("^\\s*CREATE\\s+(?:TEMPORARY\\s+)?TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?(?:[`\"]?[\\w$]+[`\"]?\\.)?[`\"]?([\\w$]+)[`\"]?", "i")
+	mysqlDropTemporary    = jsre.MustCompile(`^DROP\s+TEMPORARY\b`, "i")
 	mysqlTransactionStart = jsre.MustCompile(`^\s*(?:START\s+TRANSACTION|BEGIN)\b`, "i")
 	mysqlTransactionEnd   = jsre.MustCompile(`^\s*(?:COMMIT|ROLLBACK)\b`, "i")
 	mysqlData             = jsre.MustCompile(`^\s*(?:INSERT|UPDATE|DELETE|REPLACE|SELECT|SET|CALL|WITH)\b`, "i")
@@ -789,10 +825,101 @@ func mysqlActionFields(action model.AlterAction, next func() *migrationOperation
 	return []*migrationOperation{operation}
 }
 
+func mysqlTokenUpper(tokens []model.MysqlToken, index int) string {
+	if index < len(tokens) {
+		return tokens[index].Upper
+	}
+	return ""
+}
+
+// mysqlTokenName is the name a token spells, with ANSI_QUOTES names unquoted.
+func mysqlTokenName(token model.MysqlToken) string {
+	if token.Type == model.MysqlTokenTypeString && len(token.Value) >= 2 && token.Value[0] == '"' {
+		return strings.ReplaceAll(token.Value[1:len(token.Value)-1], `""`, `"`)
+	}
+	return token.Value
+}
+
+// describeMysqlCreateTable reads the created table's whole name: "users-new" cut to "users" would make a later drop of
+// the existing users table look safe.
+func describeMysqlCreateTable(operation *migrationOperation, tokens []model.MysqlToken) bool {
+	position := 1
+	if mysqlTokenUpper(tokens, position) == "TEMPORARY" {
+		position++
+	}
+	if mysqlTokenUpper(tokens, 0) != "CREATE" || mysqlTokenUpper(tokens, position) != "TABLE" {
+		return false
+	}
+	position++
+	ifAbsent := mysqlTokenUpper(tokens, position) == "IF" && mysqlTokenUpper(tokens, position+1) == "NOT" &&
+		mysqlTokenUpper(tokens, position+2) == "EXISTS"
+	if ifAbsent {
+		position += 3
+	}
+	if !operation.setMysqlTable(tokens, position) {
+		return false
+	}
+	operation.Kind, operation.CreateIfAbsent = "create-table", ifAbsent
+	return true
+}
+
+func (o *migrationOperation) setMysqlTable(tokens []model.MysqlToken, position int) bool {
+	if position >= len(tokens) || tokens[position].Type == model.MysqlTokenTypePunct {
+		return false
+	}
+	o.Table = someText(mysqlTokenName(tokens[position]))
+	if mysqlTokenUpper(tokens, position+1) == "." && position+2 < len(tokens) {
+		o.TableSchema, o.Table = o.Table, someText(mysqlTokenName(tokens[position+2]))
+	}
+	return true
+}
+
+func describeMysqlTruncate(operation *migrationOperation, tokens []model.MysqlToken) bool {
+	position := 1
+	if mysqlTokenUpper(tokens, position) == "TABLE" {
+		position++
+	}
+	if mysqlTokenUpper(tokens, 0) != "TRUNCATE" || !operation.setMysqlTable(tokens, position) {
+		return false
+	}
+	operation.Kind = "truncate"
+	return true
+}
+
+// isMysqlGeneratedColumn: a generated column is computed for every row, so NOT NULL needs no default. The action starts
+// at the first token.
+func isMysqlGeneratedColumn(tokens []model.MysqlToken) bool {
+	depth := 0
+	for index, token := range tokens {
+		switch {
+		case token.Type == model.MysqlTokenTypePunct && token.Value == "(":
+			depth++
+		case token.Type == model.MysqlTokenTypePunct && token.Value == ")":
+			depth--
+		case depth == 0 && token.Type == model.MysqlTokenTypePunct && token.Value == ",":
+			return false
+		case depth == 0 && token.Type == model.MysqlTokenTypeWord && token.Upper == "AS" && mysqlTokenUpper(tokens, index+1) == "(":
+			return true
+		}
+	}
+	return false
+}
+
+// mysqlSchema is the schema a statement names; an unqualified name leaves it undefined, as in the other dialects.
+func mysqlSchema(schema *string) text {
+	if schema == nil {
+		return text{}
+	}
+	return someText(*schema)
+}
+
 func otherMysqlFields(operation *migrationOperation, statementText string) {
-	if created := mysqlCreateTable.Exec(statementText); created != nil {
-		operation.Kind, operation.Table = "create-table", someText(created.Groups[2])
-		operation.CreateIfAbsent = created.Matched[1]
+	tokens := sql.TokenizeRange(statementText, 0, len(statementText))
+	if describeMysqlCreateTable(operation, tokens) || describeMysqlTruncate(operation, tokens) {
+		return
+	}
+	if mysqlTokenUpper(tokens, 0) == "DROP" && (mysqlTokenUpper(tokens, 1) == "DATABASE" || mysqlTokenUpper(tokens, 1) == "SCHEMA") {
+		operation.Kind = "drop-database"
 		return
 	}
 	// MySQL commits implicitly around DDL, so transactions only matter for data statements; they are tracked anyway.
@@ -836,8 +963,11 @@ func extractMysql(sqlText string, file string, mapOffset offsetMapper) sqlExtrac
 				if action.Start != nil {
 					offset = source.charOffset(*action.Start)
 				}
+				generated := action.Type == model.AlterActionAddColumn && action.NotNull && action.Start != nil &&
+					isMysqlGeneratedColumn(sql.TokenizeRange(statement.Text, *action.Start-statement.Start, len(statement.Text)))
 				for _, operation := range mysqlActionFields(action, newOperation) {
-					operation.Table = someText(statement.Table)
+					operation.Table, operation.TableSchema = someText(statement.Table), mysqlSchema(statement.Schema)
+					operation.GeneratedStored = generated
 					withOptions(operation)
 					place(operation, offset)
 				}
@@ -845,23 +975,34 @@ func extractMysql(sqlText string, file string, mapOffset offsetMapper) sqlExtrac
 		case model.StatementKindCreateIndex:
 			operation := newOperation()
 			operation.Kind, operation.Table, operation.Index, operation.Unique = "create-index", someText(statement.Table), pointerText(statement.Index), statement.Unique
+			operation.TableSchema = mysqlSchema(statement.Schema)
 			withOptions(operation)
 			place(operation, start)
 		case model.StatementKindDropIndex:
 			operation := newOperation()
 			operation.Kind, operation.Table, operation.Index = "drop-index", someText(statement.Table), pointerText(statement.Index)
+			operation.TableSchema = mysqlSchema(statement.Schema)
 			withOptions(operation)
 			place(operation, start)
 		case model.StatementKindDropTable:
+			// DROP TEMPORARY TABLE can only drop a table of this session.
+			if mysqlDropTemporary.Test(statement.Text) {
+				operation := newOperation()
+				operation.Kind = "other"
+				place(operation, start)
+				break
+			}
 			for _, table := range statement.Tables {
 				operation := newOperation()
 				operation.Kind, operation.Table = "drop-table", someText(table.Table)
+				operation.TableSchema = mysqlSchema(table.Schema)
 				place(operation, start)
 			}
 		case model.StatementKindRenameTable:
 			for _, rename := range statement.Renames {
 				operation := newOperation()
 				operation.Kind, operation.Table, operation.NewName = "rename-table", someText(rename.From.Table), someText(rename.To.Table)
+				operation.TableSchema, operation.mysqlNewSchema = mysqlSchema(rename.From.Schema), mysqlSchema(rename.To.Schema)
 				place(operation, start)
 			}
 		default:

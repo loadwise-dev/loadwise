@@ -178,20 +178,35 @@ rule:
                     - has:
                         kind: variable_declarator
                         has: { field: name, pattern: $STMT }
+            # A method, constructor, initializer or lambda can bind the field name to another object.
             - not:
                 inside:
-                  kind: method_declaration
                   stopBy: { kind: class_body }
+                  any:
+                    - kind: method_declaration
+                    - kind: constructor_declaration
+                    - kind: block
+                    - kind: lambda_expression
                   has:
                     stopBy: end
                     any:
-                      [
-                        { kind: formal_parameter },
-                        { kind: variable_declarator },
-                        { kind: enhanced_for_statement },
-                        { kind: resource },
-                      ]
-                    has: { field: name, pattern: $STMT }
+                      - any:
+                          - kind: formal_parameter
+                          - kind: catch_formal_parameter
+                          - kind: variable_declarator
+                          - kind: enhanced_for_statement
+                          - kind: resource
+                          - kind: instanceof_expression
+                        has: { field: name, pattern: $STMT }
+                      - kind: lambda_expression
+                        has: { field: parameters, kind: identifier, pattern: $STMT }
+                      - kind: inferred_parameters
+                        has: { kind: identifier, pattern: $STMT }
+            - not:
+                inside:
+                  kind: lambda_expression
+                  stopBy: { kind: class_body }
+                  has: { field: parameters, kind: identifier, pattern: $STMT }
         - inside:
             kind: method_declaration
             stopBy:

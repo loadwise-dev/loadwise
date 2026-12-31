@@ -5,12 +5,13 @@ import (
 	"errors"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -31,7 +32,7 @@ var (
 // callerPatterns are the forms in which a source may name the component without rendering it, and its tags.
 type callerPatterns struct {
 	// harmless mentions render nothing; renamed ones let another name render the component.
-	harmless, renamed, tags, mention, imported, defined *regexp.Regexp
+	harmless, renamed, tags, mention, imported, defined *regexp.Compiled
 }
 
 func newCallerPatterns(name, extension string) callerPatterns {
@@ -349,7 +350,7 @@ func readPackageCode(fileSystem vfs.FS, paths []string) []packageSource {
 	read := make([]packageSource, len(paths))
 	var next, size atomic.Int64
 	var failed atomic.Bool
-	var readers sync.WaitGroup
+	var readers parallel.Group
 	for range min(packageReaders, len(paths)) {
 		readers.Go(func() {
 			for index := next.Add(1) - 1; index < int64(len(paths)) && !failed.Load(); index = next.Add(1) - 1 {

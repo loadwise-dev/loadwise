@@ -737,7 +737,8 @@ func isPgEscapeIdentifierCall(node *ast.Node, typeChecker *checker.Checker, dept
 		if callee.Name().Text() != "escapeIdentifier" {
 			return false
 		}
-		return isPgReceiver(callee.Expression(), typeChecker)
+		return isPgReceiver(callee.Expression(), typeChecker) ||
+			isPgClientMethod(typeChecker.GetSymbolAtLocation(callee.Name()))
 	}
 	if callee.Kind != ast.KindIdentifier {
 		return false
@@ -762,9 +763,21 @@ func isPgEscapeIdentifierCall(node *ast.Node, typeChecker *checker.Checker, dept
 	return binding != nil && binding.Module == "pg" && binding.Exported != nil && *binding.Exported == "escapeIdentifier"
 }
 
-// True when the literal SQL text before `target` leaves a single-quoted string open, where identifier
-// escaping does not protect the value.
-func isInsideSingleQuotes(query *ast.Node, target *ast.Node, typeChecker *checker.Checker) bool {
+// isPgClientMethod is true for the method in `client.escapeIdentifier(name)`: a client is a value, so only the class
+// that declares the method names pg. An object merely typed to have pg's function can hold any function.
+func isPgClientMethod(method *ast.Symbol) bool {
+	return method != nil && method.ValueDeclaration != nil &&
+		ast.IsClassLike(method.ValueDeclaration.Parent) && declaresPgSource(method)
+}
+
+// IsPgEscapedIdentifier is true for a value node-postgres's `escapeIdentifier` returned, directly or through consts.
+func IsPgEscapedIdentifier(node *ast.Node, typeChecker *checker.Checker) bool {
+	return isPgEscapeIdentifierCall(node, typeChecker, 2)
+}
+
+// IsInsideSingleQuotes is true when the literal SQL text before `target` leaves a single-quoted string open, where
+// identifier escaping does not protect the value. A nil target asks about the end of the text.
+func IsInsideSingleQuotes(query *ast.Node, target *ast.Node, typeChecker *checker.Checker) bool {
 	open := false
 	found := false
 	countQuotes := func(text string) {
@@ -822,7 +835,7 @@ func AllRuntimePartsValidated(query *ast.Node, call *ast.Node, checker *checker.
 	}
 	for _, operand := range unknown {
 		safe := (isExtraSafe != nil && isExtraSafe(operand)) ||
-			(isPgEscapeIdentifierCall(operand, checker, 2) && !isInsideSingleQuotes(query, operand, checker)) ||
+			(isPgEscapeIdentifierCall(operand, checker, 2) && !IsInsideSingleQuotes(query, operand, checker)) ||
 			IsFixedMapLookup(operand, checker) ||
 			isStringLiteralUnionParameter(operand, checker) ||
 			(operand.Kind == ast.KindIdentifier && IsValidatedIdentifier(operand, call, checker))

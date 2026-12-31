@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { testFiles } from '../../scripts/test-files.js';
 import { slowSuiteWeights, timingSuiteWeights } from '../../scripts/test-weights.js';
-import { createGlobMatcher, globExpression } from '../../lib/shared/system/glob.js';
+import { globExpression } from '../../lib/shared/system/glob.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 
 /** The runner's environment without the test context or an inherited `--expose-gc`, which would expose gc everywhere. */
@@ -537,18 +537,7 @@ test('a comma shard list runs the union of those shards once, in one process', (
   }
 });
 
-test('glob matcher handles nested brace alternatives, flat braces, and unmatched braces', () => {
-  const nested = createGlobMatcher(['{src,{unit,integration}}/**']);
-  assert.equal(nested('src/a.ts'), true);
-  assert.equal(nested('unit/a.ts'), true);
-  assert.equal(nested('integration/a.ts'), true);
-  assert.equal(nested('other/a.ts'), false);
-
-  const flat = createGlobMatcher(['{src,tests}/**']);
-  assert.equal(flat('src/a.ts'), true);
-  assert.equal(flat('tests/a.ts'), true);
-  assert.equal(flat('docs/a.ts'), false);
-
+test('an unmatched brace in a glob stays literal', () => {
   const unmatched = globExpression('{src/a');
   assert.equal(unmatched.test('{src/a'), true);
   assert.equal(unmatched.test('src/a'), false);
@@ -589,10 +578,6 @@ test('brackets stay literal unless character classes are enabled', () => {
   const literal = globExpression('src/[ab].js');
   assert.equal(literal.test('src/[ab].js'), true);
   assert.equal(literal.test('src/a.js'), false);
-
-  const routeFolder = createGlobMatcher(['app/[id]']);
-  assert.equal(routeFolder('app/[id]/page.tsx'), true);
-  assert.equal(routeFolder('app/i/page.tsx'), false);
 });
 
 test('enabled character classes match one character within a folder and not the bracketed text', () => {

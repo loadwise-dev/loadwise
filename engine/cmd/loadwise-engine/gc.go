@@ -32,8 +32,8 @@ const (
 	// largeMemory is where scanGCPercent starts to pay: each engine's limit (a quarter of the machine) is then about
 	// twice the live heap of a large program scan. A 32 GB machine reports slightly less than 32 GiB.
 	largeMemory = 30 << 30
-	// concurrentEngines: during a check Node runs the maintainability scan beside the program scan, each in its own
-	// engine process. `loadwise-engine check` runs both in one process (checkEngines).
+	// concurrentEngines: the modes that serve a caller over stdin leave room for a second engine beside them.
+	// `loadwise-engine check` runs both its scans in one process (checkEngines).
 	concurrentEngines = 2
 	checkEngines      = 1
 )

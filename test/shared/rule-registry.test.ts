@@ -4,9 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { pillarOfRule, pillarOrder, rulesByPillar } from '../../lib/shared/rule-registry.js';
 import { polyglotRules } from '../../lib/shared/rules/reliability/rule-ids.js';
-import { rubyModelEvidenceRule } from '../../lib/performance/polyglot.js';
-import { javaDesModeEvidenceRule } from '../../lib/security/polyglot.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
+
+// Helper matches of the bundled rules that the engine consumes before it publishes findings.
+const javaDesModeEvidenceRule = 'java-des-cipher-mode-evidence';
+const rubyModelEvidenceRule = 'ruby-active-record-model-evidence';
 
 const root = packageRoot;
 

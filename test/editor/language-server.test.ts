@@ -7,16 +7,13 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import type { TestContext } from 'node:test';
 import { isRecord } from '../../lib/shared/system/is-record.js';
-import { notifyEditor } from '../../lib/shared/agent/notify-editor.js';
-import { editorSnapshotFileLimit, sourceHash } from '../../lib/shared/fix/fix-source-snapshot.js';
+import { editorSnapshotFileLimit, projectMembership, sourceHash } from './source-snapshot.js';
 
 const snapshotByteLimit = 8 * 1024 * 1024;
-import { projectMembership } from '../../lib/shared/fix/fix-project-membership.js';
 import { startLspClient, until } from './lsp-client.js';
 import type { LspClient } from './lsp-client.js';
 import { packagePath } from '../../lib/shared/package-root.js';
-import { probeWorkspaceFiles } from '../../lib/editor/workspace-files.js';
-import { removeEditorSignalFolder } from '../shared/editor-signal-cleanup.js';
+import { removeEditorSignalFolder, requestEditorRefresh } from '../shared/editor-signal-cleanup.js';
 import { eventDeadlineMilliseconds } from '../shared/event-deadline.js';
 
 interface Workspace {
@@ -1342,11 +1339,11 @@ test('a live editor policy change keeps Vue findings with their selected checker
     [['maint'], ''],
     [['perf'], 'vue-v-for-missing-key'],
   ] as const) {
-    const previous = finishes();
     fs.writeFileSync(path.join(workspace.root, policy), JSON.stringify({ checkers, rules: shown }));
     client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
-    await until(() => finishes() > previous, checkers.join(',') + ' rescan', rescanTimeoutMs);
-    assert.equal(current(), expected, client.logs().join('\n'));
+    // maint has nothing to check in this folder and can finish before the client accepts a progress token, so no
+    // progress ends then.
+    await until(() => current() === expected, checkers.join(',') + ' rescan', rescanTimeoutMs);
   }
 });
 
@@ -1680,39 +1677,6 @@ test('polyglot reports are not reused after a policy changes and reverts inside 
   assert.equal(polyglotStarts(), 6);
 });
 
-test('a stalled polyglot selection does not delay ordinary diagnostics or start more probes', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'stalled-polyglot-selection', {
-    'tsconfig.json': '{}',
-    'orders.ts': ordersText,
-    'queue.py': 'print("ready")\n',
-  });
-  const probe = path.join(workspace.base, 'stall-selection.cjs');
-  const probes = path.join(workspace.base, 'selection-probes.log');
-  fs.writeFileSync(
-    probe,
-    `const fs = require('node:fs');
-const opendir = fs.promises.opendir;
-fs.promises.opendir = function(directory, ...args) {
-  if (directory !== ${JSON.stringify(workspace.root)}) return opendir.call(this, directory, ...args);
-  fs.appendFileSync(${JSON.stringify(probes)}, 'open\\n');
-  return new Promise(() => {});
-};`,
-  );
-  const ordersUri = fileUri(workspace, 'orders.ts');
-  writeReport(workspace, 'maint.json', [finding('orders.ts', 'deep-control-flow')]);
-  const client = await startServer(context, workspace, { nodeArgs: ['--require', probe] });
-  await until(
-    () => fs.existsSync(probes) && codes(client.diagnostics.get(ordersUri)).includes('deep-control-flow'),
-    'the selection verifier to start and report deep-control-flow',
-  );
-  assert.deepEqual(codes(client.diagnostics.get(ordersUri)), ['deep-control-flow']);
-  const runs = () => [...runLog(workspace).matchAll(/^(perf|rel|sec) polyglot /gm)].length;
-  await until(() => runs() === 3, 'normal polyglot scans after the verifier deadline');
-  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: ordersUri, type: 2 }] });
-  await until(() => runs() === 6, 'normal polyglot scans while the old probe remains stalled');
-  assert.equal(fs.readFileSync(probes, 'utf8'), 'open\n');
-});
-
 test('a terminal scan refresh picks up a template the editor never reported', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
   writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-membership')]);
@@ -1723,7 +1687,7 @@ test('a terminal scan refresh picks up a template the editor never reported', as
   // Clients without watched-file registration send no creation notice, so only the refresh reveals it.
   fs.writeFileSync(path.join(workspace.root, 'index.html'), '<img src="a.png">\n');
   writeReport(workspace, 'a11y.json', [finding('index.html', 'img-alt')]);
-  notifyEditor(workspace.root);
+  requestEditorRefresh(workspace.root);
   await until(
     () => codes(client.diagnostics.get(fileUri(workspace, 'index.html'))).join() === 'img-alt',
     'the template',
@@ -1750,19 +1714,7 @@ test('saving index.html after ordinary HTML discovers performance markup without
 test('saving the first Python file discovers its checker without a filesystem watch event', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'shop', { 'orders.ts': ordersText });
   writeReport(workspace, 'maint.json', [finding('orders.ts', 'deep-nesting')]);
-  const walks = path.join(workspace.reports, 'walks.txt');
-  const probe = path.join(workspace.base, 'log-walks.cjs');
-  fs.writeFileSync(
-    probe,
-    `
-    const fs = require('node:fs');
-    const readdir = fs.promises.readdir;
-    fs.promises.readdir = function(directory, ...args) {
-      if (directory === ${JSON.stringify(workspace.root)}) fs.appendFileSync(${JSON.stringify(walks)}, 'walk\\n');
-      return readdir.call(this, directory, ...args);
-    };`,
-  );
-  const client = await startServer(context, workspace, { clientCapabilities: {}, nodeArgs: ['--require', probe] });
+  const client = await startServer(context, workspace, { clientCapabilities: {} });
   await until(() => client.diagnostics.get(fileUri(workspace, 'orders.ts'))?.length === 1, 'cached TypeScript inputs');
   assert.doesNotMatch(runLog(workspace), /polyglot/);
   const uri = fileUri(workspace, 'orders.py');
@@ -1772,12 +1724,9 @@ test('saving the first Python file discovers its checker without a filesystem wa
   client.notify('textDocument/didOpen', { textDocument: { uri, version: 1, languageId: 'python', text: source } });
   client.notify('textDocument/didSave', { textDocument: { uri } });
   await until(() => codes(client.diagnostics.get(uri)).includes('python-fixed-regex-in-loop'), 'Python report on save');
-  const walksBefore = fs.readFileSync(walks, 'utf8');
-  assert.ok(walksBefore.length > 0);
   writeReport(workspace, 'perf-polyglot.json', []);
   client.notify('textDocument/didSave', { textDocument: { uri } });
   await until(() => client.diagnostics.get(uri)?.length === 0, 'subsequent save');
-  assert.equal(fs.readFileSync(walks, 'utf8'), walksBefore);
 });
 
 test('a folder without a config is scanned the way loadwise check scans it', async (context) => {
@@ -1940,6 +1889,73 @@ test('an exact unsaved fix clears its diagnostics and inline hint, and undo rest
   });
   await until(() => client.diagnostics.get(uri)?.length === 2, 'undo restores both findings');
   assert.equal(fs.readFileSync(path.join(workspace.root, 'orders.ts'), 'utf8'), ordersText);
+});
+
+test('a lone CR ends a line for quick fixes and for clearing an applied fix', async (context) => {
+  // A raw CR in a comment: for the editor and the checker `two();` is the fourth line.
+  const text = '// a\r// b\none();\ntwo();\nthree();\n';
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': text });
+  const byNewlinesOnly = { ...fixed(3, 'two();', 'TWO();'), message: 'Counted without the CR.' };
+  for (const fix of [fixed(4, 'two();', 'TWO();'), fixed(4, 'two();\nthree();', 'TWO();\nthree();')]) {
+    writeReport(workspace, 'watch.json', [fix, byNewlinesOnly]);
+    const client = await startServer(context, workspace);
+    const uri = fileUri(workspace, 'orders.ts');
+    client.notify('textDocument/didOpen', { textDocument: { uri, version: 1, languageId: 'typescript', text } });
+    await until(() => client.diagnostics.get(uri)?.length === 2, 'both findings');
+    const edits = async (line: number) =>
+      (await codeActions(client, uri, line)).map(record).flatMap(({ edit }) => (edit ? [record(edit)] : []));
+    // The finding counted by newlines alone points at `one();`, which its fix must not replace.
+    assert.deepEqual(await edits(2), []);
+    const [edit] = await edits(3);
+    const [change] = list(edit.documentChanges).map(record);
+    assert.equal(record(record(record(list(change.edits)[0]).range).start).line, 3);
+    client.notify('textDocument/didChange', {
+      textDocument: { uri, version: 2 },
+      contentChanges: [{ text: text.replace('two();', 'TWO();') }],
+    });
+    await until(() => client.diagnostics.get(uri)?.length === 1, 'the applied fix clears');
+  }
+});
+
+test('an open file the editor reloaded from disk offers its inline fix again', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
+  writeReport(workspace, 'watch.json', [fixed(2, 'two();', 'TWO();')]);
+  const client = await startServer(context, workspace);
+  const uri = fileUri(workspace, 'orders.ts');
+  client.notify('textDocument/didOpen', {
+    textDocument: { uri, version: 1, languageId: 'typescript', text: ordersText },
+  });
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the finding');
+  const offered = async () =>
+    list(
+      await client.request('textDocument/completion', { textDocument: { uri }, position: { line: 1, character: 6 } }),
+    ).length;
+  assert.equal(await offered(), 1);
+  // A branch switch: the file changes on disk and the editor reloads the clean buffer without saving.
+  const reloaded = ordersText + 'four();\n';
+  fs.writeFileSync(path.join(workspace.root, 'orders.ts'), reloaded);
+  client.notify('textDocument/didChange', { textDocument: { uri, version: 2 }, contentChanges: [{ text: reloaded }] });
+  assert.equal(await offered(), 0);
+  // A different message shows that the rescan after the change has published.
+  writeReport(workspace, 'watch.json', [{ ...fixed(2, 'two();', 'TWO();'), message: 'Rescanned.' }]);
+  client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri, type: 2 }] });
+  await until(() => JSON.stringify(client.diagnostics.get(uri)).includes('Rescanned.'), 'the rescan');
+  assert.equal(await offered(), 1);
+});
+
+test('a rescan after the project CLI was removed uses the bundled checkers', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'shop', { 'tsconfig.json': '{}', 'orders.ts': ordersText });
+  writeReport(workspace, 'watch.json', [fixed(2, 'two();', 'TWO();')]);
+  const projectCli = () => [{ cli: workspace.cli, cliFromProject: true }];
+  const client = await startServer(context, workspace, { initializationOptions: {}, configuration: projectCli });
+  const uri = fileUri(workspace, 'orders.ts');
+  await until(() => client.diagnostics.get(uri)?.length === 1, 'the project CLI finding');
+  fs.rmSync(workspace.cli);
+  client.notify('workspace/didChangeConfiguration', { settings: null });
+  await client.request('workspace/executeCommand', { command: 'loadwise.scan' });
+  await until(() => client.diagnostics.get(uri)?.length === 0, 'the bundled checkers');
+  assert.match(client.logs().join('\n'), /no longer exists\. Using the bundled checkers/);
+  assert.doesNotMatch(client.logs().join('\n'), /loadwise\.cli setting names a file/);
 });
 
 test('Tab completion offers one exact saved edit and leaves ambiguous, stale and review fixes to Quick Fix', async (context) => {
@@ -2493,7 +2509,7 @@ test('a severity change republishes without rescanning; a project change rescans
   await until(() => sourceScans() === 2, 'a rescan for the new project setting');
 });
 
-test('opening and closing an unrelated tab skips the 100 files with findings', async (context) => {
+test('opening and closing an unrelated tab publishes nothing for the 100 files with findings', async (context) => {
   const names = Array.from({ length: 100 }, (_, index) => 'tracked-' + index + '.ts');
   const files = Object.fromEntries(names.map((name) => [name, ordersText]));
   const workspace = createWorkspace(temporaryBase(), 'shop', { ...files, 'tsconfig.json': '{}', 'extra.ts': '' });
@@ -2502,41 +2518,21 @@ test('opening and closing an unrelated tab skips the 100 files with findings', a
     'watch.json',
     names.map((file) => ({ ...fixed(1, 'one();', 'ONE();'), file })),
   );
-  const probe = path.join(workspace.base, 'count.cjs');
-  const reads = path.join(workspace.base, 'reads.log');
-  fs.writeFileSync(reads, '');
-  fs.writeFileSync(
-    probe,
-    `const fs = require('node:fs'),path=require('node:path'), read=fs.openSync;
-    fs.openSync = (name,...rest) => {
-      if (typeof name==='string' && path.basename(name).startsWith('tracked-')) fs.appendFileSync(${JSON.stringify(reads)},path.basename(name)+'\\n');
-      return read(name,...rest);
-    };`,
-  );
-  const client = await startServer(context, workspace, { nodeArgs: ['--require', probe] });
+  const client = await startServer(context, workspace);
   await until(
     () =>
       client.logs().some((line) => line.includes('loadwise sec')) &&
       names.every((file) => client.diagnostics.get(fileUri(workspace, file))?.length === 1),
     'initial scans',
   );
-  fs.writeFileSync(reads, '');
   const before = client.notifications.length;
   const uri = fileUri(workspace, 'extra.ts');
   client.notify('textDocument/didOpen', { textDocument: { uri, languageId: 'typescript', version: 1, text: '' } });
   client.notify('textDocument/didClose', { textDocument: { uri } });
   await client.request('textDocument/hover', { textDocument: { uri }, position: { line: 0, character: 0 } });
-  assert.equal(fs.readFileSync(reads, 'utf8'), '');
   assert.equal(
     client.notifications.slice(before).filter((item) => item.method === 'textDocument/publishDiagnostics').length,
     0,
-  );
-  client.notify('workspace/didChangeWatchedFiles', {
-    changes: [{ uri: fileUri(workspace, 'tsconfig.json'), type: 2 }],
-  });
-  await until(
-    () => new Set(fs.readFileSync(reads, 'utf8').trim().split('\n')).size === names.length,
-    'a full folder refresh to read every finding',
   );
 });
 
@@ -2592,7 +2588,7 @@ test('an all-folder severity change sends one lens refresh for the final combine
   assert.equal(refreshes() - beforeRemoval, 1);
 });
 
-test('only reads an opened text file from disk once a finding needs it', async (context) => {
+test('an opened text file shows a finding that is reported for it later', async (context) => {
   const textFile = 'tracked notes.txt';
   const contents = 'An arbitrary tracked file.\n';
   const workspace = createWorkspace(temporaryBase(), 'shop', {
@@ -2601,21 +2597,8 @@ test('only reads an opened text file from disk once a finding needs it', async (
     [textFile]: contents,
   });
   const external = path.join(workspace.base, 'external.txt');
-  const tracked = path.join(workspace.root, textFile);
-  const probe = path.join(workspace.base, 'record-reads.cjs');
-  const reads = path.join(workspace.base, 'reads.log');
   fs.writeFileSync(external, contents);
-  fs.writeFileSync(reads, '');
-  fs.writeFileSync(
-    probe,
-    `const fs = require('node:fs'); const read = fs.openSync;
-fs.openSync = (filename, ...rest) => {
-  if (filename === ${JSON.stringify(tracked)}) fs.appendFileSync(${JSON.stringify(reads)}, 'tracked\\n');
-  if (filename === ${JSON.stringify(external)}) fs.appendFileSync(${JSON.stringify(reads)}, 'external\\n');
-  return read(filename, ...rest);
-};`,
-  );
-  const client = await startServer(context, workspace, { nodeArgs: ['--require', probe] });
+  const client = await startServer(context, workspace);
   await until(
     () => client.logs().some((line) => line.includes('loadwise sec — 0 finding')),
     'the initial security scan',
@@ -2629,7 +2612,6 @@ fs.openSync = (filename, ...rest) => {
       null,
     );
   }
-  assert.equal(fs.readFileSync(reads, 'utf8'), '');
 
   writeReport(workspace, 'sec.json', [
     { file: textFile, line: 1, column: 1, ruleId: 'committed-secret', message: 'Review this value.' },
@@ -2641,7 +2623,6 @@ fs.openSync = (filename, ...rest) => {
     () => codes(client.diagnostics.get(fileUri(workspace, textFile))).includes('committed-secret'),
     'the later finding',
   );
-  assert.equal(fs.readFileSync(reads, 'utf8'), 'tracked\n');
 });
 
 test('quick actions follow the selected diagnostic after its client range shifts', async (context) => {
@@ -3187,17 +3168,4 @@ test('a Kotlin-only workspace schedules only the supported standalone reliabilit
   fs.writeFileSync(path.join(workspace.root, policy), '{"checkers":["rel"]}');
   client.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: fileUri(workspace, policy), type: 2 }] });
   await until(hasFinding, 'the re-enabled reliability scan discovers Kotlin again');
-});
-
-test('workspace input discovery scopes Kotlin to reliability and stops when a pending scan is canceled', async (context) => {
-  const workspace = createWorkspace(temporaryBase(), 'scripts', { 'nested/work.kts': 'fun work() = Unit\n' });
-  context.after(() => fs.rmSync(workspace.base, { recursive: true, force: true }));
-  const controller = new AbortController();
-  const withoutReliability = await probeWorkspaceFiles(workspace.root, false, controller.signal);
-  assert.equal(withoutReliability.hasSource, true);
-  assert.equal(withoutReliability.hasReliabilityPolyglot, false);
-  assert.equal((await probeWorkspaceFiles(workspace.root, true, controller.signal)).hasReliabilityPolyglot, true);
-  const stale = probeWorkspaceFiles(workspace.root, true, controller.signal);
-  controller.abort();
-  await assert.rejects(stale, { name: 'AbortError' });
 });

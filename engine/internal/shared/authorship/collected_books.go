@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const collectedBookReason = "This page belongs to an unpacked e-book, one of several by different authors in this project. Its publisher maintains it; check upstream before editing the copy."

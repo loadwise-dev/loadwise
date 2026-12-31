@@ -3,10 +3,10 @@ package checkrun
 // The command line of a standalone checker: its options, the order it rejects them in and the words it does so with.
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -191,7 +191,7 @@ func (args *standaloneArgs) checkFixFormat(fail func(string) error) error {
 	return nil
 }
 
-// resolveFormat is resolveFormat of lib/shared/reporting/formats.ts.
+// resolveFormat picks the report format from the command line.
 func (args *standaloneArgs) resolveFormat() error {
 	format, given := args.Strings["format"]
 	switch {

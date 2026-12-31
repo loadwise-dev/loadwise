@@ -1,12 +1,13 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -30,6 +31,18 @@ var moduleEndings = []string{"", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", "
 func withoutComments(source string) string {
 	var code strings.Builder
 	written := 0
+	for _, comment := range commentsOf(source) {
+		code.WriteString(source[written:comment.start] + " ")
+		written = comment.end
+	}
+	return code.String() + source[written:]
+}
+
+type commentSpan struct{ start, end int }
+
+// commentsOf finds the comments of a source. One that is never closed runs to the end.
+func commentsOf(source string) []commentSpan {
+	var comments []commentSpan
 	for index := 0; index+1 < len(source); index++ {
 		if source[index] != '/' || index > 0 && !strings.ContainsRune(" \t\r\n;,(){}>", rune(source[index-1])) {
 			continue
@@ -43,14 +56,13 @@ func withoutComments(source string) string {
 		default:
 			continue
 		}
-		code.WriteString(source[written:index] + " ")
 		if end < 0 || source[index+1] == '*' && end < len("*/") {
-			return code.String()
+			return append(comments, commentSpan{index, len(source)})
 		}
-		written = index + 2 + end
-		index = written - 1
+		comments = append(comments, commentSpan{index, index + 2 + end})
+		index += 1 + end
 	}
-	return code.String() + source[written:]
+	return comments
 }
 
 const possibleLanguageReason = "Code of this package sets the document language. Check that this page runs it."
@@ -176,7 +188,7 @@ const moduleReaders = 8
 func readLevel(fileSystem vfs.FS, modules []string, directory, manifest string) []moduleFacts {
 	level := make([]moduleFacts, len(modules))
 	var next atomic.Int64
-	var readers sync.WaitGroup
+	var readers parallel.Group
 	for range min(moduleReaders, len(modules)) {
 		readers.Go(func() {
 			for index := int(next.Add(1)) - 1; index < len(modules); index = int(next.Add(1)) - 1 {

@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/indexrules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	schemamodel "github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
@@ -773,6 +774,10 @@ func checkSchemaFile(context *rule.Context, root string) []*rule.Finding {
 			}
 			if finding.ContextualReason != nil && *finding.ContextualReason != "" {
 				located.Set("contextualReason", *finding.ContextualReason)
+			}
+			target, known := schema.Models.Get(column.ForeignKey.Table)
+			if known && IsAccountTable(target) && !schema.Prisma8 && ownedByAccount(prismaFileSystem(context), table, column) {
+				located.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnindexedOwnerKey)
 			}
 			if schema.KeystoneFiles[column.File] {
 				keystoneIndexAdvice(located)

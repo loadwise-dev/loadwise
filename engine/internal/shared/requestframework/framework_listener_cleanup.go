@@ -3,6 +3,9 @@
 package requestframework
 
 import (
+	"slices"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
@@ -314,30 +317,42 @@ func RemovesStoredSubscription(registration *ast.Node, scope *ast.Node, typeChec
 	if subscription == nil {
 		return false
 	}
-	return requestsql.ContainsMatchingNode(scope, func(node *ast.Node) bool {
-		if !ast.IsCallExpression(node) || len(node.Arguments()) > 1 {
-			return false
+	return slices.ContainsFunc(handleCalls(scope, typeChecker)[subscription], func(call *ast.Node) bool {
+		arguments := call.Arguments()
+		if callsyntax.SkipOuterExpressions(call.Expression()).Name().Text() == "remove" {
+			return len(arguments) == 0
+		}
+		return declaration.Parent.Flags&ast.NodeFlagsConst != 0 && len(arguments) == 1 && removesResolvedHandle(tsx.Unreparse(arguments[0]))
+	})
+}
+
+var handleCallsKey = rule.NewKey[map[*ast.Node]map[*ast.Symbol][]*ast.Node]("requestframework.handle-calls")
+
+// handleCalls holds the `handle.remove()` and `handle.then(...)` calls of a scope by the handle, read once for all the
+// registrations in it.
+func handleCalls(scope *ast.Node, typeChecker *checker.Checker) map[*ast.Symbol][]*ast.Node {
+	scopes := handleCallsKey.InChecker(typeChecker, func() map[*ast.Node]map[*ast.Symbol][]*ast.Node {
+		return map[*ast.Node]map[*ast.Symbol][]*ast.Node{}
+	})
+	if known := scopes[scope]; known != nil {
+		return known
+	}
+	calls := map[*ast.Symbol][]*ast.Node{}
+	tsx.ForEachDescendant(scope, func(node *ast.Node) {
+		if !ast.IsCallExpression(node) {
+			return
 		}
 		callee := callsyntax.SkipOuterExpressions(node.Expression())
-		if !ast.IsPropertyAccessExpression(callee) {
-			return false
+		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "remove" && callee.Name().Text() != "then" {
+			return
 		}
-		arguments := node.Arguments()
-		switch callee.Name().Text() {
-		case "remove":
-			if len(arguments) != 0 {
-				return false
-			}
-		case "then":
-			if declaration.Parent.Flags&ast.NodeFlagsConst == 0 || len(arguments) != 1 || !removesResolvedHandle(tsx.Unreparse(arguments[0])) {
-				return false
-			}
-		default:
-			return false
+		if receiver := callsyntax.SkipOuterExpressions(callee.Expression()); ast.IsIdentifier(receiver) {
+			handle := requestsql.ValueSymbol(receiver, typeChecker)
+			calls[handle] = append(calls[handle], node)
 		}
-		receiver := callsyntax.SkipOuterExpressions(callee.Expression())
-		return ast.IsIdentifier(receiver) && requestsql.ValueSymbol(receiver, typeChecker) == subscription
-	}, false)
+	})
+	scopes[scope] = calls
+	return calls
 }
 
 // IsNonEscapingLocalTarget: `const target = new EventTarget()` in a Svelte or Solid hook, used only through its

@@ -1,0 +1,5 @@
+Usage:
+  loadwise sec polyglot <paths...> [--format text|json|sarif|github] [--json] [--min-impact low|medium|high|critical] [--all-findings] [--loadwise-config <file>]
+
+Checks non-JavaScript sources (Python, Go, Java, C#, Rust).
+Exit codes: 0 passed, 1 findings, 2 invalid input or configuration.

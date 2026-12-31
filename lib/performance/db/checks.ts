@@ -17,21 +17,9 @@ import type {
 // Below this many rows a scan is cheap, so size-dependent findings become contextual. Named for
 // design 2.4 and 4.4.
 const sizeGateRows = 10_000;
-const maxIdentifierLength = 63;
 
 function formatCount(value: number) {
   return Math.round(value).toLocaleString('en-US');
-}
-
-function formatDays(days: number) {
-  return days < 1 ? 'less than a day' : `${formatCount(Math.floor(days))} day${Math.floor(days) === 1 ? '' : 's'}`;
-}
-
-// "in the 12 days since statistics were reset", "since statistics were reset less than a day ago".
-function sinceEvent(days: number | undefined, event: string) {
-  if (days === undefined) return `since ${event}`;
-  if (days < 1) return `since ${event} less than a day ago`;
-  return `in the ${formatDays(days)} since ${event}`;
 }
 
 function toNumber(value: unknown): number | undefined {
@@ -53,9 +41,6 @@ function quoteDottedPart(name: string) {
 function postgresTableKey(schema: string, name: string) {
   return `${quoteDottedPart(schema)}.${quoteDottedPart(name)}`;
 }
-function qualified(schema: string, name: string) {
-  return `${quoteIdent(schema)}.${quoteIdent(name)}`;
-}
 
 // PostgreSQL index names are unique per schema, so a suggestion must avoid every existing one.
 function indexNamesInSchema(model: SchemaModel, schema: string) {
@@ -65,40 +50,6 @@ function indexNamesInSchema(model: SchemaModel, schema: string) {
     for (const index of table.indexes) names.add(index.name);
   }
   return names;
-}
-
-function identifierPrefix(value: string, byteLimit: number) {
-  let prefix = '';
-  for (const character of value) {
-    byteLimit -= Buffer.byteLength(character);
-    if (byteLimit < 0) break;
-    prefix += character;
-  }
-  return prefix;
-}
-
-// `<table>_<columns>_idx` is PostgreSQL's own default, so a partial or invalid index that does not
-// serve the lookup may already hold it; a numeric suffix follows PostgreSQL's own convention.
-function generatedIndexName(table: string, columns: readonly string[], takenNames: ReadonlySet<string>) {
-  const base = `${table}_${columns.join('_')}_idx`;
-  let name = identifierPrefix(base, maxIdentifierLength);
-  for (let suffix = 1; takenNames.has(name); suffix += 1) {
-    name = identifierPrefix(base, maxIdentifierLength - String(suffix).length) + suffix;
-  }
-  return name;
-}
-
-// PostgreSQL refuses CONCURRENTLY on a partitioned parent; a plain build there covers every partition.
-function createIndexSql(
-  table: Pick<TableModel, 'schema' | 'name' | 'partitioned'>,
-  columns: readonly string[],
-  takenNames: Set<string> = new Set(),
-) {
-  const indexName = generatedIndexName(table.name, columns, takenNames);
-  takenNames.add(indexName);
-  const name = quoteIdent(indexName);
-  const create = table.partitioned ? 'CREATE INDEX' : 'CREATE INDEX CONCURRENTLY';
-  return `${create} ${name} ON ${qualified(table.schema, table.name)} (${columns.map(quoteIdent).join(', ')});`;
 }
 
 function normalizeIndex(row: PgIndexRow): IndexModel {
@@ -269,10 +220,8 @@ export {
   mysqlCatalogFindings,
   sizeGateRows,
   formatCount,
-  sinceEvent,
   tableKey,
   postgresTableKey,
-  createIndexSql,
   indexNamesInSchema,
   buildPostgresModel,
   postgresCatalogFindings,

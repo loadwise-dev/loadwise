@@ -3,8 +3,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
-import { cliEntryPath } from '../../../lib/shared/package-root.js';
+import { findAstGrepBinary } from '../../../lib/shared/system/ast-grep-binary.js';
+import { cliEntryPath, packageRoot } from '../../../lib/shared/package-root.js';
 import { tempProject } from '../../shared/temp-project.js';
 import { parseReport } from '../../types/cli-report.js';
 
@@ -62,8 +62,8 @@ test('a changed-line scan reports only enabled cross-file rules when a source is
   assert.doesNotMatch(disabled.stderr, /changed-lines maintainability scan skipped/);
 });
 
-test('a changed-line scan reports changed Python findings and omits ignored files from coverage', async (context) => {
-  if (!(await resolveAstGrepBinary())) return context.skip('Optional parser unavailable');
+test('a changed-line scan reports changed Python findings and omits ignored files from coverage', (context) => {
+  if (!findAstGrepBinary(packageRoot)) return context.skip('Optional parser unavailable');
   const root = project(context);
   const nested = [
     'def run(ok):',

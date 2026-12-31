@@ -83,3 +83,11 @@ test('large new-file previews preserve every row and the following note', () => 
   assert.deepEqual(lines.slice(0, 2), ['  Fix (new.ts, new file):', '    +   a']);
   assert.deepEqual(lines.slice(-2), ['    +   z', '  Note: Review.']);
 });
+
+test('a fix that creates a file prints the whole file as added lines', () => {
+  const change = { file: 'migrations/1_add.sql', line: 1, before: '', after: 'CREATE INDEX a ON t (b);', create: true };
+  assert.deepEqual(findingDetailLines({ ruleId: 'test-create-file', message: '', fix: { changes: [change] } }), [
+    '  Fix (migrations/1_add.sql, new file):',
+    '    + CREATE INDEX a ON t (b);',
+  ]);
+});

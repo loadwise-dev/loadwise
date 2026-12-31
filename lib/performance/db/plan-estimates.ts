@@ -1,9 +1,7 @@
 import { requestEngineScan } from '../../shared/system/engine-scan.js';
 import { postgresTableKey, sizeGateRows } from './checks.js';
-import { mysqlTableAliases } from './mysql-aliases.js';
-import type { MysqlAliases } from './mysql-aliases.js';
 import type { DbFinding, DbImpact, SchemaModel, TableModel } from '../types/db-model.js';
-import type { JsonObject, JsonValue, MysqlTableAccess, PlanDocument, PlanNode } from '../types/db-plan.js';
+import type { PlanDocument, PlanNode } from '../types/db-plan.js';
 import type {
   HypotheticalResult,
   MysqlFullScan,
@@ -17,7 +15,8 @@ interface PlanFindingInput {
   subject: string;
   location?: SourceLocation;
   candidate: SeqScanCandidate;
-  fix: string;
+  /** Index names the suggested one must avoid. */
+  takenNames: ReadonlySet<string>;
   hypothetical?: HypotheticalResult;
   measured?: DbImpact;
 }
@@ -185,10 +184,14 @@ function describeQuery(text: string) {
   return collapsed.length > maxQueryTextLength ? collapsed.slice(0, maxQueryTextLength - 3) + '...' : collapsed;
 }
 
-function planFinding({ candidate, ...input }: PlanFindingInput): DbFinding {
+function planFinding({ candidate, takenNames, ...input }: PlanFindingInput): DbFinding {
   // Only the referenced table identity and estimate are needed, not its indexes or foreign keys.
-  const { schema, name, rowEstimate } = candidate.table;
-  const document = { ...input, candidate: { table: { schema, name, rowEstimate }, columns: candidate.columns } };
+  const { schema, name, rowEstimate, partitioned } = candidate.table;
+  const document = {
+    ...input,
+    takenNames: [...takenNames],
+    candidate: { table: { schema, name, rowEstimate, partitioned }, columns: candidate.columns },
+  };
   const answer = requestEngineScan<DbFinding>(
     'evidence',
     'planFinding',
@@ -205,93 +208,52 @@ function planFinding({ candidate, ...input }: PlanFindingInput): DbFinding {
   return answer.result;
 }
 
-function isTableAccess(value: JsonObject): value is JsonObject & MysqlTableAccess {
-  return typeof value.access_type === 'string' && typeof value.table_name === 'string';
-}
-
-function* mysqlPlanNodes(value: JsonValue | undefined): Generator<JsonObject> {
-  if (Array.isArray(value)) {
-    for (const item of value) yield* mysqlPlanNodes(item);
-    return;
-  }
-  if (!value || typeof value !== 'object') return;
-  yield value;
-  for (const child of Object.values(value)) yield* mysqlPlanNodes(child);
-}
-
-function mysqlOperatorRows(input: JsonValue | undefined): number | undefined {
-  const table = jsonField(input, 'table');
-  if (table !== undefined) return nonnegativeEstimate(jsonField(table, 'rows_produced_per_join'));
-  const join = jsonField(input, 'nested_loop');
-  if (Array.isArray(join)) return mysqlOperatorRows(join.at(-1));
-  // Ordering preserves row count. Grouping and duplicate removal can change it without reporting their output size.
-  const ordering = jsonField(input, 'ordering_operation');
-  return ordering === undefined ? undefined : mysqlOperatorRows(ordering);
-}
-
-function nonnegativeEstimate(value: JsonValue | undefined): number | undefined {
-  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return undefined;
-  const cost = Number(value);
-  return Number.isFinite(cost) && cost >= 0 ? cost : undefined;
-}
-
-function mysqlExpensiveOperators(value: JsonObject): MysqlPlanOperator[] {
-  if (value.using_filesort !== true && value.using_temporary_table !== true) return [];
-  const estimatedRows = mysqlOperatorRows(value);
-  if (estimatedRows === undefined || estimatedRows < sizeGateRows) return [];
-  const operators: MysqlPlanOperator[] = [];
-  if (value.using_filesort === true) {
-    operators.push({
-      kind: 'filesort',
-      estimatedRows,
-      cost: nonnegativeEstimate(jsonField(value.cost_info, 'sort_cost')),
-    });
-  }
-  if (value.using_temporary_table === true) {
-    operators.push({ kind: 'temporary table', estimatedRows, cost: undefined });
-  }
-  return operators;
-}
-
-function jsonField(value: JsonValue | undefined, key: string): JsonValue | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value[key] : undefined;
-}
-
 function hasRowEstimate(table: TableModel): table is SizedTable {
   return table.rowEstimate !== undefined;
 }
 
-/**
- * Full table scans (access_type ALL) of tables at or above the size gate in MySQL EXPLAIN
- * FORMAT=JSON.
- */
-function resolveMysqlTable(model: SchemaModel, planName: string, aliases: MysqlAliases) {
-  const target = aliases.get(planName);
-  if (target === null) return;
-  const { schema, name } = target ?? { name: planName };
+// A table the statement names without a schema matches that name in any schema.
+function resolveMysqlTable(model: SchemaModel, { schema, name }: MysqlTableName) {
   return [...model.values()].find(
     (candidate) => candidate.name === name && (schema === undefined || candidate.schema === schema),
   );
 }
 
-/** `sql` is the explained statement; its table aliases resolve the names the plan prints. */
+interface MysqlTableName {
+  schema?: string;
+  name: string;
+}
+
+interface MysqlPlanInspection {
+  scans: { table: MysqlTableName | null; rowsPerScan: number | null }[];
+  operators: (Omit<MysqlPlanOperator, 'cost'> & { cost: number | null })[];
+  queryCost: number | null;
+}
+
+/**
+ * Filtered full table scans (access_type ALL) of live tables at or above the size gate in MySQL EXPLAIN FORMAT=JSON,
+ * with the plan's costly operators. `sql` is the explained statement; its table aliases resolve the names the plan
+ * prints.
+ */
 function mysqlFullScans(document: PlanDocument, model: SchemaModel, sql = '') {
   const queryBlock = Array.isArray(document) ? undefined : document?.query_block;
   const scans: MysqlFullScan[] = [];
   const operators: MysqlPlanOperator[] = [];
-  const aliases = mysqlTableAliases(sql);
-  for (const access of mysqlPlanNodes(queryBlock)) {
-    operators.push(...mysqlExpensiveOperators(access));
-    if (!isTableAccess(access)) continue;
-    // A scan with no attached condition reads every row by design (COUNT(*), exports); no index
-    // helps it.
-    if (access.access_type !== 'ALL' || !access.attached_condition) continue;
-    const table = resolveMysqlTable(model, access.table_name, aliases);
+  if (queryBlock == null) return { scans, operators, queryCost: undefined };
+  const answer = requestEngineScan<MysqlPlanInspection>(
+    'evidence',
+    'mysqlPlan',
+    { operation: 'mysqlPlan', document: queryBlock, sql },
+    'session',
+  );
+  if ('error' in answer) throw new TypeError(answer.error);
+  for (const { table: target, rowsPerScan } of answer.result.scans) {
+    const table = target && resolveMysqlTable(model, target);
     if (!table || !hasRowEstimate(table) || table.rowEstimate < sizeGateRows) continue;
-    scans.push({ table, rowsPerScan: Number(access.rows_examined_per_scan) || undefined });
+    scans.push({ table, rowsPerScan: rowsPerScan ?? undefined });
   }
-  const cost = Number(jsonField(jsonField(queryBlock, 'cost_info'), 'query_cost'));
-  return { scans, operators, queryCost: Number.isFinite(cost) ? cost : undefined };
+  for (const operator of answer.result.operators) operators.push({ ...operator, cost: operator.cost ?? undefined });
+  return { scans, operators, queryCost: answer.result.queryCost ?? undefined };
 }
 
 export {

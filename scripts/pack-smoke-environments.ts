@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { spawn, spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { packageRoot } from '../lib/shared/package-root.js';
@@ -58,6 +59,7 @@ const DOC_UNSAFE_TOKENS = new Set([
   'contracts',
 ]);
 const DOC_FILE_LIKE = /[\\/]|(?:\.[a-z0-9]+$)/i;
+const SCAN_SUMMARY = /^Total: \d+ findings?\b/m;
 
 export type RunNpm = (args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv) => SpawnSyncReturns<string>;
 
@@ -308,10 +310,17 @@ function cliOf(project: string): string {
   return path.join(project, 'node_modules', 'loadwise', 'dist', 'bin', 'loadwise.js');
 }
 
-function expectScan(result: SpawnSyncReturns<string>, label: string, json = false): void {
+// Exit 1 means findings, but it is also how Node and the package managers report their own failures.
+export function expectScan(result: SpawnSyncReturns<string>, label: string, json = false): void {
   if (result.status !== 0 && result.status !== 1)
     throw new Error(`${label} should exit 0 or 1: ${describeRun(result)}`);
-  if (!json) return;
+  if (hasStackTrace(`${result.stderr}\n${result.stdout}`))
+    throw new Error(`${label} printed a stack trace: ${describeRun(result)}`);
+  if (!json) {
+    if (!SCAN_SUMMARY.test(stripVTControlCharacters(result.stdout)))
+      throw new Error(`${label} printed no scan summary: ${describeRun(result)}`);
+    return;
+  }
   try {
     JSON.parse(result.stdout);
   } catch {
@@ -618,7 +627,9 @@ function checkDocumentedCommands(context: EnvironmentContext, env: NodeJS.Proces
       env,
     );
     const output = `${run.stderr}\n${run.stdout}`;
-    if (run.status !== 0 && run.status !== 1) failures.push(`${command}: ${describeRun(run).slice(0, 400)}`);
+    const crashed = run.status === 1 && hasStackTrace(output);
+    if (crashed || (run.status !== 0 && run.status !== 1))
+      failures.push(`${command}: ${describeRun(run).slice(0, 400)}`);
     else if (/unknown option/i.test(output)) failures.push(`${command}: printed "Unknown option"`);
   }
   if (failures.length) throw new Error(`documented commands failed:\n  ${failures.join('\n  ')}`);

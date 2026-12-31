@@ -1,13 +1,13 @@
 package corerules
 
 import (
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
@@ -327,7 +327,8 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		return nil
 	}
 	click := template.AttributeNamed(element, "onclick")
-	if template.HasAttribute(element, "type") || click == nil || click.PreventsDefault {
+	wrongType, submits := typeReadAsSubmit(element)
+	if !submits || click == nil || click.PreventsDefault {
 		return nil
 	}
 	// A computed `disabled` may be false, so only a written one means the button cannot be clicked.
@@ -354,6 +355,16 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 	if form != nil && !template.HasAttribute(element, "form") && closesItsDialog(element, form, document) || isUniAppPage(context) {
 		return nil
 	}
+	result := missingTypeFinding(element, form, click, context)
+	if wrongType != "" {
+		result.Set("message", wrongTypeMessage(result.String("message"), wrongType))
+	}
+	return []*rule.Finding{result}
+}
+
+// missingTypeFinding is the finding for a button that submits its form unasked, worded as if it had no type at all.
+func missingTypeFinding(element, form *template.MarkupElement, click *template.MarkupAttribute, context *RuleContext) *rule.Finding {
+	document := context.Document
 	result := finding(
 		document,
 		element.Line,
@@ -363,17 +374,17 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 	)
 	if handlerCancelsSubmit(click, context) {
 		result.Set("contextualReason", "The function the button calls cancels the default action, so the click does not submit the form.")
-		return []*rule.Finding{result}
+		return result
 	}
 	if reason := buttonTypeReason(click, context); reason != "" {
 		result.Set("contextualReason", reason)
-		return []*rule.Finding{result}
+		return result
 	}
 	if !template.HasAttribute(element, "form") {
 		defaultClick := enterRunsClick(form, click, document)
 		if reason := submitEffectReason(element, form, click, context, defaultClick); reason != "" {
 			result.Set("contextualReason", reason)
-			return []*rule.Finding{result}
+			return result
 		}
 		if defaultClick {
 			result.Set("message", enterRunsClickMessage)
@@ -393,7 +404,7 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 		submitButtonId.Test(buttonId) {
 		result.Set("contextualReason", "The button ID suggests it is intended to submit this form. Confirm the default action.")
 	}
-	return []*rule.Finding{result}
+	return result
 }
 
 func invalidAttributeFinding(document *template.MarkupDocument, attribute *template.MarkupAttribute) *rule.Finding {

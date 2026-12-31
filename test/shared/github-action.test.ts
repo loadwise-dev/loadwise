@@ -677,6 +677,7 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
     'agent',
     'polyglot',
     'schema',
+    'engine/internal/ruledata',
     'examples',
     'scripts/stage-action.ts',
   ]) {
@@ -689,7 +690,12 @@ test('the action stages and compiles an unbuilt git checkout without devDependen
   assert.ok(!fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
   fs.symlinkSync(path.join(repository, 'node_modules'), path.join(runtime, 'node_modules'), 'junction');
   runNode(path.join(source, 'scripts/stage-action.ts'), ['--compile', runtime]);
-  runNode(path.join(runtime, 'dist/bin/loadwise.js'), ['--help']);
+  const engine = path.join(repository, 'engine/bin', `loadwise-engine${process.platform === 'win32' ? '.exe' : ''}`);
+  runNode(path.join(runtime, 'dist/bin/loadwise.js'), ['--help'], {
+    env: { ...process.env, LOADWISE_ENGINE_BINARY: process.env.LOADWISE_ENGINE_BINARY ?? engine },
+  });
+  // The Action renders its reports with this module, which reads the staged rule data as it loads.
+  runNode(path.join(runtime, 'dist/lib/shared/formats/index.js'), []);
   assert.ok(fs.existsSync(path.join(runtime, 'dist/bin/github-action.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/check-args.js')));
   assert.ok(fs.existsSync(path.join(runtime, 'dist/lib/shared/reporting/action-comparison.js')));
@@ -703,6 +709,7 @@ for (const build of ['prebuilt', 'source']) {
     const extension = build === 'prebuilt' ? 'js' : 'ts';
     const expected = [
       'package.json',
+      'engine/internal/ruledata/policy.json',
       'package-lock.json',
       'polyglot/security/sgconfig.yml',
       'schema/loadwise.config.schema.json',

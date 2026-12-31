@@ -1,6 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
-
 // An unfinished string still consumes its contents so escaped quotes are never rescanned.
 const stringToken = /"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)/.source;
 const commentsAndStrings = new RegExp(String.raw`${stringToken}|//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)`, 'g');
@@ -63,21 +60,4 @@ function jsoncSyntaxError(filename: string, source: string, error: SyntaxError, 
   return jsoncError(format, filename, source, fault?.offset, fault?.detail);
 }
 
-/**
- * Reads a user-authored policy file. Like loadwise.config, a file named `*.jsonc` may hold comments and
- * its syntax errors carry a line and column; a strict JSON file's syntax error stays a `SyntaxError` so
- * each caller keeps its own message. `contents` is the comment-masked text, with the original offsets.
- */
-function readPolicyJsonFile(filename: string): { value: unknown; contents: string } {
-  const text = fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, '');
-  const jsonc = path.extname(filename).toLowerCase() === '.jsonc';
-  const contents = jsonc ? maskJsonComments(filename, text) : text;
-  try {
-    return { value: JSON.parse(contents), contents };
-  } catch (error) {
-    if (jsonc && error instanceof SyntaxError) throw jsoncSyntaxError(filename, contents, error);
-    throw error;
-  }
-}
-
-export { jsoncSyntaxError, maskJsonComments, readPolicyJsonFile };
+export { jsoncSyntaxError, maskJsonComments };

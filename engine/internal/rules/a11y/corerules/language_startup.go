@@ -2,11 +2,11 @@ package corerules
 
 import (
 	"io/fs"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -24,17 +24,21 @@ var writtenTextAttribute = regexp.MustCompile(`(?i)\s(?:alt|title|placeholder|ar
 var adjacentRoots = regexp.MustCompile(`(?i)<html\b([^<>]*)>\s*<html\b([^<>]*)>`)
 var givenLanguage = regexp.MustCompile(`(?i)\slang\s*=\s*["']?[\w{]`)
 
+type mergedRootLanguageKey struct{}
+
 // mergesRootLanguage is true for two html start tags in a row: a browser adds the attributes of the second to the root.
 func mergesRootLanguage(document *template.MarkupDocument) bool {
-	if strings.Count(strings.ToLower(document.Text), "<html") < 2 {
-		return false
-	}
-	for _, pair := range adjacentRoots.FindAllStringSubmatch(markupComment.ReplaceAllString(document.Text, " "), -1) {
-		if givenLanguage.MatchString(pair[1]) || givenLanguage.MatchString(pair[2]) {
-			return true
+	return document.Memo(mergedRootLanguageKey{}, func() any {
+		if strings.Count(strings.ToLower(document.Text), "<html") < 2 {
+			return false
 		}
-	}
-	return false
+		for _, pair := range adjacentRoots.FindAllStringSubmatch(markupComment.ReplaceAllString(document.Text, " "), -1) {
+			if givenLanguage.MatchString(pair[1]) || givenLanguage.MatchString(pair[2]) {
+				return true
+			}
+		}
+		return false
+	}).(bool)
 }
 
 // startupLanguageReason says what gives the page its language while it starts.

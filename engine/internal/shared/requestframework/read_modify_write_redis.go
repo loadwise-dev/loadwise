@@ -114,6 +114,8 @@ func isAssignmentTo(node *ast.Node, symbol *ast.Symbol, typeChecker *checker.Che
 
 func isAssignedIn(node *ast.Node, symbol *ast.Symbol, typeChecker *checker.Checker) bool {
 	return isAssignmentTo(node, symbol, typeChecker) ||
+		// `[key] = next` and `({ key } = next)` rebind without an assignment whose target is the name itself.
+		(ast.IsIdentifier(node) && ast.IsAssignmentTarget(node) && sharedmisc.SymbolOf(node, typeChecker) == symbol) ||
 		tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return isAssignedIn(child, symbol, typeChecker) })
 }
 
@@ -125,6 +127,10 @@ func isStableBinding(identifier *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	declaration := symbol.ValueDeclaration
+	// A destructured element is as stable as the declaration or parameter it reads from.
+	for ast.IsBindingElement(declaration) {
+		declaration = declaration.Parent.Parent
+	}
 	if ast.IsVariableDeclaration(declaration) {
 		return ast.IsVariableDeclarationList(declaration.Parent) && declaration.Parent.Flags&ast.NodeFlagsConst != 0
 	}

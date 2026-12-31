@@ -209,7 +209,7 @@ const maxDepth = 100_000
 // nested reads the object or array at the cursor one level deeper.
 func (p *jsonParser) nested(read func() (Value, error)) (Value, error) {
 	if p.depth >= maxDepth {
-		return nil, p.fail("nesting is too deep")
+		return nil, jskit.ErrJSONTooDeep
 	}
 	p.depth++
 	defer func() { p.depth-- }()

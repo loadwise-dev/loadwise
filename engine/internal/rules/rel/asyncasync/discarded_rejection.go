@@ -1,6 +1,9 @@
 package asyncasync
 
 import (
+	"slices"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -59,7 +62,15 @@ func stableFunction(helper *ast.Node, context *rule.Context) bool {
 }
 
 func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
-	if rejectingOperation(call, context) {
+	// A decorator that replaces the method may hand the caller nothing to await or catch.
+	if replacedByDecorator(call, context) {
+		return false
+	}
+	if rejectingOperation(call, context) || ioCall(call, context) {
+		return true
+	}
+	if target := calleeImplementation(call, context); target != nil && coresyntaxast.IsAsyncFunction(target) &&
+		implementationMayReject(call, target, context, newRejectionSearch()) {
 		return true
 	}
 	if helper == nil || !coresyntaxast.IsAsyncFunction(helper) {
@@ -68,17 +79,18 @@ func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
 	// A direct synchronous guard can throw into the enclosing async function.
 	// Stop after one such call and never infer rejection from a nested callback
 	// or a try block where recovery or a finally return could mask the failure.
-	var escapes func(*ast.Node, bool) bool
-	escapes = func(node *ast.Node, inspectCalls bool) bool {
+	var escapes func(node *ast.Node, inspectCalls bool, invocation, function *ast.Node) bool
+	escapes = func(node *ast.Node, inspectCalls bool, invocation, function *ast.Node) bool {
 		switch node.Kind {
 		case ast.KindThrowStatement:
 			return true
 		case ast.KindBlock:
 			for _, statement := range tsx.Statements(node) {
-				if escapes(statement, inspectCalls) {
+				if escapes(statement, inspectCalls, invocation, function) {
 					return true
 				}
-				if ast.IsReturnStatement(statement) {
+				// A return that only the data selects leaves a later throw reachable.
+				if alwaysLeaves(statement) || returnsForCall(statement, invocation, function, context) {
 					break
 				}
 			}
@@ -87,10 +99,13 @@ func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
 			// An alternate overload's rejection cannot escape this invocation.
 			if inspectCalls && tsx.Parent(node) == helper.Body() && tsx.Statements(helper.Body())[0] == node &&
 				omittedParameter(call, helper, branch.Expression) {
-				return branch.ElseStatement != nil && escapes(branch.ElseStatement, true)
+				return branch.ElseStatement != nil && escapes(branch.ElseStatement, true, invocation, function)
 			}
-			return escapes(branch.ThenStatement, inspectCalls) ||
-				(branch.ElseStatement != nil && escapes(branch.ElseStatement, inspectCalls))
+			if fixedByCall(branch.Expression, invocation, function, context) {
+				return false
+			}
+			return escapes(branch.ThenStatement, inspectCalls, invocation, function) ||
+				(branch.ElseStatement != nil && escapes(branch.ElseStatement, inspectCalls, invocation, function))
 		case ast.KindVariableStatement:
 			if !inspectCalls {
 				return false
@@ -113,7 +128,8 @@ func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
 			}
 			if ast.IsCallExpression(value) && ast.IsIdentifier(skipOuterExpressions(expressionOf(value))) {
 				guard := inspectableHelper(value, context)
-				return guard != nil && !coresyntaxast.IsAsyncFunction(guard) && escapes(guard.Body(), false) && stableFunction(guard, context)
+				return guard != nil && !coresyntaxast.IsAsyncFunction(guard) && escapes(guard.Body(), false, value, guard) &&
+					stableFunction(guard, context)
 			}
 		}
 		return false
@@ -123,10 +139,108 @@ func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
 		value := skipOuterExpressions(body)
 		return (awaitedRejection(value, context) || rejectingOperation(value, context)) && stableFunction(helper, context)
 	}
-	return escapes(body, true) && stableFunction(helper, context)
+	return escapes(body, true, call, helper) && stableFunction(helper, context)
 }
 
 func awaitedRejection(value *ast.Node, context *rule.Context) bool {
 	value = skipOuterExpressions(value)
 	return ast.IsAwaitExpression(value) && rejectingOperation(skipOuterExpressions(expressionOf(value)), context)
+}
+
+func containsReturn(node *ast.Node) bool {
+	return !ast.IsFunctionLike(node) && (ast.IsReturnStatement(node) || tsx.ForEachChildUntil(node, containsReturn))
+}
+
+// skippedForCall reports an early return this call cannot take: an omitted parameter is undefined, so a test of it
+// alone is false.
+func skippedForCall(statement, call, function *ast.Node) bool {
+	if !ast.IsIfStatement(statement) {
+		return false
+	}
+	branch := statement.AsIfStatement()
+	return branch.ElseStatement == nil && omittedParameter(call, function, branch.Expression)
+}
+
+// returnsForCall reports an early return this call's arguments may select.
+func returnsForCall(node, call, function *ast.Node, context *rule.Context) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	if (ast.IsIfStatement(node) || ast.IsSwitchStatement(node)) && containsReturn(node) &&
+		!skippedForCall(node, call, function) && fixedByCall(expressionOf(node), call, function, context) {
+		return true
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return returnsForCall(child, call, function, context) })
+}
+
+// alwaysLeaves reports a statement that returns or throws on every path, so nothing after it runs.
+func alwaysLeaves(statement *ast.Node) bool {
+	switch statement.Kind {
+	case ast.KindReturnStatement, ast.KindThrowStatement:
+		return true
+	case ast.KindBlock:
+		return slices.ContainsFunc(tsx.Statements(statement), alwaysLeaves)
+	case ast.KindIfStatement:
+		branch := statement.AsIfStatement()
+		return branch.ElseStatement != nil && alwaysLeaves(branch.ThenStatement) && alwaysLeaves(branch.ElseStatement)
+	case ast.KindSwitchStatement:
+		return switchAlwaysLeaves(statement)
+	}
+	return false
+}
+
+func switchAlwaysLeaves(statement *ast.Node) bool {
+	clauses := statement.AsSwitchStatement().CaseBlock.AsCaseBlock().Clauses.Nodes
+	hasDefault, leaves := false, false
+	for index := len(clauses) - 1; index >= 0; index-- {
+		statements := tsx.Statements(clauses[index])
+		if slices.ContainsFunc(statements, containsBreak) {
+			return false
+		}
+		// A case without its own exit falls through into the one below.
+		leaves = leaves || slices.ContainsFunc(statements, alwaysLeaves)
+		if !leaves {
+			return false
+		}
+		hasDefault = hasDefault || clauses[index].Kind == ast.KindDefaultClause
+	}
+	return hasDefault
+}
+
+func containsBreak(node *ast.Node) bool {
+	return !ast.IsFunctionLike(node) && (ast.IsBreakStatement(node) || tsx.ForEachChildUntil(node, containsBreak))
+}
+
+// fixedByCall reports a condition that reads a parameter the call leaves out or gives a literal, so this caller may
+// never reach the code behind it.
+func fixedByCall(condition, call, function *ast.Node, context *rule.Context) bool {
+	if ast.IsIdentifier(condition) {
+		symbol := context.Checker.GetSymbolAtLocation(condition)
+		if symbol == nil || symbol.ValueDeclaration == nil {
+			return false
+		}
+		declaration := symbol.ValueDeclaration
+		for ast.IsBindingElement(declaration) || ast.IsObjectBindingPattern(declaration) || ast.IsArrayBindingPattern(declaration) {
+			declaration = tsx.Parent(declaration)
+		}
+		index := slices.Index(tsx.Parameters(function), declaration)
+		if index < 0 {
+			return false
+		}
+		arguments := astkit.Arguments(call)
+		return index >= len(arguments) || slices.ContainsFunc(arguments, ast.IsSpreadElement) || isLiteralArgument(arguments[index])
+	}
+	return tsx.ForEachChildUntil(condition, func(child *ast.Node) bool { return fixedByCall(child, call, function, context) })
+}
+
+func isLiteralArgument(argument *ast.Node) bool {
+	value := skipOuterExpressions(argument)
+	switch value.Kind {
+	case ast.KindTrueKeyword, ast.KindFalseKeyword, ast.KindNullKeyword,
+		ast.KindObjectLiteralExpression, ast.KindArrayLiteralExpression:
+		return true
+	case ast.KindIdentifier:
+		return value.Text() == "undefined"
+	}
+	return ast.IsLiteralExpression(value)
 }

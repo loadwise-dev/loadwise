@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import { spawnSync } from 'node:child_process';
-import { assignFindingIds } from '../../lib/shared/reporting/declared-finding-ids.js';
+import { assignLineFindingIds } from '../../lib/shared/reporting/finding-ids.js';
 import { fixOf } from '../types/finding-fix.js';
 import { parseReport, type CliReport } from '../types/cli-report.js';
 import { createRequire } from 'node:module';
@@ -66,10 +66,10 @@ test('identical findings on identical lines get numbered suffixes in order', (co
     ruleId: 'some-rule',
     message: 'repeated',
   }));
-  const [first, second, third] = assignFindingIds(findings, root).map(({ id }) => id);
+  const [first, second, third] = assignLineFindingIds(findings, root).map(({ id }) => id);
   assert.equal(second, first + '-2');
   assert.equal(third, first + '-3');
-  const [table] = assignFindingIds([{ ruleId: 'some-rule', message: 'table', target: 'public.orders' }], root);
+  const [table] = assignLineFindingIds([{ ruleId: 'some-rule', message: 'table', target: 'public.orders' }], root);
   assert.ok(table.id);
   assert.match(table.id, /^[0-9a-f]{12}$/);
 });

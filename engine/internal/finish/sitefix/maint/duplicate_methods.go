@@ -573,7 +573,7 @@ func (r *run) newHelperModule(group []methodCandidate, helper string) (newHelper
 		return newHelperModule{}, false
 	}
 	// A numbered name never shadows the project's own module of the plain name, or a file another fix creates.
-	occupiedNames := append(append([]string(nil), neighbors...), claimedModuleNames(folder, r.claimedModules())...)
+	occupiedNames := append(append([]string(nil), neighbors...), r.claimedIn(folder)...)
 	plainCollision := occupiedModuleName(plainStem, occupiedNames)
 	stem := plainStem
 	for number := 2; occupiedModuleName(stem, occupiedNames) != ""; number++ {

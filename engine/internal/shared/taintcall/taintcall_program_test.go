@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -215,6 +216,30 @@ func TestLiteralIndex(t *testing.T) {
 	}
 }
 
+func TestEscapesWithWrappedLiterals(t *testing.T) {
+	file, typeChecker, _ := buildProgram(t, `
+declare const value: string;
+value.replace((/[.*+?^${}()|[\]\\]/g), "\\$&" as const);
+value.replace((/[\\*()\0]/g), "\\2a" as const);
+`)
+	calls := descendants(file, ast.KindCallExpression)
+	if len(calls) != 2 || !taintpath.IsRegexEscape(calls[0], typeChecker) || !taintpath.IsLdapFilterEscape(calls[1], typeChecker) {
+		t.Fatal("wrapped escape literals should behave like unwrapped literals")
+	}
+}
+
+func TestQuotedDtoProperty(t *testing.T) {
+	file, typeChecker, _ := buildProgram(t, `
+class Base { 'userId': string; }
+class Derived extends Base {}
+`)
+	derived := nodeWithText(t, file, ast.KindClassDeclaration, "class Derived extends Base {}")
+	member := findProperty(derived, "userId", typeChecker, 0)
+	if member == nil || tsx.Text(file, member.Name()) != "'userId'" {
+		t.Fatal("expected inherited quoted property")
+	}
+}
+
 func TestSchemaShapeAndCall(t *testing.T) {
 	file, typeChecker, _ := buildProgram(t, `
 import { z } from 'zod';
@@ -223,6 +248,10 @@ const id = z.string().uuid();
 const name = z.string().min(2);
 const body = z.object({ id, name }).strict();
 const age = Joi.number().integer();
+const choice = z.union([z.number(), z.boolean()] as const);
+const negative = z.literal(-1 as const);
+const listed = z.literal([(-1), 'one' as const] as const);
+const mixed = z.union([z.number(), z.string()] as const);
 id.parse(req.params.id);
 body.safeParse(req.body);
 Joi.attempt(req.query.q, age);
@@ -248,6 +277,14 @@ Joi.attempt(req.query.q, age);
 	}
 	if shape := shapeOf("age"); shape == nil || shape.Kind != "closed" {
 		t.Errorf("Joi.number().integer() = %+v", shape)
+	}
+	for _, name := range []string{"choice", "negative", "listed"} {
+		if shape := shapeOf(name); shape == nil || shape.Kind != "closed" {
+			t.Errorf("%s should be closed, got %+v", name, shape)
+		}
+	}
+	if shape := shapeOf("mixed"); shape == nil || shape.Kind != "open" {
+		t.Errorf("mixed union should remain open, got %+v", shape)
 	}
 	parse := SchemaCall(nodeWithText(t, file, ast.KindCallExpression, "id.parse(req.params.id)"), typeChecker)
 	if parse == nil || parse.Wrapper != "" || tsx.Text(file, parse.Input) != "req.params.id" || tsx.Text(file, parse.Schema) != "id" {

@@ -1,0 +1,440 @@
+{
+  "editor": {
+    "deep-control-flow": {
+      "note": "When a branch skips the rest of an iteration, check that condition first. Preserve side effects and cleanup on both paths.",
+      "code": {
+        "javascript": "for (const record of records) {\n  if (!isReady(record)) continue;\n  processRecord(record);\n}",
+        "python": "for record in records:\n    if not is_ready(record):\n        continue\n    process_record(record)",
+        "go": "for _, record := range records {\n    if !isReady(record) {\n        continue\n    }\n    processRecord(record)\n}",
+        "java": "for (Record record : records) {\n    if (!isReady(record)) continue;\n    processRecord(record);\n}",
+        "csharp": "foreach (var record in records) {\n    if (!IsReady(record)) continue;\n    ProcessRecord(record);\n}",
+        "rust": "for record in &records {\n    if !is_ready(record) {\n        continue;\n    }\n    process_record(record);\n}",
+        "php": "foreach ($records as $record) {\n    if (!isReady($record)) continue;\n    processRecord($record);\n}",
+        "ruby": "records.each do |record|\n  next unless ready?(record)\n  process_record(record)\nend",
+        "kotlin": "for (record in records) {\n    if (!isReady(record)) continue\n    processRecord(record)\n}",
+        "c": "for (size_t i = 0; i < count; ++i) {\n    if (!is_ready(&records[i])) continue;\n    process_record(&records[i]);\n}",
+        "cpp": "for (const auto& record : records) {\n    if (!isReady(record)) continue;\n    processRecord(record);\n}"
+      }
+    },
+    "duplicate-implementation": {
+      "note": "For example, if both callers validate the same inclusive range, extract this predicate and call it from both sites. First compare their input, error and boundary behavior.",
+      "code": {
+        "javascript": "function inRange(value, lower, upper) {\n  return lower <= value && value <= upper;\n}",
+        "typescript": "function inRange(value: number, lower: number, upper: number) {\n  return lower <= value && value <= upper;\n}",
+        "python": "def in_range(value, lower, upper):\n    return lower <= value <= upper",
+        "go": "func inRange(value, lower, upper int) bool {\n    return lower <= value && value <= upper\n}",
+        "java": "static boolean inRange(int value, int lower, int upper) {\n    return lower <= value && value <= upper;\n}",
+        "csharp": "static bool InRange(int value, int lower, int upper) =>\n    lower <= value && value <= upper;",
+        "rust": "fn in_range(value: i32, lower: i32, upper: i32) -> bool {\n    (lower..=upper).contains(&value)\n}"
+      }
+    },
+    "high-branch-complexity": {
+      "note": "A handler table fits mutually exclusive cases with the same input and return contract. Preserve what the original code does for an unknown status.",
+      "code": {
+        "javascript": "const handlers = new Map([\n  ['draft', saveDraft],\n  ['ready', publish],\n]);\nconst handle = handlers.get(status) ?? rejectUnknownStatus;\nconst result = handle(record);",
+        "typescript": "const handlers = new Map([\n  ['draft', saveDraft],\n  ['ready', publish],\n]);\nconst handle = handlers.get(status) ?? rejectUnknownStatus;\nconst result = handle(record);"
+      }
+    },
+    "dependency-cycle": {
+      "note": "If a shared calculation caused the cycle, move it to a module that imports neither caller. Each original module can then import lineTotal directly from the shared module.",
+      "code": {
+        "javascript": "// shared/price.js\nexport const lineTotal = (price, units) => price * units;",
+        "typescript": "// shared/price.ts\nexport const lineTotal = (price: number, units: number) => price * units;"
+      }
+    },
+    "folder-boundary": {
+      "note": "If an inner module only needs the result of an operation, the permitted outer layer can obtain that value and pass it in.",
+      "code": {
+        "javascript": "export function summarize(count) {\n  return { count };\n}\n\n// In the layer allowed to call both modules:\nconst summary = summarize(await loadCount());",
+        "typescript": "export function summarize(count: number) {\n  return { count };\n}\n\n// In the layer allowed to call both modules:\nconst summary = summarize(await loadCount());"
+      }
+    },
+    "query-mutates-state": {
+      "note": "Keep the read side-effect free. Have the caller invoke the command explicitly when it needs to advance the counter.",
+      "code": {
+        "javascript": "class Counter {\n  count = 0;\n\n  /** @maintainabilityQuery */\n  current() { return this.count; }\n\n  increment() { this.count += 1; }\n}",
+        "typescript": "class Counter {\n  count = 0;\n\n  /** @maintainabilityQuery */\n  current() { return this.count; }\n\n  increment() { this.count += 1; }\n}"
+      }
+    }
+  },
+  "filePlacement": {
+    "policy": {
+      "code": "{{directory}}/example{{suffix}}",
+      "note": "This example matches the reported rule. Keep your filename when moving the file, and update references."
+    },
+    "fallback": {
+      "code": "<one of the allowed directories>/<existing filename>",
+      "note": "Use a directory listed in this finding. Move the file and update references to its previous location."
+    }
+  },
+  "report": {
+    "arguments-object": {
+      "before": [
+        "function sum() {",
+        "  return Array.from(arguments).reduce((a, b) => a + b, 0);",
+        "}"
+      ],
+      "after": [
+        "function sum(...values: number[]) {",
+        "  return values.reduce((a, b) => a + b, 0);",
+        "}"
+      ]
+    },
+    "data-access-boundary": {
+      "before": [
+        "// src/http/handler.ts",
+        "import { Pool } from \"pg\";",
+        "const rows = await new Pool().query(sql);"
+      ],
+      "after": [
+        "// src/http/handler.ts",
+        "import { loadUsers } from \"../data/users\";",
+        "const rows = await loadUsers();"
+      ]
+    },
+    "deep-control-flow": {
+      "before": [
+        "for (const item of items) {",
+        "  if (item.ready) {",
+        "    if (item.valid) save(item);",
+        "  }",
+        "}"
+      ],
+      "after": [
+        "for (const item of items) {",
+        "  if (!item.ready || !item.valid) continue;",
+        "  save(item);",
+        "}"
+      ]
+    },
+    "dependency-cycle": {
+      "before": [
+        "// a.ts: import { total } from \"./b\";",
+        "// b.ts: import { total } from \"./a\";"
+      ],
+      "after": [
+        "// shared.ts: export const total = (xs) => xs.length;",
+        "// a.ts and b.ts: import { total } from \"./shared\";"
+      ]
+    },
+    "deprecated-node-api": {
+      "before": [
+        "const zeroed = new Buffer(16);",
+        "const copy = new Buffer('hi', 'utf8');"
+      ],
+      "after": [
+        "const zeroed = Buffer.alloc(16);",
+        "const copy = Buffer.from('hi', 'utf8');"
+      ]
+    },
+    "double-type-assertion": {
+      "before": [
+        "const response = await fetchUser();",
+        "const user = response as unknown as User;"
+      ],
+      "after": [
+        "const response = await fetchUser();",
+        "const user = parseUser(response);"
+      ]
+    },
+    "duplicate-implementation": {
+      "before": [
+        "const okA = (n) => n >= 1 && n <= 9;",
+        "const okB = (n) => n >= 1 && n <= 9;"
+      ],
+      "after": [
+        "export const inRange = (n) => n >= 1 && n <= 9;",
+        "// call inRange(n) from both sites"
+      ]
+    },
+    "explicit-any": {
+      "before": [
+        "export function total(order: any): number {",
+        "  return order.items.length;",
+        "}"
+      ],
+      "after": [
+        "export function total(order: Order): number {",
+        "  return order.items.length;",
+        "}"
+      ]
+    },
+    "file-placement": {
+      "before": [
+        "// outside the declared folder",
+        "src/user.controller.ts"
+      ],
+      "after": [
+        "// moved, imports updated",
+        "src/http/user.controller.ts"
+      ]
+    },
+    "focused-test-committed": {
+      "before": [
+        "describe.only('checkout', () => {",
+        "  it('adds an item', () => {});",
+        "});"
+      ],
+      "after": [
+        "describe('checkout', () => {",
+        "  it('adds an item', () => {});",
+        "});"
+      ]
+    },
+    "folder-boundary": {
+      "before": [
+        "// inner/service.ts",
+        "import { loadCount } from \"../outer/db\";",
+        "export const run = () => loadCount();"
+      ],
+      "after": [
+        "// inner/service.ts",
+        "export const run = (count: number) => ({ count });",
+        "// outer/handler.ts (allowed to use both)",
+        "run(await loadCount());"
+      ]
+    },
+    "high-branch-complexity": {
+      "before": [
+        "if (kind === \"a\") return doA(x);",
+        "if (kind === \"b\") return doB(x);",
+        "if (kind === \"c\") return doC(x);",
+        "return reject(x);"
+      ],
+      "after": [
+        "const handlers = { a: doA, b: doB, c: doC };",
+        "const handle = handlers[kind] ?? reject;",
+        "return handle(x);"
+      ]
+    },
+    "large-class": {
+      "before": [
+        "class OrderService {",
+        "  create() {}  cancel() {}  refund() {}  invoice() {}",
+        "  // 30+ more methods",
+        "}"
+      ],
+      "after": [
+        "class OrderService { create() {}  cancel() {} }",
+        "class RefundService { refund() {} }",
+        "class InvoiceService { invoice() {} }"
+      ]
+    },
+    "large-module": {
+      "before": [
+        "// orders.ts: 600+ lines",
+        "export function createOrder() {}",
+        "export function sendInvoice() {}"
+      ],
+      "after": [
+        "// orders/create.ts: createOrder",
+        "// orders/invoice.ts: sendInvoice",
+        "// orders/index.ts: re-exports both"
+      ]
+    },
+    "long-parameter-list": {
+      "before": [
+        "function send(to, from, subject, body, cc, bcc) {",
+        "  // ...",
+        "}",
+        "send(a, b, c, d, e, f);"
+      ],
+      "after": [
+        "function send({ to, from, subject, body, cc, bcc }) {",
+        "  // ...",
+        "}",
+        "send({ to: a, from: b, subject: c, body: d });"
+      ]
+    },
+    "node-callback-api": {
+      "before": [
+        "import fs from 'node:fs';",
+        "fs.readFile(path, \"utf8\", (err, text) => {",
+        "  if (err) return done(err);",
+        "  done(null, text);",
+        "});"
+      ],
+      "after": [
+        "import { readFile } from 'node:fs/promises';",
+        "const text = await readFile(path, \"utf8\");"
+      ]
+    },
+    "python-interactive-debugger": {
+      "before": [
+        "def run():",
+        "    breakpoint()",
+        "    return load()"
+      ],
+      "after": [
+        "def run():",
+        "    return load()"
+      ]
+    },
+    "query-mutates-state": {
+      "before": [
+        "/** @maintainabilityQuery */",
+        "current() { this.count += 1; return this.count; }"
+      ],
+      "after": [
+        "/** @maintainabilityQuery */",
+        "current() { return this.count; }",
+        "increment() { this.count += 1; }"
+      ]
+    },
+    "redundant-promise-wrapper": {
+      "before": [
+        "function load(id) {",
+        "  return new Promise((resolve, reject) => {",
+        "    fetchUser(id).then(resolve, reject);",
+        "  });",
+        "}"
+      ],
+      "after": [
+        "function load(id) {",
+        "  return fetchUser(id);",
+        "}"
+      ]
+    },
+    "stray-console": {
+      "before": [
+        "export function placeOrder(order: Order) {",
+        "  console.log('placing', order.id);",
+        "}"
+      ],
+      "after": [
+        "export function placeOrder(order: Order) {",
+        "  logger.info({ orderId: order.id }, 'placing order');",
+        "}"
+      ]
+    },
+    "then-chain-in-async": {
+      "before": [
+        "async function loadProfile(id) {",
+        "  return fetch(`/users/${id}`)",
+        "    .then((res) => res.json())",
+        "    .then((user) => user.profile);",
+        "}"
+      ],
+      "after": [
+        "async function loadProfile(id) {",
+        "  const res = await fetch(`/users/${id}`);",
+        "  const user = await res.json();",
+        "  return user.profile;",
+        "}"
+      ]
+    },
+    "ts-suppression-without-reason": {
+      "before": [
+        "// @ts-ignore",
+        "legacyClient.connect(options);"
+      ],
+      "after": [
+        "// @ts-expect-error legacyClient types omit the options argument",
+        "legacyClient.connect(options);"
+      ]
+    },
+    "tsconfig-strict-disabled": {
+      "before": [
+        "// tsconfig.json",
+        "{ \"compilerOptions\": { \"strict\": false } }"
+      ],
+      "after": [
+        "// tsconfig.json",
+        "{ \"compilerOptions\": { \"strict\": true } }"
+      ]
+    },
+    "unreferenced-file": {
+      "before": [
+        "// src/legacy-export.ts",
+        "// imported by nothing, not an entry point",
+        "export const run = () => {};"
+      ],
+      "after": [
+        "// delete src/legacy-export.ts, or import it",
+        "// from the file that really uses it"
+      ]
+    },
+    "unsafe-wide-type": {
+      "before": [
+        "export function on(name: string, handler: Function) {",
+        "  handlers.set(name, handler);",
+        "}"
+      ],
+      "after": [
+        "export function on(name: string, handler: (event: AppEvent) => void) {",
+        "  handlers.set(name, handler);",
+        "}"
+      ]
+    },
+    "unused-dependency": {
+      "before": [
+        "// package.json declares \"legacy-formatter\"",
+        "// No source or configuration references it."
+      ],
+      "after": [
+        "// Verify deployment and plug-in usage.",
+        "// If unused, remove it with your package manager."
+      ]
+    },
+    "unused-export": {
+      "before": [
+        "// helpers.ts",
+        "export const used = () => 1;",
+        "export const neverImported = () => 2;"
+      ],
+      "after": [
+        "// helpers.ts",
+        "export const used = () => 1;",
+        "const neverImported = () => 2; // or delete it"
+      ]
+    },
+    "unused-import": {
+      "before": [
+        "import { readFile, writeFile } from 'node:fs/promises';",
+        "await writeFile(path, text);"
+      ],
+      "after": [
+        "import { writeFile } from 'node:fs/promises';",
+        "await writeFile(path, text);"
+      ]
+    },
+    "unused-local-function": {
+      "before": [
+        "function obsolete() { return 0; }",
+        "export function total() {",
+        "  return 1;",
+        "}"
+      ],
+      "after": [
+        "export function total() {",
+        "  return 1;",
+        "}"
+      ]
+    },
+    "unused-local-variable": {
+      "before": [
+        "function total(items) {",
+        "  const label = 'sum';",
+        "  return items.reduce((sum, item) => sum + item, 0);",
+        "}"
+      ],
+      "after": [
+        "function total(items) {",
+        "  return items.reduce((sum, item) => sum + item, 0);",
+        "}"
+      ]
+    },
+    "var-declaration": {
+      "before": [
+        "for (var i = 0; i < items.length; i++) {",
+        "  var item = items[i];",
+        "}"
+      ],
+      "after": [
+        "for (let i = 0; i < items.length; i++) {",
+        "  const item = items[i];",
+        "}"
+      ]
+    }
+  }
+}

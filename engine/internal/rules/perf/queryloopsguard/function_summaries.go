@@ -1,13 +1,13 @@
 package queryloopsguard
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
@@ -80,6 +80,7 @@ type functionSummaries struct {
 	validations   map[model.FunctionWithBody][]model.Validation
 	libraryCalls  map[*ast.Node]*model.LibraryCall
 	bodySummaries map[*ast.Node]*bodySummary
+	syncNameFiles map[*ast.SourceFile]bool
 }
 
 func functionSummariesOf(program *compiler.Program) *functionSummaries {
@@ -96,11 +97,12 @@ func FunctionSummaries(program *compiler.Program) model.FunctionSummaries {
 
 func functionSummariesCreateSummaries(program *rule.Program) *functionSummaries {
 	reader := &functionSummaries{
-		program:      program,
-		summaries:    make(map[model.FunctionWithBody]*model.FunctionSummary),
-		localFacts:   make(map[model.FunctionWithBody]*ownFacts),
-		validations:  make(map[model.FunctionWithBody][]model.Validation),
-		libraryCalls: make(map[*ast.Node]*model.LibraryCall),
+		program:       program,
+		summaries:     make(map[model.FunctionWithBody]*model.FunctionSummary),
+		localFacts:    make(map[model.FunctionWithBody]*ownFacts),
+		validations:   make(map[model.FunctionWithBody][]model.Validation),
+		libraryCalls:  make(map[*ast.Node]*model.LibraryCall),
+		syncNameFiles: make(map[*ast.SourceFile]bool),
 		bodySummaries: summariesByChecker.InProgram(program, func() map[*ast.Node]*bodySummary {
 			return make(map[*ast.Node]*bodySummary)
 		}),
@@ -350,12 +352,25 @@ func (reader *functionSummaries) httpCall(call *ast.Node) *model.QueryFact {
 	return &model.QueryFact{Kind: "http", Family: string(target.Library), Label: context.NodeText(callee), EffectSite: effectLocation(call)}
 }
 
+func (reader *functionSummaries) writesSyncName(file *ast.SourceFile) bool {
+	mentions, known := reader.syncNameFiles[file]
+	if !known {
+		mentions = writesSyncName(file.Text())
+		reader.syncNameFiles[file] = mentions
+	}
+	return mentions
+}
+
 func (reader *functionSummaries) blockingCall(call *ast.Node) *model.BlockingFact {
 	typeChecker := reader.program.Checker
 	if binding := requestnode.BlockingBinding(call, typeChecker); binding != nil {
 		return &model.BlockingFact{Kind: binding.ModuleName, Label: binding.ModuleName + "." + binding.Method, EffectSite: effectLocation(call)}
 	}
-	if name, ok := coresyntaxast.CalleeName(call, nil); ok && asyncReplacements(name) != "" && isBcryptCall(call, typeChecker) {
+	name, ok := coresyntaxast.CalleeName(call, nil)
+	if callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll); ast.IsIdentifier(callee) && reader.writesSyncName(ast.GetSourceFileOfNode(call)) {
+		name = exportedName(callee, typeChecker)
+	}
+	if ok && asyncReplacements(name) != "" && isBcryptCall(call, typeChecker) {
 		return &model.BlockingFact{Kind: "password-hash", Label: name, EffectSite: effectLocation(call)}
 	}
 	return nil

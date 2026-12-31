@@ -48,6 +48,6 @@ runs:
         restore-keys: go-${{ inputs.cache }}-${{ runner.os }}-
     - shell: bash
       run: |
-        npm ci --omit=dev --omit=optional --ignore-scripts
+        npm ci --omit=optional --ignore-scripts
         node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
         node scripts/go-engine/pin.mjs

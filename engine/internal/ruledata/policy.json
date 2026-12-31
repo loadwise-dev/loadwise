@@ -1,0 +1,80 @@
+{
+  "strictPillars": [
+    "performance",
+    "reliability",
+    "security"
+  ],
+  "defaultAdmittedRules": [
+    "index-redundant-prefix",
+    "password-hash-sync-in-async",
+    "react-component-defined-in-component",
+    "unreachable-code",
+    "react-list-missing-key",
+    "github-actions-unpinned-action",
+    "secret-compared-non-constant-time"
+  ],
+  "reviewFirstRules": [
+    "node-callback-api"
+  ],
+  "reviewFirstReason": "This rule is often wrong without project context that Loadwise cannot see, so it is hidden by default; set it to \"warn\" or \"error\" under `rules` in the Loadwise config to show it.",
+  "unprovenRuleReason": "This rule's precision on projects Loadwise was not tuned on is not yet proven, so it is hidden by default; review it with `loadwise agent triage --include-review-first`, show it with `--all-findings`, or set it to \"warn\" or \"error\" under `rules` in the Loadwise config.",
+  "providerTokenEvidence": "The value matches a known provider token format and is not a placeholder.",
+  "completePrivateKeyEvidence": "The private key block decodes to a complete key.",
+  "secretRules": [
+    "hardcoded-secret",
+    "committed-secret"
+  ],
+  "dependencyRule": "dependency-known-vulnerability",
+  "shownWhenConfirmed": {
+    "find-then-create-race": "The Prisma schema declares no unique constraint on the looked-up fields, so two concurrent calls can both insert.",
+    "async-promise-executor": "The async executor awaits a library call outside any try/catch, so its rejection never reaches the caller.",
+    "uncaught-exception-continues": "The uncaughtException handler at most logs, so the process keeps running in a state the failed code may have left broken.",
+    "json-parse-unguarded": "This socket `message` listener parses text another party sends with no try, so a malformed message throws where nothing catches it and ends the Node process by default.",
+    "array-repeated-find": "A loop over dynamic records searches the same data array by key on each iteration.",
+    "error-logged-without-stack": "The catch logs only the message from an awaited operation and discards the caught error.",
+    "stream-pipe-unhandled-error": "This request handler pipes a file or network stream, which reports a failed read, write or download through an `error` event, and no code here listens for it, so one failure becomes an uncaught exception, which ends a Node process by default.",
+    "reduce-copy-accumulator": "Each append creates a new array and copies the entire accumulated prefix.",
+    "react-context-value-recreated": "This component passes a new value object to a provider around the children it receives, even on renders where nothing the value is built from has changed.",
+    "mongoose-missing-lean": "The repository hydrates a document only to convert it to a plain object with toObject().",
+    "sequelize-missing-raw": "This request handler reads Sequelize model instances only to send or copy their column values, and the model adds no getter or serializer, so building the instances is wasted work.",
+    "promise-return-escapes-catch": "Returning this promise directly bypasses the enclosing catch on rejection.",
+    "error-rethrown-without-cause": "This catch throws a new Error without passing on the caught exception.",
+    "floating-promise": "The caller discards a promise with an unhandled rejection path in the called code.",
+    "http-call-without-timeout": "This server code awaits an HTTP request to a remote or configured address without passing a deadline or cancellation signal.",
+    "async-callback-unhandled-rejection": "The function that runs this callback drops its promise, and the callback awaits an operation that can reject without a catch.",
+    "node-event-listener-leak": "This effect adds a listener to an emitter it did not create, and nothing it returns removes that listener, so it stays attached after the effect ends.",
+    "serial-awaits-in-literal": "Every value this literal awaits is a database read outside a transaction, so the reads do not depend on each other.",
+    "node-sync-fs-in-async": "This synchronous call moves file contents while the server handles a request, in the handler or a function it calls directly.",
+    "prisma-distinct-in-memory": "The query asks for a page with take, but Prisma removes duplicates after reading the rows, so take does not bound what the database returns.",
+    "prisma-relation-count-in-list": "This paged findMany selects relation counts, which Prisma computes by grouping the related table as a whole, not only the rows of this page.",
+    "session-memory-store": "Server code registers session middleware without a shared store, so sessions stay in this process.",
+    "vue-index-as-key": "The component changes this list in place in a way that can move its rows, which are keyed by position and hold state.",
+    "vue-v-for-missing-key": "This v-for has no key and its rows hold child components or form controls, whose state Vue reuses by position.",
+    "prisma-count-for-existence": "The count is compared only to test whether any row exists, and its filter is not limited to one primary key.",
+    "index-unusable-expression": "The schema indexes this column, and the way the query transforms or matches the value prevents that index from serving the filter.",
+    "index-unusable-pattern": "The schema indexes this column, and a match with a leading wildcard cannot use that index.",
+    "index-missing-filter": "The query selects the rows of one account or one parent row through a foreign key that no index starts with, so every row in the table is read to find them.",
+    "index-missing-foreign-key": "Deleting an account cascades through this required foreign key and no index starts with it, so that delete reads the whole table.",
+    "unbounded-list-query": "This request handler reads the whole account table, with no filter and no row limit, so the response grows with every user.",
+    "child-process-without-error-listener": "This starts a child process without listening for its `error` event, so a failed start becomes an uncaught exception, which ends a Node process by default.",
+    "throw-non-error": "This throws a written message as plain text instead of an Error, so no stack trace is recorded and `instanceof Error` checks fail.",
+    "unguarded-boundary-access": "This reads two levels into JSON that a remote server returned, without any check of its shape, so a different answer throws a TypeError."
+  },
+  "undismissableRules": [
+    "file-placement",
+    "folder-boundary",
+    "data-access-boundary",
+    "query-mutates-state",
+    "pg-transaction-on-pool",
+    "prisma-scope-unverified",
+    "drizzle-scope-unverified",
+    "prisma-transaction-client-escape",
+    "typeorm-transaction-client-escape",
+    "orm-transaction-client-escape",
+    "prisma-read-modify-write"
+  ],
+  "rulePagesUrl": "https://loadwise.mintlify.app/rules",
+  "undocumentedRules": [
+    "syntax-error"
+  ]
+}

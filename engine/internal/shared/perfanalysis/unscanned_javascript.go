@@ -284,8 +284,8 @@ func noteLeftOutJavaScript(fileSystem vfs.FS, scope string, filenames []string, 
 		"set \"allowJs\". Set \"allowJs\": true or add a jsconfig.json beside the tsconfig.json to check them.")
 }
 
-// emitNote is console.error: a note of a job's program goes through Node, which prints each distinct line once and in
-// job order. TODO(F-scan-program): the scan's own file system has no note channel, so those notes go straight to stderr.
+// emitNote is console.error: a note of a job's program is recorded on the program, so it prints in job order. Without a
+// program it goes straight to stderr.
 func emitNote(fileSystem vfs.FS, line string) {
 	if program := rule.ProgramOfFS(fileSystem); program != nil {
 		program.Note(line)

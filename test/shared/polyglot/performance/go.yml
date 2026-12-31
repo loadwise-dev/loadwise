@@ -16,5 +16,6 @@ id: go-string-concat-in-loop
 valid:
   - 'package demo; func run() { count := 0; for _, n := range items { count += n } }'
   - 'package demo; func run[T any](items []T) { for _, item := range items { msg := ""; msg += "!" } }'
+  - 'package demo; func run() { for _, item := range items { var ( msg string ); msg += "!" } }'
 invalid:
   - 'package demo; func run() { msg := ""; for _, s := range items { msg += s } }'

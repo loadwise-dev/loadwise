@@ -1,15 +1,16 @@
 package checkrun
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes/flowskips"
 )
 
 // missingBaseNoteBody is check.ts's missingBaseNote up to its line end, anchored where a line starts.
@@ -162,8 +163,8 @@ func dedupeMissingBaseNotes(runs []*text.ChildRun) []*text.ChildRun {
 	return deduped
 }
 
-// Independent checkers can report the same ignored compiler option, TSX fallback, unreadable file or folder, or mistake of
-// the user.
+// Independent checkers can report the same ignored compiler option, TSX fallback, unreadable file or folder, file that does
+// not parse, or mistake of the user.
 func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 	reported := map[string]bool{}
 	deduped := make([]*text.ChildRun, len(runs))
@@ -176,7 +177,7 @@ func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 		for line := range strings.SplitAfterSeq(run.Stderr, "\n") {
 			note := strings.TrimSuffix(line, "\n")
 			if (tsconfig.IsIgnoredNote(note) || strings.HasPrefix(note, engine.TSXNotePrefix) || files.IsSkippedNote(note) ||
-				lwconfig.IsUserMistake(note)) && alreadyReported(note, reported) {
+				lwconfig.IsUserMistake(note)) && alreadyReported(note, reported) || alreadyNotedUnparsed(note, reported) {
 				continue
 			}
 			stderr.WriteString(line)
@@ -188,6 +189,15 @@ func dedupeCompilerNotes(runs []*text.ChildRun) []*text.ChildRun {
 		}
 	}
 	return deduped
+}
+
+// unparsedFileNote names a file that does not parse. The two parsers may word one failure differently.
+var unparsedFileNote = regexp.MustCompile(`^Note: (.+?):\d+:\d+ .*` + regexp.QuoteMeta(flowskips.UnparsedNoteEnd) + `$`)
+
+// alreadyNotedUnparsed reports whether the note is about a file that was already noted as one that does not parse.
+func alreadyNotedUnparsed(note string, reported map[string]bool) bool {
+	named := unparsedFileNote.FindStringSubmatch(note)
+	return named != nil && alreadyReported("unparsed "+named[1], reported)
 }
 
 // alreadyReported reports whether the note was written before, and records it.

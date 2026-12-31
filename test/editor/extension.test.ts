@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { packagePath } from '../../lib/shared/package-root.js';
+import { packageManifest, packagePath } from '../../lib/shared/package-root.js';
+import { tempProject } from '../shared/temp-project.js';
 import { registerTestHooks } from '../shared/register-test-hooks.js';
 
 interface MockState {
@@ -25,6 +28,9 @@ interface MockState {
   inlayHintRefreshes: number;
   clientOptions: Array<{
     middleware: {
+      workspace: {
+        configuration: (params: unknown, token: unknown, next: () => unknown) => Promise<unknown[]>;
+      };
       provideInlayHints: (document: unknown, range: unknown, token: unknown, next: () => unknown) => unknown;
     };
   }>;
@@ -142,6 +148,7 @@ test('extension retries startup after initial rejection, deduplicates pending st
   // The Tab context key is only sent when it changes, and nothing has set it yet.
   assert.deepEqual(state.editorCommands, [['tab']]);
   assert.deepEqual(state.requests, [
+    { method: 'workspace/didChangeConfiguration', params: { settings: null } },
     { method: 'workspace/executeCommand', params: { command: 'loadwise.scan' } },
     { method: 'workspace/executeCommand', params: { command: 'loadwise.showDismissed' } },
   ]);
@@ -405,7 +412,11 @@ test('extension cancelling discovery does not start a client, and manual command
   assert.ok(rescan);
   await rescan();
   assert.equal(state.startCalls, 1);
-  assert.deepEqual(state.requests, [{ method: 'workspace/executeCommand', params: { command: 'loadwise.scan' } }]);
+  // The settings are read again first, so a project CLI installed or removed since startup is picked up.
+  assert.deepEqual(state.requests, [
+    { method: 'workspace/didChangeConfiguration', params: { settings: null } },
+    { method: 'workspace/executeCommand', params: { command: 'loadwise.scan' } },
+  ]);
   await extension.deactivate();
 });
 
@@ -437,5 +448,28 @@ test('a document whose recommendation boxes fail to load asks the editor for its
   context.mock.timers.tick(400);
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(state.inlayHintRefreshes, 1);
+  await mod.deactivate();
+});
+
+test('only a CLI the extension found in the project is marked as one the server may replace', async (context) => {
+  const mod = await loadExtension();
+  reset();
+  const root = fs.realpathSync.native(tempProject(context, { '.git/HEAD': '' }));
+  const install = path.join(root, 'node_modules', 'loadwise');
+  fs.mkdirSync(install, { recursive: true });
+  const manifest = { name: 'loadwise', version: packageManifest.version, bin: { loadwise: 'cli.js' } };
+  fs.writeFileSync(path.join(install, 'package.json'), JSON.stringify(manifest));
+  fs.writeFileSync(path.join(install, 'cli.js'), '');
+  state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: root } }];
+  state.filesByFolder.set(root, ['src/app.ts']);
+  await mod.activate({ asAbsolutePath: (p: string) => p, subscriptions: [] });
+  const [{ middleware }] = state.clientOptions;
+  const params = { items: [{ section: 'loadwise', scopeUri: pathToFileURL(root).href }] };
+  const settingsWith = async (cli: string) =>
+    (await middleware.workspace.configuration(params, {}, () => [{ cli }]))[0];
+  assert.deepEqual(await settingsWith(''), { cli: path.join(install, 'cli.js'), cliFromProject: true });
+  assert.deepEqual(await settingsWith('/chosen/cli.js'), { cli: '/chosen/cli.js' });
+  fs.rmSync(install, { recursive: true });
+  assert.deepEqual(await settingsWith(''), { cli: '' });
   await mod.deactivate();
 });

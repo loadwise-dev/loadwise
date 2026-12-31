@@ -1,7 +1,7 @@
 package checkrun
 
-// What only the Node launcher can do, after a check the Go CLI ran itself: the editor setup hint, which needs the
-// editor integrations, and the crash report, which lib/shared/system/sentry.ts sends.
+// What follows a check the Go CLI ran itself: the editor setup hint, and the crash report, which the Node launcher sends
+// because only it knows the user's destination (lib/shared/system/sentry.ts).
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 // launcherRequestVariable names the file the launcher reads the request from (lib/shared/system/launcher-request.ts).
 const launcherRequestVariable = "LOADWISE_LAUNCHER_REQUEST"
 
-// LauncherRequest is what the launcher is asked to do; the zero value asks for nothing.
+// LauncherRequest is what is left to do once the check has printed; the zero value asks for nothing.
 type LauncherRequest struct {
 	EditorHint *EditorHint `json:"editorHint,omitempty"`
 	// CrashReport is set for an unexpected failure of a run that opted in to crash reports. A report never carries
@@ -21,20 +21,23 @@ type LauncherRequest struct {
 	CrashReport bool `json:"crashReport,omitempty"`
 }
 
-// EditorHint is editorSetupHint's input (lib/editor/check-setup-hint.ts).
+// EditorHint is what the editor setup hint is about.
 type EditorHint struct {
 	Directory string `json:"directory"`
 	ShowSetup bool   `json:"showSetup"`
 }
 
-// Send writes the request for the launcher; an engine run without a launcher has nowhere to write it. A failure to
-// write must not change the check's result.
+// Send prints the hint and writes the crash request for the launcher; an engine run without a launcher has nowhere to
+// write it. A failure to write must not change the check's result.
 func (request LauncherRequest) Send(getenv func(string) string) {
+	if request.EditorHint != nil {
+		printEditorHint(*request.EditorHint, getenv)
+	}
 	file := getenv(launcherRequestVariable)
-	if file == "" || request == (LauncherRequest{}) {
+	if file == "" || !request.CrashReport {
 		return
 	}
-	if encoded, err := json.Marshal(request); err == nil {
+	if encoded, err := json.Marshal(LauncherRequest{CrashReport: true}); err == nil {
 		_ = os.WriteFile(file, encoded, 0o600)
 	}
 }

@@ -81,11 +81,7 @@ const EXPECTED_CHECK_RULES = {
 } as const;
 
 // Rules the strict default hides until labelled evidence admits them; the fixtures need them shown.
-const HIDDEN_BY_DEFAULT_RULES = [
-  EXPECTED_CHECK_RULES.performance,
-  EXPECTED_CHECK_RULES.reliability,
-  EXPECTED_CHECK_RULES.security,
-];
+const HIDDEN_BY_DEFAULT_RULES = [EXPECTED_CHECK_RULES.performance, EXPECTED_CHECK_RULES.security];
 
 // The maintainability checker scans non-JavaScript files inside `check` itself.
 const EXPECTED_CHECK_POLYGLOT_RULE = 'deep-control-flow';

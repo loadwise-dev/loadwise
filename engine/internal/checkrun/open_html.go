@@ -5,7 +5,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
 var openBrowserFunc = defaultOpenBrowser
@@ -22,9 +25,23 @@ func defaultOpenBrowser(file string) error {
 	case "darwin":
 		cmd = exec.Command("/usr/bin/open", file)
 	default:
-		cmd = exec.Command("/usr/bin/xdg-open", file)
+		cmd = exec.Command(xdgOpen(os.Getenv("PATH")), file)
 	}
 	return cmd.Start()
+}
+
+// xdgOpen finds the xdg-open program: NixOS, Guix and the BSDs keep it outside /usr/bin. Relative entries of the search
+// path and the package binaries npm adds to it could be the checked project's own.
+func xdgOpen(searchPath string) string {
+	for _, directory := range filepath.SplitList(searchPath) {
+		if !filepath.IsAbs(directory) || slices.Contains(strings.Split(filepath.ToSlash(directory), "/"), "node_modules") {
+			continue
+		}
+		if program, err := observed.LookPath(filepath.Join(directory, "xdg-open")); err == nil {
+			return program
+		}
+	}
+	return "/usr/bin/xdg-open"
 }
 
 func openHTMLReportOutput(stdout string, notes *strings.Builder) string {

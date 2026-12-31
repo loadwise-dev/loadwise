@@ -42,7 +42,7 @@ func skippedNames(run layoutRun) []string {
 // Scanning programs at once, or one config in parts, prints what scanning one at a time prints.
 func TestConcurrentProgramsReportWhatASerialScanReports(t *testing.T) {
 	serial := runLayout(t, splitProject(), "perf", "-p", "tsconfig.json", "--concurrency", "off")
-	for _, note := range []string{"type libraries not installed (missing-loadwise-types)", "a-invalid.ts(2,13)", "z-invalid.ts(1,13)"} {
+	for _, note := range []string{"type libraries not installed (missing-loadwise-types)", "a-invalid.ts:2:13", "z-invalid.ts:1:13"} {
 		if strings.Count(serial.stderr, note) != 1 {
 			t.Fatalf("note %q: %s", note, serial.stderr)
 		}

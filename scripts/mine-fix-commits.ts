@@ -177,14 +177,16 @@ export function parseUnifiedDiff(diffText: string): FileChange[] {
       current = undefined;
       continue;
     }
-    if (line.startsWith('--- ')) {
-      flushHunk();
-      const oldPath = line.slice(4).replace(/^a\//, '');
+    // Inside a hunk, "--- " and "+++ " are changed lines that begin with "-- " or "++ " (an SQL comment, say).
+    // Every file starts with "diff --git", which ends the hunk, so file headers are only read outside one.
+    if (!hunkOldStart && line.startsWith('--- ')) {
+      // Git ends a header path that contains a space with a tab.
+      const oldPath = line.slice(4).replace(/\t$/, '').replace(/^a\//, '');
       current = oldPath === '/dev/null' ? undefined : { file: oldPath, ranges: [] };
       if (current) changes.push(current);
       continue;
     }
-    if (line.startsWith('+++ ')) continue;
+    if (!hunkOldStart && line.startsWith('+++ ')) continue;
     const header = HUNK_HEADER.exec(line);
     if (header) {
       flushHunk();

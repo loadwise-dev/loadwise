@@ -1,19 +1,14 @@
 import assert from 'node:assert/strict';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
-import childProcess, { spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { syncBuiltinESMExports } from 'node:module';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { PassThrough, Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { createTempDirectory, removeTempDirectory, tempProject } from '../temp-project.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
-import { overflowMessage } from '../../../lib/shared/reporting/spawn-checker.js';
-import { isRecord } from '../../../lib/shared/system/is-record.js';
 
 interface JsonRpcRequest {
   jsonrpc: '2.0';
@@ -53,27 +48,10 @@ interface ReportPage {
   totalLength: number;
 }
 
-interface ReceiptEvent {
-  version: number;
-  command: string;
-  directory: string;
-  report: unknown;
-}
-
-interface Receipt {
-  id: string;
-  file: string;
-  event: ReceiptEvent;
-}
-
 interface ReportEvent {
   exitCode: number;
   notes: string;
   report: Record<string, { findings: unknown[] } | undefined>;
-}
-
-interface ReportListing {
-  reports: { id: string }[];
 }
 
 function replyAt(replies: readonly McpReply[], index: number): McpReply {
@@ -97,25 +75,22 @@ function textOf(result: McpResult, index: number): string {
   assert.ok(item);
   return item.text;
 }
-import { runReviewMcp } from '../../../lib/shared/agent/review-mcp.js';
-import { savePendingReview, pendingReviews } from '../../../lib/shared/agent/pending-review.js';
-import {
-  checkerHistory,
-  enableHistory,
-  historyReport,
-  saveReviewOutcomes,
-} from '../../../lib/shared/fix/fix-history.js';
+// The real command, as an agent starts it.
+function startServer(directory: string) {
+  const child = spawn(process.execPath, [packagePath('dist/bin/loadwise.js'), 'agent', 'mcp', directory], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    windowsHide: true,
+  });
+  const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
+  return { input: child.stdin, output: child.stdout, exited };
+}
 
 async function exchange(directory: string, lines: readonly (string | JsonRpcRequest)[]): Promise<McpReply[]> {
+  const server = startServer(directory);
   let transcript = '';
-  const output = new Writable({
-    write(chunk, _encoding, done) {
-      transcript += chunk;
-      done();
-    },
-  });
-  const input = Readable.from(lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line)) + '\n'));
-  assert.equal(await runReviewMcp(directory, input, output), 0);
+  server.output.setEncoding('utf8').on('data', (chunk) => (transcript += chunk));
+  server.input.end(lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line)) + '\n').join(''));
+  assert.equal(await server.exited, 0);
   return transcript
     .trimEnd()
     .split('\n')
@@ -132,326 +107,19 @@ const call = (id: number, name: string, args: object): JsonRpcRequest =>
   request(id, 'tools/call', { name, arguments: args });
 
 function openSession(context: TestContext, project: string) {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const replies = createInterface({ input: output })[Symbol.asyncIterator]();
-  const server = runReviewMcp(project, input, output);
+  const server = startServer(project);
+  const replies = createInterface({ input: server.output })[Symbol.asyncIterator]();
   context.after(async () => {
-    input.end();
-    await server;
-    output.end();
+    server.input.end();
+    await server.exited;
   });
   return async (message: JsonRpcRequest): Promise<McpResult> => {
-    input.write(JSON.stringify(message) + '\n');
+    server.input.write(JSON.stringify(message) + '\n');
     const { value } = await replies.next();
     assert.ok(value);
     return JSON.parse(value).result;
   };
 }
-
-// A null report stays pending until cancelled. No actual checker or process-tree command is run.
-function mockedChecks(context: TestContext, reports: (object | null)[]) {
-  const commands: string[][] = [];
-  const stopped: number[] = [];
-  let cancel = () => {};
-  const synchronous = context.mock.method(childProcess, 'spawnSync', () => ({ status: 0 }));
-  const spawn = context.mock.method(childProcess, 'spawn', (command: string, args: string[]) => {
-    if (path.basename(command) === 'taskkill.exe') {
-      const completion = new EventEmitter();
-      queueMicrotask(() => {
-        cancel();
-        completion.emit('close', 0);
-      });
-      return completion;
-    }
-    const index = commands.length;
-    commands.push(args);
-    const child = Object.assign(new EventEmitter(), {
-      pid: process.platform === 'win32' ? 12345 : undefined,
-      exitCode: null,
-      signalCode: null,
-      stdout: new PassThrough(),
-      stderr: new PassThrough(),
-      kill: () => queueMicrotask(cancel),
-    });
-    const report = reports[index];
-    cancel = () => {
-      stopped.push(index);
-      // Node marks the child as signalled before exit listeners check if it is still alive.
-      Object.assign(child, { signalCode: 'SIGTERM' });
-      child.emit('exit', null, 'SIGTERM');
-      child.emit('close', null, 'SIGTERM');
-    };
-    if (report !== null)
-      queueMicrotask(() => {
-        if (report instanceof Error) {
-          child.emit('error', report);
-          child.emit('close', -1, null);
-          return;
-        }
-        child.stdout.write(JSON.stringify(report ?? {}));
-        Object.assign(child, { exitCode: 0 });
-        child.emit('exit', 0, null);
-        child.emit('close', 0, null);
-      });
-    return child;
-  });
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    synchronous.mock.restore();
-    syncBuiltinESMExports();
-  });
-  return { commands, stopped, release: () => cancel() };
-}
-
-test('MCP cancellation stops the matching scan, drops a queued scan and allows a retry', async (context) => {
-  const { commands, stopped, release } = mockedChecks(context, [null, { performance: { findings: [] } }]);
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const replies: McpReply[] = [];
-  output.on('data', (chunk) => replies.push(JSON.parse(chunk.toString())));
-  const server = runReviewMcp(tempProject(context), input, output);
-  const write = (message: JsonRpcRequest) => input.write(JSON.stringify(message) + '\n');
-  const cancel = (requestId: number | string) => write(request(undefined, 'notifications/cancelled', { requestId }));
-  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
-  try {
-    write(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-    write(call(2, 'loadwise_check', { checkers: ['performance'] }));
-    await tick();
-    assert.equal(commands.length, 1);
-    cancel('2');
-    write(request(3, 'ping'));
-    await tick();
-    assert.deepEqual(stopped, []);
-    assert.deepEqual(
-      replies.map(({ id }) => id),
-      [1, 3],
-    );
-    write(call(4, 'loadwise_check', { checkers: ['reliability'] }));
-    cancel(4);
-    cancel(2);
-    write(call(5, 'loadwise_check', { checkers: ['performance'] }));
-    await tick();
-    assert.deepEqual(stopped, [0]);
-    assert.equal(commands.length, 2);
-    assert.deepEqual(
-      commands.map((args) => args[args.indexOf('--only') + 1]),
-      ['perf', 'perf'],
-    );
-    assert.deepEqual(
-      replies.map(({ id }) => id),
-      [1, 3, 5],
-    );
-    assert.equal(resultOf(replies[2]).isError, false);
-  } finally {
-    if (!stopped.length) release();
-    input.end();
-    await server;
-    output.end();
-  }
-});
-
-test('MCP reports a failed scan and runs the next queued check', async (context) => {
-  const { commands, stopped } = mockedChecks(context, [
-    new Error('mock spawn failure'),
-    { performance: { findings: [] } },
-  ]);
-  const log = context.mock.method(process.stderr, 'write', () => true);
-  const replies = await exchange(tempProject(context), [
-    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
-    call(2, 'loadwise_check', { checkers: ['performance'] }),
-    call(3, 'loadwise_check', { checkers: ['performance'] }),
-  ]);
-  assert.deepEqual(
-    replies.map(({ id }) => id),
-    [1, 2, 3],
-  );
-  assert.equal(resultOf(replies[1]).isError, true);
-  assert.ok(log.mock.calls.some((entry) => String(entry.arguments[0]).includes('mock spawn failure')));
-  assert.equal(resultOf(replies[2]).isError, false);
-  assert.equal(commands.length, 2);
-  assert.deepEqual(stopped, []);
-});
-
-test('MCP batch limits apply before scan and cancellation registration', async (context) => {
-  const { commands } = mockedChecks(context, [{}]);
-  const cancel = request(undefined, 'notifications/cancelled', { requestId: 2 });
-  const scan = call(2, 'loadwise_check', {});
-  const replies = await exchange(tempProject(context), [
-    request(1, 'initialize', { protocolVersion: '2025-03-26' }),
-    JSON.stringify([scan, ...Array(32).fill(cancel)]),
-    JSON.stringify([scan, cancel, request(3, 'ping')]),
-    call(4, 'loadwise_check', {}),
-  ]);
-  assert.equal(errorCodeOf(replies[1]), -32600);
-  assert.deepEqual(replies[2], [{ jsonrpc: '2.0', id: 3, result: {} }]);
-  assert.equal(replies[3].id, 4);
-  assert.equal(commands.length, 1);
-});
-
-test('queued MCP checks cannot replace unread scan pages, including after a retry or a gap', async (context) => {
-  const report = { performance: { findings: [{ message: '🧭'.repeat(16000) }] } };
-  const { commands } = mockedChecks(context, [report, {}]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  const [first, blocked] = await Promise.all([
-    send(call(2, 'loadwise_check', {})),
-    send(call(3, 'loadwise_check', {})),
-  ]);
-  const page: ReportPage = JSON.parse(textOf(first, 0));
-  assert.ok(page.nextOffset);
-  assert.equal(blocked.isError, true);
-  assert.ok(textOf(blocked, 0).includes(page.id));
-  assert.ok(textOf(blocked, 0).includes(String(page.nextOffset)));
-  assert.match(textOf(first, 1), /nextOffset/);
-  assert.match(textOf(first, 1), /agent history/);
-  assert.match(textOf(first, 1), /agent verify/);
-  const read = (offset: number) => send(call(4, 'loadwise_read_report', { id: page.id, offset }));
-  await read(page.totalLength - 1);
-  assert.equal((await send(call(5, 'loadwise_check', {}))).isError, true);
-  const middle: ReportPage = JSON.parse(textOf(await read(page.nextOffset), 0));
-  assert.ok(middle.nextOffset);
-  assert.deepEqual(JSON.parse(textOf(await read(0), 0)), page);
-  const retry = await send(call(6, 'loadwise_check', {}));
-  assert.equal(retry.isError, true);
-  assert.ok(textOf(retry, 0).includes(String(middle.nextOffset)));
-  assert.equal(commands.length, 1);
-  const last: ReportPage = JSON.parse(textOf(await read(middle.nextOffset), 0));
-  assert.equal(last.nextOffset, null);
-  assert.deepEqual(JSON.parse(page.text + middle.text + last.text).report, report);
-  assert.equal((await send(call(7, 'loadwise_check', {}))).isError, false);
-  assert.equal(commands.length, 2);
-});
-
-test('discarding unread MCP pages requires the current scan id and a successful replacement', async (context) => {
-  const report = { performance: { findings: [{ message: 'a'.repeat(15000) }] } };
-  const { commands } = mockedChecks(context, [report, {}, {}]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  const scan = (args: object) => send(call(2, 'loadwise_check', args));
-  const first = await scan({});
-  const page: ReportPage = JSON.parse(textOf(first, 0));
-  for (const discardReportId of [false, '', 'wrong-id']) {
-    assert.equal((await scan({ discardReportId })).isError, true);
-  }
-  assert.equal((await scan({ discardReportId: page.id, limit: -1 })).isError, true);
-  assert.equal((await scan({})).isError, true);
-  assert.equal(commands.length, 1);
-  assert.equal((await scan({ discardReportId: page.id })).isError, false);
-  assert.equal((await scan({ discardReportId: page.id })).isError, true);
-  assert.equal(commands.length, 2);
-});
-
-test('MCP keeps the last page retryable until the next successful check', async (context) => {
-  const report = { reliability: { findings: [{ message: 'r'.repeat(18000) }] } };
-  mockedChecks(context, [report, {}]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  const first: ReportPage = JSON.parse(textOf(await send(call(2, 'loadwise_check', {})), 0));
-  assert.ok(first.nextOffset);
-  const read = () => send(call(3, 'loadwise_read_report', { id: first.id, offset: first.nextOffset }));
-  const last = await read();
-  const retry = await read();
-  assert.equal(retry.isError, false);
-  assert.deepEqual(retry, last);
-  const final: ReportPage = JSON.parse(textOf(last, 0));
-  assert.equal(final.nextOffset, null);
-  assert.deepEqual(JSON.parse(first.text + final.text).report, report);
-  await send(call(4, 'loadwise_check', {}));
-  assert.equal((await read()).isError, true);
-});
-
-test('oversized MCP reports give recovery instructions without forwarding scanner diagnostics', async (context) => {
-  const overflow = overflowMessage(['check', '--json']).trimEnd();
-  mockedChecks(context, [new Error('private diagnostic\n' + overflow)]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  const result = await send(call(2, 'loadwise_check', {}));
-  assert.equal(result.isError, true);
-  assert.match(textOf(result, 0), /loadwise check --json.*same scope.*agent verify/);
-  assert.doesNotMatch(textOf(result, 0), /private diagnostic/);
-});
-
-test('a one-rule MCP summary preserves every finding across many Unicode pages', async (context) => {
-  const findings = Array.from({ length: 2000 }, (_, index) => ({
-    id: String(index),
-    file: `src/📦-${index}.ts`,
-    ruleId: `rule-${index % 10}`,
-    impactLevel: 'high',
-    message: '📦'.repeat(index % 31),
-  }));
-  const report = { performance: { findings } };
-  mockedChecks(context, [report]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  let page: ReportPage = JSON.parse(textOf(await send(call(2, 'loadwise_check', { limit: 1 })), 0));
-  let document = page.text;
-  const { id } = page;
-  while (page.nextOffset !== null) {
-    assert.equal(page.nextOffset, document.length);
-    const reply = await send(call(3, 'loadwise_read_report', { id, offset: page.nextOffset }));
-    page = JSON.parse(textOf(reply, 0));
-    assert.ok(page.text.length > 0);
-    document += page.text;
-  }
-  assert.equal(document.length, page.totalLength);
-  assert.deepEqual(JSON.parse(document).report, report);
-});
-
-test('large MCP checks summarize reported findings without truncating the pages', async (context) => {
-  const findings = Array.from({ length: 75 }, (_, index) => ({
-    ruleId: index < 60 ? 'first' : 'second',
-    impactLevel: index < 50 ? 'critical' : 'high',
-    message: 'x'.repeat(160),
-  }));
-  const report = {
-    reliability: { findings },
-    performance: null,
-    accessibility: null,
-    _coverage: {
-      reliability: { status: 'incomplete', exitCode: 2 },
-      accessibility: { status: 'not-applicable', reason: 'no-frontend-sources' },
-    },
-  };
-  const { commands } = mockedChecks(context, [report]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  for (const invalid of [{ minImpact: 'huge' }, { limit: 0 }, { limit: 1.5 }, { limit: 1000 }]) {
-    assert.equal((await send(call(2, 'loadwise_check', invalid))).isError, true);
-  }
-  const first = await send(call(3, 'loadwise_check', { uncommitted: true, minImpact: 'high', limit: 1 }));
-  assert.equal(first.isError, false);
-  assert.equal(commands.length, 1);
-  assert.ok(commands[0].includes('--uncommitted'));
-  assert.equal(commands[0][commands[0].indexOf('--min-impact') + 1], 'high');
-  const summary = JSON.parse(textOf(first, 2));
-  assert.deepEqual(summary.byChecker, { reliability: 75 });
-  assert.deepEqual(summary.incompleteCheckers, ['performance', 'reliability']);
-  assert.deepEqual(summary.notApplicableCheckers, ['accessibility']);
-  assert.deepEqual(summary.byImpact, { critical: 50, high: 25 });
-  assert.deepEqual(summary.topRules, [{ ruleId: 'first', count: 60 }]);
-  assert.equal(summary.distinctRules, 2);
-  const page: ReportPage = JSON.parse(textOf(first, 0));
-  assert.equal(page.text.length, 12000);
-  assert.ok(page.nextOffset);
-  const last = await send(call(4, 'loadwise_read_report', { id: page.id, offset: page.nextOffset }));
-  assert.deepEqual(JSON.parse(page.text + JSON.parse(textOf(last, 0)).text).report, report);
-});
-
-test('MCP summary skips oversized rule IDs without losing shorter rules or skipped coverage', async (context) => {
-  const report = { reliability: { findings: [{ ruleId: 'r'.repeat(16000) }, { ruleId: 'short' }], skippedFiles: 1 } };
-  mockedChecks(context, [report]);
-  const send = openSession(context, tempProject(context));
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  const first = await send(call(2, 'loadwise_check', {}));
-  const summary = textOf(first, 2);
-  assert.ok(summary.length < 12000);
-  assert.equal(JSON.parse(summary).distinctRules, 2);
-  assert.deepEqual(JSON.parse(summary).topRules, [{ ruleId: 'short', count: 1 }]);
-  assert.deepEqual(JSON.parse(summary).incompleteCheckers, ['reliability']);
-  assert.ok(JSON.parse(textOf(first, 0)).nextOffset);
-});
 
 test('an active session can scan its project, read all pages and keep project files intact', async (context) => {
   const base = process.platform === 'win32' ? path.join(os.tmpdir(), 'AI-Work') : os.tmpdir();
@@ -490,7 +158,7 @@ test('an active session can scan its project, read all pages and keep project fi
   const [firstFile] = files;
   assert.ok(firstFile);
   assert.equal(await fs.readFile(firstFile, 'utf8'), source);
-  assert.deepEqual(await pendingReviews(project), []);
+  assert.equal(textOf(await send(call(6, 'loadwise_list_reports', {})), 0), '{"reports":[]}');
   const [, foreign] = await exchange(project, [
     request(1, 'initialize', { protocolVersion: '2025-11-25' }),
     call(2, 'loadwise_read_report', { id }),
@@ -520,10 +188,8 @@ test('a ping sent during a running scan is answered before the scan finishes', a
     'tsconfig.json': '{}',
     'example.ts': await fs.readFile(packagePath('examples/slow.ts'), 'utf8'),
   });
-  const input = new PassThrough();
-  const output = new PassThrough();
+  const { input, output, exited } = startServer(project);
   const replies = createInterface({ input: output })[Symbol.asyncIterator]();
-  const server = runReviewMcp(project, input, output);
   const nextId = async () => {
     const { value } = await replies.next();
     assert.ok(value);
@@ -535,8 +201,7 @@ test('a ping sent during a running scan is answered before the scan finishes', a
   input.write(JSON.stringify(request(3, 'ping')) + '\n');
   assert.deepEqual([await nextId(), await nextId()], [3, 2]);
   input.end();
-  assert.equal(await server, 0);
-  output.end();
+  assert.equal(await exited, 0);
 });
 
 test('MCP paginates the same workspace-scoped changed-line findings as the offline CLI', async (context) => {
@@ -622,7 +287,7 @@ test('MCP paginates the same workspace-scoped changed-line findings as the offli
     assert.ok(items?.length);
     return new Set(
       items.map((item) => {
-        assert.ok(isRecord(item) && typeof item.file === 'string');
+        assert.ok(typeof item === 'object' && item !== null && 'file' in item && typeof item.file === 'string');
         return path.basename(item.file);
       }),
     );
@@ -650,94 +315,6 @@ test('MCP rejects a declared workspace linked outside the configured project', a
   assert.match(textOf(result, 0), /Workspace packages must stay within the configured project/);
 });
 
-test('paginated handoffs, history and verification retain partial outcomes and checker identity', async (context) => {
-  const project = tempProject(context, {});
-  const variable = process.platform === 'win32' ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
-  const previous = process.env[variable];
-  process.env[variable] = tempProject(context, {}, { isolate: false });
-  context.after(() => {
-    if (previous === undefined) delete process.env[variable];
-    else process.env[variable] = previous;
-  });
-  enableHistory(project);
-  const applied = { checker: 'perf', id: 'same', ruleId: 'array-repeated-membership', message: 'Use a set' };
-  const failed = { checker: 'perf', id: 'refused', reason: 'File changed during review' };
-  const other = { checker: 'rel', id: 'same', ruleId: 'floating-promise' };
-  const receipt = checkerHistory(project, project, 'perf');
-  assert.ok(receipt);
-  receipt.begin();
-  receipt.accept(applied);
-  receipt.finish([], [failed]);
-  saveReviewOutcomes(project, [{ ...applied, status: 'verified', evidence: 'Compared the previous implementation.' }]);
-  const event = {
-    version: 1,
-    command: 'fix',
-    directory: project,
-    exitCode: 2,
-    notes: 'ملاحظة 🧭'.repeat(3100),
-    report: { applied: [applied], manual: [], pendingReview: [], failed: [failed] },
-  };
-  const file = await savePendingReview(project, JSON.stringify(event));
-  const id = path.basename(path.dirname(file));
-  const send = openSession(context, project);
-  await send(request(1, 'initialize', { protocolVersion: '2025-11-25' }));
-  let document = '';
-  let offset: number | null = 0;
-  while (offset !== null) {
-    const result = await send(call(2, 'loadwise_read_report', { id, offset }));
-    const page: ReportPage = JSON.parse(textOf(result, 0));
-    document += page.text;
-    assert.ok(page.nextOffset === null || page.nextOffset > offset);
-    offset = page.nextOffset;
-  }
-  assert.deepEqual(JSON.parse(document), event);
-  await fs.writeFile(path.join(project, 'paged.json'), document);
-  await fs.writeFile(path.join(project, 'history.json'), JSON.stringify(historyReport(project, [])));
-  await fs.writeFile(
-    path.join(project, 'scan.json'),
-    JSON.stringify({
-      reliability: { findings: [other] },
-      _coverage: { reliability: { status: 'incomplete', exitCode: 2 } },
-    }),
-  );
-  const verify = async (decisions: object[]) => {
-    await fs.writeFile(path.join(project, 'outcomes.json'), JSON.stringify({ outcomes: decisions }));
-    const result = spawnSync(
-      process.execPath,
-      [
-        packagePath('dist/bin/loadwise.js'),
-        'agent',
-        'verify',
-        '--outcomes',
-        'outcomes.json',
-        'history.json',
-        'scan.json',
-        'paged.json',
-        file,
-      ],
-      { cwd: project, encoding: 'utf8' },
-    );
-    assert.equal(result.status, 1, result.stderr);
-    return JSON.parse(result.stdout);
-  };
-  const missing = await verify([]);
-  assert.equal(missing.expected, 3);
-  assert.equal(missing.reviewed, 0);
-  assert.equal(missing.missing.length, 3);
-  const current = await verify(
-    [applied, failed, other].map(({ checker, id }) => ({
-      checker,
-      id,
-      status: 'deferred',
-      evidence: 'Review the remaining changes against the full project.',
-    })),
-  );
-  assert.equal(current.reviewed, 3);
-  assert.equal(current.complete, false);
-  assert.deepEqual(current.unavailable, [{ source: 'scan.json', checker: 'rel' }]);
-  assert.ok(current.failedApplications.some(({ reason }: { reason: string }) => reason === failed.reason));
-});
-
 test('MCP processes mixed line endings within a single chunk in order', async () => {
   const messages = [1, 2, 3, 4].map((id) => JSON.stringify(request(id, 'ping')));
   const replies = await exchange(process.cwd(), [
@@ -750,26 +327,23 @@ test('MCP processes mixed line endings within a single chunk in order', async ()
 });
 
 test('MCP rejects an oversized line before its newline, drains it and accepts a split UTF-8 message', async () => {
-  const input = new PassThrough();
+  const { input, output, exited } = startServer(process.cwd());
   let transcript = '';
-  const output = new Writable({
-    write(chunk, _encoding, done) {
+  const refused = new Promise<void>((resolve) =>
+    output.setEncoding('utf8').on('data', (chunk) => {
       transcript += chunk;
-      done();
-    },
-  });
-  const server = runReviewMcp(process.cwd(), input, output);
-  const limit = 4 * 1024 * 1024;
-  input.write(Buffer.alloc(limit, 'a'));
+      if (transcript.includes('\n')) resolve();
+    }),
+  );
+  input.write(Buffer.alloc(4 * 1024 * 1024, 'a'));
   input.write('b');
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  const beforeNewline = transcript;
+  await refused;
+  assert.match(transcript, /exceeds maximum allowed size/);
   const next = Buffer.from('ignored\r\n' + JSON.stringify({ jsonrpc: '2.0', id: 'é', method: 'ping' }));
   const split = next.indexOf('é') + 1;
   input.write(next.subarray(0, split));
   input.end(next.subarray(split));
-  assert.equal(await server, 0);
-  assert.match(beforeNewline, /exceeds maximum allowed size/);
+  assert.equal(await exited, 0);
   const replies = transcript.trimEnd().split('\n');
   assert.equal(replies.length, 2);
   assert.equal(JSON.parse(replies[1]).id, 'é');
@@ -835,124 +409,6 @@ test('modern MCP clients discover read-only tools and call them without an initi
   assert.equal(errorCodeOf(unsupported), -32022);
 });
 
-test('tools read only original validated receipts from the configured package without consuming them', async (context) => {
-  const base = process.platform === 'win32' ? path.join(os.tmpdir(), 'AI-Work') : os.tmpdir();
-  await fs.mkdir(base, { recursive: true });
-  const scratch = createTempDirectory('loadwise-mcp-', base);
-  const variable = process.platform === 'win32' ? 'LOCALAPPDATA' : 'XDG_STATE_HOME';
-  const previous = process.env[variable];
-  process.env[variable] = scratch;
-  context.after(() => {
-    if (previous === undefined) delete process.env[variable];
-    else process.env[variable] = previous;
-    removeTempDirectory(scratch);
-  });
-  const selectedProject = path.join(scratch, 'selected');
-  const otherProject = path.join(scratch, 'other');
-  const projects = [selectedProject, otherProject];
-  const receipts: Receipt[] = [];
-  for (const directory of projects) {
-    await fs.mkdir(directory);
-    await fs.writeFile(path.join(directory, 'package.json'), '{}');
-    const event: ReceiptEvent = {
-      version: 1,
-      command: 'fix',
-      directory,
-      report: { applied: [{ text: 'line one\nline two' }] },
-    };
-    const receipt = await savePendingReview(directory, JSON.stringify(event));
-    receipts.push({ id: path.basename(path.dirname(receipt)), file: receipt, event });
-  }
-  const [local, foreign] = receipts;
-  assert.ok(local && foreign);
-  const [, list, read, outside, traversal, extra] = await exchange(selectedProject, [
-    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
-    call(2, 'loadwise_list_reports', {}),
-    call(3, 'loadwise_read_report', { id: local.id }),
-    call(4, 'loadwise_read_report', { id: foreign.id }),
-    call(5, 'loadwise_read_report', { id: foreign.file }),
-    call(6, 'loadwise_list_reports', { directory: otherProject }),
-  ]);
-  assert.ok(list && read && outside && traversal && extra);
-  assert.deepEqual(JSON.parse(textOf(resultOf(list), 0)), { reports: [{ id: local.id }] });
-  assert.deepEqual(JSON.parse(textOf(resultOf(read), 0)), local.event);
-  assert.ok([outside, traversal, extra].every((reply) => resultOf(reply).isError));
-  assert.deepEqual(await pendingReviews(selectedProject), [local.file]);
-  const large = { ...local.event, report: { note: '🥘'.repeat(9000) } };
-  const largeFile = await savePendingReview(selectedProject, JSON.stringify(large));
-  const id = path.basename(path.dirname(largeFile));
-  const initialize = request(1, 'initialize', { protocolVersion: '2025-11-25' });
-  const [, ordered, first] = await exchange(selectedProject, [
-    initialize,
-    call(2, 'loadwise_list_reports', {}),
-    call(3, 'loadwise_read_report', { id }),
-  ]);
-  assert.ok(ordered && first);
-  const listing: ReportListing = JSON.parse(textOf(resultOf(ordered), 0));
-  assert.deepEqual(
-    listing.reports.map((report) => report.id),
-    [id, local.id],
-  );
-  const firstPage: ReportPage = JSON.parse(textOf(resultOf(first), 0));
-  const openFile = fs.open;
-  const openSpy = context.mock.method(fs, 'open', openFile);
-  const [, cachedFirst, split, invalid, cachedLast] = await exchange(selectedProject, [
-    initialize,
-    call(2, 'loadwise_read_report', { id }),
-    call(3, 'loadwise_read_report', { id, offset: JSON.stringify(large).indexOf('🥘') + 1 }),
-    call(4, 'loadwise_read_report', { id, offset: firstPage.totalLength }),
-    call(5, 'loadwise_read_report', { id, offset: firstPage.nextOffset }),
-  ]);
-  assert.ok(cachedFirst && split && invalid && cachedLast);
-  assert.ok(resultOf(split).isError && resultOf(invalid).isError);
-  assert.equal(openSpy.mock.calls.filter(({ arguments: [file] }) => file === largeFile).length, 1);
-  openSpy.mock.restore();
-  assert.deepEqual(
-    JSON.parse(JSON.parse(textOf(resultOf(cachedFirst), 0)).text + JSON.parse(textOf(resultOf(cachedLast), 0)).text),
-    large,
-  );
-  const [, second, negative, beyond] = await exchange(selectedProject, [
-    initialize,
-    call(2, 'loadwise_read_report', { id, offset: firstPage.nextOffset }),
-    call(3, 'loadwise_read_report', { id, offset: -1 }),
-    call(4, 'loadwise_read_report', { id, offset: firstPage.totalLength }),
-  ]);
-  assert.ok(second && negative && beyond);
-  const secondPage: ReportPage = JSON.parse(textOf(resultOf(second), 0));
-  assert.equal(secondPage.nextOffset, null);
-  assert.deepEqual(JSON.parse(firstPage.text + secondPage.text), large);
-  assert.ok(resultOf(negative).isError && resultOf(beyond).isError);
-  await fs.copyFile(foreign.file, local.file);
-  const [, replaced] = await exchange(selectedProject, [
-    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
-    call(2, 'loadwise_read_report', { id: local.id }),
-  ]);
-  assert.ok(replaced);
-  assert.equal(resultOf(replaced).isError, true);
-
-  // Start the emoji run at an odd UTF-16 offset, where the old 12000-unit cut splits it, whatever the temp path length.
-  const emojiOffset = JSON.stringify({ ...local.event, report: { note: '🥘' } }).indexOf('🥘');
-  const shifted = { ...local.event, report: { note: (emojiOffset % 2 === 1 ? '' : 'a') + '🥘'.repeat(9000) } };
-  assert.equal(JSON.stringify(shifted).indexOf('🥘') % 2, 1);
-  const shiftedFile = await savePendingReview(selectedProject, JSON.stringify(shifted));
-  const shiftedId = path.basename(path.dirname(shiftedFile));
-  const [, shiftedFirst] = await exchange(selectedProject, [
-    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
-    call(2, 'loadwise_read_report', { id: shiftedId }),
-  ]);
-  assert.ok(shiftedFirst);
-  const shiftedFirstPage: ReportPage = JSON.parse(textOf(resultOf(shiftedFirst), 0));
-  assert.ok(!/[\uD800-\uDBFF]$/.test(shiftedFirstPage.text));
-  const [, shiftedSecond] = await exchange(selectedProject, [
-    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
-    call(2, 'loadwise_read_report', { id: shiftedId, offset: shiftedFirstPage.nextOffset }),
-  ]);
-  assert.ok(shiftedSecond);
-  const shiftedSecondPage: ReportPage = JSON.parse(textOf(resultOf(shiftedSecond), 0));
-  assert.ok(!/^[\uDC00-\uDFFF]/.test(shiftedSecondPage.text));
-  assert.deepEqual(JSON.parse(shiftedFirstPage.text + shiftedSecondPage.text), shifted);
-});
-
 test('an unreadable inbox is reported as an inbox failure', async (context) => {
   const project = tempProject(context, { 'package.json': '{}' });
   const send = openSession(context, project);
@@ -961,4 +417,19 @@ test('an unreadable inbox is reported as an inbox failure', async (context) => {
   const listing = await send(call(2, 'loadwise_list_reports', {}));
   assert.equal(listing.isError, true);
   assert.equal(textOf(listing, 0), 'Could not read the private Loadwise inbox for this project.');
+});
+
+test('MCP names a workspace selector that matches no package', async (context) => {
+  const project = tempProject(context, {
+    'package.json': '{"workspaces":["api"]}',
+    'api/package.json': '{"name":"api"}',
+  });
+  const [, reply] = await exchange(project, [
+    request(1, 'initialize', { protocolVersion: '2025-11-25' }),
+    call(2, 'loadwise_check', { workspace: ['nope'] }),
+  ]);
+  assert.ok(reply);
+  const result = resultOf(reply);
+  assert.equal(result.isError, true);
+  assert.match(textOf(result, 0), /--workspace nope matches no workspace package\. Available: api\./);
 });

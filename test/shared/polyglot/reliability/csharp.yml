@@ -9,8 +9,14 @@ id: csharp-disposable-without-using
 valid:
   - 'class Reader { void Run() { using var stream = new StreamReader(path); } }'
   - 'class Reader { StreamReader Open() { var stream = new StreamReader(path); return stream; } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); lock (gate) { kept = stream; } } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); try { kept = stream; } catch { stream.Dispose(); throw; } } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); first = second = stream; } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); { kept = stream; } } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); var holder = new Holder { Source = stream }; } }'
 invalid:
   - 'class Reader { void Run() { var stream = new StreamReader(path); /* stream.Dispose(); */ stream.Read(); } }'
+  - 'class Reader { void Run() { var stream = new StreamReader(path); try { if (save) { kept = stream; } } catch { throw; } } }'
 ---
 id: csharp-sync-task-wait-in-async
 valid:

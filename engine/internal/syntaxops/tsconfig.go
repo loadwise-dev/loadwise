@@ -6,7 +6,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
-// lib/shared/tsconfig-reading.ts: what a tsconfig.json or jsconfig.json lists, extends and references.
+// What a tsconfig.json or jsconfig.json lists, extends and references.
 
 type tsconfigInput struct {
 	// Config is the absolute path of the config.

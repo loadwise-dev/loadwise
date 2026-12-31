@@ -47,19 +47,20 @@ func TestLauncherCrashOptInUsesOptionsOnly(t *testing.T) {
 	}
 }
 
-func TestARecordedLauncherRequestIsAskedAgain(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "request.json")
-	getenv := func(string) string { return file }
+func TestARecordedEditorHintIsPrintedAgain(t *testing.T) {
+	root := hintProject(t)
 	observed.Start()
-	RecordLauncher(LauncherRequest{EditorHint: &EditorHint{Directory: "project", ShowSetup: true}})
+	RecordLauncher(LauncherRequest{EditorHint: &EditorHint{Directory: root, ShowSetup: true}})
 	record := observed.Stop()
 	if len(record.Effects) != 1 || record.Effects[0].Name != LauncherEffect || record.Taint != "" {
 		t.Fatalf("recorded %+v, taint %q", record.Effects, record.Taint)
 	}
-	SendLauncher(record.Effects[0].Argument, getenv)
-	written, err := os.ReadFile(file)
-	if err != nil || string(written) != `{"editorHint":{"directory":"project","showSetup":true}}` {
-		t.Errorf("request = %q, %v", written, err)
+	variables := map[string]string{"LOADWISE_PACKAGE_ROOT": root, "TEMP": root, "TMPDIR": root}
+	printed := stderrOf(t, func() {
+		SendLauncher(record.Effects[0].Argument, func(name string) string { return variables[name] })
+	})
+	if printed != generalHint {
+		t.Errorf("printed %q", printed)
 	}
 }
 
@@ -68,5 +69,24 @@ func TestACheckWithACrashedCheckerIsNotStored(t *testing.T) {
 	RecordLauncher(LauncherRequest{CrashReport: true})
 	if record := observed.Stop(); record.Taint == "" {
 		t.Error("the record of a check with a crash is not tainted")
+	}
+}
+
+// The launcher decides with crashReportsWanted of launcher-request.ts and passes on only that a report is wanted.
+func TestAnExplicitChoiceAboutCrashReportsWinsOverTheDestination(t *testing.T) {
+	const destination = "https://key@example.com/1"
+	for _, example := range []struct {
+		choice, destination string
+		args                []string
+		want                bool
+	}{
+		{"", "", nil, false}, {"", destination, nil, true}, {"1", "", nil, true}, {"true", "", nil, true},
+		{"0", destination, nil, false}, {"false", destination, nil, false}, {"other", destination, nil, true},
+		{"0", destination, []string{"check", "--report-crashes"}, true},
+	} {
+		variables := map[string]string{"LOADWISE_CRASH_REPORTS": example.choice, "LOADWISE_SENTRY_DSN": example.destination}
+		if got := reportsCrashes(example.args, func(name string) string { return variables[name] }); got != example.want {
+			t.Errorf("reportsCrashes with %+v = %v", example, got)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import * as planEstimates from './plan-estimates.js';
 import * as snapshot from './snapshot.js';
 import { formatMs, roundTripInUnit } from './cli-format.js';
 import { isMysqlSelect } from './mysql-catalog.js';
+import { prepareMysqlChecks } from './sql-reading.js';
 import { DbUsageError } from './drivers.js';
 import { describeError } from './redact.js';
 import type { RelationalGateway } from '../types/db-connection.js';
@@ -158,6 +159,7 @@ export async function inspectMysql(
     params: [options.top],
   });
   let unexplained = 0;
+  prepareMysqlChecks(top.flatMap((row) => [row.digest_text ?? '', row.sample_text ?? '']));
   for (const row of top) {
     // Only the normalized digest is printed; the sample text may hold literals and is used for
     // EXPLAIN only.

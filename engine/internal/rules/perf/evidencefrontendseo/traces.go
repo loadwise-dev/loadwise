@@ -1,4 +1,4 @@
-// Port of lib/performance/evidence/traces.ts.
+// Trace evidence: repeated database spans in an OTLP export.
 package evidencefrontendseo
 
 import (

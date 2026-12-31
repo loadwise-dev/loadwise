@@ -57,22 +57,27 @@ func constantOf(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
 }
 
 // OnlyRegexCalls reports whether every use of the const regex is `.exec(...)` or `.test(...)`.
-func OnlyRegexCalls(declaration *ast.Node) bool {
+func OnlyRegexCalls(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	statement := declaration.Parent.Parent
 	if ast.IsVariableStatement(statement) && astkit.HasExportModifier(statement) {
 		return false
 	}
 	nameNode := declaration.Name()
-	hasDeclaredName := ast.IsIdentifier(nameNode)
-	declaredName := ""
-	if hasDeclaredName {
-		declaredName = nameNode.Text()
+	if !ast.IsIdentifier(nameNode) {
+		return true
 	}
+	binding := typeChecker.GetSymbolAtLocation(nameNode)
 	// A const regex is still an object. Decline aliases, exported names and mutations of its methods.
 	var escapes func(node *ast.Node) bool
 	escapes = func(node *ast.Node) bool {
-		if node != nameNode && ast.IsIdentifier(node) && hasDeclaredName && node.Text() == declaredName {
+		if node != nameNode && ast.IsIdentifier(node) && node.Text() == nameNode.Text() {
 			access := tsx.Parent(node)
+			if ast.IsExportSpecifier(access) {
+				return true
+			}
+			if symbol := referenceSymbol(node, typeChecker); symbol != nil && binding != nil && symbol != binding {
+				return false
+			}
 			return !(ast.IsPropertyAccessExpression(access) &&
 				tsx.Unreparse(access.Expression()) == node &&
 				(access.Name().Text() == "exec" || access.Name().Text() == "test") &&
@@ -175,6 +180,13 @@ func hasOwnTopLevelScope(sourceFile *ast.Node, typeChecker *checker.Checker) boo
 	return commonJs
 }
 
+func referenceSymbol(node *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
+	if ast.IsShorthandPropertyAssignment(node.Parent) {
+		return typeChecker.GetShorthandAssignmentValueSymbol(node.Parent)
+	}
+	return typeChecker.GetSymbolAtLocation(node)
+}
+
 // onlyReads is a const whose every reference in its file or block passes `policy.isRead`. An alias or argument
 // could add an entry, and so could an export unless the policy allows it.
 func onlyReads(declaration *ast.Node, typeChecker *checker.Checker, policy *readPolicy) bool {
@@ -208,13 +220,7 @@ func onlyReads(declaration *ast.Node, typeChecker *checker.Checker, policy *read
 			if ast.IsExportSpecifier(parent) {
 				return !policy.exportable
 			}
-			var symbol *ast.Symbol
-			if ast.IsShorthandPropertyAssignment(parent) {
-				symbol = typeChecker.GetShorthandAssignmentValueSymbol(parent)
-			} else {
-				symbol = typeChecker.GetSymbolAtLocation(node)
-			}
-			if symbol == binding {
+			if referenceSymbol(node, typeChecker) == binding {
 				return !policy.isRead(node, typeChecker)
 			}
 		}
@@ -442,7 +448,7 @@ func FilenameValidation(condition *ast.Node, isSubject model.SubjectTest, typeCh
 	}
 	pattern := constantOf(receiver, typeChecker)
 	return boolPointer(pattern != nil && pattern.Initializer() != nil &&
-		isFilenamePattern(skipOuterExpressions(pattern.Initializer())) && OnlyRegexCalls(pattern))
+		isFilenamePattern(skipOuterExpressions(pattern.Initializer())) && OnlyRegexCalls(pattern, typeChecker))
 }
 
 // ExcludedFilenameParts: a portable component cannot introduce a directory, drive prefix, or dot-only parent.

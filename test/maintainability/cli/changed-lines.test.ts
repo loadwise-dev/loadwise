@@ -5,10 +5,9 @@ import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { parseChangedRanges } from '../../../lib/shared/changed-lines.js';
-import { packagePath } from '../../../lib/shared/package-root.js';
+import { packagePath, packageRoot } from '../../../lib/shared/package-root.js';
 import type { TestContext } from 'node:test';
-import { resolveAstGrepBinary } from '../../../lib/performance/polyglot.js';
+import { findAstGrepBinary } from '../../../lib/shared/system/ast-grep-binary.js';
 import { parseReport } from '../../types/cli-report.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
@@ -56,39 +55,6 @@ function tempRepo(context: TestContext) {
 function run(root: string, ...args: string[]) {
   return spawnSync(process.execPath, [bin, 'maint', ...args], { cwd: root, encoding: 'utf8' });
 }
-
-test('parses added files, modified ranges and renames, and ignores deletions', () => {
-  const diff = [
-    'diff --git a/new.js b/new.js',
-    'new file mode 100644',
-    '--- /dev/null',
-    '+++ b/new.js',
-    '@@ -0,0 +1,3 @@',
-    '+a',
-    'diff --git a/old.js b/renamed.js',
-    'similarity index 90%',
-    'rename from old.js',
-    'rename to renamed.js',
-    '--- a/old.js',
-    '+++ b/renamed.js',
-    '@@ -2 +2 @@',
-    '--- looks like a header but is a removed line',
-    '+x',
-    '@@ -10,2 +10,0 @@',
-    '-gone',
-    '-gone',
-    '@@ -20,0 +21,2 @@',
-    '+y',
-    '+z',
-  ].join('\n');
-  const changes = parseChangedRanges(diff);
-  assert.deepEqual(changes.get('new.js'), [[1, Infinity]]);
-  assert.deepEqual(changes.get('renamed.js'), [
-    [2, 2],
-    [21, 22],
-  ]);
-  assert.equal(changes.has('old.js'), false);
-});
 
 test('--staged reports a function finding for an edit inside it and exits 1', (context) => {
   const root = tempRepo(context);
@@ -263,8 +229,8 @@ test('a newly added file counts every line as changed', (context) => {
   assert.doesNotMatch(result.stdout, /^app\.js:/m);
 });
 
-test('changed mode scans a staged Python file and skips unchanged and ignored sources', async (context) => {
-  if (!(await resolveAstGrepBinary())) return context.skip('Optional parser unavailable');
+test('changed mode scans a staged Python file and skips unchanged and ignored sources', (context) => {
+  if (!findAstGrepBinary(packageRoot)) return context.skip('Optional parser unavailable');
   const root = tempRepo(context);
   const nested = [
     'def run(ok):',

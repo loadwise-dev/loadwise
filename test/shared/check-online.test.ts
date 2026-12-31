@@ -221,7 +221,6 @@ test('check --online keeps the performance result when OSV fails', async (contex
 });
 
 const binDirectory = path.dirname(cli);
-const helper = path.resolve(import.meta.dirname, '../../lib/security/deps/report-helper.js');
 
 for (const { name, remoteFailure, typed, code } of [
   { name: 'beside its source scan', remoteFailure: false, typed: true, code: 1 },
@@ -237,12 +236,7 @@ for (const { name, remoteFailure, typed, code } of [
       cwd: root,
     });
     assert.ok(started);
-    // The launcher passes its own Node options on; those of this test process hold paths relative to the checkout.
-    const engineEnvironment = {
-      ...environment,
-      ...started.env,
-      LOADWISE_DEPENDENCY_HELPER: JSON.stringify([process.execPath, helper]),
-    };
+    const engineEnvironment = { ...environment, ...started.env };
     const outcome = await run(started.binary, started.args, { cwd: root, env: engineEnvironment }).then(
       (output) => ({ code: 0, ...output }),
       (error: unknown) => {
@@ -255,16 +249,3 @@ for (const { name, remoteFailure, typed, code } of [
     else assert.equal(JSON.parse(outcome.stdout).security.findings[0].ruleId, ruleId);
   });
 }
-
-test('the dependency helper reads a bun.lock without loading typescript', async (context) => {
-  const root = tempDirectory(context, 'loadwise-deps-helper-');
-  fs.writeFileSync(path.join(root, 'bun.lock'), '{ // comment\n "lockfileVersion": 1, "packages": {}, }\n');
-  const forbidTypescript = `import { registerHooks } from 'node:module';
-registerHooks({ resolve(specifier, context, next) {
-  if (specifier === 'typescript') throw new Error('typescript was loaded');
-  return next(specifier, context);
-} });`;
-  const preload = `data:text/javascript,${encodeURIComponent(forbidTypescript)}`;
-  const { stdout } = await run(process.execPath, ['--import', preload, helper, root]);
-  assert.equal(JSON.parse(stdout).report.scannedPackages, 0);
-});

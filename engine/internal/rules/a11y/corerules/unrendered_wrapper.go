@@ -1,10 +1,10 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
@@ -31,10 +31,14 @@ func unrenderedWrapperReason(html *template.MarkupElement, context *RuleContext)
 	return ""
 }
 
+type componentRegionKey struct{}
+
 func marksComponentRegion(document *template.MarkupDocument) bool {
-	return slices.ContainsFunc(template.WalkElements(document.Roots), func(element *template.MarkupElement) bool {
-		return slices.Contains(componentRegions, element.TagName)
-	})
+	return document.Memo(componentRegionKey{}, func() any {
+		return slices.ContainsFunc(template.WalkElements(document.Roots), func(element *template.MarkupElement) bool {
+			return slices.Contains(componentRegions, element.TagName)
+		})
+	}).(bool)
 }
 
 // isPackageComment: Javadoc reads the package.html beside the classes of a package.

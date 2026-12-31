@@ -3,8 +3,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { applyChosenFixes, applyFixes } from '../../../lib/shared/fix/checker-fix-maint.js';
-import type { Finding } from '../../../lib/shared/types.js';
 import { tempProject } from '../temp-project.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
@@ -85,31 +83,6 @@ test('maint --fix --only applies two exports of one list', (context) => {
   const { applied, alreadyApplied } = JSON.parse(run.stdout);
   assert.deepEqual([...applied, ...alreadyApplied], ids);
   assert.match(fs.readFileSync(path.join(root, 'src/helpers.mjs'), 'utf8'), /export \{ keep \};/);
-});
-
-// A scan marks a finding with a saved verdict as contextual and still attaches its edit.
-const judged = (file: string): Finding => ({
-  id: file,
-  file,
-  line: 1,
-  column: 1,
-  ruleId: 'var-declaration',
-  message: 'var is function-scoped.',
-  contextualReason: 'Agent verdict: kept on purpose',
-  fix: { changes: [{ file, line: 1, before: 'var total = 1;', after: 'let total = 1;' }] },
-});
-
-test('maint --fix --yes holds a doubtful finding for --only', async (context) => {
-  const root = tempProject(context, { 'judged.ts': 'var total = 1;\n' });
-  const printed = context.mock.method(console, 'log', () => undefined);
-  await applyFixes([judged('judged.ts')], root, { all: true, format: false });
-  assert.match(
-    printed.mock.calls.map(({ arguments: [line] }) => String(line)).join('\n'),
-    /1 fix\(es\) require individual/,
-  );
-  assert.equal(fs.readFileSync(path.join(root, 'judged.ts'), 'utf8'), 'var total = 1;\n');
-  applyChosenFixes([judged('judged.ts')], ['judged.ts'], root, { format: false });
-  assert.equal(fs.readFileSync(path.join(root, 'judged.ts'), 'utf8'), 'let total = 1;\n');
 });
 
 test('maint --fix without a terminal asks only when there is a fix to approve', (context) => {

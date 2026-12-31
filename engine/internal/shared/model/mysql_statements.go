@@ -1,4 +1,3 @@
-// Port of lib/performance/types/mysql-statements.ts.
 package model
 
 // Tokens and statements the MySQL tokenizer produces.

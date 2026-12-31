@@ -12,11 +12,8 @@ import (
 
 const unitID = "R-sec-injection-request-forgery"
 
-// Go-only: the TypeScript analyzer hands each rule a SecurityRuleContext; the Go analyzer hands the entries the plain
-// *rule.Context. The members of the context the rules of this package read (taint, libraryCall) are rebuilt here, once
-// per file. FileContext is not set: no rule of this unit reads it.
-// TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (fileContext, libraryCall,
-// taint). With `security.models` declared the taint must be ObserveTaint(createTaint(program)).
+// A check reads a SecurityRuleContext. The analyzer's own is used when linked (registry/link_O_sec_exposure.go);
+// otherwise the members this package reads (taint, libraryCall) are rebuilt here, once per file, without FileContext.
 
 var securityContexts = rule.NewKey[*model.SecurityRuleContext]("injectionrequestforgery.securityContext")
 var programTaints = rule.NewKey[model.TaintApi]("injectionrequestforgery.taint")
@@ -64,6 +61,11 @@ func securityContextOf(context *rule.Context) *model.SecurityRuleContext {
 			},
 		}
 	})
+}
+
+// SecurityContextOf is securityContextOf for a rule unit that has no context of its own.
+func SecurityContextOf(context *rule.Context) *model.SecurityRuleContext {
+	return securityContextOf(context)
 }
 
 // callChecks is the `checks` export of a module that registers one CallExpression check.

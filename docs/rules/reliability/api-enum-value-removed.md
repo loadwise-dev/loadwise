@@ -10,7 +10,7 @@ fixable: manual
 
 ## What it flags
 
-An enum value or string-literal option that requests (or, in GraphQL, any client) can no longer use.
+An enum value or string-literal option that requests (or, in GraphQL, any client) can no longer use. In OpenAPI documents this includes the values allowed inside an array parameter, array request field or array request body.
 
 Run `loadwise rel contracts --changed-since <git-ref>` to check for this.
 
