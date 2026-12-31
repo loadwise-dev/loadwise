@@ -3,11 +3,11 @@ package lwconfig
 import (
 	"errors"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -70,10 +70,9 @@ var concurrencyValue = regexp.MustCompile(`^[1-9]\d*$`)
 // ErrNotCheck is returned by ParseCommandLine for a command line that runs another command than check.
 var ErrNotCheck = errors.New("lwconfig: not a check command line")
 
-// ParseCommandLine is what bin/loadwise.ts and dispatch of lib/shared/cli-dispatch.ts do with a `loadwise` command
-// line (process.argv without node and the script) before and around parseCheckArgs: --concurrency, --all-findings,
-// a leading --report-crashes, the optional "check" command and the unknown-option messages. --help and --version as
-// the first argument, and other commands, return ErrNotCheck.
+// ParseCommandLine handles a `loadwise` command line (process.argv without node and the script) before and around
+// parseCheckArgs: --concurrency, --all-findings, a leading --report-crashes, the optional "check" command and the
+// unknown-option messages. --help and --version as the first argument, and other commands, return ErrNotCheck.
 func ParseCommandLine(argv []string, cwd string, getenv func(string) string) (*CheckOptions, error) {
 	if getenv == nil {
 		getenv = os.Getenv

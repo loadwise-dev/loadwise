@@ -11,7 +11,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 
-	// Every analyzer and every ported unit registers itself, compiling its patterns, when its package is linked in.
+	// Every analyzer and every ported unit registers itself, with its patterns, when its package is linked in. checkrun
+	// is the rest of a check.
+	_ "github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	_ "github.com/loadwise-dev/loadwise/engine/internal/registry"
 )
 
@@ -61,6 +63,32 @@ func corpusInputs(t *testing.T) (lines []string, wholeFiles []string) {
 		}
 	}
 	return lines, wholeFiles
+}
+
+// MustCompile leaves the compiling to the first match, so a pattern that is not valid must fail here.
+func TestEveryPatternCompiles(t *testing.T) {
+	for key, pattern := range jsre.CompiledPatterns() {
+		if err := pattern.CompileError(); err != nil {
+			t.Errorf("/%s: %v", key, err)
+		}
+	}
+}
+
+func TestAnInvalidPatternFailsEveryMatch(t *testing.T) {
+	pattern := jsre.Invalid("(unclosed")
+	for range 2 {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("a match of an invalid pattern answered")
+				}
+			}()
+			pattern.Test("(unclosed")
+		}()
+	}
+	if _, err := jsre.Compile("(unclosed", ""); err == nil {
+		t.Error("Compile accepted an invalid pattern")
+	}
 }
 
 // Every pattern the engine compiles: wherever the prefilter decides an answer, the regexp2 engine must give the same.

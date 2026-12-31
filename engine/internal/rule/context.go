@@ -18,6 +18,9 @@ import (
 type Scan struct {
 	// CurrentDirectory is Node's process.cwd(), with forward slashes; findings report files relative to it.
 	CurrentDirectory string
+	// CheckedDirectory is the folder the run checks, with forward slashes: what a finding depends on, wherever the
+	// command was started. "" when the request does not say.
+	CheckedDirectory string
 	// ProgramCount lets rules skip cross-program caches when no other job can reuse them.
 	ProgramCount int
 	// SharesDiskAnswers: no program's outcome is stored by itself, so what one program worked out from the disk may
@@ -30,10 +33,10 @@ type Scan struct {
 	Policy *Policy
 	// ReviewFixes is reviewFixesRequested() of lib/shared/fix/review-fix-mode.ts.
 	ReviewFixes bool
-	// Snapshot is the database schema snapshot of the request, as Node sent it; nil without one. The schema unit
-	// parses it once per scan (Key.InScan).
+	// Snapshot is the database schema snapshot of the request; nil without one. The schema unit parses it once per scan
+	// (Key.InScan).
 	Snapshot json.RawMessage
-	// SQLParser says whether the PostgreSQL parser is loaded on the Node side.
+	// SQLParser says whether SQL rules may use the PostgreSQL parser.
 	SQLParser bool
 	// ReliabilityRules holds the rule ids the registry files under reliability, for sourcePillarOf.
 	ReliabilityRules map[string]bool
@@ -113,8 +116,7 @@ type Note struct {
 	Line string
 }
 
-// Note prints a line on stderr of the scan, as console.error does in a worker thread. Node prints each distinct line
-// once and in job order.
+// Note prints a line on stderr of the scan, as console.error does in a worker thread. Lines print in job order.
 func (p *Program) Note(line string) {
 	p.notes = append(p.notes, Note{Line: line})
 }

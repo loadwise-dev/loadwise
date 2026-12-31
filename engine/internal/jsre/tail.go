@@ -1,6 +1,10 @@
 package jsre
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/dlclark/regexp2"
+)
 
 // ExecTail is Exec(text[byteOffset:]) for a text prepared once. A loop that matches what is left of a text must not
 // decode that rest on every turn, which makes it quadratic. The match's offsets count from byteOffset. The literal
@@ -22,7 +26,7 @@ func (r *Regexp) ExecTail(input *Input, byteOffset int) *Match {
 	}
 	engine, characters := r.prepared(input, byteOffset)
 	characters = characters[from:]
-	found := checkedMatch(engine.FindRunesMatchStartingAt(characters, 0))
+	found := checkedMatch(func() (*regexp2.Match, error) { return engine.FindRunesMatchStartingAt(characters, 0) })
 	if found == nil {
 		return nil
 	}

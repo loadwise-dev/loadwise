@@ -1,4 +1,4 @@
-// Port of lib/shared/system/is-record.ts.
+// The object check on decoded JSON values.
 package system
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

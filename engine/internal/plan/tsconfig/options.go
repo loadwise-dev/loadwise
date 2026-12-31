@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"strings"
+	"sync"
 )
 
 // options.json is TypeScript's option declarations, written by optiontable.mjs.
@@ -47,21 +48,23 @@ type unknownKeyMessages struct {
 	alternateMode map[string]*optionDeclaration
 }
 
-var (
-	compilerOptionDeclarations []*optionDeclaration
-	// substitutedOptions are configDirTemplateSubstitutionOptions.
-	substitutedOptions []*optionDeclaration
-	// commandOptionsWithoutBuild are the compiler options that report a misplaced root key.
-	commandOptionsWithoutBuild map[string]bool
+type optionSet struct {
+	compilerDeclarations []*optionDeclaration
+	// substituted are configDirTemplateSubstitutionOptions.
+	substituted []*optionDeclaration
+	// withoutBuild are the compiler options that report a misplaced root key.
+	withoutBuild map[string]bool
 
-	compilerOptionsDeclaration *optionDeclaration
-	watchOptionsDeclaration    *optionDeclaration
-	typeAcquisitionDeclaration *optionDeclaration
-	extendsDeclaration         *optionDeclaration
-	rootOptions                *optionDeclaration
-)
+	compilerOptions *optionDeclaration
+	watchOptions    *optionDeclaration
+	typeAcquisition *optionDeclaration
+	extends         *optionDeclaration
+	root            *optionDeclaration
+}
 
-func init() {
+// optionDeclarations reads options.json when the first tsconfig is parsed, not at every start of the engine.
+var optionDeclarations = sync.OnceValue(func() *optionSet {
+	set := &optionSet{}
 	var table optionTable
 	if err := json.Unmarshal(optionTableJSON, &table); err != nil {
 		panic("tsconfig: invalid options.json: " + err.Error())
@@ -71,21 +74,21 @@ func init() {
 			declaration.prepare()
 		}
 	}
-	compilerOptionDeclarations = table.CompilerOptions
-	commandOptionsWithoutBuild = map[string]bool{}
+	set.compilerDeclarations = table.CompilerOptions
+	set.withoutBuild = map[string]bool{}
 	for _, declaration := range table.CompilerOptions[table.CommonOptionsWithBuild:] {
-		commandOptionsWithoutBuild[declaration.Name] = true
+		set.withoutBuild[declaration.Name] = true
 	}
 	for _, declaration := range table.CompilerOptions {
 		if declaration.AllowConfigDirTemplateSubstitution || !declaration.IsCommandLineOnly && declaration.IsFilePath {
-			substitutedOptions = append(substitutedOptions, declaration)
+			set.substituted = append(set.substituted, declaration)
 		}
 	}
 	buildOptionsByLowerName := map[string]*optionDeclaration{}
 	for _, declaration := range table.BuildOptions {
 		buildOptionsByLowerName[strings.ToLower(declaration.Name)] = declaration
 	}
-	compilerOptionsDeclaration = &optionDeclaration{
+	set.compilerOptions = &optionDeclaration{
 		Name:           "compilerOptions",
 		Type:           "object",
 		elementOptions: byName(table.CompilerOptions),
@@ -96,19 +99,19 @@ func init() {
 			alternateMode: buildOptionsByLowerName,
 		},
 	}
-	watchOptionsDeclaration = &optionDeclaration{
+	set.watchOptions = &optionDeclaration{
 		Name:           "watchOptions",
 		Type:           "object",
 		elementOptions: byName(table.WatchOptions),
 		unknownKeys:    &unknownKeyMessages{declarations: table.WatchOptions, unknown: diagnosticUnknownWatchOption, didYouMean: diagnosticUnknownWatchOptionDidYou},
 	}
-	typeAcquisitionDeclaration = &optionDeclaration{
+	set.typeAcquisition = &optionDeclaration{
 		Name:           "typeAcquisition",
 		Type:           "object",
 		elementOptions: byName(table.TypeAcquisition),
 		unknownKeys:    &unknownKeyMessages{declarations: table.TypeAcquisition, unknown: diagnosticUnknownTypeAcquisition, didYouMean: diagnosticUnknownTypeAcquisitionDidYou},
 	}
-	extendsDeclaration = &optionDeclaration{
+	set.extends = &optionDeclaration{
 		Name:                    "extends",
 		Type:                    "listOrElement",
 		Element:                 &optionDeclaration{Name: "extends", Type: "string"},
@@ -117,13 +120,13 @@ func init() {
 	listOf := func(name, elementType string) *optionDeclaration {
 		return &optionDeclaration{Name: name, Type: "list", Element: &optionDeclaration{Name: name, Type: elementType}}
 	}
-	rootOptions = &optionDeclaration{
+	set.root = &optionDeclaration{
 		Type: "object",
 		elementOptions: byName([]*optionDeclaration{
-			compilerOptionsDeclaration,
-			watchOptionsDeclaration,
-			typeAcquisitionDeclaration,
-			extendsDeclaration,
+			set.compilerOptions,
+			set.watchOptions,
+			set.typeAcquisition,
+			set.extends,
 			listOf("references", "object"),
 			listOf("files", "string"),
 			listOf("include", "string"),
@@ -131,7 +134,8 @@ func init() {
 			{Name: "compileOnSave", Type: "boolean"},
 		}),
 	}
-}
+	return set
+})
 
 func (declaration *optionDeclaration) prepare() {
 	if declaration.Type == "enum" {

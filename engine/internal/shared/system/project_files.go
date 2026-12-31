@@ -1,4 +1,4 @@
-// Port of lib/shared/system/project-files.ts.
+// The project file inventory. Kept in step with lib/shared/system/project-files.ts, which the Node API uses.
 package system
 
 import (

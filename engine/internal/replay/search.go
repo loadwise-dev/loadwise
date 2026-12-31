@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 // A check finds the files that may hold a secret with `git grep` over the tracked files (filesci.SearchTrackedText).
@@ -102,7 +102,7 @@ func searchQueries(search observed.Query, paths map[string]observed.Kind) (queri
 		{"var", "GIT_ATTR_GLOBAL"},
 	}
 	answers := make([]observed.Answer, len(questions))
-	var group sync.WaitGroup
+	var group parallel.Group
 	for index, question := range questions {
 		group.Go(func() { answers[index] = runner(top, question, searchBuffer) })
 	}

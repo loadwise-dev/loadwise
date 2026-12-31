@@ -19,7 +19,7 @@ type parityInput struct {
 }
 
 // TestTreeParityBatch parses the inputs of $YAMLKIT_PARITY_DIR/inputs.json and writes the SHA-256 of the canonical
-// dumps of three views of each input to go.json; the Node side compares them with npm yaml. With
+// dumps of three views of each input to go.json, for comparison with npm yaml. With
 // $YAMLKIT_PARITY_ONLY set to an input index it writes the full dumps of that input to go-one.json. It is skipped
 // when YAMLKIT_PARITY_DIR is not set.
 func TestTreeParityBatch(t *testing.T) {

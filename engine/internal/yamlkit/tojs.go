@@ -172,6 +172,7 @@ const defaultMaxAliasCount = 100
 type anchorData struct {
 	aliasCount   int
 	aliasCounted bool
+	converted    bool
 	count        int
 	res          any
 	hasRes       bool
@@ -238,6 +239,7 @@ func (ctx *toJSContext) toJS(item Item, arg any) any {
 	if ctx.onCreate != nil {
 		ctx.onCreate(res)
 	}
+	data.converted = true
 	return res
 }
 
@@ -460,7 +462,8 @@ func (alias *Alias) resolve(doc *Document, ctx *toJSContext) Node {
 			data.count++
 			if !data.aliasCounted {
 				data.aliasCount = getAliasCount(doc, found, ctx.anchors)
-				data.aliasCounted = true
+				// An alias inside its own anchor counts before the aliases after it do, so its cost of zero is not final.
+				data.aliasCounted = data.aliasCount != 0 || data.converted
 			}
 			if data.count*data.aliasCount > ctx.maxAliasCount {
 				throwJS("ReferenceError", "Excessive alias count indicates a resource exhaustion attack")

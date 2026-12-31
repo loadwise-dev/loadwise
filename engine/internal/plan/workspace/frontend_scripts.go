@@ -3,12 +3,12 @@ package workspace
 import (
 	"bytes"
 	"io"
-	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -65,7 +65,7 @@ func (p *planner) holdsComponentScripts(root string, files []string) bool {
 // probeScripts reads the files at once, records what they hold and is whether one of them is a component.
 func (p *planner) probeScripts(files []string) bool {
 	found := make([]bool, len(files))
-	var readers sync.WaitGroup
+	var readers parallel.Group
 	for index, file := range files {
 		readers.Go(func() { found[index] = hasComponentCode(file, readHead(file)) })
 	}

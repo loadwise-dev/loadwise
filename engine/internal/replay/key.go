@@ -14,7 +14,8 @@ import (
 )
 
 // unkeyedVariables are the environment variables that never reach a check's output: the shell's bookkeeping and the
-// file the engine appends its timings to. Every other variable is part of the key, because a variable this list does
+// file the engine appends its timings to, and what names the terminal's editor, which only the editor setup hint reads
+// (checkrun/editor_hint.go): a replay words that hint again. Every other variable is part of the key, because a variable this list does
 // not know costs a rescan when it changes, while a relevant variable left out would replay a stale result.
 var unkeyedVariables = map[string]bool{
 	"_":                      true,
@@ -22,6 +23,16 @@ var unkeyedVariables = map[string]bool{
 	"PWD":                    true,
 	"SHLVL":                  true,
 	"LOADWISE_CHECK_TIMINGS": true,
+
+	"INSIDE_EMACS":            true,
+	"NVIM":                    true,
+	"TERMINAL_EMULATOR":       true,
+	"TERM_PROGRAM":            true,
+	"VIM_TERMINAL":            true,
+	"VSCODE_GIT_ASKPASS_MAIN": true,
+	"VSCODE_GIT_ASKPASS_NODE": true,
+	"__CFBUNDLEIDENTIFIER":    true,
+	"__CFBundleIdentifier":    true,
 }
 
 // launcherRequestVariable names a file the Node launcher makes anew for each run that could ask it for something

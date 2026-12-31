@@ -1,6 +1,4 @@
-// Package files lists a project's files as listFiles and someProjectFile of lib/shared/system/project-files.ts do,
-// with the Git listing of lib/shared/system/git-inventory.ts and the probe cache of
-// lib/shared/system/probe-snapshot.ts.
+// Package files lists a project's files, or looks for one of them, with a Git listing and a probe cache.
 //
 // Paths are `/`-separated and relative to the listed root. A Git checkout is listed with `git ls-files` (tracked and
 // untracked, not ignored files); a folder outside Git is walked, honouring only the built-in ignored folders, the

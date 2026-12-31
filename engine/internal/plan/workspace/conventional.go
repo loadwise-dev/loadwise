@@ -2,12 +2,13 @@ package workspace
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var localeCollator = collate.New(language.Und)
@@ -22,7 +23,7 @@ var (
 	buildManifests   = []string{"package.json", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "composer.json", "go.mod"}
 )
 
-// isBuildOutputFolder is lib/shared/system/build-output.ts; `relative` is the folder's `/`-separated path from `root`.
+// isBuildOutputFolder says whether a folder holds build output; `relative` is the folder's `/`-separated path from `root`.
 func (p *planner) isBuildOutputFolder(root string, relative string) bool {
 	if !buildOutputNames[path.Base(relative)] {
 		return false
@@ -97,7 +98,7 @@ func (p *planner) groupedProjects(root string, list inventory) []Package {
 		parent, projects := group.parent, group.projects
 		visible := map[string]bool{}
 		for _, file := range list(parent, nil) {
-			if isImplementationSource(file) {
+			if isCheckedSource(file) {
 				visible[strings.Split(file, "/")[0]] = true
 			}
 		}
@@ -160,7 +161,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 	foundOrder := []string{}
 	standalone, loose := []string{}, []string{}
 	for _, file := range list(root, groupedFolders) {
-		if !isImplementationSource(file) {
+		if !isCheckedSource(file) {
 			continue
 		}
 		segments := strings.Split(file, "/")
@@ -213,7 +214,7 @@ func (p *planner) nestedProjects(root string, list inventory, grouped []string) 
 	return result
 }
 
-// inferredProjects is lib/shared/conventional-projects.ts inferredProjects: the apps and services folders, then the
+// inferredProjects finds the projects of a folder without workspaces: the apps and services folders, then the
 // shallowest other sub-folders with their own config.
 func (p *planner) inferredProjects(root string, list inventory) nestedProjects {
 	if list == nil {

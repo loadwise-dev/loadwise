@@ -146,17 +146,24 @@ func (directories *Directories) read(directory string) *directoryRead {
 		}
 		return nil
 	}
-	read.entries, read.ok = readEntries(key)
-	if !read.ok {
-		directories.mu.Lock()
-		delete(directories.reads, key)
-		directories.mu.Unlock()
-	}
-	close(read.done)
+	directories.fill(read, key)
 	if read.ok {
 		return read
 	}
 	return nil
+}
+
+// fill reads the folder key, and forgets a read that fails. One that panics is a failed one to those who wait for it.
+func (directories *Directories) fill(read *directoryRead, key string) {
+	defer close(read.done)
+	defer func() {
+		if !read.ok {
+			directories.mu.Lock()
+			delete(directories.reads, key)
+			directories.mu.Unlock()
+		}
+	}()
+	read.entries, read.ok = readEntries(key)
 }
 
 // readEntries is os.ReadDir without its sort.

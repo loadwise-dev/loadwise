@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/osvfs"
@@ -21,7 +22,7 @@ func BenchmarkStandaloneRelativePaths(b *testing.B) {
 	for index := range 2000 {
 		files = append(files, filepath.Join(root, "a", "b", "c", "d", "e", "f", "g", fmt.Sprint(index%50), fmt.Sprint(index)+".js"))
 	}
-	run := &sourceRun{cwd: root, fileSystem: cachedvfs.From(osvfs.FS())}
+	run := &sourceRun{cwd: root, fileSystem: cachedvfs.From(osvfs.FS()), check: &lwconfig.CheckOptions{}}
 	for _, shared := range []bool{false, true} {
 		b.Run(fmt.Sprintf("shared roots %v", shared), func(b *testing.B) {
 			b.ReportAllocs()

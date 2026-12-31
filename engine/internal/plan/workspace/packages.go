@@ -2,13 +2,13 @@ package workspace
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -333,8 +333,8 @@ func (p *planner) discoverResolvedWorkspaces(root string) workspaceList {
 
 const workspaceBoundaryError = "Workspace packages must stay within the configured project."
 
-// SelectedDirectories returns the root-relative POSIX folders of the --workspace packages matching selectors,
-// in the same order as lib/maintainability/cli.ts's selectedWorkspaceFolders ([...packages, ...withoutConfig]).
+// SelectedDirectories returns the root-relative POSIX folders of the --workspace packages matching selectors, packages
+// with a config first and then those without one, the order the maintainability scan uses.
 func SelectedDirectories(root string, selectors []string) ([]string, error) {
 	return SelectedDirectoriesFrom(root, root, selectors)
 }

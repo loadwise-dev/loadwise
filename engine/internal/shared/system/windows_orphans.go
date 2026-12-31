@@ -1,4 +1,5 @@
-// Port of lib/shared/system/windows-orphans.ts.
+// Cleanup of orphaned processes on Windows. Kept in step with lib/shared/system/windows-orphans.ts, which the Node Git
+// runner uses.
 package system
 
 // killOrphanedDescendants (Windows only: it runs the PowerShell of BuildCleanupScript to stop what a killed process

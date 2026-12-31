@@ -2,10 +2,10 @@ package lwconfig
 
 import (
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -29,8 +29,8 @@ func sortedKeys(object *rule.Object) string {
 	return strings.Join(keys, ",")
 }
 
-// ValidateQueryPolicy is validateQueryPolicy of lib/performance/query-loops/query-policy.ts. parallelReads stays the
-// list of the config, from which the rule builds its index.
+// ValidateQueryPolicy validates the query policy. parallelReads stays the list of the config, from which the rule
+// builds its index.
 func ValidateQueryPolicy(policy any) (*rule.Object, error) {
 	object, isObject := asObject(policy)
 	var keys []string
@@ -100,7 +100,7 @@ func ValidateQueryPolicy(policy any) (*rule.Object, error) {
 	return validated, nil
 }
 
-// validateParallelReads is validateParallelReads of lib/performance/query-loops/parallel-reads-policy.ts.
+// validateParallelReads validates the parallelReads list of the query policy.
 func validateParallelReads(raw any) error {
 	entries, isList := raw.([]any)
 	if !isList || len(entries) == 0 {

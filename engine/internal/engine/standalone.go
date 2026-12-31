@@ -25,7 +25,7 @@ import (
 
 const standalonePillar = "reliability"
 
-// maxStandaloneSourceBytes is maxComponentSourceBytes of lib/shared/system/component-source.ts.
+// maxStandaloneSourceBytes is the largest component source that is read, 1 MiB.
 const maxStandaloneSourceBytes = 1 << 20
 
 // readStandaloneSource is readBoundedSourceBytes(...).toString('utf8') for the plain case: a regular file within the

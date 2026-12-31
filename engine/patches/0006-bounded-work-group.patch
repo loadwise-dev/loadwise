@@ -1,9 +1,10 @@
-Load a program with a bounded number of goroutines instead of one per file and import.
+Load a program with a bounded number of goroutines instead of one per file and import, and raise a panic of one of them
+where the group is waited for, so that the caller can contain it.
 
 diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
 --- a/internal/core/workgroup.go
 +++ b/internal/core/workgroup.go
-@@ -2,6 +2,7 @@ package core
+@@ -2,6 +2,7 @@
  
  import (
  	"context"
@@ -11,7 +12,7 @@ diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
  	"sync"
  	"sync/atomic"
  
-@@ -24,11 +25,20 @@ func NewWorkGroup(singleThreaded bool) WorkGroup {
+@@ -24,11 +25,46 @@
  	return &parallelWorkGroup{}
  }
  
@@ -26,6 +27,32 @@ diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
 +	fnsMu   sync.Mutex
 +	fns     []func()
 +	workers int
++	failure firstPanic
++}
++
++// firstPanic keeps the first panic of a group's functions. One that left its goroutine would end the process; the
++// goroutine that waits for the group raises it instead, where the caller can contain it.
++type firstPanic struct {
++	mu    sync.Mutex
++	value any
++}
++
++// catch is deferred around each function.
++func (p *firstPanic) catch() {
++	if value := recover(); value != nil {
++		p.mu.Lock()
++		defer p.mu.Unlock()
++		if p.value == nil {
++			p.value = value
++		}
++	}
++}
++
++// raise is called once every function has ended.
++func (p *firstPanic) raise() {
++	if p.value != nil {
++		panic(p.value)
++	}
  }
  
 +// workersPerProcessor leaves processors busy while some functions wait for a file or a lock.
@@ -34,11 +61,13 @@ diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
  var _ WorkGroup = (*parallelWorkGroup)(nil)
  
  func (w *parallelWorkGroup) Queue(fn func()) {
-@@ -36,9 +46,38 @@ func (w *parallelWorkGroup) Queue(fn func()) {
+@@ -36,14 +72,49 @@
  		panic("Queue called after RunAndWait returned")
  	}
  
 -	w.wg.Go(func() {
+-		fn()
+-	})
 +	w.wg.Add(1)
 +	w.fnsMu.Lock()
 +	w.fns = append(w.fns, fn)
@@ -54,10 +83,14 @@ diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
 +
 +func (w *parallelWorkGroup) work() {
 +	for fn := w.pop(); fn != nil; fn = w.pop() {
- 		fn()
--	})
-+		w.wg.Done()
++		w.run(fn)
 +	}
++}
++
++func (w *parallelWorkGroup) run(fn func()) {
++	defer w.wg.Done()
++	defer w.failure.catch()
++	fn()
 +}
 +
 +func (w *parallelWorkGroup) pop() func() {
@@ -75,3 +108,33 @@ diff --git a/internal/core/workgroup.go b/internal/core/workgroup.go
  }
  
  func (w *parallelWorkGroup) RunAndWait() {
+ 	defer w.done.Store(true)
+ 	w.wg.Wait()
++	w.failure.raise()
+ }
+ 
+ type singleThreadedWorkGroup struct {
+@@ -92,6 +163,7 @@
+ type ThrottleGroup struct {
+ 	semaphore chan struct{}
+ 	group     *errgroup.Group
++	failure   firstPanic
+ }
+ 
+ // NewThrottleGroup creates a new ThrottleGroup with the given context and semaphore for concurrency limiting.
+@@ -113,11 +185,14 @@
+ 			// Release semaphore slot when done
+ 			<-tg.semaphore
+ 		}()
++		defer tg.failure.catch()
+ 		return fn()
+ 	})
+ }
+ 
+ // Wait waits for all goroutines to complete and returns the first error encountered, if any.
+ func (tg *ThrottleGroup) Wait() error {
+-	return tg.group.Wait()
++	err := tg.group.Wait()
++	tg.failure.raise()
++	return err
+ }

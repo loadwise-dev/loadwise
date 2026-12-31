@@ -49,13 +49,17 @@ func parseJSON(input io.Reader) (any, error) {
 	return value, nil
 }
 
-// maxJSONDepth is the limit of encoding/json. Without one a file of millions of brackets overflows the stack, which ends
-// the process.
+// maxJSONDepth stays within the limit of encoding/json, whose own error does not tell a deep text from an invalid one.
+// Without a limit a file of millions of brackets overflows the stack, which ends the process.
 const maxJSONDepth = 10_000
 
+// ErrJSONTooDeep is JSONParse's error for a value nested past maxJSONDepth, which JavaScript would read. A caller that
+// names the file says so instead of calling the JSON invalid.
+var ErrJSONTooDeep = errors.New("is nested too deeply to read")
+
 func parseJSONValue(decoder *json.Decoder, depth int) (any, error) {
-	if depth > maxJSONDepth {
-		return nil, errors.New("the JSON value is nested too deeply")
+	if depth >= maxJSONDepth {
+		return nil, ErrJSONTooDeep
 	}
 	token, err := decoder.Token()
 	if err != nil {

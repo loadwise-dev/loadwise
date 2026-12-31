@@ -29,9 +29,19 @@ func newStatCache(directories *files.Directories) *statCache {
 }
 
 func (cache *statCache) stat(file string) fileStat {
+	cache.mutex.Lock()
+	known, ok := cache.files[file]
+	cache.mutex.Unlock()
+	if ok {
+		return known
+	}
 	key := resolveNative(file)
 	cache.mutex.Lock()
-	known, ok := cache.files[key]
+	known, ok = cache.files[key]
+	if ok {
+		// Batching asks about the same spelling many times, and cleaning it costs more than the lookup.
+		cache.files[file] = known
+	}
 	cache.mutex.Unlock()
 	if ok {
 		return known

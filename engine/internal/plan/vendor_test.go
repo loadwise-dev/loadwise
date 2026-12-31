@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -14,6 +15,7 @@ func TestStandaloneVendorDirectoryAboveProject(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "vendor", "app")
 	run := &sourceRun{
 		cwd:             root,
+		check:           &lwconfig.CheckOptions{},
 		source:          &workspace.Source{},
 		skipped:         &coveragenotes.SkippedFiles{},
 		standaloneRoots: jskit.NewSet(root),

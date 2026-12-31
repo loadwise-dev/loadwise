@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -51,7 +52,7 @@ func TestUnsupportedScriptsExcludedFromReliabilityFallback(t *testing.T) {
 	root := t.TempDir()
 	notes := []string{}
 	run := &sourceRun{
-		cwd: root, source: &workspace.Source{}, notes: &notes, skipped: &coveragenotes.SkippedFiles{},
+		cwd: root, source: &workspace.Source{}, notes: &notes, skipped: &coveragenotes.SkippedFiles{}, check: &lwconfig.CheckOptions{},
 		standaloneRoots: jskit.NewSet(root),
 		fileSystem:      vfstest.FromMap(map[string]string{}, true),
 		sweepFiles:      func(string) []string { return []string{"view.cjsx"} },

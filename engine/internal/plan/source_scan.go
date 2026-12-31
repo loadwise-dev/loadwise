@@ -61,7 +61,7 @@ type ChildFailure struct {
 	Internal bool
 }
 
-// TaintTotals are the counts of takeTaintLimitNote of lib/security/taint/limits.ts.
+// TaintTotals are the counts of reached taint analysis limits.
 type TaintTotals = taintTotals
 
 // BatchedConfig is a config split into several programs (BatchedConfig of the performance scan result).

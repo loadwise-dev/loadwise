@@ -156,12 +156,12 @@ func (parse *parser) extendsConfigPaths(value any, configFileName string, source
 					paths = append(paths, path)
 				}
 			} else {
-				parse.convertJSONOption(extendsDeclaration.Element, value, elementSource)
+				parse.convertJSONOption(optionDeclarations().extends.Element, value, elementSource)
 			}
 		}
 		return paths, true
 	}
-	parse.convertJSONOption(extendsDeclaration, value, source)
+	parse.convertJSONOption(optionDeclarations().extends, value, source)
 	return nil, false
 }
 

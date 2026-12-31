@@ -1,6 +1,7 @@
 package jskit
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -75,5 +76,18 @@ func TestJSONParseRefusesEndlessNesting(t *testing.T) {
 	const readable = 9_000
 	if _, err := JSONParse(strings.Repeat("[", readable) + strings.Repeat("]", readable)); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestJSONNestedPastTheLimitIsNotCalledInvalid(t *testing.T) {
+	nested := func(depth int) string { return strings.Repeat("[", depth) + strings.Repeat("]", depth) }
+	if _, err := JSONParse(nested(maxJSONDepth)); err != nil {
+		t.Errorf("%d levels: %v", maxJSONDepth, err)
+	}
+	if _, err := JSONParse(nested(maxJSONDepth + 2)); !errors.Is(err, ErrJSONTooDeep) {
+		t.Errorf("past the limit: %v", err)
+	}
+	if _, err := JSONParse("[["); err == nil || errors.Is(err, ErrJSONTooDeep) {
+		t.Errorf("a syntax error: %v", err)
 	}
 }

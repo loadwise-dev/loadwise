@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 // depth says how much of a directory a check depended on.
@@ -258,10 +259,16 @@ const (
 
 // changed says what no longer matches the manifest, "" when everything does. It reads each directory once, in
 // parallel, and asks each recorded query again.
-func (entry *manifest) changed() string {
+func (entry *manifest) changed() (what string) {
+	// A result that cannot be compared is not used, and the check runs.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			what = fmt.Sprintf("nothing known, as the comparison failed (%v)", recovered)
+		}
+	}()
 	var failed atomic.Pointer[string]
 	fail := func(what string) { failed.CompareAndSwap(nil, &what) }
-	var group sync.WaitGroup
+	var group parallel.Group
 	group.Go(func() { entry.verifyQueries(fail, &failed) })
 	source := newDisk()
 	var next atomic.Int64
@@ -309,7 +316,7 @@ func (file *parsedFile) unchanged(source *disk) bool {
 }
 
 func (entry *manifest) verifyQueries(fail func(string), failed *atomic.Pointer[string]) {
-	var group sync.WaitGroup
+	var group parallel.Group
 	slots := make(chan struct{}, maxQueryWorkers)
 	for index := range entry.queries {
 		query := &entry.queries[index]

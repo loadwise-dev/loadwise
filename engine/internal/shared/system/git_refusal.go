@@ -2,8 +2,9 @@ package system
 
 import (
 	"errors"
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var (

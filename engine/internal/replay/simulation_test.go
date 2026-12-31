@@ -160,7 +160,7 @@ func (sim *simulation) mustStore(read func()) {
 		}
 		// Any refusal may pass: a virus scanner holding the new entry is one, as is a stamp still too fresh.
 		refusals[note]++
-		givenUp = givenUp || strings.Contains(note, overBudget)
+		givenUp = givenUp || strings.Contains(note, overBudget) || strings.Contains(note, wouldExceedBudget)
 		time.Sleep(freshMargin)
 	}
 	sim.t.Fatalf("the result was never stored: %v", refusals)

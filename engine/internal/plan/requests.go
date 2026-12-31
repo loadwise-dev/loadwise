@@ -40,7 +40,7 @@ func (run *sourceRun) programRequest(jobs []*programJob) (*protocol.Request, []*
 	fix := run.check.Standalone != nil && run.check.Standalone.Fix
 	request := &protocol.Request{
 		Version: engineProtocolVersion, Concurrency: max(1, workers), OmitInputs: true,
-		CurrentDirectory: run.cwd, Pillars: append([]string{}, run.pillars...),
+		CurrentDirectory: run.cwd, CheckedDirectory: run.check.Directory, Pillars: append([]string{}, run.pillars...),
 		ReviewFixes:            (run.check.Format != "text" || fix) && !run.securityAlone(),
 		SeparatesAnalyzerSkips: run.sharedPillars,
 		SQLParser:              true, PackageRoot: run.options.PackageRoot, Only: onlyFilter(run.getenv),
@@ -208,6 +208,7 @@ func listed(value string) []string {
 // scanOrigin is what every scan request says about the run that sends it.
 type scanOrigin struct {
 	cwd         string
+	checked     string
 	packageRoot string
 	getenv      func(string) string
 }
@@ -216,7 +217,7 @@ func (origin scanOrigin) request(kind string, payload func(*jsonWriter)) *protoc
 	w := &jsonWriter{}
 	payload(w)
 	return &protocol.Request{
-		Version: engineProtocolVersion, CurrentDirectory: origin.cwd,
+		Version: engineProtocolVersion, CurrentDirectory: origin.cwd, CheckedDirectory: origin.checked,
 		Pillars: []string{}, OmitInputs: true, PackageRoot: origin.packageRoot,
 		Only: onlyFilter(origin.getenv), Jobs: []protocol.Job{},
 		Scans: []protocol.ScanRequest{{Kind: kind, Payload: json.RawMessage(w.String())}},
@@ -284,7 +285,7 @@ func (run *sourceRun) markupRequest(markup *workspace.MarkupPayload) (*protocol.
 			}
 		}
 	}
-	origin := scanOrigin{cwd: run.cwd, packageRoot: run.options.PackageRoot, getenv: run.getenv}
+	origin := scanOrigin{cwd: run.cwd, checked: run.check.Directory, packageRoot: run.options.PackageRoot, getenv: run.getenv}
 	request := origin.request("markup", func(w *jsonWriter) {
 		w.beginObject()
 		w.key("mode")

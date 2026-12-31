@@ -24,7 +24,7 @@ func TestNonASCIIFolds(t *testing.T) {
 				t.Errorf("prefilter changed match for %q with flags %s", text, flags)
 			}
 		}
-		if possible, decided := pattern.filter.verdict("café"); possible || !decided {
+		if possible, decided := pattern.literals().filter.verdict("café"); possible || !decided {
 			t.Error("expected to rule out unrelated accented text")
 		}
 	}

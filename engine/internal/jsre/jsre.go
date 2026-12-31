@@ -21,20 +21,31 @@ import (
 
 	"github.com/dlclark/regexp2"
 	"github.com/dlclark/regexp2/syntax"
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
 // Regexp is a compiled JavaScript regular expression. It is safe for concurrent use.
 type Regexp struct {
 	source string
-	inner  *regexp2.Regexp
-	named  map[string]int
+	flags  string
 	global bool
 	// ignoreCase and unicode are the i and u flags. See engineInput.
 	ignoreCase bool
 	unicode    bool
-	// asciiBoundaries is the pattern with `\b` and `\B` spelled out for JavaScript's ASCII word characters; nil when it
-	// has neither. See engineFor.
-	asciiBoundaries func() *regexp2.Regexp
+	// hasBoundaries: the pattern has `\b` or `\B`. See engineFor.
+	hasBoundaries bool
+
+	// The engine has thousands of patterns in package variables and a scan uses a part of them, so each is worked out
+	// when it is first needed: what the pattern says about its text by literals, and the programs that match it.
+	literalsOnce sync.Once
+	lazyLiterals literals
+	program      program
+	// boundaryProgram is the pattern with `\b` and `\B` spelled out for JavaScript's ASCII word characters.
+	boundaryProgram program
+}
+
+// literals is what a match needs the text to contain.
+type literals struct {
 	// filter is nil when the pattern guarantees no literal.
 	filter *prefilter
 	// anchored: every match starts at the start of the text. head is then nil when no literal has to be there.
@@ -42,13 +53,20 @@ type Regexp struct {
 	head     []headAlternative
 }
 
+// program is a regexp2 program compiled on first use.
+type program struct {
+	once  sync.Once
+	regex *regexp2.Regexp
+	named map[string]int
+	err   error
+}
+
 // MustCompile compiles `/pattern/flags`. The flags i, m, s and u change matching; g only changes Replace; y is
-// accepted and ignored, so a sticky pattern must be anchored by the caller.
+// accepted and ignored, so a sticky pattern must be anchored by the caller. The pattern is compiled when it is first
+// matched, and that match panics when it is not valid: TestEveryPatternCompiles finds such a pattern in a package
+// variable before a scan does.
 func MustCompile(pattern string, flags string) *Regexp {
-	compiled, err := compile(pattern, flags)
-	if err != nil {
-		panic(err)
-	}
+	compiled := newRegexp(pattern, flags)
 	if compiledPatterns != nil {
 		compiledPatterns.LoadOrStore(flags+"/"+pattern, compiled)
 	}
@@ -64,10 +82,11 @@ func (r *Regexp) impossible(text string) bool {
 	if !r.possibleAtStart(text) {
 		return true
 	}
-	if r.filter == nil {
+	filter := r.literals().filter
+	if filter == nil {
 		return false
 	}
-	possible, _ := r.filter.verdict(text)
+	possible, _ := filter.verdict(text)
 	return !possible
 }
 
@@ -82,7 +101,11 @@ func Compile(pattern string, flags string) (*Regexp, error) {
 	if !validFlags(flags) {
 		return nil, errors.New("Invalid flags supplied to RegExp constructor '" + flags + "'")
 	}
-	return compile(pattern, flags)
+	compiled := newRegexp(pattern, flags)
+	if _, err := compiled.compiled(false); err != nil {
+		return nil, err
+	}
+	return compiled, nil
 }
 
 func validFlags(flags string) bool {
@@ -96,45 +119,65 @@ func validFlags(flags string) bool {
 
 const matchTimeout = 2 * time.Second
 
-func compile(pattern string, flags string) (*Regexp, error) {
+func newRegexp(pattern string, flags string) *Regexp {
+	return &Regexp{
+		source:        pattern,
+		flags:         flags,
+		global:        strings.Contains(flags, "g"),
+		ignoreCase:    strings.Contains(flags, "i"),
+		unicode:       strings.Contains(flags, "u"),
+		hasBoundaries: strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`),
+	}
+}
+
+func (r *Regexp) literals() *literals {
+	r.literalsOnce.Do(func() {
+		r.lazyLiterals.filter = newPrefilter(r.source, r.flags)
+		r.lazyLiterals.anchored, r.lazyLiterals.head = anchoring(r.source, r.flags)
+	})
+	return &r.lazyLiterals
+}
+
+// compiled is the pattern's program, with `\b` and `\B` spelled out for asciiBoundaries.
+func (r *Regexp) compiled(asciiBoundaries bool) (*program, error) {
+	wanted := &r.program
+	if asciiBoundaries {
+		wanted = &r.boundaryProgram
+	}
+	wanted.once.Do(func() { wanted.compile(r, asciiBoundaries) })
+	return wanted, wanted.err
+}
+
+func (r *Regexp) mustCompiled(asciiBoundaries bool) *program {
+	compiled, err := r.compiled(asciiBoundaries)
+	if err != nil {
+		panic(err)
+	}
+	return compiled
+}
+
+func (p *program) compile(r *Regexp, asciiBoundaries bool) {
 	options := regexp2.RegexOptions(regexp2.ECMAScript)
-	if strings.Contains(flags, "u") {
+	if r.unicode {
 		options |= regexp2.Unicode
 	}
-	if strings.Contains(flags, "i") {
+	if r.ignoreCase {
 		options |= regexp2.IgnoreCase
 	}
-	multiline := strings.Contains(flags, "m")
+	multiline := strings.Contains(r.flags, "m")
 	if multiline {
 		options |= regexp2.Multiline
 	}
-	dotAll := strings.Contains(flags, "s")
+	dotAll := strings.Contains(r.flags, "s")
 	if dotAll {
 		options |= regexp2.Singleline
 	}
-	inner, err := regexp2.Compile(withJavaScriptLines(pattern, dotAll, multiline, false), options)
-	if err != nil {
-		return nil, err
+	p.regex, p.err = regexp2.Compile(withJavaScriptLines(r.source, dotAll, multiline, asciiBoundaries), options)
+	if p.err != nil {
+		return
 	}
-	inner.MatchTimeout = matchTimeout
-	compiled := &Regexp{
-		source:     pattern,
-		inner:      inner,
-		named:      namedGroups(pattern, inner),
-		global:     strings.Contains(flags, "g"),
-		ignoreCase: strings.Contains(flags, "i"),
-		unicode:    strings.Contains(flags, "u"),
-		filter:     newPrefilter(pattern, flags),
-	}
-	compiled.anchored, compiled.head = anchoring(pattern, flags)
-	if strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`) {
-		compiled.asciiBoundaries = sync.OnceValue(func() *regexp2.Regexp {
-			boundaries := regexp2.MustCompile(withJavaScriptLines(pattern, dotAll, multiline, true), options)
-			boundaries.MatchTimeout = matchTimeout
-			return boundaries
-		})
-	}
-	return compiled, nil
+	p.regex.MatchTimeout = matchTimeout
+	p.named = namedGroups(r.source, p.regex)
 }
 
 // The engine gives unnamed groups numeric names. Resolve the other names
@@ -160,10 +203,7 @@ func namedGroups(pattern string, inner *regexp2.Regexp) map[string]int {
 // character, where JavaScript counts ASCII ones only: `\bhref` matches in `éhref`. The two agree on a text without such
 // a character, which is nearly every text, so only the others pay for the slower spelled-out pattern.
 func (r *Regexp) engineFor(text string) *regexp2.Regexp {
-	if r.asciiBoundaries != nil && hasNonASCIIWordCharacter(text) {
-		return r.asciiBoundaries()
-	}
-	return r.inner
+	return r.mustCompiled(r.hasBoundaries && hasNonASCIIWordCharacter(text)).regex
 }
 
 func hasNonASCIIWordCharacter(text string) bool {
@@ -319,8 +359,8 @@ func (r *Regexp) Test(text string) bool {
 	if !r.possibleAtStart(text) {
 		return false
 	}
-	if r.filter != nil {
-		if possible, decided := r.filter.verdict(text); decided {
+	if filter := r.literals().filter; filter != nil {
+		if possible, decided := filter.verdict(text); decided {
 			return possible
 		}
 	}
@@ -329,7 +369,8 @@ func (r *Regexp) Test(text string) bool {
 
 func (r *Regexp) testWithoutFilter(text string) bool {
 	if len(text) > maxPooledTextBytes {
-		return checkedMatch(r.engineFor(text).MatchRunes(r.engineInput(text, []rune(text))))
+		engine, characters := r.engineFor(text), r.engineInput(text, []rune(text))
+		return checkedMatch(func() (bool, error) { return engine.MatchRunes(characters) })
 	}
 	buffer := matchBuffers.Get().(*[]rune)
 	if cap(*buffer) < len(text) {
@@ -339,9 +380,10 @@ func (r *Regexp) testWithoutFilter(text string) bool {
 	for _, character := range text {
 		runes = append(runes, character)
 	}
-	matched, err := r.engineFor(text).MatchRunes(r.engineInput(text, runes))
+	engine, characters := r.engineFor(text), r.engineInput(text, runes)
+	matched := checkedMatch(func() (bool, error) { return engine.MatchRunes(characters) })
 	matchBuffers.Put(buffer)
-	return checkedMatch(matched, err)
+	return matched
 }
 
 // Exec is `pattern.exec(text)` from the start of the text; nil when there is no match.
@@ -391,10 +433,7 @@ func NewInput(text string) *Input {
 // prepared selects the same engine and characters as engineFor and engineInput
 // without scanning or copying the remaining text at every offset.
 func (r *Regexp) prepared(input *Input, start int) (*regexp2.Regexp, []rune) {
-	engine := r.inner
-	if r.asciiBoundaries != nil && start < input.asciiBoundaryEnd {
-		engine = r.asciiBoundaries()
-	}
+	engine := r.mustCompiled(r.hasBoundaries && start < input.asciiBoundaryEnd).regex
 	fold := input.folded
 	if r.unicode {
 		fold = input.unicodeFolded
@@ -407,7 +446,13 @@ func (r *Regexp) prepared(input *Input, start int) (*regexp2.Regexp, []rune) {
 
 // Fail the scan instead of reporting an incomplete search as a non-match.
 // regexp2 includes the entire source in timeout errors, so never forward them.
-func checkedMatch[T bool | *regexp2.Match](match T, err error) T {
+// Its clock ticks in a goroutine: on a starved machine it can lag and then jump past a new deadline, so a timeout
+// counts only when it repeats.
+func checkedMatch[T bool | *regexp2.Match](find func() (T, error)) T {
+	match, err := find()
+	if err != nil {
+		match, err = find()
+	}
 	if err != nil {
 		panic("JavaScript regular expression match failed or timed out")
 	}
@@ -424,7 +469,7 @@ func (r *Regexp) ExecInput(input *Input, byteOffset int) *Match {
 	if input.starts != nil {
 		from, _ = slices.BinarySearch(input.starts, byteOffset)
 	}
-	found := checkedMatch(engine.FindRunesMatchStartingAt(characters, from))
+	found := checkedMatch(func() (*regexp2.Match, error) { return engine.FindRunesMatchStartingAt(characters, from) })
 	if found == nil {
 		return nil
 	}
@@ -448,7 +493,8 @@ func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
 	for byteOffset < len(text) && splitsCharacter(text, byteOffset) {
 		byteOffset++
 	}
-	found := checkedMatch(r.engineFor(text).FindRunesMatchStartingAt(r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset])))
+	engine, characters, from := r.engineFor(text), r.engineInput(text, runes), utf8.RuneCountInString(text[:byteOffset])
+	found := checkedMatch(func() (*regexp2.Match, error) { return engine.FindRunesMatchStartingAt(characters, from) })
 	if found == nil {
 		return nil
 	}
@@ -457,7 +503,7 @@ func (r *Regexp) ExecFrom(text string, byteOffset int) *Match {
 
 // cannotStartAt rejects invalid offsets and starts past the only place an anchored pattern matches.
 func (r *Regexp) cannotStartAt(text string, byteOffset int) bool {
-	return byteOffset < 0 || byteOffset > len(text) || r.anchored && byteOffset > 0
+	return byteOffset < 0 || byteOffset > len(text) || byteOffset > 0 && r.literals().anchored
 }
 
 // splitsCharacter reports whether the offset is inside a valid character. A stray continuation byte is a character of
@@ -518,7 +564,7 @@ func (r *Regexp) matchOf(byteOffset int, text string, characterCount int, found 
 		Index:   byteOffset,
 		Groups:  make([]string, len(groups)),
 		Matched: make([]bool, len(groups)),
-		named:   r.named,
+		named:   r.mustCompiled(false).named,
 		end:     offsetOf(found.Index + found.Length),
 	}
 	for number, group := range groups {
@@ -544,14 +590,16 @@ func (r *Regexp) allWithoutFilter(text string) []*Match {
 	runes := []rune(text)
 	var matches []*Match
 	engine := r.engineFor(text)
-	found := checkedMatch(engine.FindRunesMatch(r.engineInput(text, runes)))
+	characters := r.engineInput(text, runes)
+	found := checkedMatch(func() (*regexp2.Match, error) { return engine.FindRunesMatch(characters) })
 	// Matches advance in rune order. Recounting the entire prefix for each line makes large splits quadratic.
 	runeOffset, byteOffset := 0, 0
 	for found != nil {
 		byteOffset += byteLength(text[byteOffset:], found.Index-runeOffset)
 		runeOffset = found.Index
 		matches = append(matches, r.matchOf(byteOffset, text, len(runes), found))
-		found = checkedMatch(engine.FindNextMatch(found))
+		previous := found
+		found = checkedMatch(func() (*regexp2.Match, error) { return engine.FindNextMatch(previous) })
 	}
 	return matches
 }
@@ -582,20 +630,11 @@ func (r *Regexp) Replace(text string, replacer func(match *Match) string) string
 // lineBreakSource is the pattern most callers split whole files with.
 const lineBreakSource = `\r?\n`
 
-// splitLines is `text.split(/\r?\n/)`.
-func splitLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	for index := range lines[:len(lines)-1] {
-		lines[index] = strings.TrimSuffix(lines[index], "\r")
-	}
-	return lines
-}
-
 // Split is `text.split(pattern)` for a pattern without capture groups.
 func (r *Regexp) Split(text string) []string {
 	// The regexp2 engine reads a few megabytes a second, which is too slow for every line of every file.
 	if r.source == lineBreakSource {
-		return splitLines(text)
+		return jskit.SplitLines(text)
 	}
 	if text == "" {
 		if r.Test(text) {

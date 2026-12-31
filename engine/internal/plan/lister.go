@@ -20,6 +20,13 @@ type lister struct {
 	elapsed time.Duration
 }
 
+// prepare makes the repository's listing ahead of the ones that need it. A panic is dropped: it would end the process
+// here, and the listing raises it again for whoever asks.
+func (l *lister) prepare(directory string) {
+	defer func() { _ = recover() }()
+	l.source.GitEntries(directory)
+}
+
 func (l *lister) List(request workspace.ListRequest) (workspace.Listing, error) {
 	started := time.Now()
 	defer func() {

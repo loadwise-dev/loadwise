@@ -399,9 +399,9 @@ func (r *scanRun) runAnalyzers(program *rule.Program, file *ast.SourceFile, repo
 	}
 }
 
-// mergeResults puts the results on the outcome and their notes on the job's program in input order, as the serial
-// scan records them. The shards of one program each print a note a memoized computation makes, where the serial scan
-// prints it once; Node prints each distinct line once, so a repeated plain line is dropped when there were shards.
+// mergeResults puts the results on the outcome and their notes on the job's program in input order, as the serial scan
+// records them. The shards of one program each print a note a memoized computation makes, where the serial scan prints
+// it once, so a repeated plain line is dropped when there were shards.
 // A shard that did not see the file that first claimed a key claims it again, so a claimed finding is dropped when an
 // earlier file claimed its key.
 func mergeResults(program *rule.Program, results []fileResult, outcome *protocol.Outcome, shards int) []protocol.Plan {

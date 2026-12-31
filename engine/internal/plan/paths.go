@@ -3,10 +3,10 @@ package plan
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"runtime"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // resolveNative is path.resolve of an absolute name: native separators, `.` and `..` resolved.

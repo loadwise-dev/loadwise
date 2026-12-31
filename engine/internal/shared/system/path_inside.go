@@ -1,4 +1,5 @@
-// Port of lib/shared/system/path-inside.ts.
+// Containment of one path in another. Kept in step with lib/shared/system/path-inside.ts, which the Node API and the
+// GitHub Action use.
 package system
 
 import "strings"

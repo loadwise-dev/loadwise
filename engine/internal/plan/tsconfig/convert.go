@@ -84,12 +84,12 @@ func (converter *configConverter) convertConfigFileToObject() *Object {
 		converter.addError(nodeDiagnostic(converter.file, root, diagnosticRootMustBeObject, name))
 		if root.kind == kindArray {
 			if index := slices.IndexFunc(root.elements, isObjectNode); index >= 0 {
-				return converter.convertObject(root.elements[index], rootOptions)
+				return converter.convertObject(root.elements[index], optionDeclarations().root)
 			}
 		}
 		return NewObject()
 	}
-	return converter.convertObject(root, rootOptions)
+	return converter.convertObject(root, optionDeclarations().root)
 }
 
 func isObjectNode(node *jsonNode) bool { return node.kind == kindObject }
@@ -177,15 +177,15 @@ func (converter *configConverter) convertValue(node *jsonNode, option *optionDec
 }
 
 func (converter *configConverter) onPropertySet(keyText string, value any, property *jsonProperty, parentOption, option *optionDeclaration) {
-	if option != nil && option != extendsDeclaration {
+	if option != nil && option != optionDeclarations().extends {
 		value = converter.parse.convertJSONOption(option, value, converter.sourceOf(property))
 	}
 	if parentOption != nil && parentOption.Name != "" {
 		if option != nil {
 			switch parentOption {
-			case compilerOptionsDeclaration:
+			case optionDeclarations().compilerOptions:
 				converter.options.Set(option.Name, value)
-			case watchOptionsDeclaration:
+			case optionDeclarations().watchOptions:
 				if converter.watchOptions == nil {
 					converter.watchOptions = NewObject()
 				}
@@ -201,10 +201,10 @@ func (converter *configConverter) onPropertySet(keyText string, value any, prope
 		}
 		return
 	}
-	if parentOption != rootOptions {
+	if parentOption != optionDeclarations().root {
 		return
 	}
-	if option == extendsDeclaration {
+	if option == optionDeclarations().extends {
 		converter.result.extends, converter.result.extendsSet = converter.parse.extendsConfigPaths(value, converter.configFileName, converter.sourceOf(property))
 		return
 	}
@@ -212,7 +212,7 @@ func (converter *configConverter) onPropertySet(keyText string, value any, prope
 		if keyText == "excludes" {
 			converter.addError(nodeDiagnostic(converter.file, property.name, diagnosticExcludesDidYouMeanExclude))
 		}
-		if commandOptionsWithoutBuild[keyText] {
+		if optionDeclarations().withoutBuild[keyText] {
 			converter.rootCompilerOptions = append(converter.rootCompilerOptions, property.name)
 		}
 	}

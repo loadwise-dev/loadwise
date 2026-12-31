@@ -120,9 +120,6 @@ func KnownRules(pillar string) []string {
 	return nil
 }
 
-// ConfiguredRuleIDs is configuredRuleIds of lib/shared/reporting/pillar-rules.ts, in its insertion order.
-func ConfiguredRuleIDs() []string { return slices.Clone(registry().ConfiguredRuleIDs) }
-
 var strictPillars = map[string]bool{"performance": true, "reliability": true, "security": true}
 
 const dependencyRule = "dependency-known-vulnerability"

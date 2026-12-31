@@ -2,12 +2,12 @@ package engine
 
 import (
 	"errors"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -126,7 +126,7 @@ func bundlerIsOnlyTheFallback(options *core.CompilerOptions) bool {
 }
 
 // checkOptions is the head of scanProgram: a fatal option error stops the program, and type libraries that are not
-// installed are noted once. Node prints each distinct note once, as noteOnce does across the programs of a thread.
+// installed are noted once, keyed by the note so it prints once across programs.
 func checkOptions(program *rule.Program, skipped []protocol.SkippedFile) error {
 	var missingLibraries, fatalErrors []string
 	for _, diagnostic := range program.TS.GetProgramDiagnostics() {

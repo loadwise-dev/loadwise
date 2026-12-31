@@ -26,7 +26,7 @@ func resolvePath(file string) string {
 // nativeDirname is path.dirname of node:path.
 func nativeDirname(file string) string { return filepath.Dir(file) }
 
-// canonical is canonicalFileName(path.resolve(file)) of lib/performance/probe-caches.ts.
+// canonical is the canonical file name of the absolute path of file.
 func canonical(file string) string { return canonicalResolved(resolvePath(file)) }
 
 func canonicalResolved(resolved string) string {

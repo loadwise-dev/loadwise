@@ -74,6 +74,11 @@ func (queries *followed) follow(query observed.Query) {
 	}
 	if !known {
 		queries.working.Go(func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					result.err = fmt.Errorf("the inputs of git %s could not be worked out: %v", strings.Join(query.Args, " "), recovered)
+				}
+			}()
 			if treeSearch(query.Args) {
 				result.paths = map[string]observed.Kind{}
 				searchInputs(query, result)

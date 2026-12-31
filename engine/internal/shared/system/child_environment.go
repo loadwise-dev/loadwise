@@ -1,13 +1,14 @@
-// Port of lib/shared/system/child-environment.ts.
+// The environment of child processes. Kept in step with lib/shared/system/child-environment.ts, which the launcher
+// uses.
 package system
 
 import (
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // Only `perf db` may read a connection string. Copying the whole environment for a child process

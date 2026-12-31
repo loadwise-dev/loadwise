@@ -186,8 +186,8 @@ func matches(expression *regexp2.Regexp, text string) bool {
 	return err == nil && matched
 }
 
-// directoryWalker lists directories as readConfigDirectory in lib/performance/probe-caches.ts does: links are
-// classified by the entry they point at, and the real path of a regular child directory comes from its parent.
+// directoryWalker lists directories for a config read: links are classified by the entry they point at, and the real
+// path of a regular child directory comes from its parent.
 type directoryWalker struct {
 	host     Host
 	resolved map[string]string
@@ -280,7 +280,7 @@ func readDirectory(host Host, root string, extensions, excludes, includes []stri
 		if err != nil {
 			// An implicit exclusion such as "generated" matches descendants
 			// but the wildcard walk can still enter the folder itself.
-			if reporter, ok := host.(*osHost); ok && !slices.ContainsFunc(excludes, func(spec string) bool {
+			if reporter, ok := host.(interface{ recordSourceFailure(path string, err error) }); ok && !slices.ContainsFunc(excludes, func(spec string) bool {
 				excluded := tspath.GetNormalizedAbsolutePath(spec, absoluteRoot)
 				return tspath.GetCanonicalFileName(excluded, caseSensitive) == tspath.GetCanonicalFileName(absolutePath, caseSensitive)
 			}) {

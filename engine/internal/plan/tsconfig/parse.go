@@ -1,17 +1,15 @@
 // Package tsconfig parses tsconfig.json and jsconfig.json files exactly as TypeScript 6's
-// getParsedCommandLineOfConfigFile does for parseProjectConfig in lib/performance/project-host.ts, with the
-// directory listing of readConfigDirectory in lib/performance/probe-caches.ts and the component extensions of
-// lib/shared/analysis/component-scripts.ts. Options come out as the object TypeScript builds, so JSON.stringify
-// order, enum numbers, lib file names and absolute file paths match. PlannedSettings mirrors withoutEmitOptions
-// (lib/performance/cli/emit-options.ts) and optionsWithFallbackJsx (lib/performance/analysis/missing-packages.ts).
+// getParsedCommandLineOfConfigFile does, with its directory listing and the component extensions. Options come out as
+// the object TypeScript builds, so JSON.stringify order, enum numbers, lib file names and absolute file paths match.
+// PlannedSettings drops the emit options and adds the JSX fallback for missing base configs.
 package tsconfig
 
 import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
@@ -25,7 +23,7 @@ type FileExtension struct {
 // deferredScriptKind is ScriptKind.Deferred.
 const deferredScriptKind = 7
 
-// ComponentExtensions are the componentExtensions of lib/shared/analysis/component-scripts.ts.
+// ComponentExtensions are the file extensions of components whose scripts are scanned.
 var ComponentExtensions = []FileExtension{
 	{Extension: ".vue", IsMixedContent: true, ScriptKind: deferredScriptKind},
 	{Extension: ".svelte", IsMixedContent: true, ScriptKind: deferredScriptKind},
@@ -85,8 +83,12 @@ type ConfigError struct {
 
 func (configError *ConfigError) Error() string { return DiagnosticText(configError.Diagnostic) }
 
-// Parse parses configFile, as given by the caller, with the component extensions Loadwise passes.
+// Parse parses configFile, as given by the caller, with the component extensions Loadwise passes. A host of
+// SharedParses answers with the check's one parse of the config, which no caller may change.
 func Parse(configFile string, host Host) (*Parsed, error) {
+	if sharing, ok := host.(*sharedHost); ok {
+		return sharing.parse(configFile)
+	}
 	return ParseWithExtensions(configFile, host, ComponentExtensions)
 }
 
@@ -95,20 +97,9 @@ func Parse(configFile string, host Host) (*Parsed, error) {
 func ParseAll(configFiles []string, host Host) ([]*Parsed, []error) {
 	parsed := make([]*Parsed, len(configFiles))
 	errs := make([]error, len(configFiles))
-	next := make(chan int)
-	var group sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(configFiles)) {
-		group.Go(func() {
-			for index := range next {
-				parsed[index], errs[index] = Parse(configFiles[index], host)
-			}
-		})
-	}
-	for index := range configFiles {
-		next <- index
-	}
-	close(next)
-	group.Wait()
+	parallel.For(len(configFiles), runtime.GOMAXPROCS(0), func(index int) {
+		parsed[index], errs[index] = Parse(configFiles[index], host)
+	})
 	return parsed, errs
 }
 
@@ -382,7 +373,7 @@ func substituteConfigDir(options *Object, basePath string) *Object {
 		}
 		result.Set(name, value)
 	}
-	for _, option := range substitutedOptions {
+	for _, option := range optionDeclarations().substituted {
 		value, ok := options.Get(option.Name)
 		if !ok || value == Undefined {
 			continue

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/a11y"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -670,7 +670,7 @@ func replayScan(golden *fixtureGolden, layout *fixtureLayout) ([]*rule.Finding, 
 		if err != nil {
 			return nil, err
 		}
-		// The registry of rule pillars stays in Node; the golden's own findings say which rules it files under reliability.
+		// The rule pillar registry is not loaded here; the golden's own findings say which rules it files under reliability.
 		scan.ReliabilityRules = reliabilityRules
 		planned := plannedProgram{plan: &plan, options: options, scripts: virtualScripts(layout, golden)}
 		found, err := replayPlannedProgram(layout, scan, fileSystem, planned, emails)

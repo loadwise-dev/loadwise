@@ -5,26 +5,24 @@ import (
 	"math"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-// defaultLimitNames are the keys of defaultLimits (lib/maintainability/quality/limits.ts), in order.
+// defaultLimitNames are the names of the default maintainability limits, in order.
 var defaultLimitNames = []string{"largeModuleLines", "largeClassMembers", "longParameterCount"}
 
 var defaultLimitValues = map[string]float64{"largeModuleLines": 600, "largeClassMembers": 30, "longParameterCount": 5}
 
-// MaintainabilityParallelFrom is PARALLEL_FROM_FILES of lib/maintainability/scan.ts: from this many changed files on,
-// a changed-lines run scans the whole project.
+// MaintainabilityParallelFrom is the number of changed files from which a changed-lines run scans the whole project.
 const MaintainabilityParallelFrom = 600
 
-// MaintPolicy is the maintainability policy of a project: policyFromConfig of lib/maintainability/project.ts, with
-// the sections kept as the engine payload writes them.
+// MaintPolicy is the maintainability policy of a project, with the sections kept as the engine payload writes them.
 type MaintPolicy struct {
 	Exclude    []string
 	Boundaries []any
@@ -46,7 +44,7 @@ var folderSlash = regexp.MustCompile(`([^\n\r\x{2028}\x{2029}])/$`)
 
 var absoluteName = regexp.MustCompile(`^(?:[A-Za-z]:|/)`)
 
-// relativeName is relativeName of lib/maintainability/project.ts.
+// relativeName validates a configured project-relative name.
 func relativeName(value any, allowRoot bool) (string, error) {
 	text, isString := value.(string)
 	if !isString || text == "" || strings.Contains(text, "\x00") {
@@ -65,8 +63,7 @@ func relativeName(value any, allowRoot bool) (string, error) {
 	return normalized, nil
 }
 
-// PolicyFromConfig is policyFromConfig of lib/maintainability/project.ts for the "maintainability" section (nil when
-// absent).
+// PolicyFromConfig is the policy of the "maintainability" section (nil when absent).
 func PolicyFromConfig(config any) (*MaintPolicy, error) {
 	if config == nil {
 		config = rule.NewObject()
@@ -138,7 +135,7 @@ var placementSuffixCharacters = regexp.MustCompile(`[/\\\x00]`)
 
 var placementAbsolute = regexp.MustCompile(`(?i)^[a-z]:|^[/\\]`)
 
-// checkPlacement is the validation of checkPlacement in lib/maintainability/architecture/layout.ts.
+// checkPlacement validates the architecture layout placement setting.
 func checkPlacement(rules []any) error {
 	suffixes := map[string]bool{}
 	for index, item := range rules {
@@ -182,8 +179,8 @@ var (
 	dataAccessModuleName  = regexp.MustCompile(`^(?:node:|#|@(?:[\w-][\w.-]*)?/)?[\w-][\w.-]*(?:/[\w-][\w.-]*)*$`)
 )
 
-// validateDataAccess is validateDataAccess of lib/maintainability/architecture/data-access.ts, with its module set
-// written as the array the engine payload carries.
+// validateDataAccess validates the architecture data access setting, with its module set written as the array the
+// engine payload carries.
 func validateDataAccess(raw any) (*rule.Object, error) {
 	section, isObject := asObject(raw)
 	if !isObject || slices.ContainsFunc(ownKeys(section), func(key string) bool {
@@ -259,7 +256,7 @@ func validateDataAccess(raw any) (*rule.Object, error) {
 		Set("typescriptExecution", execution), nil
 }
 
-// validateLimits is validateLimits of lib/maintainability/project.ts: the defaults merged with the section's limits.
+// validateLimits merges the defaults with the section's limits and validates the result.
 func validateLimits(section *rule.Object) (*rule.Object, error) {
 	limits := any(rule.NewObject())
 	if value, present := section.Get("limits"); present {
@@ -283,8 +280,8 @@ func validateLimits(section *rule.Object) (*rule.Object, error) {
 	return merged, nil
 }
 
-// MaintPayloadInput is what the maintainability child reads besides its settings when it sends a scan to the engine
-// (scanInGo of lib/maintainability/engine-scan.ts). File names are project-relative with forward slashes.
+// MaintPayloadInput is what the maintainability child reads besides its settings when it sends a scan to the engine.
+// File names are project-relative with forward slashes.
 type MaintPayloadInput struct {
 	Settings *Settings
 	// Root is the scanned project folder.
@@ -376,7 +373,7 @@ func trueSet(files []string) *rule.Object {
 	return ordered(set).(*rule.Object)
 }
 
-// configuredLimits is configuredLimits of lib/maintainability/quality/limits.ts for one file.
+// configuredLimits is the limits configured for one file.
 func configuredLimits(settings *Settings, root string, legacy *rule.Object, file string) *rule.Object {
 	base := filepath.Dir(settings.Filename)
 	relative, err := filepath.Rel(base, resolvePath(root, file))

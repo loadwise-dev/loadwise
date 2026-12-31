@@ -1,4 +1,5 @@
-// Port of lib/shared/system/git.ts for the inventory commands.
+// Git for the inventory commands. Kept in step with lib/shared/system/git.ts, which the Node API and the GitHub Action
+// use.
 package system
 
 import (

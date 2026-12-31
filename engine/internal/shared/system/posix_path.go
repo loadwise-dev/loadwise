@@ -1,7 +1,8 @@
-// Port of lib/shared/system/posix-path.ts.
+// Forward-slash path spelling.
 package system
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -106,6 +107,16 @@ func CurrentDirectory(fileSystem vfs.FS) (directory string) {
 		}
 	}()
 	return rule.ScanOf(fileSystem).CurrentDirectory
+}
+
+// CheckedDirectory is the folder the run checks, or the current directory of a scan that does not say; "" for a file
+// system that belongs to no scan.
+func CheckedDirectory(fileSystem vfs.FS) string {
+	current := CurrentDirectory(fileSystem)
+	if current == "" {
+		return ""
+	}
+	return cmp.Or(rule.ScanOf(fileSystem).CheckedDirectory, current)
 }
 
 // AbsolutePath is the forward-slash absolute path that typescript-go path helpers expect; a relative file name is

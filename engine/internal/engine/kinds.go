@@ -18,8 +18,8 @@ import (
 //
 //	func init() { RegisterScanKind(ScanKind{Name: "maint", Handler: runMaint}) }
 //
-// Node sends {kind, payload} in Request.Scans; the engine answers each with one "scan" reply that carries the
-// handler's result and the notes the scan made.
+// A caller (the check planner, or Node for the database and evidence commands) sends {kind, payload} in Request.Scans;
+// the engine answers each with one "scan" reply that carries the handler's result and the notes the scan made.
 
 // ScanKind is one kind of scan the engine answers.
 type ScanKind struct {

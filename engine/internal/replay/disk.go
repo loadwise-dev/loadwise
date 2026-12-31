@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 // nodeKind is what a directory entry is. A link is a symbolic link or, on Windows, a junction.
@@ -143,7 +145,7 @@ func (source *disk) readAhead(directories iter.Seq[string]) {
 			path = above
 		}
 	}
-	var group sync.WaitGroup
+	var group parallel.Group
 	slots := make(chan struct{}, maxReadWorkers)
 	// visit reads the listing of real, which the pass names as path.
 	var visit func(path string, real string)

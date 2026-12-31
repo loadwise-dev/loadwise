@@ -3,8 +3,9 @@ package system
 import (
 	"errors"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var filenameTooLong = regexp.MustCompile(`(?i)\bfile ?name too long\b`)

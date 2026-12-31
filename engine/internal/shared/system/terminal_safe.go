@@ -1,4 +1,5 @@
-// Port of lib/shared/system/terminal-safe.ts.
+// Makes untrusted text safe to print. Kept in step with lib/shared/system/terminal-safe.ts, which the Node API and the
+// GitHub Action use.
 package system
 
 import (

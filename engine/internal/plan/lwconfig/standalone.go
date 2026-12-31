@@ -10,6 +10,7 @@ import (
 	iofs "io/fs"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
@@ -52,6 +53,8 @@ func readPolicyJSON(filename string) (any, string, error) {
 	}
 	value, err := parseJSON(contents)
 	switch {
+	case errors.Is(err, jskit.ErrJSONTooDeep):
+		return nil, "", jskit.ErrJSONTooDeep
 	case err != nil && jsonc:
 		return nil, "", template.JsoncSyntaxError(filename, contents, err.Error(), "JSONC")
 	case err != nil:
@@ -60,8 +63,7 @@ func readPolicyJSON(filename string) (any, string, error) {
 	return ordered(value), contents, nil
 }
 
-// LoadQueryPolicy is loadQueryPolicy of lib/performance/query-loops/query-policy.ts for a --policy file, with the
-// message its caller (sourcePolicy of cli-policy.ts) reports.
+// LoadQueryPolicy loads the query policy of a --policy file, with the message its caller reports.
 func LoadQueryPolicy(filename string) (*rule.Object, error) {
 	policy, err := loadQueryPolicy(filename)
 	if err != nil {
@@ -75,6 +77,9 @@ func loadQueryPolicy(filename string) (*rule.Object, error) {
 	if errors.Is(err, errInvalidPolicyJSON) {
 		return nil, errors.New("Query policy file contains invalid JSON.")
 	}
+	if errors.Is(err, jskit.ErrJSONTooDeep) {
+		return nil, fmt.Errorf("Query policy file %w.", err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +89,14 @@ func loadQueryPolicy(filename string) (*rule.Object, error) {
 	return ValidateQueryPolicy(value)
 }
 
-// ReadPolicyFile is readJson of lib/maintainability/project.ts: a --config policy or a --graph file.
+// ReadPolicyFile reads the JSON of a --config policy or a --graph file.
 func ReadPolicyFile(filename string) (any, error) {
 	value, _, err := readPolicyJSON(filename)
 	if errors.Is(err, errInvalidPolicyJSON) {
 		return nil, newError("Invalid JSON in " + filename)
+	}
+	if errors.Is(err, jskit.ErrJSONTooDeep) {
+		return nil, newError(filename + " " + err.Error() + ".")
 	}
 	if err != nil {
 		return nil, newError(err.Error())
@@ -124,10 +132,10 @@ func Preprocess(argv []string, getenv func(string) string) ([]string, error) {
 	return args, nil
 }
 
-// ObjectWithKeys is objectWithKeys of lib/maintainability/project.ts.
+// ObjectWithKeys checks that a value is an object with only the allowed keys.
 func ObjectWithKeys(value any, allowed []string, name string) (*rule.Object, error) {
 	return objectWithKeys(value, allowed, name)
 }
 
-// RelativeName is relativeName of lib/maintainability/project.ts for a name that cannot be the root.
+// RelativeName validates a project-relative name that cannot be the root.
 func RelativeName(value any) (string, error) { return relativeName(value, false) }

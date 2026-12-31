@@ -76,13 +76,7 @@ func (source *workspaceSource) GitEntries(absolute string) (GitEntries, bool) {
 	if outside(under) {
 		return GitEntries{}, false
 	}
-	source.mu.Lock()
-	inventory, known := source.repositories[root]
-	if !known {
-		inventory = source.repositoryEntries(root, listingRoot)
-		source.repositories[root] = inventory
-	}
-	source.mu.Unlock()
+	inventory := source.repository(root, listingRoot)
 	if inventory == nil {
 		return GitEntries{}, false
 	}
@@ -95,6 +89,18 @@ func (source *workspaceSource) GitEntries(absolute string) (GitEntries, bool) {
 		return GitEntries{}, false
 	}
 	return GitEntries{Entries: entriesUnder(inventory.entries, prefix), Links: jskit.SetOf(entriesUnder(inventory.links, prefix)...)}, true
+}
+
+// repository is repositoryEntries, once for each repository. A listing that panics releases the others that wait.
+func (source *workspaceSource) repository(root, scope string) *repositoryInventory {
+	source.mu.Lock()
+	defer source.mu.Unlock()
+	inventory, known := source.repositories[root]
+	if !known {
+		inventory = source.repositoryEntries(root, scope)
+		source.repositories[root] = inventory
+	}
+	return inventory
 }
 
 func (source *workspaceSource) repositoryEntries(root, scope string) *repositoryInventory {

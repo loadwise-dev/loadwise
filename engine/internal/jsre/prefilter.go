@@ -322,7 +322,8 @@ func (h headAlternative) holds(text string) bool {
 }
 
 func (r *Regexp) possibleAtStart(text string) bool {
-	return r.head == nil || slices.ContainsFunc(r.head, func(alternative headAlternative) bool { return alternative.holds(text) })
+	head := r.literals().head
+	return head == nil || slices.ContainsFunc(head, func(alternative headAlternative) bool { return alternative.holds(text) })
 }
 
 // literalSet is what a piece of a pattern guarantees: every match of the piece contains one of literals. A nil

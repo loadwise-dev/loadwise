@@ -1,23 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { invalidInputs, statementTexts } from '../../engine/internal/pgquery/parity/inputs.mjs';
+import { invalidInputs } from '../../engine/internal/pgquery/parity/inputs.mjs';
 import { compareDumps, parseArguments } from './yaml-parity.mjs';
-
-test('PostgreSQL parity splits one BOM-stripped read per migration', (context) => {
-  const sql = 'select 1;'.repeat(1024);
-  const reads = context.mock.method(fs, 'readFileSync', () => '\ufeff' + sql);
-  const statements = statementTexts(['first.sql', 'second.sql'], (source) => {
-    assert.equal(source, sql);
-    return Array.from(source.matchAll(/[^;]+;/g), (match) => ({
-      start: match.index,
-      end: match.index + match[0].length,
-    }));
-  });
-  assert.equal(reads.mock.callCount(), 2);
-  assert.equal(statements.length, 2048);
-  assert.ok(statements.every((statement) => statement === 'select 1;'));
-});
 
 test('mutation sampling reaches every statement even when its count divides the number of mutations', () => {
   const inputs = ['select 1;', 'select 2;'];

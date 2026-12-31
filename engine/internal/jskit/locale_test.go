@@ -19,6 +19,12 @@ func TestLocaleCompareNumeric(t *testing.T) {
 		{"V2__a", "V10__b", -1},
 		{"V10__b", "V2__a", 1},
 		{"0000_init.sql", "0000_init.sql", 0},
+		// As Node orders them: case and accents only decide when all letters and numbers agree.
+		{"V1__b", "v2__a", -1},
+		{"A10", "a2", 1},
+		{"é1", "e2", -1},
+		{"B.", "b0", -1},
+		{"-01", "-.", 1},
 	}
 	for _, tc := range cases {
 		if got := LocaleCompareNumeric(tc.left, tc.right); got != tc.want {
