@@ -4,6 +4,7 @@
 
 | Version  | Supported                              |
 | -------- | -------------------------------------- |
+| 0.14.x   | Yes                                    |
 | 0.13.x   | Yes                                    |
 | 0.12.x   | Security fixes only, until 0.14 is out |
 | < 0.12.0 | No                                     |

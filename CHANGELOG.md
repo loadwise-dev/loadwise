@@ -6,6 +6,127 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
+> **Highlights.** Every command except `loadwise perf db` now runs in the Go engine, and the npm package has no required runtime dependencies. Performance and reliability confirm more real problems by default, so a CI job can report findings it did not show before. On the labelled corpus, performance went from 90 to 144 confirmed true positives and reliability from 71 to 136, with precision above 98% for both. Cold scans took about a quarter less time on two large projects (Directus and n8n, on Windows).
+
+### Added
+
+- The detection benchmark now covers 15 accessibility rules with paired HTML and JSX workshop registration examples.
+- The detection benchmark now checks 11 maintainability rules against paired examples of project boundaries, class size, query behavior and diagnostic policies.
+
+### Changed
+
+- The GitHub Action now asks Git whether the checkout is shallow only when an unavailable comparison needs that diagnostic.
+- GitHub annotations and job summaries now resolve source paths only for rows that fit the display limits. Large reports retain fewer intermediate rows while preserving impact order, ties and omitted counts.
+- The GitHub Action now fingerprints large runtime files in bounded chunks and creates each compilation output directory once.
+- GitHub, GitLab, Checkstyle and SARIF reports now keep workspace-relative paths when scanning a package in an archive without a Git checkout. Repeated findings reuse resolved file locations.
+- The detection benchmark now checks paired examples for collection and loop performance, including clean controls for each of the 10 rules.
+- The detection benchmark now checks paired examples for database materialization, including clean controls for each of the 13 rules.
+- The detection benchmark now checks paired examples for database indexing, including clean controls for each of the 4 rules.
+- The detection benchmark now checks paired examples for request and ORM performance, including clean controls for each of the 12 rules.
+- The detection benchmark now checks paired examples for runtime costs, including clean controls for each of the 10 rules.
+- The detection benchmark now checks paired examples for control flow reliability, including clean controls for each of the 14 rules.
+- When the CI scope job waits more than three minutes for a runner, Linux tests use a single job to reduce queue pressure and avoid a second checkout and dependency installation.
+- Pull requests limited to workflow tests, the CI capacity retry helper or Go tests and replay fixtures run their respective test suites and lint checks without rebuilding the CLI or scan engine. Mixed changes, full CI requests and merge queue runs retain normal coverage.
+- Engine cache verification now hashes binaries in 128 KiB chunks to keep memory use bounded as binary sizes grow.
+- Pull requests limited to engine package pin validation now skip the Rallly CPU benchmark. Changes to the engine or its build still run the benchmark.
+- The AI review rotation skips CodeRabbit below 10 stars or when the count is unavailable. It pauses Sourcery until January 2027 and recognizes quota notices from Sourcery and Revix on the next check.
+- AI reviews now release the runner after requesting a review. Short scheduled jobs pick up pending reviews every five minutes using the original reviewer order, timeouts and overall budget. A delayed job can record a result without repeating a request.
+- Pull requests limited to internal Go tests, replay fixtures and changelog entries skip redundant detection and CPU benchmarks. Go tests still run, and main retains both benchmarks.
+- Every command except `loadwise perf db` now runs in the Go engine: fixes, watch, the terminal interface, the agent commands and MCP server, the edit hook, editor setup and the language server. Node starts the engine and still serves the `scan()` API, the GitHub Action and `perf db`.
+- The npm package has no required runtime dependencies any more. The PostgreSQL parser, YAML reader, CVSS scoring and language server are part of the engine.
+- Benchmark commands can set a shorter deadline for individual subprocesses while keeping the existing default timeout and output limit.
+- Fix verification now compares finding counts in one pass, avoiding intermediate arrays while preserving the order of reported increases.
+- Documentation checks reuse the Linux scan engine built for package smoke tests. Documentation changes outside the package still run the same checks with a locally prepared engine.
+- On case-insensitive filesystems, preparing scan inputs avoids a combined file list and skips repeated path normalization when a job has identical roots and inputs.
+- Loadwise skips unnecessary comparisons when suggesting corrections for mistyped commands, flags, rule IDs and configuration keys. Suggestions still accept adjacent letter swaps and preserve the first match on ties.
+- Package smoke tests now resolve examples and schemas from an installed consumer and check the editor version, SQLite lookup plan, MCP tools and agent verdict output.
+- Loadwise uses less memory to normalize deeply nested Windows and POSIX paths by resolving parent directories before joining the remaining segments.
+- Performance and reliability rules now confirm more real problems by default, such as repeated linear lookups in rows read from a database, missing `lean()` and `raw` reads, floating promises and read-modify-write updates.
+- `secret-compared-non-constant-time` now recognizes values from the awaited Next.js `cookies()` and `headers()`.
+- Scans reuse parsed scripts when JSX detection cannot change their module status. Repeated lookups also avoid allocating unused parse entries.
+- The interactive terminal keeps line numbers and the active view visible on small screens. Use Home and End to jump, Shift+Tab to switch views backwards and the arrow keys to scroll help. Search editing now handles whole graphemes and Ctrl+W or Ctrl+U.
+- Windows CI now exercises pull requests that change platform-specific launchers and child process shutdown without adding Windows jobs to unrelated changes.
+
+### Fixed
+
+- The GitHub Action and Node scan API now report incomplete coverage when files were skipped or checker output is malformed. Strict coverage withholds partial SARIF, including when a markup check left scripts unchecked.
+- Keep unread MCP findings available across retries and prevent a new scan from silently replacing them. Warn agents about incomplete checks and conflicting finding IDs, and keep findings visible when saved review evidence is missing.
+- MCP summaries flag incomplete and inapplicable checkers and retain shorter rule names when a long name exceeds the budget. Invalid page offsets no longer discard the cached report, and offsets that split a Unicode character are rejected.
+- Saved review handoffs now validate incoming reports and directories before writing. Malformed receipts no longer prevent the inbox from showing other pending reviews.
+- Triage now counts skipped files by checker, keeps partial reports visible, and reads source excerpts and fingerprints from the same snapshot. Conflicting Git scopes are rejected before scanning.
+- Saved review decisions stay with the reviewed occurrence when a statement moves or wraps. Ambiguous matches stay visible, and incomplete history no longer hides findings using stale decisions.
+- Agent verification now prefers current locations over historical coordinates, resolves saved handoff paths against their original directories, and reports skipped files against the affected checkers.
+- Angular template checks now ignore directories ending in `.ts` when counting sibling scripts, so those directories no longer hide component styles.
+- Without `--online`, `--baseline`, `--write-baseline` and `baseline prune` keep recorded dependency findings instead of calling them stale.
+- The performance benchmark retains each Node process's highest sample in a shared memory window. It rejects incomplete full scans and invalid baselines, and keeps result replay off so the warm scenario measures a rescan.
+- The performance and reliability checks now follow more literal bracket calls, distinguish shadowed bindings and use the effective values of repeated options. This corrects missed listener leaks, queue and database calls, and several false positives in React, SvelteKit and Nuxt code.
+- Accessibility checks distinguish rendered SVG titles from JSX passed to unrelated props. The stray-console check recognizes spaced and optional calls and preserves comments when suggesting logger edits.
+- Suggested fixes preserve more of the original code. TypeORM updates require stronger evidence that a single row is targeted, and PostgreSQL transaction fixes discard the connection if rollback fails.
+- Workspace selection, report formatting and several collection and database checks use less repeated work. The terminal view reports incomplete scans even when the checker returns no findings.
+- CI now retries a cancelled `CI passed` summary when GitHub confirms a hosted runner was unavailable. A cancellation without that evidence prevents an automatic retry, even when another job lost its runner.
+- The engine CPU gate rejects invalid timings, workload counts and budget limits. Its report includes the runner CPU model and logical processor count when available, and console-only runs skip the Git status check.
+- The test runner now rejects mixed `--ci-shard` and `--test-shard` options that could silently skip suites. Compiled-only checkouts fail when no tests exist before sharding, while a valid empty shard still succeeds.
+- Shell completion now suggests checker names for agent and explain commands, limits `--checker` to a single name, and offers report paths for `agent verify`. Reliability and accessibility help and completion include `--watch`. Zsh and fish keep filenames containing `=` intact after `--`.
+- Corpus scoring rejects invalid labels, flags conflicting matches for review, and reads shifted lines from the pinned revision only when a matching finding remains.
+- Corpus comparisons now reject malformed finding locations, inconsistent options and incomplete coverage, even when both reports skipped the same files.
+- Coverage merging now rejects malformed line counts and incomplete LCOV source records even when other parts of the shard are valid.
+- Coverage reporting now treats Windows and POSIX paths consistently when a sibling package sits under a directory named `tests`. Checking whether a skipped file has already been reported also avoids serializing the path and reason for each lookup.
+- Database inspections now clean up failed PostgreSQL and MongoDB connections and force disconnection when a normal close fails.
+- MongoDB checks now aggregate storage totals across shards and report an index as unused only when every returned counter is zero over a shared observation window.
+- Database checks now preserve separate statements on one line and skip ambiguous index suggestions when several schemas share a table name.
+- The detection benchmark now reads markers in standalone HTML and nested Svelte markup, checks coverage for selected rules, and reports duplicate failures even when one occurrence is known. Scoped runs read only the selected fixture projects and start at most four scans at once.
+- Drizzle index checks now use the final column definition when a spread is overridden. A replaced primary key or unique constraint can no longer hide a missing index on a foreign key.
+- Vim plugin upgrades stop if the user edits the file during setup. Editor doctor now identifies duplicate tasks keys in VS Code task files.
+- Editor scan warnings skip review verdict totals when explaining coverage gaps and keep skipped checker names visible for long workspace paths.
+- Editor setup now reports an incompatible host before fetching the release extension. An explicit local VSIX is still checked by the editor against its own manifest.
+- The editor build now uses minimatch 11.0.25 for extension packaging and the language client.
+- Editor scans now release their queue slot even when cancellation arrives during handoff. Clearing inactive reports sends one notification, and deleting a newly added parent directory invalidates the cached workspace inputs.
+- Editor setup and doctor now agree on language server readiness. Setup verifies the package version, runtime files and engine before publishing a staged install, and carries the built engine into checkout installs. Doctor inspects installed engines without writing verification stamps.
+- Wait for cancelled editor scans to finish before acknowledging language server shutdown so a closing editor can safely exit immediately.
+- Editor setup preserves custom watch task launchers and refuses to rewrite ambiguous or invalid UTF-8 task files. Setup reports conflicts before attempting to install the editor server.
+- The engine build now rejects missing option values and conflicting choices before starting setup or writing a binary. For example, combining `--all` with a single `--out` path could overwrite earlier targets.
+- Release verification rejects packed engine packages with a missing or blank license or third-party notice file.
+- PostgreSQL parser comparisons now read each migration once during statement splitting and sample distinct invalid inputs across statements. YAML comparisons reject missing and unexpectedly skipped inputs and retain only the requested difference examples.
+- Preserve TypeScript configuration diagnostics and Windows include paths, handle malformed Git index extensions and repeated YAML aliases, and match changed lines across equivalent paths. Report regular expression timeouts and out-of-bounds PostgreSQL parser writes. Bound the time spent waiting for engine build and packaging commands.
+- Queued engine requests retain their original working directory and environment during fallback. Broken pipes now release waiting requests, and waiting again reuses the result without closing a newer session.
+- Scanning a drive or filesystem root keeps its separator in cached listings. Case-insensitive directory lookups now follow the compiler's filename rules, while virtual component scripts use the same Unicode casing as the planner.
+- Reading an evidence export now reuses one buffer for ordinary files. Oversized or malformed exports produce CLI usage errors, and opening a named pipe on Unix no longer waits for a writer.
+- `prisma-raw-unsafe-dynamic` no longer lists statements whose identifiers go through Knex bindings, and `mongoose-missing-lean` no longer reports schemas whose `toObject` options add virtuals.
+- Password-hash findings no longer cover test sources, and child-process findings no longer cover developer scripts.
+- GitHub annotations resolve paths only for the findings that fit in the visible limits. CI formats avoid a second path lookup for each finding.
+- Git comparisons preserve trailing whitespace in repository names and keep malformed quoted paths distinct. The TypeScript changed-line reader now ignores `GIT_DIFF_OPTS` so unchanged context stays outside the selected ranges.
+- Strict JSON diagnostics identify a leading comment or invalid whitespace before a later syntax error. The editor preserves offsets after a leading byte order mark and rejects invalid whitespace outside JSONC strings and comments.
+- Project discovery now scans long runs of whitespace in linear time, including blank lines separated by carriage returns or Unicode line and paragraph separators.
+- When restarting a Node command with a larger heap, Loadwise now accounts for process memory limits and respects explicit percentage-based heap settings.
+- Notes about an unreadable manifest, an unknown Angular environment prefix, an unavailable SQL parser or an unreadable `mysql2` version print once per check instead of once per project.
+- The unbounded list query check now recognizes computed page size options and avoids reporting missing limits when dynamic keys can supply one.
+- Package smoke tests reject blank entries in `--previous-versions` so a malformed list cannot silently skip an upgrade check.
+- Installing dependencies in a Loadwise checkout now preserves custom Git hooks in `.git/hooks`, even when `core.hooksPath` is unset.
+- The recall benchmark checks coverage for each selected rule and rejects duplicate targets or invalid source lines. A finding can satisfy only one target when line windows overlap.
+- Historical recall scoring checks cached repository names and scan completeness, validates selection flags and reports the nearest matching finding consistently.
+- Numeric array sort findings can now offer a reviewed comparator edit at the reported method name, including chained calls. Loadwise preserves comments before the arguments and leaves incomplete calls and existing comparators alone. The embedded fix registry and rule pages now list three existing native builders.
+- Use runtime imports and local bindings to distinguish executable code from comments, strings and shadowed names in reliability checks. Keep findings for single-letter workspace packages out of the root group and flag custom transformer concerns in TypeORM count rewrite previews.
+- The ruling snapshot command now rejects missing, ambiguous or misspelled options before it can update an unintended directory or set of repositories.
+- Rule scaffolding preserves concurrent edits to the registry and inserts a missing separator before trailing comments when appending entries.
+- Bound regular expression matching and cache reads, preserve changed-line checks across path aliases, and reduce repeated work in the scan engine. Correct template visibility and polyglot checks, protect quoted credentials in excerpts, and keep editor retries responsive during competing file writes.
+- The online dependency check also reads the scope registries in pnpm's and npm's global settings and in `node_modules/.modules.yaml`, so packages of a private scope set only there are no longer sent by name.
+- `loadwise agent init --hook` no longer edits a pre-commit hook written in Python, Node or another language, which broke every commit. It prints the command to add instead.
+- SQL diagnostics preserve editor positions after supplementary characters and unpaired surrogates. PostgreSQL splitting respects long dollar-quoted tags, and MySQL splitting avoids repeatedly searching long lines for delimiter commands.
+- Accessibility checks now recognize unnamed SVG images when an HTML, JSX or Vue role list resolves to an image role. A leading presentation role still takes precedence.
+- Trace analysis groups Redis reads consistently across numeric and decimal database indexes. Jaeger exports retain service names from process tags when needed, and string error flags suppress duplicate-read advice for failed requests.
+- TypeScript project discovery now matches question marks against UTF-16 code units, including filenames and network paths with emoji. Recursive patterns also avoid rechecking fixed directory prefixes for every file.
+- Help for `loadwise check` now explains that applying a fix in `--tui` changes source files. The main help and README also show how to open the interactive terminal.
+- The interactive browser keeps the selected finding when a filter removes other entries, handles Windows drive paths and identifies incomplete checker reports. Invalid edit metadata can no longer appear as a safe fix.
+- Interactive fixes pause after a failed rescan, and safe selections are checked again before writing. Source previews keep a bounded cache and the terminal combines redraws while the output stream is busy.
+- The interactive check now passes the project directory correctly when applying single or bulk fixes. Arrow keys and next/previous finding shortcuts navigate folded groups, switching views keeps the selected finding, and rescans retain its position when possible. Large reports reuse sorted groups and show fewer repeated labels and shortcuts.
+- Closing an editor while the language server reads Git information no longer crashes the server.
+- Watch mode now refreshes when the active settings, inherited rule packs or covering compiler configuration change. Creating a Python virtual environment marker also refreshes the source inventory while edits inside ignored environments stay quiet.
+- Workspace file discovery applies exact exclusions before visiting nested Git repositories and compares excluded paths case-insensitively on Windows.
+- pnpm workspace lists support indented flow sequences, embedded hash characters and trailing comments. Missing block entries and nested mappings now report an error.
+- Repeated workspace selectors reuse manifest and path lookups within a scan. On Windows, overlapping workspace globs now match exclusions regardless of path casing.
+
 ## [0.13.0] - 2026-12-29
 
 > **Highlights & Breaking Changes.** Loadwise 0.13 switches exclusively to the Go scan engine (removing the TypeScript engine, `--engine js`, `--engine native` and `--native`), tightens default visibility for performance, reliability and security rules (use `--all-findings` to inspect hidden rules), defaults the GitHub Action to changed-line gating on pull requests (`scope: auto`), changes `LOADWISE_CHECKER_TIMEOUT_MS` to cover the entire check instead of each checker, and removes the editor's background watch process in favor of per-change `loadwise check` runs. Read [docs/guides/upgrade-0.13.mdx](docs/guides/upgrade-0.13.mdx) before upgrading.
@@ -1933,7 +2054,8 @@ Initial public open-source release of `loadwise` under the Apache-2.0 license.
 
 <!-- loadwise:release-links:start -->
 
-[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.13.0...main
+[Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.14.0...main
+[0.14.0]: https://github.com/loadwise-dev/loadwise/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/loadwise-dev/loadwise/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...v0.12.2

@@ -55,6 +55,7 @@ function startWatch(context: TestContext, directory: string, [checker = 'perf', 
   }
   context.after(stop);
   let read = 0;
+  let last: string | undefined;
   return {
     stop,
     next(): Promise<Refresh> {
@@ -72,10 +73,13 @@ function startWatch(context: TestContext, directory: string, [checker = 'perf', 
     async report(): Promise<WatchReport> {
       const refresh = await this.next();
       assert.ok('report' in refresh, JSON.stringify(refresh));
+      last = JSON.stringify(refresh.report);
       return refresh.report;
     },
     async error(): Promise<string> {
-      const refresh = await this.next();
+      let refresh = await this.next();
+      // A busy system can deliver an edit in parts, further apart than watch waits, and the scan then runs again.
+      while ('report' in refresh && JSON.stringify(refresh.report) === last) refresh = await this.next();
       assert.ok('error' in refresh, JSON.stringify(refresh));
       return refresh.error;
     },

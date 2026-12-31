@@ -25,7 +25,7 @@
     }
   },
   "formats": {
-    "toolVersion": "0.13.0",
+    "toolVersion": "0.14.0",
     "repositoryUrl": "https://github.com/loadwise-dev/loadwise",
     "sarifSchema": "https://json.schemastore.org/sarif-2.1.0.json",
     "fingerprintKey": "loadwise/findingId/v1",
