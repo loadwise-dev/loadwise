@@ -54,7 +54,7 @@ The extension requires a desktop host compatible with the VS Code 1.101 extensio
 
 Each folder uses the nearest project CLI if compatible, including hoisted dependencies within the repository. If the nearest installation is incompatible, the extension falls back to its bundled checkers. It accepts stable versions from 0.6.0 through the bundled server's minor release line, plus `0.9.0-rc.1` and a prerelease that exactly matches the bundled server version. Both CLIs run on the editor's built-in Node.js. If the project CLI and bundled server declare the same `engines.node` requirement, the extension accepts the project CLI even when the editor's Node.js version falls outside that range. The log explains which CLI was chosen and why.
 
-For Loadwise 0.13, the project CLI also needs an executable scan engine. Keep the matching optional platform package installed. For a linked source checkout, run `npm run build:engine` in that checkout. VS Code and Zed both honor an explicit `LOADWISE_ENGINE_BINARY` override.
+From Loadwise 0.13, the project CLI also needs an executable scan engine. Keep the matching optional platform package installed. For a linked source checkout, run `npm run build:engine` in that checkout. VS Code and Zed both honor an explicit `LOADWISE_ENGINE_BINARY` override.
 
 If the language server fails to start, choose **Go to output** in the language client's message to check the log. After fixing the problem, run **Loadwise: Rescan Workspace** to retry. When a scan of a folder fails, the server shows one warning for that folder per session with a **Show Output** action that opens the Loadwise output; later failures go only to the log.
 
