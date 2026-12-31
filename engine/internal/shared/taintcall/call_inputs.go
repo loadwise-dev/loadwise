@@ -28,6 +28,18 @@ type CallInputs struct {
 	ReturnedArgument   func(call *ast.Node, fn *ast.Node, index int, state model.TaintState) *model.TaintResult
 }
 
+// copiedEntries is the value `Object.fromEntries(iterable)` reads: the entries of a container that has them.
+func copiedEntries(iterable *model.TaintResult, node *ast.Node) *model.TaintResult {
+	if iterable == nil || iterable.Container == nil || iterable.Container.Entries == nil {
+		return iterable
+	}
+	copied := *iterable
+	copied.Taint = iterable.Container.Entries.Taint
+	copied.Container = nil
+	copied.SourceNode = node
+	return &copied
+}
+
 // argumentAt is `list[index]`: nil past the end.
 func argumentAt(list []*ast.Node, index int) *ast.Node {
 	if index < 0 || index >= len(list) {
@@ -139,8 +151,14 @@ func CreateCallInputs(
 			(state.SinkKind == model.SinkKindURL || state.SinkKind == model.SinkKindRedirect || state.SinkKind == model.SinkKindHeader) {
 			return nil
 		}
+		if propagation.Name != nil && decoders[*propagation.Name] {
+			state.Decoded = true
+		}
 		arguments := tsx.Arguments(call)
 		resolveInState := func(node *ast.Node) *model.TaintResult { return resolve(node, state) }
+		if propagation.Name != nil && *propagation.Name == "fromEntries" {
+			resolveInState = func(node *ast.Node) *model.TaintResult { return copiedEntries(resolve(node, state), node) }
+		}
 		if from == model.PropagationSourceReceiver {
 			if !ast.IsPropertyAccessExpression(callee) {
 				return nil

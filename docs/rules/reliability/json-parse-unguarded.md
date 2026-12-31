@@ -16,9 +16,11 @@ Browser storage reads include `window.localStorage.getItem(key)` and `globalThis
 
 Framework handlers that turn a throw into a 500, startup parses, and exported file readers in CLI tooling are contextual. For file input, Loadwise also recognizes an ES module that compares `process.argv[1]` with its own filename. Check how commands handle a file reader's error before changing its contract.
 
-A parse of an environment variable is contextual: the deployment sets it, not a request. A parse of request data inside a handler that nothing there catches is marked `confidence: "confirmed"`, because any caller can send a malformed value.
+A parse of an environment variable is contextual: the deployment sets it, not a request. A parse of request data inside a handler that nothing there catches is marked `confidence: "confirmed"`, because any caller can send a malformed value. That confirmation alone does not show the finding, so a request body parsed in a handler stays hidden by default.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+The case shown by default is a socket one: a synchronous inline `message` listener of a Node websocket parses text from a client of a `ws` server, or from a remote `ws://` or `wss://` host written as a literal, with no `try`, in a project with no `uncaughtException` handler.
+
+This rule is hidden by default except when Loadwise confirms the following behavior. This socket `message` listener parses text another party sends with no try, so a malformed message throws where nothing catches it and ends the Node process by default. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

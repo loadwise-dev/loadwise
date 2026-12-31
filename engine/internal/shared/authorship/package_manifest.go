@@ -3,9 +3,10 @@ package authorship
 import (
 	"encoding/json"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // packageManifest is what the manifests of one folder say about the packages around it.

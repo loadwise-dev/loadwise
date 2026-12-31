@@ -2,10 +2,13 @@ package datastoresevidence
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -17,6 +20,13 @@ const (
 	expressSession      = "express-session"
 	fastifySession      = "@fastify/session"
 	sessionStoreMessage = "This session middleware uses an in-process store, so sessions live in process memory: the default store leaks memory, loses every session on restart and cannot share sessions across instances. Pass a shared store such as connect-redis or connect-pg-simple."
+)
+
+// Every reported call reaches its package through this file's own imports, so a file that names none of these needs no
+// symbol lookups.
+var (
+	sessionStoreNames = []string{expressSession, fastifySession, adonisSession, "createMemorySessionStorage"}
+	namesSessionStore = rule.NewKey[bool]("datastores.names-session-store")
 )
 
 func stringLiteralText(specifier *ast.Node) string {
@@ -312,6 +322,11 @@ func isFastifySessionRegistration(node *ast.Node, context *rule.Context) bool {
 }
 
 func SessionStoreCheck(context *rule.Context, node *ast.Node) {
+	if !namesSessionStore.InFile(context, func() bool {
+		return slices.ContainsFunc(sessionStoreNames, func(name string) bool { return strings.Contains(context.Text, name) })
+	}) {
+		return
+	}
 	checkFrameworkSessionStore(node, context)
 	express := isExpressSession(node, context)
 	if !express && !isFastifySessionRegistration(node, context) {
@@ -332,5 +347,9 @@ func SessionStoreCheck(context *rule.Context, node *ast.Node) {
 	if !express {
 		target = tsx.Unreparse(arguments[0])
 	}
-	context.Report(target, sessionStoreRuleID, sessionStoreMessage, "", nil)
+	var details *rule.Object
+	if !seccore.CreateFileContext(context).IsTestSource() && !isNonProductionBranch(node) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.ProcessSessionStore)
+	}
+	context.Report(target, sessionStoreRuleID, sessionStoreMessage, "", details)
 }

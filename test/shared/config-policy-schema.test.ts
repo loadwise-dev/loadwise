@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { validateQueryPolicy } from '../../lib/shared/query-policy.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { isRecord } from '../../lib/shared/system/is-record.js';
-import { maintPolicyRun } from './maint-policy-run.js';
+import { maintPolicyRun, queryPolicyRun } from './maint-policy-run.js';
 import { tempDirectory } from './temp-project.js';
 import type { TestContext } from 'node:test';
 
@@ -21,7 +20,19 @@ function schemaRecord(value: unknown, ...keys: string[]): Record<string, unknown
   return current;
 }
 
-test('scope schemas distinguish Drizzle table imports, Knex qualified names and Prisma operators', () => {
+// Asks a performance run whether it accepts a query policy, and returns why when it does not.
+function queryPolicyChecker(context: TestContext) {
+  const directory = tempDirectory(context, 'loadwise-query-policy-schema-');
+  const file = path.join(directory, 'policy.json');
+  return (policy: unknown) => {
+    fs.writeFileSync(file, JSON.stringify(policy));
+    const run = queryPolicyRun(directory, file);
+    return run.status === 2 ? run.stderr : undefined;
+  };
+}
+
+test('scope schemas distinguish Drizzle table imports, Knex qualified names and Prisma operators', (context) => {
+  const refusal = queryPolicyChecker(context);
   const performance = schemaRecord(schema, 'properties', 'performance', 'properties');
   const ordinary = schemaRecord(schema, 'definitions', 'queryScope');
   assert.deepEqual(ordinary.required, ['field', 'export', 'from']);
@@ -38,23 +49,24 @@ test('scope schemas distinguish Drizzle table imports, Knex qualified names and 
   assert.match('public.orders', new RegExp(knexPattern));
   assert.doesNotMatch('public.orders.id', new RegExp(knexPattern));
   const scope = { field: 'tenantId', export: 'tenant', from: '@app/auth' };
-  assert.doesNotThrow(() => validateQueryPolicy({ knexScopes: { 'public.orders': scope } }));
-  assert.throws(() => validateQueryPolicy({ drizzleScopes: { orders: scope } }));
-  assert.throws(() => validateQueryPolicy({ prismaScopes: { orders: { ...scope, field: 'AND' } } }));
+  assert.equal(refusal({ knexScopes: { 'public.orders': scope } }), undefined);
+  assert.match(refusal({ drizzleScopes: { orders: scope } }) ?? '', /Invalid drizzleScopes/);
+  assert.match(refusal({ prismaScopes: { orders: { ...scope, field: 'AND' } } }) ?? '', /logical filters/);
 });
 
-test('fireAndForget accepts the same names in the schema and query policy', () => {
+test('fireAndForget accepts the same names in the schema and query policy', (context) => {
+  const refusal = queryPolicyChecker(context);
   const names = schemaRecord(schema, 'properties', 'performance', 'properties', 'fireAndForget', 'items');
   assert.equal(names.type, 'string');
   assert.ok(typeof names.pattern === 'string');
   const pattern = new RegExp(names.pattern);
   for (const name of ['enqueue2', '_emit', 'Log']) {
     assert.match(name, pattern);
-    assert.doesNotThrow(() => validateQueryPolicy({ fireAndForget: [name] }));
+    assert.equal(refusal({ fireAndForget: [name] }), undefined);
   }
   for (const name of ['', 'events.emit', '2post', 'queue-job', 'push ']) {
     assert.doesNotMatch(name, pattern);
-    assert.throws(() => validateQueryPolicy({ fireAndForget: [name] }), /fireAndForget/);
+    assert.match(refusal({ fireAndForget: [name] }) ?? '', /fireAndForget/);
   }
 });
 
@@ -92,7 +104,8 @@ test('fix change lines and refused finding locations are one-based', () => {
   assert.equal(schemaRecord(fix, 'properties', 'notApplied', 'items', 'properties', 'line').minimum, 1);
 });
 
-test('packed parallelReads schema exposes and enforces the runtime group fields', () => {
+test('packed parallelReads schema exposes and enforces the runtime group fields', (context) => {
+  const refusal = queryPolicyChecker(context);
   const groups = schemaRecord(schema, 'properties', 'performance', 'properties', 'parallelReads');
   assert.equal(groups.minItems, 1);
   const item = schemaRecord(groups, 'items');
@@ -115,7 +128,7 @@ test('packed parallelReads schema exposes and enforces the runtime group fields'
   const exportedName = new RegExp(name.pattern);
   const valid = { from: '@app/reads', exports: ['fetchUser', 'fetchPosts'] };
   assert.ok(moduleName.test(valid.from) && valid.exports.every((name) => exportedName.test(name)));
-  assert.doesNotThrow(() => validateQueryPolicy({ parallelReads: [valid] }));
+  assert.equal(refusal({ parallelReads: [valid] }), undefined);
   assert.equal(moduleName.test('./reads'), false);
   assert.equal(exportedName.test('fetch-posts'), false);
 
@@ -129,7 +142,7 @@ test('packed parallelReads schema exposes and enforces the runtime group fields'
     [{ from: valid.from, exports: [true, 'fetchPosts'] }],
     [{ ...valid, extra: true }],
   ]) {
-    assert.throws(() => validateQueryPolicy({ parallelReads: groups }), /parallelReads/);
+    assert.match(refusal({ parallelReads: groups }) ?? '', /parallelReads/);
   }
 });
 

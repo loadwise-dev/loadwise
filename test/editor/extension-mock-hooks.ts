@@ -14,6 +14,7 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
       format: 'module',
       source: `
             import { posix } from 'node:path';
+            import { fileURLToPath } from 'node:url';
             const state = globalThis[Symbol.for('loadwise.test.vscodeMockState')];
             function editorEvent(listener) {
               const subscription = { dispose() { state.editorSubscriptions.delete(subscription); } };
@@ -25,6 +26,7 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
               cancel() { this.token.isCancellationRequested = true; }
               dispose() {}
             }
+            export const Uri = { parse: (value) => ({ scheme: 'file', fsPath: fileURLToPath(value) }) };
             export class RelativePattern {
               constructor(folder, glob) { this.folder = folder; this.glob = glob; }
             }
@@ -92,9 +94,11 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
             export default {
               TransportKind: { stdio: 1 },
               LanguageClient: class {
+                outputChannel = { appendLine() {}, show() {} };
                 constructor(id, name, serverOptions, clientOptions) { state.clientOptions.push(clientOptions); }
                 start() { state.startCalls += 1; return state.nextStart(); }
                 stop() { state.stopCalls += 1; return Promise.resolve(); }
+                sendNotification(method, params) { state.requests.push({ method, params }); return Promise.resolve(); }
                 onNotification() { return { dispose() {} }; }
                 sendRequest(method, params) {
                   state.requests.push({ method, params });

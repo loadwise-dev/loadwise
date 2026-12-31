@@ -50,10 +50,35 @@ func skipCopyRows(text string, index int) int {
 	return len(text)
 }
 
+// neverExecutedVersion is above every server version. mariadb-dump writes its sandbox line in such a comment to keep
+// servers from running it.
+const neverExecutedVersion = "999999"
+
+// executableCommentBody is where the SQL of the comment at index starts, past the optional server version, or -1 for an
+// ordinary comment. MariaDB alone runs the `/*M!` form.
+func executableCommentBody(text string, index int) int {
+	body := index + len("/*")
+	if strings.HasPrefix(text[body:], "M") {
+		body++
+	}
+	if !strings.HasPrefix(text[body:], "!") {
+		return -1
+	}
+	body++
+	version := body
+	for body < len(text) && text[body] >= '0' && text[body] <= '9' {
+		body++
+	}
+	if text[version:body] == neverExecutedVersion {
+		return -1
+	}
+	return body
+}
+
 // Preserve byte positions by blanking only the executable comment markers and
 // optional server version. Quoted strings and ordinary comments stay opaque.
 func mysqlExecutableComments(text string) string {
-	if !strings.Contains(text, "/*!") {
+	if !strings.Contains(text, "/*!") && !strings.Contains(text, "/*M!") {
 		return text
 	}
 	result := []byte(text)
@@ -63,11 +88,7 @@ func mysqlExecutableComments(text string) string {
 			index = system.SkipLineComment(text, index)
 		case strings.HasPrefix(text[index:], "/*"):
 			end := skipBlockComment(text, index)
-			if strings.HasPrefix(text[index:], "/*!") && strings.HasSuffix(text[index:end], "*/") {
-				body := index + len("/*!")
-				for body < end-2 && text[body] >= '0' && text[body] <= '9' {
-					body++
-				}
+			if body := executableCommentBody(text, index); body >= 0 && body <= end-2 && strings.HasSuffix(text[index:end], "*/") {
 				for marker := index; marker < body; marker++ {
 					result[marker] = ' '
 				}

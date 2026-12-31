@@ -7,16 +7,17 @@ export interface RuleStarter {
   id: string;
   description: string;
   impact: ImpactLevel;
-  // Zero-padded three-digit CWE numbers, as lib/shared/formats/security-cwe.ts writes them. Security only.
+  // Zero-padded three-digit CWE numbers, as cweByRule of rules/security.json writes them. Security only.
   cwe: readonly string[];
 }
 
-// One sorted list or table in a registry file that every new rule of the checker has to join.
+// One sorted list or table in a rule data file that every new rule of the checker has to join.
 interface RegistryTable {
   file: string;
+  // A dotted path to the list.
   list: string;
-  // One line per entry, using \n; `quotedDescription` is the description as a TypeScript string literal.
-  entry: (rule: RuleStarter, quotedDescription: string) => string;
+  // The value of a table's entry; a plain list of ids has none.
+  value?: (rule: RuleStarter) => unknown;
 }
 
 export interface CheckerPlan {
@@ -29,25 +30,14 @@ export interface CheckerPlan {
   manualSteps: readonly string[];
 }
 
-const prettierLineWidth = 120;
+const ruleData = (name: string) => `engine/internal/ruledata/${name}.json`;
 
-const listEntry = (rule: RuleStarter) => "  '" + rule.id + "',";
-const impactEntry = (rule: RuleStarter) => "  '" + rule.id + "': '" + rule.impact + "',";
-const descriptionEntry = (rule: RuleStarter, quotedDescription: string) => {
-  const line = "  '" + rule.id + "': " + quotedDescription + ',';
-  // Prettier moves a value that does not fit under its key.
-  return line.length > prettierLineWidth ? "  '" + rule.id + "':\n    " + quotedDescription + ',' : line;
-};
-const syntaxRuleEntry = (rule: RuleStarter) => "  '" + rule.id + "': { needs: 'syntax' },";
-const emptyCriteriaEntry = (rule: RuleStarter) => "  '" + rule.id + "': [],";
-const cweEntry = (rule: RuleStarter) =>
-  "  '" + rule.id + "': [" + rule.cwe.map((number) => "'" + number + "'").join(', ') + '],';
-
-function standardTables(file: string, ruleList: string): RegistryTable[] {
+function standardTables(checker: string, ruleList: string): RegistryTable[] {
+  const file = ruleData('rules/' + checker);
   return [
-    { file, list: ruleList, entry: listEntry },
-    { file, list: 'impactByRule', entry: impactEntry },
-    { file, list: 'descriptionByRule', entry: descriptionEntry },
+    { file, list: ruleList },
+    { file, list: 'impactByRule', value: (rule) => rule.impact },
+    { file, list: 'descriptionByRule', value: (rule) => rule.description },
   ];
 }
 
@@ -57,7 +47,7 @@ const registeredDetector = (pillarFolder: string) => {
 };
 
 const finalSteps = [
-  'Regenerate the embedded rule tables with npm run gen:engine-data, then rebuild the engine with npm run build:engine.',
+  'Rebuild the engine with npm run build:engine, which embeds the rule data.',
   'Replace the placeholder test with a positive and a control test.',
   'Fill in the docs page, then run npm run docs:rules (test/shared/docs-sync.test.ts requires the page and the README index to match the registry).',
 ];
@@ -67,11 +57,11 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'maintainability',
     docsGroup: 'What gets checked',
     reviewHeading: 'How to review',
-    tables: standardTables('lib/shared/rules/maintainability/rule-ids.ts', 'knownRules'),
+    tables: standardTables('maintainability', 'knownRules'),
     failingTestStub: false,
     manualSteps: [
-      'Write the detector and its Go test under engine/internal/rules/maint/. Wire it into the matching check and review the scaffolded metadata in lib/shared/rules/maintainability/rule-ids.ts.',
-      'Add a short before and after example under examples.maintainability in scripts/go-engine/finish-data/fixed-tables.json. Check the editor example in lib/editor/maintainability-examples.ts.',
+      'Write the detector and its Go test under engine/internal/rules/maint/. Wire it into the matching check and review the scaffolded metadata in engine/internal/ruledata/rules/maintainability.json.',
+      'Add a short before and after example under report, and an editor example under editor, in engine/internal/ruledata/examples/maintainability.json.',
       ...finalSteps,
     ],
   },
@@ -79,12 +69,12 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'performance',
     docsGroup: 'Source checks',
     reviewHeading: 'How to review or fix',
-    tables: standardTables('lib/shared/rules/performance/rule-ids.ts', 'sourceRules'),
+    tables: standardTables('performance', 'sourceRules'),
     failingTestStub: true,
     manualSteps: [
       registeredDetector('perf'),
-      'Add an example of at most 6 lines to lib/editor/performance-examples.ts (test/editor/performance-examples.test.ts requires one for every known rule).',
-      'If the rule has an automatic fix, add its rationale to lib/shared/fix/fix-rationales.ts.',
+      'Add an example of at most 6 lines to examples in engine/internal/ruledata/examples/performance.json (test/editor/performance-examples.test.ts requires one for every known rule).',
+      'If the rule has an automatic fix, add its comment to whyComments in scripts/go-engine/finish-data/fixed-tables.json.',
       ...finalSteps,
     ],
   },
@@ -92,11 +82,11 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     name: 'reliability',
     docsGroup: 'Source rules',
     reviewHeading: 'How to review or fix',
-    tables: standardTables('lib/shared/rules/reliability/rule-ids.ts', 'sourceRules'),
+    tables: standardTables('reliability', 'sourceRules'),
     failingTestStub: true,
     manualSteps: [
       registeredDetector('rel'),
-      'Add an example of at most 6 lines to lib/editor/reliability-examples.ts (test/editor/performance-examples.test.ts requires one for every reliability source rule).',
+      'Add an example of at most 6 lines to examples in engine/internal/ruledata/examples/reliability.json (test/editor/performance-examples.test.ts requires one for every reliability source rule).',
       ...finalSteps,
     ],
   },
@@ -105,18 +95,14 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     docsGroup: 'Rules',
     reviewHeading: 'How to review or fix',
     tables: [
-      ...standardTables('lib/shared/rules/accessibility/rule-ids.ts', 'knownRules'),
-      {
-        file: 'lib/shared/rules/accessibility/wcag-criteria.ts',
-        list: 'wcagCriteriaByRule',
-        entry: emptyCriteriaEntry,
-      },
+      ...standardTables('accessibility', 'knownRules'),
+      { file: ruleData('rules/accessibility'), list: 'wcagCriteriaByRule', value: () => [] },
     ],
     failingTestStub: true,
     manualSteps: [
       registeredDetector('a11y'),
-      'Name the WCAG success criteria the rule relates to in lib/shared/rules/accessibility/wcag-criteria.ts; the scaffold added an empty list, which marks a best-practice rule (test/accessibility/wcag-criteria.test.ts requires an entry for every rule).',
-      'Add a before and after example for JSX and for HTML to lib/editor/accessibility-examples.ts (test/editor/accessibility-examples.test.ts requires both).',
+      'Name the WCAG success criteria the rule relates to under wcagCriteriaByRule in engine/internal/ruledata/rules/accessibility.json; the scaffold added an empty list, which marks a best-practice rule (test/accessibility/wcag-criteria.test.ts requires an entry for every rule).',
+      'Add a before and after example for JSX and for HTML to engine/internal/ruledata/examples/accessibility.json (test/editor/accessibility-examples.test.ts requires both).',
       ...finalSteps,
     ],
   },
@@ -125,16 +111,16 @@ export const checkerPlans: Readonly<Record<ScaffoldChecker, CheckerPlan>> = {
     docsGroup: 'Rules',
     reviewHeading: 'How to review or fix',
     tables: [
-      { file: 'lib/shared/rules/security/rule-ids.ts', list: 'phase5Rules', entry: syntaxRuleEntry },
-      { file: 'lib/shared/rules/security/rule-ids.ts', list: 'impactByRule', entry: impactEntry },
-      { file: 'lib/shared/rules/security/rule-descriptions.ts', list: 'descriptionByRule', entry: descriptionEntry },
-      { file: 'lib/shared/formats/security-cwe.ts', list: 'securityCwe', entry: cweEntry },
+      { file: ruleData('rules/security'), list: 'groups.phase5', value: () => ({ needs: 'syntax' }) },
+      { file: ruleData('rules/security'), list: 'impactByRule', value: (rule) => rule.impact },
+      { file: ruleData('rules/security'), list: 'descriptionByRule', value: (rule) => rule.description },
+      { file: ruleData('rules/security'), list: 'cweByRule', value: (rule) => rule.cwe },
     ],
     failingTestStub: true,
     manualSteps: [
       registeredDetector('sec'),
-      'The id was added to phase5Rules in lib/shared/rules/security/rule-ids.ts with needs: syntax; move it to a group rule-ids file, or change needs, if the rule fits one.',
-      'Add an example of a few lines that parses as TypeScript to lib/editor/security-examples.ts or the matching file in lib/shared/rules/security/examples/ (test/security/docs-sync.test.ts requires one for every security rule).',
+      'The id was added to groups.phase5 in engine/internal/ruledata/rules/security.json with needs: syntax; move it to another group, or change needs, if the rule fits one.',
+      'Add an example of a few lines that parses as TypeScript to examples in engine/internal/ruledata/examples/security.json (test/security/docs-sync.test.ts requires one for every security rule).',
       ...finalSteps,
     ],
   },

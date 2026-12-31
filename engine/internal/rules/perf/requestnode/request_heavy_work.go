@@ -152,9 +152,9 @@ func isSharpCall(callee *ast.Node, context *rule.Context) bool {
 		(callee.Text() == "sharp" && perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, sharpPackages))
 }
 
-func importsAnyModule(source *ast.SourceFile, names []string) bool {
+func importsAnyModule(source *ast.SourceFile, names []string, typeChecker *checker.Checker) bool {
 	for _, name := range names {
-		if requestsql.ImportsModule(source, name) {
+		if requestsql.MayImport(source, name, typeChecker) {
 			return true
 		}
 	}
@@ -170,7 +170,7 @@ func pdfRenderKind(callee *ast.Node, context *rule.Context) string {
 		if candidate.method != callee.Name().Text() {
 			continue
 		}
-		if importsAnyModule(source, candidate.packages) && declaredInPackageOrUntyped(callee, context, candidate.packages) {
+		if importsAnyModule(source, candidate.packages, context.Checker) && declaredInPackageOrUntyped(callee, context, candidate.packages) {
 			return candidate.kind
 		}
 	}

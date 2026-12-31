@@ -1,0 +1,1 @@
+Usage: loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]

@@ -33,6 +33,11 @@ func isJoiningOperator(kind ast.Kind) bool {
 	return kind == ast.KindPlusToken || kind == ast.KindQuestionQuestionToken || kind == ast.KindBarBarToken
 }
 
+// `process.env.JWT_SECRET`, `process.env.STRIPE_API_KEY`: a secret by the last words of its conventional name.
+// `_PUBLIC_` marks the variables a framework ships to the browser.
+var secretVariablePattern = jsre.MustCompile(`^(?!.*(?:^|_)PUBLIC_).*(?:^|_)(?:PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|SECRET_KEY|ACCESS_KEY|API_KEY)$`, "")
+
+const nonProductionReason = "Logged only outside production."
 const wholeRequestReason = "The whole request is logged; confirm it carries no credentials."
 
 var commandSource = jsre.MustCompile(`\.command\.[cm]?[jt]s$`, "i")
@@ -91,6 +96,16 @@ func lastSegment(node *ast.Node) string {
 		}
 	}
 	return ""
+}
+
+// isSecretVariable is a read of a secret-named variable of `process.env`.
+func isSecretVariable(node *ast.Node, name string, typeChecker *checker.Checker) bool {
+	if !secretVariablePattern.Test(name) || !(ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node)) {
+		return false
+	}
+	environment := sharedmisc.UnwrapExpression(expressionOf(node))
+	return lastSegment(environment) == "env" && ast.IsPropertyAccessExpression(environment) &&
+		coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(expressionOf(environment)), "process", typeChecker)
 }
 
 func isJsonStringify(node *ast.Node) bool {
@@ -243,7 +258,7 @@ func collectSecrets(expression *ast.Node, secrets *[]secretSite, typeChecker *ch
 		return
 	}
 	name := lastSegment(node)
-	if secretNamePattern.Test(name) {
+	if secretNamePattern.Test(name) || isSecretVariable(node, name, typeChecker) {
 		*secrets = append(*secrets, secretSite{node: node, name: name})
 	}
 }
@@ -540,14 +555,16 @@ func loggingCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	commandOutput := isCommandOutput(call, context.File)
 	runtime := sharedmisc.ClassifyExecutionContextOf(context.Context, context.File, nil).Runtime
-	cliOrTestReason := ""
+	quietReason := ""
 	if runtime == sharedmisc.RuntimeCLITooling || runtime == sharedmisc.RuntimeTestFixture {
-		cliOrTestReason = "Runs in CLI or test tooling rather than a server request path."
+		quietReason = "Runs in CLI or test tooling rather than a server request path."
+	} else if context.FileContext != nil && context.FileContext.UnderNonProductionGuard(call) {
+		quietReason = nonProductionReason
 	}
 	for _, argument := range target.logged {
 		if isWholeRequest(argument, typeChecker) {
 			name := requestObjectText(argument)
-			reason := cliOrTestReason
+			reason := quietReason
 			if reason == "" {
 				reason = wholeRequestReason
 			}
@@ -573,7 +590,7 @@ func loggingCheck(call *ast.Node, context *model.SecurityRuleContext) {
 				scalarNode = node.Name()
 			}
 			if !isScalarType(scalarNode, typeChecker) {
-				context.Report(cmp.Or(site.at, node), loggingRuleId, messageFor(name), cliOrTestReason, nil)
+				context.Report(cmp.Or(site.at, node), loggingRuleId, messageFor(name), quietReason, nil)
 			}
 		}
 	}

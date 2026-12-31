@@ -2,12 +2,12 @@ package architecture
 
 import (
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -648,6 +648,10 @@ func CollectEdges(sourceFile *ast.SourceFile, file string, resolve model.Specifi
 		childBuffer = maintanalysis.BufferChildren(childBuffer, node)
 		for index := len(childBuffer) - 1; index >= 0; index-- {
 			child := childBuffer[index]
+			// No other token has children or names a binding.
+			if child.Kind <= ast.KindLastToken && !ast.IsIdentifier(child) {
+				continue
+			}
 			pushNode(child, deferred || child.Pos() >= exitEnd || (conditional && !alwaysEvaluatedChild(node, child)))
 			// Decorators run when the class is defined, even for members whose bodies run later.
 			if conditional && ast.IsParameterDeclaration(child) {

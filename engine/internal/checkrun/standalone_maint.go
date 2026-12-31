@@ -1,6 +1,6 @@
 package checkrun
 
-// `loadwise maint`: main of lib/maintainability/cli.ts.
+// `loadwise maint`: the standalone maintainability command.
 
 import (
 	"errors"
@@ -160,7 +160,7 @@ func (s *standaloneRun) maintScannedPaths(root string) []string {
 	return []string{root}
 }
 
-// graphScan is checkImportedGraph of lib/maintainability/project.ts, as a scan the finish reads.
+// graphScan checks an imported dependency graph, as a scan the finish reads.
 func (s *standaloneRun) graphScan(filename, directory, root string) (*plan.MaintScan, error) {
 	settings := s.context.check.Settings
 	section := settings.Maintainability

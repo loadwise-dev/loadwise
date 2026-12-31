@@ -60,7 +60,7 @@ func TestWrittenFiles(t *testing.T) {
 				return test.text
 			}
 			return ""
-		})
+		}, 1)
 		if got := written.include(test.file); got != test.want {
 			t.Errorf("%s: got %v", test.name, got)
 		}

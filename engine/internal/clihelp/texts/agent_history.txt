@@ -1,0 +1,2 @@
+Usage: loadwise agent history [checkers...]
+Use short or full checker names separated by spaces or commas, for example perf,rel or performance reliability.

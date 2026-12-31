@@ -1,4 +1,4 @@
-import { ensureLoaded, parseExplainCandidate } from '../sql/pg-parser.js';
+import { postgresCandidate } from './sql-reading.js';
 import * as pgCatalog from './pg-catalog.js';
 import * as mysqlCatalogModule from './mysql-catalog.js';
 import type {
@@ -43,10 +43,9 @@ function stripTerminator(sql: string) {
   return sql.trim().replace(/;\s*$/, '');
 }
 
-async function validatePostgresExplain(sql: string, { analyze }: Pick<ExplainOptions, 'analyze'>) {
+function validatePostgresExplain(sql: string, { analyze }: Pick<ExplainOptions, 'analyze'>) {
   if (typeof sql !== 'string' || sql.trim() === '') throw new GatewayRefusal('EXPLAIN needs a statement.');
-  await ensureLoaded();
-  const candidate = parseExplainCandidate(sql);
+  const candidate = postgresCandidate(sql);
   if ('error' in candidate) throw new GatewayRefusal(`The statement does not parse: ${candidate.error.message}`);
   if (!explainableKinds.has(candidate.kind ?? '')) {
     throw new GatewayRefusal('Only SELECT, INSERT, UPDATE and DELETE statements can be explained.');
@@ -184,7 +183,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
       }
       return firstPlanDocument(await unit(() => send<PlanRow>(mysqlCatalog.explainPrefix + stripTerminator(sql))));
     }
-    await validatePostgresExplain(sql, { analyze });
+    validatePostgresExplain(sql, { analyze });
     const text = postgresExplainPrefix({ generic, analyze }) + stripTerminator(sql);
     return firstPlanDocument(await unit(() => send<PlanRow>(text)));
   }
@@ -208,7 +207,7 @@ function createGateway(adapter: RelationalAdapter, options: GatewayOptions = {})
             createIndex: (index: IndexDefinitionParts) => send(pgCatalog.indexDefinition(index)),
             readOnly: () => send(measureControl.readOnly),
             explainAnalyze: async (sql: string) => {
-              await validatePostgresExplain(sql, { analyze: true });
+              validatePostgresExplain(sql, { analyze: true });
               return firstPlanDocument(
                 await send<PlanRow>(postgresExplainPrefix({ analyze: true }) + stripTerminator(sql)),
               );

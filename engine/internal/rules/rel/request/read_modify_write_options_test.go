@@ -2,6 +2,7 @@ package request
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -13,6 +14,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre/jsretest"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -29,6 +32,8 @@ func optionProgram(t *testing.T, source string) (*ast.SourceFile, *checker.Check
 	program.BindSourceFiles()
 	typeChecker, release := program.GetTypeChecker(t.Context())
 	t.Cleanup(release)
+	tracked := &rule.Program{TS: program, Checker: typeChecker, Options: options, FS: fs, Scan: &rule.Scan{FS: fs}}
+	t.Cleanup(tracked.Track())
 	return program.GetSourceFile(filename), typeChecker
 }
 
@@ -249,5 +254,27 @@ func TestHasTransactionOption(t *testing.T) {
 	const expectedCalls = 24
 	if checked != expectedCalls {
 		t.Errorf("checked %d transaction calls, want %d", checked, expectedCalls)
+	}
+}
+
+// Every call reads the same options object, in one block after another and in one flat list.
+func TestOptionsSharedByTheCallsOfOneLongFunction(t *testing.T) {
+	const calls = 6_000
+	for _, unit := range []string{"use(options); note = 1;\n", "if (condition) { use(options); note = 1; }\n"} {
+		file, typeChecker := optionProgram(t, `declare const transaction: object; declare const condition: boolean; declare let note: number;
+			function use(value: unknown) { return value; }
+			function run() { const options = {transaction};
+			`+strings.Repeat(unit, calls)+`}`)
+		active := 0
+		jsretest.FinishesSoon(t, func() {
+			for _, call := range tsx.Preorder(file) {
+				if ast.IsCallExpression(call) && HasTransactionOption(tsx.Arguments(call)[0], typeChecker) {
+					active++
+				}
+			}
+		})
+		if active != calls {
+			t.Errorf("%q: %d calls on the transaction, want %d", unit, active, calls)
+		}
 	}
 }

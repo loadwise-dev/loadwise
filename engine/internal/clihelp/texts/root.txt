@@ -1,0 +1,38 @@
+Usage: loadwise [command] [options]
+
+Start here
+  loadwise check                    Scan the current project without editing it
+  loadwise check --only perf        Run one checker
+  loadwise check --tui              Browse findings and choose fixes interactively
+  loadwise fix                      Preview automatic fixes
+  loadwise fix --apply              Apply automatic fixes
+
+For local changes only
+  loadwise check --uncommitted        Check changed lines and untracked files
+  loadwise fix --uncommitted          Preview fixes within those changes
+  loadwise fix --uncommitted --apply  Apply automatic fixes within those changes
+
+Explore findings
+  loadwise baseline prune           Remove baseline entries that no longer match
+  loadwise explain <rule-id>        Read about a finding's rule
+  loadwise explain --list           Discover rules by checker or keyword
+
+Command help
+  loadwise check --help             Scan scope, filters, and output
+  loadwise fix --help               Fix selection and review modes
+  loadwise agent --help             Agent setup, reports, and MCP
+  loadwise editor setup             Set up editor diagnostics (see editor --help)
+  loadwise lsp [--stdio]            Start the editor language server
+  loadwise report-fp --help         Report a false positive
+  loadwise completion <shell>       Print Bash, Zsh, Fish or PowerShell completion
+
+Checker help
+  loadwise perf --help              Performance, databases, traces, and plans
+  loadwise rel --help               Reliability, migrations, and API contracts
+  loadwise maint --help             Maintainability and dependency graphs
+  loadwise sec --help               Security and dependency advisories
+  loadwise a11y --help              Accessibility
+
+Running loadwise without a command runs check.
+Use --version (or -v) for the installed version.
+Use --report-crashes before a command or with check to opt in to crash reporting.

@@ -25,6 +25,7 @@ type postgresRegistry struct {
 	columnTypes   map[string]map[text]*columnType
 	notNullChecks map[string]map[checkName]*notNullCheck
 	indexTables   map[string]tableIdentity
+	domains       map[domainName]*domainConstraints
 	symbols       int
 }
 
@@ -33,6 +34,7 @@ func newPostgresRegistry() *postgresRegistry {
 		columnTypes:   map[string]map[text]*columnType{},
 		notNullChecks: map[string]map[checkName]*notNullCheck{},
 		indexTables:   map[string]tableIdentity{},
+		domains:       map[domainName]*domainConstraints{},
 	}
 }
 
@@ -385,6 +387,10 @@ func forgetChecks(checks map[checkName]*notNullCheck, operation *migrationOperat
 // recordOperation applies a schema change in migration order so later rules can use known types, indexes and
 // validated checks.
 func recordOperation(registry *postgresRegistry, operation *migrationOperation) {
+	if operation.domainChange != nil {
+		registry.recordDomain(operation.domainChange)
+		return
+	}
 	if operation.Kind == "drop-index" {
 		targets := operation.DropIndexes
 		if targets == nil {

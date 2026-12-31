@@ -1,4 +1,4 @@
-// Port of lib/performance/types/otlp-trace.ts.
+// OTLP trace types of runtime trace evidence.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -27,8 +27,7 @@ type RepeatedSpanGroup struct {
 	BatchParent   *string
 	SignatureKind string
 	ReadCommand   string
-	// Timing is a SpanTiming of lib/performance/evidence/span-timing.ts, which the outside-program-jobs evidence unit
-	// owns.
+	// Timing is a SpanTiming, which the outside-program-jobs evidence unit owns.
 	Timing any // TODO(R-perf-evidence-frontend-seo): SpanTiming
 }
 
@@ -39,7 +38,7 @@ type TraceState struct {
 	Signatures *jskit.Map[string, string]
 	// BatchParents are the parent span ids of batch spans.
 	BatchParents *jskit.Set[string]
-	// DuplicateReads is a DuplicateReads of lib/performance/evidence/cache-reads.ts.
+	// DuplicateReads is the cache read evidence's DuplicateReads.
 	DuplicateReads any // TODO(R-perf-datastores-evidence): DuplicateReads
 	// NonDatabaseKeys are the attribute keys of the last span that had no database attributes, to skip re-validating the
 	// layout.

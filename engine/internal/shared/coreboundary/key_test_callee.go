@@ -2,8 +2,7 @@
 package coreboundary
 
 import (
-	"regexp"
-
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"

@@ -39,7 +39,7 @@ Request handlers recognized: Express and Fastify routes and hooks, NestJS route 
 
 For SQL `UNION` queries, an ID condition or a scalar aggregate bounds only its own branch. A final `LIMIT` can bound the combined result. A window expression such as `COUNT(*) OVER ()` retains each row, even when a `FILTER` limits which rows contribute to the count.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This request handler reads the whole account table, with no filter and no row limit, so the response grows with every user. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

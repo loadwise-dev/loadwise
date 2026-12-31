@@ -1,0 +1,530 @@
+[
+ {
+  "task": false,
+  "env": {},
+  "show": true,
+  "folder": "",
+  "hint": "For editor diagnostics, see the available integrations: npx loadwise editor setup --help"
+ },
+ {
+  "task": false,
+  "env": {},
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Show findings and quick fixes in your editor: npx loadwise editor setup (or add --no-extension for Problems only)"
+ },
+ {
+  "task": false,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor zed"
+ },
+ {
+  "task": false,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor nvim"
+ },
+ {
+  "task": false,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor vim"
+ },
+ {
+  "task": false,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor emacs"
+ },
+ {
+  "task": false,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor jetbrains"
+ },
+ {
+  "task": false,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Show findings and quick fixes in your editor: npx loadwise editor setup (or add --no-extension for Problems only)"
+ },
+ {
+  "task": false,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Show findings and quick fixes in your editor: npx loadwise editor setup (or add --no-extension for Problems only)"
+ },
+ {
+  "task": false,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": false,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Show findings and quick fixes in your editor: npx loadwise editor setup (or add --no-extension for Problems only)"
+ },
+ {
+  "task": false,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {},
+  "show": true,
+  "folder": "",
+  "hint": "For editor diagnostics, see the available integrations: npx loadwise editor setup --help"
+ },
+ {
+  "task": true,
+  "env": {},
+  "show": true,
+  "folder": "sub",
+  "hint": "For editor diagnostics, see the available integrations: npx loadwise editor setup --help"
+ },
+ {
+  "task": true,
+  "env": {},
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {},
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task."
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there."
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "vscode"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor zed"
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor zed"
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERM_PROGRAM": "zed"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor nvim"
+ },
+ {
+  "task": true,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor nvim"
+ },
+ {
+  "task": true,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "NVIM": "1"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor vim"
+ },
+ {
+  "task": true,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor vim"
+ },
+ {
+  "task": true,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VIM_TERMINAL": "1"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor emacs"
+ },
+ {
+  "task": true,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "Enable Loadwise diagnostics with your built-in language client: npx loadwise editor setup --no-extension --editor emacs"
+ },
+ {
+  "task": true,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "INSIDE_EMACS": "1"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor jetbrains"
+ },
+ {
+  "task": true,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "Set up diagnostics for this editor: npx loadwise editor setup --editor jetbrains"
+ },
+ {
+  "task": true,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "TERMINAL_EMULATOR": "JetBrains-JediTerm"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task."
+ },
+ {
+  "task": true,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there."
+ },
+ {
+  "task": true,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "__CFBundleIdentifier": "com.microsoft.VSCode"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task."
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there."
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_NODE": "C:\\Programs\\cursor\\Cursor.exe"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": true,
+  "folder": "",
+  "hint": "To show Loadwise findings in Problems, trust this workspace and allow automatic tasks, or start Loadwise: watch from Terminal → Run Task."
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": true,
+  "folder": "sub",
+  "hint": "A parent folder has Loadwise diagnostics configured. In the workspace open in your editor, allow automatic tasks or run Loadwise: watch. If you opened a separate folder, run npx loadwise editor setup --no-extension there."
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": false,
+  "folder": "",
+  "hint": ""
+ },
+ {
+  "task": true,
+  "env": {
+   "VSCODE_GIT_ASKPASS_MAIN": "/opt/kiro/resources/app/x.js"
+  },
+  "show": false,
+  "folder": "sub",
+  "hint": ""
+ }
+]

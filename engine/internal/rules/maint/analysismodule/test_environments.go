@@ -2,10 +2,10 @@ package analysismodule
 
 import (
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 

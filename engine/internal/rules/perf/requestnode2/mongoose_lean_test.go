@@ -14,18 +14,29 @@ func TestMongooseRepositoryHydrationProof(t *testing.T) {
 	for _, example := range []struct {
 		name, arguments, mutation, conversion string
 		confirmed                             bool
+		model, schema                         string
 	}{
-		{"omitted options", "filter", "", "", true},
-		{"provided options", "filter, options", "", "", false},
-		{"injected lean", "filter", "builder.lean();", "", false},
-		{"assigned options", "filter", "options.enhance = configure;", "", false},
-		{"custom conversion", "filter", "", "{ getters: true }", false},
+		{"omitted options", "filter", "", "", true, "private model: Model<Row> = RowModel;", ""},
+		{"provided options", "filter, options", "", "", false, "private model: Model<Row> = RowModel;", ""},
+		{"injected lean", "filter", "builder.lean();", "", false, "private model: Model<Row> = RowModel;", ""},
+		{"assigned options", "filter", "options.enhance = configure;", "", false, "private model: Model<Row> = RowModel;", ""},
+		{"custom conversion", "filter", "", "{ getters: true }", false, "private model: Model<Row> = RowModel;", ""},
+		{"injected model", "filter", "", "", false, "constructor(private model: Model<Row>) {}", ""},
+		{"schema virtual", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.virtual('full');"},
+		{"schema transform", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.set('toObject', { transform: redact });"},
+		{"shared schema options", "filter", "", "", false, "private model: Model<Row> = RowModel;", "export const options = { toObject: { virtuals: true } };"},
+		{"schema plugin", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.plugin(audit);"},
 	} {
 		t.Run(example.name, func(t *testing.T) {
 			project := testprogram.New(t, map[string]string{
+				"schema.ts": `import { Schema, model } from 'mongoose';
+const schema = new Schema({ name: String });
+export const RowModel = model('Row', schema);
+` + example.schema,
 				"main.ts": `import type { Model } from 'mongoose';
+import { RowModel } from './schema';
 class Repository {
-  constructor(private model: Model<Row>) {}
+  ` + example.model + `
   async findOne(filter, options: any = {}) {
     const { session, ...rest } = options;
     let builder = this.model.findOne(filter, null, rest.query).read('primary');

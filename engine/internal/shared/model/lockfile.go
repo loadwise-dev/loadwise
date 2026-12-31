@@ -1,4 +1,4 @@
-// Port of lib/security/types/lockfile.ts.
+// Lockfile and dependency types of the security checker.
 package model
 
 // Lockfile is the lockfile parts a finding reports: where it is and which package manager owns it.

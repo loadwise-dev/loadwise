@@ -213,10 +213,25 @@ jobs:
         with:
           name: go-engine-npm-packages
           path: ${{ runner.temp }}/engine-packages
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the rebuilt editor packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: loadwise-*.vsix
+          path: ${{ runner.temp }}/editor-assets
+          merge-multiple: true
+          skip-decompress: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '^26.15.0'
           registry-url: 'https://registry.npmjs.org'
+      # The editor workflow builds its own engines. Nothing is published unless they are these same bytes.
+      - name: Match the VSIX engines to the engine packages
+        run: >-
+          node scripts/go-engine/check-vsix-engines.mjs "$RUNNER_TEMP/editor-assets" "$RUNNER_TEMP/engine-packages"
+          "${GITHUB_REF_NAME#v}"
       - name: Publish the engine packages
         env:
           ENGINE_SHA256: ${{ needs.pack-smoke.outputs.engine-sha256 }}

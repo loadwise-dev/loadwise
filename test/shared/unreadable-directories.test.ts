@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { listFiles } from '../../lib/shared/system/project-files.js';
 import { discoverWorkspaces } from '../../lib/shared/workspaces.js';
 import { tempProject } from './temp-project.js';
 
@@ -26,7 +25,6 @@ for (const code of ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM']) {
       discoverWorkspaces(root).withoutConfig.map((workspace) => workspace.name),
       ['two'],
     );
-    assert.deepEqual(listFiles(root), ['package.json', 'visible/two/package.json']);
   });
 }
 
@@ -53,6 +51,5 @@ test('a recursive glob cannot probe manifests inside an inaccessible directory',
 test('unexpected errors still fail directory discovery', (context) => {
   const root = tempProject(context, { 'package.json': '{"workspaces":["packages/*"]}', 'packages/child/index.ts': '' });
   failListing(context, path.join(root, 'packages'), 'EIO');
-  assert.throws(() => listFiles(root), { code: 'EIO' });
   assert.throws(() => discoverWorkspaces(root), { code: 'EIO' });
 });

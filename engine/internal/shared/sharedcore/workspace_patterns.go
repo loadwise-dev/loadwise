@@ -1,4 +1,4 @@
-// Port of lib/shared/workspace-patterns.ts.
+// Workspace glob patterns. Kept in step with lib/shared/workspace-patterns.ts, which the Node API uses.
 // Workspace globs declared by a manifest, a lerna.json or a pnpm-workspace.yaml, read without a YAML parser.
 package sharedcore
 

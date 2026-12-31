@@ -6,6 +6,7 @@ package orm
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
@@ -34,6 +35,14 @@ func isUniqueColumn(table *model.SchemaTable, name string) bool {
 	return false
 }
 
+// The library export an operator is bound to: `oneOf` in `import { In as oneOf }` is In.
+func operatorName(context *rule.Context, function *ast.Node) string {
+	if binding := coresyntaxast.ResolveImportedBinding(function, context.Checker, nil); binding != nil && binding.Exported != nil {
+		return *binding.Exported
+	}
+	return function.Text()
+}
+
 // A fixed-size literal list or a single value; an `in` over a variable can hold any number of ids.
 // Among TypeORM's operators only `Equal` and `In` over a literal pin values: `MoreThan(cursor)` or
 // `Not(id)` match most of the table.
@@ -57,11 +66,12 @@ func isBoundedValue(value *ast.Node, context *rule.Context) bool {
 	if ast.IsCallExpression(node) && ast.IsIdentifier(callee(node)) {
 		function := callee(node)
 		argument := astkit.Argument(node, 0)
-		if function.Text() == "In" {
+		name := operatorName(context, function)
+		if name == "In" {
 			return argument != nil && ast.IsArrayLiteralExpression(sharedmisc.UnwrapExpression(argument))
 		}
 		if perfanalysis.DeclaredInPackage(context.FS(), function, context.Checker, typeormPackages) {
-			return function.Text() == "Equal"
+			return name == "Equal"
 		}
 	}
 	return true
@@ -83,7 +93,7 @@ func idListOf(context *rule.Context, filter *ast.Node, table *model.SchemaTable)
 			continue
 		}
 		value := sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))
-		if ast.IsCallExpression(value) && ast.IsIdentifier(callee(value)) && callee(value).Text() == "In" {
+		if ast.IsCallExpression(value) && ast.IsIdentifier(callee(value)) && operatorName(context, callee(value)) == "In" {
 			return astkit.Argument(value, 0)
 		}
 		operator := firstIDListOperator(context, value)
@@ -166,7 +176,8 @@ func drizzleConditionPins(context *rule.Context, condition *ast.Node) bool {
 	}
 	function := callee(condition)
 	// Every conjunct of `and(...)` holds, so one that pins the row pins the result; `or` does not.
-	if function.Text() == "and" && perfanalysis.DeclaredInPackage(context.FS(), function, context.Checker, drizzlePackages) {
+	name := operatorName(context, function)
+	if name == "and" && perfanalysis.DeclaredInPackage(context.FS(), function, context.Checker, drizzlePackages) {
 		for _, conjunct := range tsx.Arguments(condition) {
 			if drizzleConditionPins(context, sharedmisc.UnwrapExpression(tsx.Unreparse(conjunct))) {
 				return true
@@ -175,7 +186,7 @@ func drizzleConditionPins(context *rule.Context, condition *ast.Node) bool {
 		return false
 	}
 	first := astkit.Argument(condition, 0)
-	if function.Text() != "eq" || first == nil {
+	if name != "eq" || first == nil {
 		return false
 	}
 	reference := schemadrizzle.DrizzleColumn(first, context.Checker)
@@ -211,7 +222,7 @@ func drizzleConditionIdList(context *rule.Context, condition *ast.Node) *ast.Nod
 	if !ast.IsCallExpression(condition) || !ast.IsIdentifier(callee(condition)) {
 		return nil
 	}
-	if callee(condition).Text() != "inArray" || len(tsx.Arguments(condition)) < 2 {
+	if operatorName(context, callee(condition)) != "inArray" || len(tsx.Arguments(condition)) < 2 {
 		return nil
 	}
 	reference := schemadrizzle.DrizzleColumn(astkit.Argument(condition, 0), context.Checker)

@@ -1,6 +1,10 @@
 package migrations
 
-import "github.com/loadwise-dev/loadwise/engine/internal/rule"
+import (
+	"slices"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+)
 
 // MySQL 8.x rules over tokenizer-recognized statements. Unrecognized statements were skipped, not guessed.
 
@@ -42,7 +46,14 @@ func copyReason(statement []*migrationOperation) (reason string, cause *migratio
 	if first.Algorithm.is("INSTANT") || first.Algorithm.is("INPLACE") {
 		return "", nil
 	}
+	replacesPrimaryKey := slices.ContainsFunc(statement, func(operation *migrationOperation) bool {
+		return operation.Kind == "add-constraint" && operation.ConstraintType.is("primary")
+	})
 	for _, operation := range statement {
+		// Dropping and adding a primary key in one statement rebuilds in place and allows writes.
+		if operation.Kind == "drop-primary-key" && replacesPrimaryKey {
+			continue
+		}
 		if reason, ok := copyReasons[operation.Kind]; ok {
 			return reason, operation
 		}
@@ -117,7 +128,7 @@ func lockUnspecified(statement []*migrationOperation) *rule.Finding {
 }
 
 func mysqlNotNullWithoutDefault(operation *migrationOperation, _ *unit, _ *postgresRegistry) *rule.Finding {
-	if operation.Kind != "add-column" || !operation.NotNull || operation.HasDefault || operation.Serial {
+	if operation.Kind != "add-column" || !operation.NotNull || operation.HasDefault || operation.Serial || operation.GeneratedStored {
 		return nil
 	}
 	if !isExistingTable(operation, operation.CreatedInSameUnit) {

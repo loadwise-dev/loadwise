@@ -5,21 +5,24 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { recognizedCommands } from '../lib/shared/check-options.js';
 import { findAstGrepBinary } from '../lib/shared/system/ast-grep-binary.js';
 import { checkerSubcommands } from '../lib/shared/system/checker-subcommands.js';
-import { childEnvironment } from '../lib/shared/system/child-environment.js';
+import { cliEnvironment, engineEnvironment } from '../lib/shared/system/child-environment.js';
 import { resolveEngineBinary } from '../lib/shared/system/engine-binary.js';
 import { withLauncherRequest } from '../lib/shared/system/launcher-request.js';
 
 const startFailureCode = 2;
 const signalExitBase = 128;
+// Where the engine writes its exit code, after stdin, stdout and stderr (engine/cmd/loadwise-engine/exit.go).
+const exitNoticeStream = 3;
 const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // The engine never sends SIGKILL to itself and the launcher does not forward it, so it is the system's: on Linux and
 // macOS that is almost always the out-of-memory killer, which leaves no other trace in a CI log.
 const killedMessage =
   "Loadwise's scan engine was killed (SIGKILL), usually because the machine or container ran out of memory: give it more memory or scan a smaller folder.";
-// The checkers Node can watch, starting the engine for each scan. The others refuse the option.
+// The checkers with a watch. The others refuse the option.
 const watchedCheckers = new Set(['perf', 'rel', 'a11y']);
 
 // Commands other than check that the engine runs whole, help and errors included, by their first two arguments.
@@ -29,7 +32,32 @@ const standaloneCommands = new Map([
   ['rel contracts', 'contracts'],
   ['rel migrations', 'migrations'],
   ['sec dockerfile', 'dockerfile'],
+  ['perf polyglot', 'perf-polyglot'],
+  ['rel polyglot', 'rel-polyglot'],
+  ['sec polyglot', 'sec-polyglot'],
+  ['sec deps', 'sec-deps'],
 ]);
+// Commands and requests the engine answers from its own texts and rule data, by their first or first two arguments.
+// `--version` is not one: Node knows the answer before it could start the engine.
+const informationCommands = new Set([
+  '--help',
+  '-h',
+  'explain',
+  'completion',
+  'report-fp',
+  'perf editor',
+  'perf migrations',
+  'perf contracts',
+]);
+// `perf agent` and `maint agent` are old names of `agent`.
+const agentAliases = new Set(['perf agent', 'maint agent']);
+// These look for running editors and agents, which only their own variables name, and send their own crash reports. The
+// engine filters what its children get.
+const wholeEnvironmentCommands = new Set(['editor', 'agent']);
+// The engine reads their arguments as typed and sends their crash reports itself.
+const engineCommands = new Set(['lsp', ...wholeEnvironmentCommands]);
+// They leave nothing to the launcher once they have printed.
+const selfContainedCommands = new Set(['contracts', 'migrations', 'info', ...engineCommands]);
 // Only a leading crash flag, the command and its subcommand need original positions.
 const commandPrefixLength = 3;
 
@@ -59,13 +87,6 @@ function packageRootAbove(directory: string, exists: (file: string) => boolean):
   }
 }
 
-// The Node command the engine starts under --online with the folder to look up (checkrun/online.go), with this
-// process's own Node options, such as those for a proxy or certificates.
-function dependencyHelper(binDirectory: string): string {
-  const script = path.join(binDirectory, '..', 'lib', 'security', 'deps', 'report-helper.js');
-  return JSON.stringify([process.execPath, ...process.execArgv, script]);
-}
-
 // An option that selected an engine Loadwise no longer has. The Go engine says that it was removed.
 function namesRemovedEngine(options: readonly string[]): boolean {
   return options.some(
@@ -81,27 +102,33 @@ function namesRemovedEngine(options: readonly string[]): boolean {
 function commandLine(argv: readonly string[]) {
   const positions: number[] = [];
   const words: string[] = [];
+  let concurrency: string | undefined;
   const options = optionsOf(argv);
   const optionCount = options.length;
   for (let index = 0; index < argv.length; index++) {
     const word = argv[index];
     if (index < optionCount && word === '--concurrency') {
-      index++;
+      concurrency = argv[++index] ?? 'missing';
       continue;
     }
-    if (index < optionCount && word.startsWith('--concurrency=')) continue;
+    if (index < optionCount && word.startsWith('--concurrency=')) {
+      concurrency = word.slice('--concurrency='.length);
+      continue;
+    }
     if (positions.length < commandPrefixLength) positions.push(index);
     words.push(index < optionCount && word === '--all-findings' ? '--include-contextual' : word);
   }
-  return { words, positions, options };
+  return { words, positions, options, concurrency };
 }
 
-// Whether Node runs the command around the engine's scans: it watches for changes and applies fixes. A removed engine
-// never starts either, because the engine answers that option whatever else the command line asks for.
-function keptByNode(options: readonly string[], checker: string | undefined): boolean {
-  if (namesRemovedEngine(options)) return false;
-  if (checker === undefined) return options.includes('--watch') || options.includes('--tui');
-  return options.includes('--fix') || (options.includes('--watch') && watchedCheckers.has(checker));
+// The command line without its leading --report-crashes and the command's name.
+function withoutPrefix(argv: readonly string[], positions: readonly number[], first: number): string[] {
+  return argv.filter((_, index) => !positions.slice(0, first + 1).includes(index));
+}
+
+function watches(options: readonly string[], checker: string | undefined): boolean {
+  if (namesRemovedEngine(options) || !options.includes('--watch')) return false;
+  return checker === undefined || watchedCheckers.has(checker);
 }
 
 // The engine's own command line for `argv` (process.argv without node and the script), or undefined for a command of the
@@ -113,14 +140,23 @@ function engineArguments(
   const first = words[0] === '--report-crashes' ? 1 : 0;
   const command = words[first] ?? '';
   const subcommand = words[first + 1] ?? '';
-  const standalone = standaloneCommands.get(`${command} ${subcommand}`);
+  if (informationCommands.has(command) || informationCommands.has(`${command} ${subcommand}`)) return ['info', ...argv];
+  if (engineCommands.has(command)) return words.slice(first);
+  if (command === 'baseline') return ['baseline', ...argv.filter((_, index) => index !== positions[first])];
+  if (command === 'fix') return ['fix', ...withoutPrefix(argv, positions, first)];
+  const twoWords = `${command} ${subcommand}`;
+  const standalone = agentAliases.has(twoWords) ? 'agent' : standaloneCommands.get(twoWords);
   if (standalone) {
     const rest = argv.filter((_, index) => index !== positions[first] && index !== positions[first + 1]);
     return [standalone, ...rest];
   }
   const isChecker = checkerSubcommands.get(command)?.has(subcommand) === false;
   if (!isChecker && command !== 'check' && recognizedCommands.has(command)) return undefined;
-  if (keptByNode(options, isChecker ? command : undefined)) return undefined;
+  const checker = isChecker ? command : undefined;
+  if (checker && options.includes('--fix') && !namesRemovedEngine(options))
+    return ['checker-fix', checker, ...withoutPrefix(argv, positions, first)];
+  if (!checker && options.includes('--tui') && !namesRemovedEngine(options)) return ['tui', ...argv];
+  if (watches(options, checker)) return ['watch', ...argv];
   if (isChecker) return ['checker', ...argv];
   return argv[0] === 'check' ? argv : ['cli', ...argv];
 }
@@ -158,8 +194,9 @@ function engineRun(args: readonly string[], location: EngineLocation): GoCheck {
     args: [...args],
     env: {
       LOADWISE_PACKAGE_ROOT: packageRoot,
+      LOADWISE_NODE_PATH: process.execPath,
+      LOADWISE_NODE_VERSION: process.version,
       ...(astGrep && { LOADWISE_AST_GREP_DIR: path.dirname(astGrep) }),
-      ...(optionsOf(args).includes('--online') && { LOADWISE_DEPENDENCY_HELPER: dependencyHelper(binDirectory) }),
     },
   };
 }
@@ -168,26 +205,60 @@ function engineRun(args: readonly string[], location: EngineLocation): GoCheck {
 function goCheck(argv: readonly string[], location: EngineLocation): GoCheck | undefined {
   const line = commandLine(argv);
   const args = engineArguments(argv, line);
-  return args && { ...engineRun(args, location), launcherArgs: line.words };
+  if (!args) return undefined;
+  const run = { ...engineRun(args, location), launcherArgs: line.words };
+  // These commands start at their own name, so the global options reach them as the variables they stand for.
+  if (engineCommands.has(args[0])) {
+    if (line.words[0] === '--report-crashes') run.env.LOADWISE_CRASH_REPORTS = '1';
+    if (line.concurrency !== undefined) run.env.LOADWISE_CONCURRENCY = line.concurrency;
+  }
+  return run;
 }
 
-/** Runs the Go check with the terminal's streams; resolves to its exit code. */
+function environmentOf(args: readonly string[], overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (wholeEnvironmentCommands.has(args[0])) return { ...process.env, ...overrides };
+  return engineCommands.has(args[0]) ? cliEnvironment(args, overrides) : engineEnvironment(args, overrides);
+}
+
+/**
+ * Runs the Go check with the terminal's streams; resolves to its exit code. The engine writes that code to a fourth
+ * stream once it has printed everything: the system then takes gigabytes of memory back from it before it is gone, and
+ * nobody has to wait for that.
+ */
 function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
   return new Promise((resolve) => {
     const failToStart = (error: NodeJS.ErrnoException) => process.stderr.write(engineStartFailure(error) + '\n');
     let child: ChildProcess;
+    // A watch stops when its parent closes the IPC channel. The engine cannot see that channel, so its input says so.
+    const watchesParent = args[0] === 'watch' && process.connected;
+    const childEnv = {
+      ...env,
+      LOADWISE_EXIT_NOTICE: '1',
+      ...(watchesParent && { LOADWISE_WATCH_STOP: 'stdin' }),
+    };
     // Some refusals, such as a blocked or damaged executable on Windows, are thrown instead of emitted.
     try {
-      child = spawn(binary, args, { stdio: 'inherit', windowsHide: true, env: childEnvironment(env) });
+      child = spawn(binary, args, {
+        stdio: [watchesParent ? 'pipe' : 'inherit', 'inherit', 'inherit', 'pipe'],
+        windowsHide: true,
+        env: environmentOf(args, childEnv),
+      });
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       failToStart(error);
       resolve(startFailureCode);
       return;
     }
-    const forward = (signal: NodeJS.Signals) => child.kill(signal);
+    // Windows has no signals to send: kill would end a watch, which Ctrl+C reaches by itself, before it stops its scan.
+    const stopsItself = args[0] === 'watch' && process.platform === 'win32';
+    const forward = (signal: NodeJS.Signals) => stopsItself || child.kill(signal);
+    const stopWatch = () => child.stdin?.end();
+    if (watchesParent) process.once('disconnect', stopWatch);
+    let settled = false;
     const settle = (code: number) => {
+      settled = true;
       for (const signal of forwardedSignals) process.off(signal, forward);
+      process.off('disconnect', stopWatch);
       resolve(code);
     };
     for (const signal of forwardedSignals) process.on(signal, forward);
@@ -195,7 +266,20 @@ function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
       failToStart(error);
       settle(startFailureCode);
     });
+    let notice = '';
+    const noticeStream = child.stdio[exitNoticeStream];
+    const notices = noticeStream instanceof Readable ? noticeStream : undefined;
+    notices?.setEncoding('utf8').on('data', (text: string) => {
+      notice += text;
+      if (!notice.endsWith('\n')) return;
+      notices.destroy();
+      child.unref();
+      settle(Number(notice));
+    });
+    // An engine that is killed resets the stream; its exit says how it ended.
+    notices?.on('error', () => undefined);
     child.on('exit', (code, signal) => {
+      if (settled) return;
       if (signal === 'SIGKILL') process.stderr.write(killedMessage + '\n');
       settle(code ?? (signal ? signalExitBase + os.constants.signals[signal] : 2));
     });
@@ -204,10 +288,9 @@ function spawnGoCheck({ binary, args, env }: GoCheck): Promise<number> {
 
 /** Runs the Go check, then what it leaves to Node; resolves to the check's exit code. */
 async function runGoCheck(check: GoCheck): Promise<number> {
-  // The contract and migration commands ask the launcher for nothing.
-  if (check.args[0] === 'contracts' || check.args[0] === 'migrations') return spawnGoCheck(check);
+  if (selfContainedCommands.has(check.args[0])) return spawnGoCheck(check);
   return withLauncherRequest(check.launcherArgs ?? check.args, check.env, (env) => spawnGoCheck({ ...check, env }));
 }
 
-export { engineRun, engineStartFailure, goCheck, killedMessage, runGoCheck };
+export { commandLine, engineRun, engineStartFailure, goCheck, killedMessage, runGoCheck };
 export type { GoCheck };

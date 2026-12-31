@@ -68,7 +68,11 @@ func jsDocBlocksOf(text string) string {
 	return strings.Join(blocks, "\n")
 }
 
-func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
+var bindingFactKinds = maintanalysis.KindsOf(ast.KindIdentifier, ast.KindVariableDeclaration, ast.KindFunctionDeclaration,
+	ast.KindJsxFragment, ast.KindJsxElement, ast.KindJsxSelfClosingElement, ast.KindCallExpression, ast.KindWithStatement)
+
+func gatherFacts(reading *maintanalysis.SourceReading) *fileFacts {
+	sourceFile := reading.Source
 	facts := &fileFacts{
 		occurrences:       make(map[string]int, len(sourceFile.Identifiers)),
 		imports:           make([]ImportBinding, 0, len(sourceFile.Imports())),
@@ -84,7 +88,7 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 	for _, binding := range facts.imports {
 		facts.importReferences[binding.Name] = nil
 	}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(bindingFactKinds, func(node *ast.Node) {
 		switch {
 		case ast.IsIdentifier(node):
 			name := node.Text()
@@ -120,10 +124,10 @@ func gatherFacts(sourceFile *ast.SourceFile) *fileFacts {
 // factsOf: every finding of a file asks for the same facts, so one pass serves them all. The TS keeps them in a
 // WeakMap by source file; CheckUnusedBindings here passes one result to every step instead, since the Go package may
 // not hold a package-level cache.
-func factsOf(sourceFile *ast.SourceFile, options *core.CompilerOptions) *fileFacts {
-	facts := gatherFacts(sourceFile)
+func factsOf(reading *maintanalysis.SourceReading, options *core.CompilerOptions) *fileFacts {
+	facts := gatherFacts(reading)
 	if facts.hasJsx && !facts.hasDynamicScope {
-		facts.jsxFactories = maintanalysis.JsxFactoryNames(sourceFile, options, facts.hasJsxFragment)
+		facts.jsxFactories = maintanalysis.JsxFactoryNames(reading.Source, options, facts.hasJsxFragment)
 	}
 	return facts
 }
@@ -484,7 +488,7 @@ func unusedImportBindings(known *fileFacts) []ImportBinding {
 
 // UnusedImportBindings is unusedImportBindings (exported by the TS module).
 func UnusedImportBindings(sourceFile *ast.SourceFile, options *core.CompilerOptions) []ImportBinding {
-	return unusedImportBindings(factsOf(sourceFile, options))
+	return unusedImportBindings(factsOf(maintanalysis.ReadSource(sourceFile), options))
 }
 
 func isAmbient(statement *ast.Node) bool {
@@ -638,16 +642,17 @@ func CheckUnusedBindings(sourceFile *ast.SourceFile, file string, options *core.
 	if (options != nil && options.NoUnusedLocals == core.TSTrue) || sourceFile.IsDeclarationFile {
 		return []*rule.Finding{}
 	}
-	return CheckUnusedBindingsOf(sourceFile, file, options, analysis.GeneratedSource(sourceFile, file))
+	return CheckUnusedBindingsOf(maintanalysis.ReadSource(sourceFile), file, options, analysis.GeneratedSource(sourceFile, file))
 }
 
 // CheckUnusedBindingsOf is CheckUnusedBindings for a caller that already knows analysis.GeneratedSource of the file.
-func CheckUnusedBindingsOf(sourceFile *ast.SourceFile, file string, options *core.CompilerOptions, generated bool) []*rule.Finding {
+func CheckUnusedBindingsOf(reading *maintanalysis.SourceReading, file string, options *core.CompilerOptions, generated bool) []*rule.Finding {
+	sourceFile := reading.Source
 	if (options != nil && options.NoUnusedLocals == core.TSTrue) || sourceFile.IsDeclarationFile || skippedSource(sourceFile, file, generated) {
 		return []*rule.Finding{}
 	}
-	isDisabled := maintanalysis.EslintDisabledLines(sourceFile, maintanalysis.NO_UNUSED_RULES, false)
-	facts := factsOf(sourceFile, options)
+	isDisabled := reading.EslintDisabledLines(maintanalysis.NO_UNUSED_RULES, false)
+	facts := factsOf(reading, options)
 	candidates := unusedImportFindings(sourceFile, file, facts)
 	candidates = append(candidates, unusedLocalFindings(sourceFile, file, facts)...)
 	candidates = append(candidates, unusedFunctionFindings(sourceFile, file, facts)...)

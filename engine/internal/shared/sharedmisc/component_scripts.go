@@ -1,10 +1,12 @@
 package sharedmisc
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -92,20 +94,33 @@ func NewComponentScripts(fileSystem vfs.FS, skippedFiles *[]model.SkippedFile, c
 // every virtual script, and each other source `analyzes` accepts. A component the scan does not report adds no types,
 // since no import resolves to it.
 func (scripts *ComponentScripts) Select(configRoots []string, analyzes func(filename string) bool, isSourceInput func(filename string) bool) ComponentSelection {
-	roots := []string{}
+	// kept are the roots in order; an extraction belongs to the component it names.
+	kept := make([]string, 0, len(configRoots))
+	components := []*componentExtraction{}
 	for _, filename := range configRoots {
-		if !IsComponentFile(filename) {
+		if IsComponentFile(filename) {
+			key := scripts.canonical(resolvePath(scripts.currentDirectory, filename))
+			if scripts.analyzed[key] || !analyzes(filename) {
+				continue
+			}
+			scripts.analyzed[key] = true
+			components = append(components, &componentExtraction{component: filename})
+		}
+		kept = append(kept, filename)
+	}
+	// Reading and parsing a component changes nothing the scan shares, so each worker fills its own extraction. The
+	// results are recorded in order below.
+	parallel.For(len(components), runtime.GOMAXPROCS(0), func(index int) { scripts.extract(components[index]) })
+	roots := make([]string, 0, len(kept))
+	for _, filename := range kept {
+		if len(components) == 0 || components[0].component != filename {
 			roots = append(roots, filename)
 			continue
 		}
-		key := scripts.canonical(resolvePath(scripts.currentDirectory, filename))
-		if scripts.analyzed[key] || !analyzes(filename) {
-			continue
-		}
-		scripts.analyzed[key] = true
-		if script, added := scripts.add(filename); added {
+		if script, added := scripts.add(components[0]); added {
 			roots = append(roots, script)
 		}
+		components = components[1:]
 	}
 	reports := func(filename string) bool {
 		_, isScript := ComponentOfScript(filename)
@@ -120,32 +135,40 @@ func (scripts *ComponentScripts) Select(configRoots []string, analyzes func(file
 	return ComponentSelection{Roots: roots, Inputs: inputs}
 }
 
-func (scripts *ComponentScripts) add(component string) (string, bool) {
-	absolute := resolvePath(scripts.currentDirectory, component)
-	framework := "Vue"
-	if strings.HasSuffix(jskit.ToLowerCase(absolute), ".svelte") {
-		framework = "Svelte"
-	}
-	extracted, err := scripts.extract(absolute, framework)
-	if err != nil {
-		RecordSkippedComponent(scripts.currentDirectory, scripts.skippedFiles, absolute, err.Error())
+// componentExtraction is one component of a Select and what extract found in it.
+type componentExtraction struct {
+	component string
+	absolute  string
+	script    *ExtractedScript
+	err       error
+}
+
+func (scripts *ComponentScripts) add(found *componentExtraction) (string, bool) {
+	if found.err != nil {
+		RecordSkippedComponent(scripts.currentDirectory, scripts.skippedFiles, found.absolute, found.err.Error())
 		return "", false
 	}
-	if extracted == nil {
+	if found.script == nil {
 		return "", false
 	}
-	script := absolute + scriptSuffix + extracted.Extension
-	scripts.scripts[scripts.canonical(script)] = extracted.Text
+	script := found.absolute + scriptSuffix + found.script.Extension
+	scripts.scripts[scripts.canonical(script)] = found.script.Text
 	return script, true
 }
 
 // extract is the `try` of ComponentScripts.add: the read and the extraction of one component.
-func (scripts *ComponentScripts) extract(absolute string, framework string) (*ExtractedScript, error) {
-	text, err := system.ReadComponentSource(scripts.fileSystem, absolute, framework)
-	if err != nil {
-		return nil, err
+func (scripts *ComponentScripts) extract(found *componentExtraction) {
+	found.absolute = resolvePath(scripts.currentDirectory, found.component)
+	framework := "Vue"
+	if strings.HasSuffix(jskit.ToLowerCase(found.absolute), ".svelte") {
+		framework = "Svelte"
 	}
-	return ExtractComponentScript(absolute, text)
+	text, err := system.ReadComponentSource(scripts.fileSystem, found.absolute, framework)
+	if err != nil {
+		found.err = err
+		return
+	}
+	found.script, found.err = ExtractComponentScript(found.absolute, text)
 }
 
 // Read is the text of a virtual script, with ok false for any other path.
@@ -380,9 +403,8 @@ func RecordSkippedComponent(currentDirectory string, skippedFiles *[]model.Skipp
 	}
 }
 
-// recordSkippedFile is recordSkippedFile of lib/shared/reporting/coverage-notes.ts, which stays in Node: a skipped file
-// is listed once.
-// TODO(F-scan-program): Node prints `'Note: ' + note` to stderr when the pair is new; the Go side only records it.
+// recordSkippedFile lists a skipped file once.
+// TODO: print `Note: ` + note when the file is new, as recordSkippedFile in internal/engine does; this only records it.
 func recordSkippedFile(skippedFiles *[]model.SkippedFile, skipped model.SkippedFile, note string) {
 	for _, recorded := range *skippedFiles {
 		if recorded == skipped {

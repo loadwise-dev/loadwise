@@ -188,31 +188,75 @@ func thisMember(node *ast.Node) (string, bool) {
 	return "", false
 }
 
+// scopeUses are the identifiers, fields of `this` and listener removals below one scope, read once for every resource
+// that its hooks start.
+type scopeUses struct {
+	// bindings holds the identifiers by name, apart from the names of variable declarations.
+	bindings map[string][]*ast.Node
+	// symbols holds the identifiers of one name by what they refer to, resolved when a handle of that name asks.
+	symbols  map[string]map[*ast.Symbol][]*ast.Node
+	fields   map[string][]*ast.Node
+	removals []listenerRemoval
+}
+
+type listenerRemoval struct {
+	call   *ast.Node
+	target string
+}
+
+var scopeUsesKey = rule.NewKey[map[*ast.Node]*scopeUses]("frontendjsx.scope-uses")
+
+func usesIn(scope *ast.Node, typeChecker *checker.Checker) *scopeUses {
+	scopes := scopeUsesKey.InChecker(typeChecker, func() map[*ast.Node]*scopeUses { return map[*ast.Node]*scopeUses{} })
+	if known := scopes[scope]; known != nil {
+		return known
+	}
+	uses := &scopeUses{bindings: map[string][]*ast.Node{}, symbols: map[string]map[*ast.Symbol][]*ast.Node{}, fields: map[string][]*ast.Node{}}
+	collections.WalkAll(scope, func(node *ast.Node) {
+		if ast.IsIdentifier(node) {
+			if parent := tsx.Parent(node); !ast.IsVariableDeclaration(parent) || parent.Name() != node {
+				uses.bindings[node.Text()] = append(uses.bindings[node.Text()], node)
+			}
+		} else if member, ok := thisMember(node); ok {
+			uses.fields[member] = append(uses.fields[member], node)
+		} else if ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) &&
+			node.Expression().Name().Text() == "removeEventListener" {
+			target := nodeText(requestnode2.ResolveConstAlias(node.Expression().Expression(), typeChecker))
+			uses.removals = append(uses.removals, listenerRemoval{call: node, target: target})
+		}
+	})
+	scopes[scope] = uses
+	return uses
+}
+
+func (uses *scopeUses) references(binding *handle, typeChecker *checker.Checker) []*ast.Node {
+	if binding.kind == handleField {
+		return uses.fields[binding.name]
+	}
+	name := binding.symbol.Name
+	bySymbol := uses.symbols[name]
+	if bySymbol == nil {
+		bySymbol = map[*ast.Symbol][]*ast.Node{}
+		for _, node := range uses.bindings[name] {
+			symbol := requestsql.ValueSymbol(node, typeChecker)
+			bySymbol[symbol] = append(bySymbol[symbol], node)
+		}
+		uses.symbols[name] = bySymbol
+	}
+	return bySymbol[binding.symbol]
+}
+
 func handleMayBeReleased(binding *handle, leak *frontendlifecycle.Leak, scopes []*ast.Node, typeChecker *checker.Checker) bool {
 	if binding.kind == handleDiscarded {
 		return false
 	}
-	released, stopsWatching := false, false
+	stopsWatching := false
 	watched := 0
 	for _, scope := range scopes {
-		collections.WalkAll(scope, func(node *ast.Node) {
-			if released {
-				return
+		for _, node := range usesIn(scope, typeChecker).references(binding, typeChecker) {
+			if mayReleaseThrough(node, leak.Release) {
+				return true
 			}
-			var isReference bool
-			if binding.kind == handleBinding {
-				parent := tsx.Parent(node)
-				isReference = ast.IsIdentifier(node) &&
-					!(ast.IsVariableDeclaration(parent) && parent.Name() == node) &&
-					requestsql.ValueSymbol(node, typeChecker) == binding.symbol
-			} else {
-				member, ok := thisMember(node)
-				isReference = ok && member == binding.name
-			}
-			if !isReference {
-				return
-			}
-			released = mayReleaseThrough(node, leak.Release)
 			switch calledMethod(node) {
 			case "unobserve":
 				stopsWatching = true
@@ -222,10 +266,10 @@ func handleMayBeReleased(binding *handle, leak *frontendlifecycle.Leak, scopes [
 					watched++
 				}
 			}
-		})
+		}
 	}
 	// An observer that stops watching its only element holds nothing more.
-	return released || leak.Release == "disconnect" && stopsWatching && watched == 1
+	return leak.Release == "disconnect" && stopsWatching && watched == 1
 }
 
 // `const unsubscribe = store.subscribe(...)`: Svelte stores hand back the unsubscriber as a function.
@@ -300,19 +344,14 @@ func globalListenerLeaks(call *ast.Node, scopes []*ast.Node, typeChecker *checke
 	// `const target = window; target.removeEventListener(...)` removes from the same target.
 	target := nodeText(requestnode2.ResolveConstAlias(call.Expression().Expression(), typeChecker))
 	registered := listener{event: event.Text(), handler: handler, capture: capture, captureKnown: captureKnown}
-	removed := false
 	for _, scope := range scopes {
-		collections.WalkAll(scope, func(node *ast.Node) {
-			if ast.IsCallExpression(node) &&
-				ast.IsPropertyAccessExpression(node.Expression()) &&
-				node.Expression().Name().Text() == "removeEventListener" &&
-				nodeText(requestnode2.ResolveConstAlias(node.Expression().Expression(), typeChecker)) == target &&
-				mayRemoveListener(node, registered, typeChecker) {
-				removed = true
+		for _, removal := range usesIn(scope, typeChecker).removals {
+			if removal.target == target && mayRemoveListener(removal.call, registered, typeChecker) {
+				return false
 			}
-		})
+		}
 	}
-	return !removed
+	return true
 }
 
 // listener is one registration. captureKnown is false where the TS capture is undefined.

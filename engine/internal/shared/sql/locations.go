@@ -1,4 +1,4 @@
-// Port of lib/performance/sql/locations.ts.
+// Positions of findings inside SQL text.
 package sql
 
 import (

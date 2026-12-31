@@ -70,7 +70,7 @@ func renderer(cwd string) text.Renderer {
 		for index, entry := range entries {
 			converted[index] = formats.Entry(entry)
 		}
-		output, err := formats.Render(format, converted, formats.Host{FS: formatsFS{}, Cwd: cwd, Windows: true})
+		output, err := formats.Render(format, converted, formats.Host{FS: formatsFS{}, Cwd: cwd, Windows: !strings.HasPrefix(cwd, "/")})
 		if err != nil {
 			panic(err)
 		}

@@ -164,13 +164,29 @@ func isMongooseDocument(expression *ast.Node, typeChecker *checker.Checker) bool
 	return false
 }
 
+// isGlobalObject: `Object` is the built-in unless a value of that name is declared in source. A project that extends the
+// global `interface Object` declares only a type, so the built-in stays in place.
+func isGlobalObject(node *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(node) || node.Text() != "Object" {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(node)
+	if symbol == nil {
+		return true
+	}
+	if symbol.Flags&ast.SymbolFlagsAlias != 0 {
+		return false
+	}
+	return symbol.ValueDeclaration == nil || ast.GetSourceFileOfNode(symbol.ValueDeclaration).IsDeclarationFile
+}
+
 // `Object.assign(document, request)` on a Mongoose document.
 func assignedData(call *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
 	callee := unwrap(call.Expression())
 	isAssign := false
 	if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "assign" {
 		receiver := tsx.Unreparse(callee.Expression())
-		isAssign = ast.IsIdentifier(receiver) && receiver.Text() == "Object"
+		isAssign = isGlobalObject(receiver, context.Checker)
 	}
 	arguments := tsx.Arguments(call)
 	if !isAssign || len(arguments) < 2 || !isMongooseDocument(tsx.Unreparse(arguments[0]), context.Checker) {

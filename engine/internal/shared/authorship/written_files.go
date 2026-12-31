@@ -1,10 +1,13 @@
 package authorship
 
 import (
+	"maps"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 // Scripts and configurations that are named for producing files. Reading every
@@ -70,8 +73,15 @@ type writtenFiles struct {
 	endings []outputPath
 }
 
-func findWrittenFiles(inventory []string, read func(file string) string) *writtenFiles {
-	written := &writtenFiles{byName: make(map[string][]outputPath), directories: make(map[string][]string)}
+// producer is a file that may write others. A manifest does so through its scripts.
+type producer struct {
+	file             string
+	config, manifest bool
+}
+
+// findWrittenFiles reads the producers on up to `workers` goroutines, so read must be safe for that.
+func findWrittenFiles(inventory []string, read func(file string) string, workers int) *writtenFiles {
+	producers := []producer{}
 	seen := 0
 	for _, file := range inventory {
 		config, script := producerKind(file)
@@ -86,34 +96,61 @@ func findWrittenFiles(inventory []string, read func(file string) string) *writte
 		if script && seen > maxProducers {
 			continue
 		}
-		text := read(file)
-		if len(text) > maxProducerBytes {
-			continue
-		}
-		if config {
-			written.addEndings(file, text)
-		}
-		switch extension := path.Ext(file); {
-		case manifest:
-			written.add(file, commandOutputs(text))
-			written.addFolders(file, commandFolders(text))
-		case extension == ".sh":
-			written.add(file, shellOutputs(text))
-		case config && (extension == ".yml" || extension == ".yaml" || extension == ".graphqlrc"):
-			written.add(file, yamlTargets(text))
-			written.addFolders(file, yamlFolders(text))
-		default:
-			outputs := scriptOutputs(text, config)
-			written.add(file, outputs)
-			if config {
-				written.addFolders(file, configFolders(text))
-			} else if slices.ContainsFunc(outputs, func(name string) bool { return !strings.Contains(name, "/") }) {
-				// Only bare output names need a directory from elsewhere in the script.
-				written.directories[file] = quotedDirectories(text)
-			}
+		producers = append(producers, producer{file, config, manifest})
+	}
+	found := make([]*writtenFiles, len(producers))
+	parallel.For(len(producers), workers, func(index int) {
+		found[index] = producers[index].outputs(read(producers[index].file))
+	})
+	written := newWrittenFiles()
+	for _, outputs := range found {
+		written.addAll(outputs)
+	}
+	return written
+}
+
+func newWrittenFiles() *writtenFiles {
+	return &writtenFiles{byName: make(map[string][]outputPath), directories: make(map[string][]string)}
+}
+
+// outputs are the files that the text of the producer says it writes.
+func (from producer) outputs(text string) *writtenFiles {
+	written, file := newWrittenFiles(), from.file
+	if len(text) > maxProducerBytes {
+		return written
+	}
+	if from.config {
+		written.addEndings(file, text)
+	}
+	switch extension := path.Ext(file); {
+	case from.manifest:
+		written.add(file, commandOutputs(text))
+		written.addFolders(file, commandFolders(text))
+	case extension == ".sh":
+		written.add(file, shellOutputs(text))
+	case from.config && (extension == ".yml" || extension == ".yaml" || extension == ".graphqlrc"):
+		written.add(file, yamlTargets(text))
+		written.addFolders(file, yamlFolders(text))
+	default:
+		outputs := scriptOutputs(text, from.config)
+		written.add(file, outputs)
+		if from.config {
+			written.addFolders(file, configFolders(text))
+		} else if slices.ContainsFunc(outputs, func(name string) bool { return !strings.Contains(name, "/") }) {
+			// Only bare output names need a directory from elsewhere in the script.
+			written.directories[file] = quotedDirectories(text)
 		}
 	}
 	return written
+}
+
+func (written *writtenFiles) addAll(other *writtenFiles) {
+	for name, outputs := range other.byName {
+		written.byName[name] = append(written.byName[name], outputs...)
+	}
+	maps.Copy(written.directories, other.directories)
+	written.folders = append(written.folders, other.folders...)
+	written.endings = append(written.endings, other.endings...)
 }
 
 func (written *writtenFiles) add(producer string, names []string) {

@@ -1,8 +1,5 @@
 import { diffLines, labelledLines } from '../fix/fix-terminal.js';
-import path from 'node:path';
-import { exampleFor } from '../../editor/reliability-examples.js';
-import { exampleFor as securityExample } from '../../editor/security-examples.js';
-import { exampleFor as accessibilityExample } from '../../editor/accessibility-examples.js';
+
 import { formatImpact } from './impact-text.js';
 import { hotPathLabel } from './hot-path.js';
 import type { Finding, FindingFix } from '../types.js';
@@ -18,6 +15,7 @@ type PrintLine = (line: string) => void;
 
 // Terminal output stays scannable; the full example is always in the JSON report.
 const maxFixLines = 8;
+// Exported for scripts/go-engine/finish-data, which embeds it in the engine.
 const exampleLanguages: Record<string, string> = {
   js: 'javascript',
   cjs: 'javascript',
@@ -41,19 +39,6 @@ const exampleLanguages: Record<string, string> = {
   kt: 'kotlin',
   kts: 'kotlin',
 };
-
-function attachExample(finding: Finding): void {
-  if (finding.example || typeof finding.file !== 'string') return;
-  const languageId = exampleLanguages[path.extname(finding.file).slice(1).toLowerCase()];
-  const example =
-    languageId &&
-    (exampleFor(finding.ruleId, languageId, finding.message) ??
-      securityExample(finding.ruleId, languageId) ??
-      accessibilityExample(finding.ruleId, languageId));
-  if (!example) return;
-  const note = example.note ?? example.review;
-  finding.example = { language: example.language, code: example.code, ...(note && { note }) };
-}
 
 function exampleLines(code: string): string[] {
   const lines = code.split('\n', maxFixLines + 1);
@@ -144,4 +129,4 @@ function printFindings(findings: Finding[], fixCommand: string | undefined, prin
   }
 }
 
-export { attachExample, diffLines, findingDetailLines, findingLabel, printFindings };
+export { diffLines, exampleLanguages, findingDetailLines, findingLabel, printFindings };

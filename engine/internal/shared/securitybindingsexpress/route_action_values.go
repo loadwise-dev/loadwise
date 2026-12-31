@@ -19,6 +19,8 @@ type ActionFunction = *ast.Node
 var knexFilters = map[string]bool{"where": true, "whereIn": true, "andWhere": true}
 
 var knexFilterChain = map[string]bool{
+	// A chain may name its columns, table or common table expressions before it filters.
+	"select": true, "from": true, "table": true, "with": true, "withRecursive": true,
 	"where": true, "whereIn": true, "andWhere": true,
 	"whereNot":           true,
 	"whereNotIn":         true,
@@ -404,18 +406,55 @@ func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.C
 	if active == nil {
 		active = jskit.NewSet[*ast.SourceFile]()
 	}
+	search := forwardedSearch{name: name, checker: checker, active: active, onBudgetExhausted: onBudgetExhausted, known: map[*ast.SourceFile]forwardedExport{}}
+	forwarded, _ := search.follow(sourceFile)
+	return forwarded
+}
+
+// forwardedExport is a remembered answer. height is how many files deep the search went, so that an answer is only
+// reused where the same search would stay within the budget.
+type forwardedExport struct {
+	value  *ForwardedValue
+	height int
+}
+
+// forwardedSearch looks for one name. Barrels that re-export each other reach a file through many paths, so each
+// file's answer is remembered for the length of the search.
+type forwardedSearch struct {
+	name              string
+	checker           *checker.Checker
+	active            *jskit.Set[*ast.SourceFile]
+	onBudgetExhausted func()
+	known             map[*ast.SourceFile]forwardedExport
+}
+
+// follow returns the height of the search, or 0 when a cycle or the budget cut it short: such an answer depends on the
+// path taken to this file and is not remembered.
+func (search *forwardedSearch) follow(sourceFile *ast.SourceFile) (*ForwardedValue, int) {
+	name, checker, active, onBudgetExhausted := search.name, search.checker, search.active, search.onBudgetExhausted
 	if active.Has(sourceFile) {
-		return nil
+		return nil, 0
+	}
+	if cached, found := search.known[sourceFile]; found && active.Len()+cached.height <= maxValueHops {
+		return cached.value, cached.height
 	}
 	if active.Len() >= maxValueHops {
 		if onBudgetExhausted != nil {
 			onBudgetExhausted()
 		}
-		return nil
+		return nil, 0
 	}
 	active.Add(sourceFile)
 	defer active.Delete(sourceFile)
 	var result *ForwardedValue
+	height, complete := 1, true
+	remember := func(value *ForwardedValue) (*ForwardedValue, int) {
+		if !complete {
+			return value, 0
+		}
+		search.known[sourceFile] = forwardedExport{value: value, height: height}
+		return value, height
+	}
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if !ast.IsExportDeclaration(statement) {
 			continue
@@ -430,7 +469,10 @@ func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.C
 		}
 		value, found := RouteExports(project).Get(name)
 		if !found {
-			if forwarded := ForwardedExport(project, name, checker, active, onBudgetExhausted); forwarded != nil {
+			forwarded, below := search.follow(project)
+			complete = complete && below > 0
+			height = max(height, below+1)
+			if forwarded != nil {
 				value = forwarded.Value
 			}
 		}
@@ -438,11 +480,11 @@ func ForwardedExport(sourceFile *ast.SourceFile, name string, checker *checker.C
 			continue
 		}
 		if result != nil && ResolveRouteValue(result.Value, checker, true, nil) != ResolveRouteValue(value, checker, true, nil) {
-			return nil
+			return remember(nil)
 		}
 		result = &ForwardedValue{Value: value, Anchor: statement}
 	}
-	return result
+	return remember(result)
 }
 
 // moduleSourceFile is the file a module specifier resolves to, nil where it names none.

@@ -44,13 +44,13 @@ func (r *renderer) setImpact(rule *jsv.Object, pillar, ruleID, impact string) {
 	properties := object(member("impact", impact))
 	if pillar == "security" {
 		tags := []any{"security"}
-		for _, id := range r.tables.SecurityCwe[ruleID] {
+		for _, id := range r.tables.rules.SecurityCwe[ruleID] {
 			tags = append(tags, "external/cwe/cwe-"+id)
 		}
 		properties.Set("tags", tags)
 	}
 	if pillar == "accessibility" {
-		if criteria := r.tables.WcagCriteriaByRule[ruleID]; len(criteria) > 0 {
+		if criteria := r.tables.rules.WcagCriteriaByRule[ruleID]; len(criteria) > 0 {
 			tags := make([]any, len(criteria))
 			for index, criterion := range criteria {
 				tags[index] = "wcag-" + criterion

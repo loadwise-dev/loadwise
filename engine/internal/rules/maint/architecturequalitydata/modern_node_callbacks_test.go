@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -45,7 +46,7 @@ new Promise((resolve, reject) => {
 })`
 	parsed := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, source, core.ScriptKindTS)
 	var lines []int
-	for _, finding := range checkNodeCallbackApis(IsolatedChecker(nil, parsed), parsed, file) {
+	for _, finding := range checkNodeCallbackApis(IsolatedChecker(nil, parsed), maintanalysis.ReadSource(parsed), file) {
 		lines = append(lines, finding.Line())
 	}
 	if want := []int{13, 14, 15, 16, 20, 24, 27}; !slices.Equal(lines, want) {

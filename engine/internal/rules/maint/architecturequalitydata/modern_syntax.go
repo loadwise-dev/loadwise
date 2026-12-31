@@ -695,12 +695,14 @@ func emittedArrowContext(node *ast.Node, source *ast.SourceFile, file string, re
 
 // Every check below requires one of these spellings. Walk escaped identifiers
 // and recovered syntax unconditionally because the tree may normalize them.
-func mayUseModernSyntaxRules(source *ast.SourceFile) bool {
-	text := source.Text()
-	return len(source.Diagnostics()) != 0 || strings.Contains(text, "\\") ||
-		strings.Contains(text, "then") || strings.Contains(text, promiseName) ||
-		strings.Contains(text, "var") || strings.Contains(text, argumentsName) ||
-		hasWatchedModuleLiteral(text)
+func mayUseModernSyntaxRules(reading *maintanalysis.SourceReading) bool {
+	return mayRespellNames(reading.Source) || reading.Mentions(maintanalysis.MarkThen|maintanalysis.MarkPromise|
+		maintanalysis.MarkVar|maintanalysis.MarkArguments|maintanalysis.MarkCallbackModule)
+}
+
+// mayRespellNames says whether the tree can hold a name that the text does not spell.
+func mayRespellNames(source *ast.SourceFile) bool {
+	return len(source.Diagnostics()) != 0 || strings.Contains(source.Text(), "\\")
 }
 
 // CheckModernSyntaxWith is checkModernSyntax with the two things the TS reaches for through imports: fileSystem for
@@ -714,19 +716,40 @@ func CheckModernSyntaxWith(
 	file string,
 	resolve model.SpecifierResolver,
 ) []*rule.Finding {
-	if !mayUseModernSyntaxRules(sourceFile) {
+	return CheckModernSyntaxOf(fileSystem, isolatedChecker, maintanalysis.ReadSource(sourceFile), file, resolve)
+}
+
+// CheckModernSyntaxOf is CheckModernSyntaxWith for a caller whose other checks share the reading.
+func CheckModernSyntaxOf(
+	fileSystem vfs.FS,
+	isolatedChecker func() *checker.Checker,
+	reading *maintanalysis.SourceReading,
+	file string,
+	resolve model.SpecifierResolver,
+) []*rule.Finding {
+	if !mayUseModernSyntaxRules(reading) {
 		return []*rule.Finding{}
 	}
-	return checkModernSyntaxCandidates(fileSystem, isolatedChecker, sourceFile, file, resolve)
+	return checkModernSyntaxCandidates(fileSystem, isolatedChecker, reading, file, resolve)
 }
+
+// The nodes that hold a promise chain, a promise wrapper or a var, and those that can also name `arguments`.
+var (
+	modernSyntaxKinds = maintanalysis.KindsOf(ast.KindAwaitExpression, ast.KindReturnStatement, ast.KindArrowFunction,
+		ast.KindNewExpression, ast.KindVariableDeclarationList)
+	modernSyntaxAndNameKinds = maintanalysis.KindsOf(ast.KindAwaitExpression, ast.KindReturnStatement, ast.KindArrowFunction,
+		ast.KindNewExpression, ast.KindVariableDeclarationList, ast.KindIdentifier)
+	callKind = maintanalysis.KindsOf(ast.KindCallExpression)
+)
 
 func checkModernSyntaxCandidates(
 	fileSystem vfs.FS,
 	isolatedChecker func() *checker.Checker,
-	sourceFile *ast.SourceFile,
+	reading *maintanalysis.SourceReading,
 	file string,
 	resolve model.SpecifierResolver,
 ) []*rule.Finding {
+	sourceFile := reading.Source
 	if architecture.IsExcludedSource(file, sourceFile) || buildOutputPath.Test(system.NormalizeSlashes(file)) {
 		return []*rule.Finding{}
 	}
@@ -737,13 +760,17 @@ func checkModernSyntaxCandidates(
 	isTest := sync.OnceValue(func() bool {
 		return testPathKindOfSource(fileSystem, sourceFile, file) != sharedmisc.TestPathNone
 	})
-	varDisabled := maintanalysis.EslintDisabledLines(sourceFile, noVarRules, true)
-	restParamsDisabled := maintanalysis.EslintDisabledLines(sourceFile, preferRestParamsRules, true)
+	varDisabled := reading.EslintDisabledLines(noVarRules, true)
+	restParamsDisabled := reading.EslintDisabledLines(preferRestParamsRules, true)
 	lint := lintSettingsOf(fileSystem, sourceFile, file)
 	findings := []*rule.Finding{}
 	wrappers := []*ast.Node{}
 	argumentsOwners := jskit.NewMap[*ast.Node, *ast.Node]()
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	kinds := modernSyntaxKinds
+	if reading.Mentions(maintanalysis.MarkArguments) || mayRespellNames(sourceFile) {
+		kinds = modernSyntaxAndNameKinds
+	}
+	reading.EachNode(kinds, func(node *ast.Node) {
 		if shape := thenChainShape(node); shape != chainShapeNone {
 			findings = append(findings, modernSyntaxFindingAt(sourceFile, file, node, thenChainRule, thenChainContext(shape, isTest())))
 		}
@@ -776,7 +803,7 @@ func checkModernSyntaxCandidates(
 				cmp.Or(reason, forwardedArgumentsContext(argumentsOwner(node)), lint.switchedOffReason(preferRestParamsRules[0]))))
 		}
 	}
-	findings = append(findings, checkNodeCallbackApis(isolatedChecker, sourceFile, file)...)
+	findings = append(findings, checkNodeCallbackApis(isolatedChecker, reading, file)...)
 	jskit.SortStable(findings, func(left *rule.Finding, right *rule.Finding) int {
 		if left.Line() != right.Line() {
 			return left.Line() - right.Line()

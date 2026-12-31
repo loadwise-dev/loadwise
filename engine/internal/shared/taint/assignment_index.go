@@ -3,6 +3,8 @@
 package taint
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -121,9 +123,10 @@ func FieldWritesTo(declaration *ast.Node, scope *ast.Node, typeChecker *checker.
 					path := []*string{writtenFieldName(binary.Left)}
 					object := skipOuterExpressions(binary.Left.Expression())
 					for ast.IsPropertyAccessExpression(object) || ast.IsElementAccessExpression(object) {
-						path = append([]*string{writtenFieldName(object)}, path...)
+						path = append(path, writtenFieldName(object))
 						object = skipOuterExpressions(object.Expression())
 					}
+					slices.Reverse(path)
 					var symbol *ast.Symbol
 					if ast.IsIdentifier(object) {
 						symbol = typeChecker.GetSymbolAtLocation(object)

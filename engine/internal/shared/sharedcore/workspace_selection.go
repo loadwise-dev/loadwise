@@ -1,4 +1,4 @@
-// Port of lib/shared/workspace-selection.ts.
+// The --workspace selection. Kept in step with lib/shared/workspace-selection.ts, which the Node API uses.
 package sharedcore
 
 import (

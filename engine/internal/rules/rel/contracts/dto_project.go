@@ -65,32 +65,84 @@ func hasStrictValidationPipe(node *ast.Node) bool {
 	if node.Kind == ast.KindNewExpression {
 		constructor := tsx.SkipParentheses(node.Expression())
 		args := tsx.Arguments(node)
-		if constructor.Kind == ast.KindIdentifier && constructor.Text() == "ValidationPipe" && len(args) > 0 && rejectsUnknownFields(tsx.SkipParentheses(args[0])) {
+		if constructor.Kind == ast.KindIdentifier && constructor.Text() == "ValidationPipe" && len(args) > 0 && rejectsUnknownFields(args[0]) {
 			return true
 		}
 	}
 	return tsx.ForEachChildUntil(node, hasStrictValidationPipe)
 }
 
+// optionEffect is what an expression spread into the pipe options does to forbidNonWhitelisted.
+type optionEffect uint8
+
+const (
+	optionUntouched optionEffect = iota
+	optionOn
+	// optionMaybeOff also covers every expression whose value is not visible here.
+	optionMaybeOff
+)
+
 func rejectsUnknownFields(options *ast.Node) bool {
-	if options.Kind != ast.KindObjectLiteralExpression {
-		return false
+	return forbidEffect(options) == optionOn
+}
+
+func forbidEffect(expression *ast.Node) optionEffect {
+	value := ast.SkipOuterExpressions(expression, ast.OEKAll)
+	switch value.Kind {
+	case ast.KindObjectLiteralExpression:
+		return objectForbidEffect(value)
+	case ast.KindNullKeyword, ast.KindFalseKeyword:
+		return optionUntouched
+	case ast.KindIdentifier:
+		if value.Text() == "undefined" {
+			return optionUntouched
+		}
+	case ast.KindConditionalExpression:
+		conditional := value.AsConditionalExpression()
+		return eitherEffect(forbidEffect(conditional.WhenTrue), forbidEffect(conditional.WhenFalse))
+	case ast.KindBinaryExpression:
+		binary := value.AsBinaryExpression()
+		switch binary.OperatorToken.Kind {
+		case ast.KindAmpersandAmpersandToken:
+			// A falsy left side spreads nothing.
+			return forbidEffect(binary.Right)
+		case ast.KindBarBarToken, ast.KindQuestionQuestionToken:
+			return eitherEffect(forbidEffect(binary.Left), forbidEffect(binary.Right))
+		}
 	}
-	// A later spread or computed property can replace an earlier setting.
+	return optionMaybeOff
+}
+
+// eitherEffect joins two paths. One that turns the option on is enough, unless the other may turn it off.
+func eitherEffect(left optionEffect, right optionEffect) optionEffect {
+	return max(left, right)
+}
+
+func objectForbidEffect(options *ast.Node) optionEffect {
+	// The last member that sets the option decides, so read backwards.
 	for _, member := range slices.Backward(options.AsObjectLiteralExpression().Properties.Nodes) {
+		if member.Kind == ast.KindSpreadAssignment {
+			if effect := forbidEffect(member.Expression()); effect != optionUntouched {
+				return effect
+			}
+			continue
+		}
 		name := member.Name()
 		if name == nil || name.Kind == ast.KindComputedPropertyName {
-			return false
+			return optionMaybeOff
 		}
-		if (name.Kind == ast.KindIdentifier || name.Kind == ast.KindStringLiteral) && name.Text() == forbidNonWhitelisted {
-			if member.Kind != ast.KindPropertyAssignment {
-				return false
+		if (name.Kind != ast.KindIdentifier && name.Kind != ast.KindStringLiteral) || name.Text() != forbidNonWhitelisted {
+			continue
+		}
+		if member.Kind == ast.KindPropertyAssignment {
+			value := member.AsPropertyAssignment().Initializer
+			if value != nil && ast.SkipOuterExpressions(value, ast.OEKAll).Kind == ast.KindTrueKeyword {
+				return optionOn
 			}
-			value := tsx.SkipParentheses(member.AsPropertyAssignment().Initializer)
-			return value != nil && value.Kind == ast.KindTrueKeyword
 		}
+		return optionMaybeOff
 	}
-	return false
+	return optionUntouched
 }
 
 // isOrImportsChanged: a DTO file is worth comparing when it, or a relative module it imports, changed.

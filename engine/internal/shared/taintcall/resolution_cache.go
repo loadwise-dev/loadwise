@@ -42,7 +42,7 @@ func activeBlockers(frame *resolutionFrame) *jskit.Set[*resolutionFrame] {
 		return jskit.NewSet[*resolutionFrame]()
 	}
 	var active *jskit.Set[*resolutionFrame]
-	for _, blocker := range recorded.Values() {
+	for blocker := range recorded.All {
 		if blocker.kind == framePending {
 			continue
 		}
@@ -55,10 +55,13 @@ func activeBlockers(frame *resolutionFrame) *jskit.Set[*resolutionFrame] {
 			return nil
 		}
 		if active == nil {
-			active = jskit.NewSet(recorded.Values()...)
+			active = jskit.NewSet[*resolutionFrame]()
+			for dependency := range recorded.All {
+				active.Add(dependency)
+			}
 		}
 		active.Delete(blocker)
-		for _, dependency := range inherited.Values() {
+		for dependency := range inherited.All {
 			active.Add(dependency)
 		}
 	}
@@ -103,6 +106,7 @@ type resolutionKey struct {
 	closure        *ast.Node
 	parameterModel *model.TaintParameterModel
 	summaryDepth   int
+	decoded        bool
 }
 
 type callChainKey struct {
@@ -158,7 +162,7 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 		if blockers == nil {
 			return false
 		}
-		for _, blocker := range blockers.Values() {
+		for blocker := range blockers.All {
 			recordBlocker(current, blocker)
 		}
 		if provisional {
@@ -186,6 +190,7 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 			closure:        state.Closure,
 			parameterModel: state.ParameterModel,
 			summaryDepth:   summaryDepth(),
+			decoded:        state.Decoded,
 		}
 		if state.Summary != nil {
 			key.hasSummary = true
@@ -254,7 +259,7 @@ func CreateResolutionCache(evaluate ResolveExpression, summaries *summaryState) 
 			keepProvisional(frame, epochBefore, byKey, key)
 		}
 		if blockers != nil {
-			for _, blocker := range blockers.Values() {
+			for blocker := range blockers.All {
 				recordBlocker(outer, blocker)
 			}
 		}

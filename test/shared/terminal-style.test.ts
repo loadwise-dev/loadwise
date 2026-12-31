@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stylePatchLine, styleTerminalLine } from '../../lib/shared/system/terminal-style.js';
+import { styleTerminalLine } from '../../lib/shared/system/terminal-style.js';
 import { terminalSafe } from '../../lib/shared/system/terminal-safe.js';
 
 const envKeys = [
@@ -29,33 +29,33 @@ test('default styling respects NO_COLOR, TERM=dumb, FORCE_COLOR, and AI agent se
     for (const key of envKeys) delete process.env[key];
 
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
-    assert.equal(stylePatchLine('+x'), '+x');
+    assert.equal(styleTerminalLine('    + x'), '    + x');
 
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
-    assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
+    assert.ok(styleTerminalLine('    + x').startsWith('\x1b[32m'));
 
     process.env.NO_COLOR = '1';
-    assert.equal(stylePatchLine('+x'), '+x');
+    assert.equal(styleTerminalLine('    + x'), '    + x');
     delete process.env.NO_COLOR;
 
     process.env.TERM = 'dumb';
-    assert.equal(stylePatchLine('+x'), '+x');
+    assert.equal(styleTerminalLine('    + x'), '    + x');
     delete process.env.TERM;
 
     process.env.FORCE_COLOR = '0';
-    assert.equal(stylePatchLine('+x'), '+x');
+    assert.equal(styleTerminalLine('    + x'), '    + x');
     process.env.FORCE_COLOR = 'false';
-    assert.equal(stylePatchLine('+x'), '+x');
+    assert.equal(styleTerminalLine('    + x'), '    + x');
     delete process.env.FORCE_COLOR;
 
     for (const key of ['AI_AGENT', 'CLAUDECODE', 'CURSOR_AGENT'] as const) {
       process.env[key] = '1';
-      assert.equal(stylePatchLine('+x'), '+x');
+      assert.equal(styleTerminalLine('    + x'), '    + x');
       process.env.LOADWISE_AGENT = '0';
-      assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
+      assert.ok(styleTerminalLine('    + x').startsWith('\x1b[32m'));
       delete process.env.LOADWISE_AGENT;
       process.env.FORCE_COLOR = '1';
-      assert.ok(stylePatchLine('+x').startsWith('\x1b[32m'));
+      assert.ok(styleTerminalLine('    + x').startsWith('\x1b[32m'));
       delete process.env.FORCE_COLOR;
       delete process.env[key];
     }
@@ -74,10 +74,6 @@ test('disabled styling preserves plain text byte-for-byte', () => {
 });
 
 test('enabled styling formats severities, diffs, and clean summaries', () => {
-  assert.equal(stylePatchLine('-removed', false), '-removed');
-  assert.ok(stylePatchLine('-removed', true).startsWith('\x1b[31m'));
-  assert.ok(stylePatchLine('+added', true).startsWith('\x1b[32m'));
-  assert.ok(stylePatchLine('@@ -1,1 +1,1 @@', true).startsWith('\x1b[36m'));
   const finding = styleTerminalLine('src/tx.ts:4:14 [pg-transaction-on-pool #245ca194d514] critical: Pool tx', true);
   assert.ok(finding.includes('\x1b[36msrc/tx.ts:4:14\x1b[0m'));
   assert.ok(finding.includes('\x1b[1;31mcritical\x1b[0m'));

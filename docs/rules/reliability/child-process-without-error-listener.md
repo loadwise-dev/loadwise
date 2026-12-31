@@ -14,7 +14,7 @@ A `spawn()` or `fork()` child process (or an `exec`/`execFile` call with no call
 
 cross-spawn's `spawn` returns the same `ChildProcess`, so it is checked like `child_process.spawn`; its `sync`/`spawnSync` calls are not. execa and zx are left out because their processes are promises that reject on a failed spawn, and shelljs because its `exec` is synchronous or takes a callback.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This starts a child process without listening for its `error` event, so a failed start becomes an uncaught exception, which ends a Node process by default. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

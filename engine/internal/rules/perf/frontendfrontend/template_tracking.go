@@ -10,6 +10,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendjsx"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -253,6 +255,8 @@ type vueLoop struct {
 	line    int
 	column  int
 	preview *loopPreview
+
+	statefulRows bool
 }
 
 var keyAttribute = jsre.MustCompile(`^(?::|v-bind:)key(?:\.|$)`, "")
@@ -296,7 +300,7 @@ func vueLoopIdentity(element *template.MarkupElement, attributes []frontendjsx.A
 	return explicitIdentity(attributes, vueIdBindings, alias)
 }
 
-func vueLoops(text string, elements []*template.MarkupElement, readAttributes frontendjsx.ReadAttributes, starts []int) []vueLoop {
+func vueLoops(text string, elements []*template.MarkupElement, readAttributes frontendjsx.ReadAttributes, starts []int, numeric *jskit.Set[string]) []vueLoop {
 	var found []vueLoop
 	for _, element := range elements {
 		if element.VuePre {
@@ -325,15 +329,28 @@ func vueLoops(text string, elements []*template.MarkupElement, readAttributes fr
 			if loopIdentity != nil {
 				preview = &loopPreview{binding: loopIdentity.binding, end: loop.End}
 			}
-			found = append(found, vueLoop{line: position.Line, column: position.Column, preview: preview})
+			found = append(found, vueLoop{line: position.Line, column: position.Column, preview: preview, statefulRows: !repeatsFixedList(loop.Value, numeric) && holdsComponentState(element)})
 		}
-		found = append(found, vueLoops(text, element.Children, readAttributes, starts)...)
+		found = append(found, vueLoops(text, element.Children, readAttributes, starts, numeric)...)
 	}
 	return found
 }
 
 // The left side of `v-for`: `item`, `(item, index)`, `{ id, name }` or `({ id }, index)`.
 var vueLoopTarget = jsre.MustCompile(`^\s*(\([^)]*\)|\{[^}]*\}|\[[^\]]*\]|[$A-Z_a-z][$\w]*)\s+(?:in|of)\s`, "")
+
+// repeatsFixedList reports `n in 5`, `n in [1, 2]` or a const number: such rows never move, so they keep their state.
+func repeatsFixedList(loop *string, numeric *jskit.Set[string]) bool {
+	if loop == nil {
+		return false
+	}
+	target := vueLoopTarget.Exec(*loop)
+	if target == nil {
+		return false
+	}
+	source := jskit.Trim((*loop)[target.Index+len(target.Groups[0]):])
+	return collections.IsFixedList(source) || numeric.Has(source)
+}
 
 // A binding name, not a destructured property key (`{ id: key }` binds `key`).
 var bindingName = jsre.MustCompile(`(?<![$\w])[$A-Z_a-z][$\w]*(?![$\w])(?!\s*:)`, "g")
@@ -480,6 +497,17 @@ func vueFilteredLoops(text string, elements []*template.MarkupElement, readAttri
 }
 
 const vueRule = "vue-v-for-missing-key"
+
+// A child component or a form control inside a row keeps its own state, which Vue reuses by position without a key.
+func holdsComponentState(element *template.MarkupElement) bool {
+	for _, child := range element.Children {
+		if !child.IsIntrinsic && child.TagName != "template" || collections.IsFormControl(child.TagName) || holdsComponentState(child) {
+			return true
+		}
+	}
+	return false
+}
+
 const vueFilterRule = "vue-v-if-with-v-for"
 
 // vueTracking is the `{ findings, document? }` result of scanVueTracking; document is nil when undefined.
@@ -504,9 +532,14 @@ func scanVueTracking(file string, text string) vueTracking {
 	starts := lineStarts(text)
 	readAttributes := attributeReader(document, starts)
 	findings := []*rule.Finding{}
-	for _, loop := range vueLoops(text, document.Roots, readAttributes, starts) {
-		findings = append(findings, rule.NewFinding(file, loop.line, loop.column, vueRule,
-			"This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes."))
+	for _, loop := range vueLoops(text, document.Roots, readAttributes, starts, numeric) {
+		finding := rule.NewFinding(file, loop.line, loop.column, vueRule,
+			"This `v-for` has no `key`. Use a stable unique item identifier so Vue can reuse the matching nodes when the list changes.")
+		if loop.statefulRows {
+			finding.Set("confidence", "confirmed")
+			finding.Set("confidenceReason", evidence.UnkeyedStatefulRows)
+		}
+		findings = append(findings, finding)
 	}
 	for _, position := range vueFilteredLoops(text, document.Roots, readAttributes, starts) {
 		findings = append(findings, rule.NewFinding(file, position.Line, position.Column, vueFilterRule,
@@ -515,7 +548,7 @@ func scanVueTracking(file string, text string) vueTracking {
 	at := func(element *template.MarkupElement, attribute frontendjsx.Attribute) frontendjsx.LineColumn {
 		return attributePosition(text, element, attribute, starts)
 	}
-	findings = append(findings, frontendjsx.VueIndexKeyFindings(document, readAttributes, at, numeric, scopes)...)
+	findings = append(findings, frontendjsx.VueIndexKeyFindings(text, document, at, frontendjsx.VueKeySources{ReadAttributes: readAttributes, Numeric: numeric, Scopes: scopes})...)
 	return vueTracking{findings: coreautofocustemplate.WithReviewedReasons(text, findings), document: document}
 }
 

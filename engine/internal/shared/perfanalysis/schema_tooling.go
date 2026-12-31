@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coveragenotes"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -87,17 +88,12 @@ func rootFor(fileSystem vfs.FS, source *ast.SourceFile, state *schemaToolingStat
 	return root
 }
 
-// noteUnreadable is noteUnreadable of lib/shared/reporting/coverage-notes.ts: a path that is simply absent is
-// expected; one that exists but cannot be read loses coverage. `cause` is the error's code, else its name. Node prints
-// each distinct line once. TODO(F-scan-program): the TS says each (consequence, cause) pair once, whatever the location.
+// `cause` is the error's code, else its name.
 func noteUnreadable(program *rule.Program, code string, cause string, location string, consequence string) {
-	if code == "ENOENT" || code == "ENOTDIR" {
-		return
-	}
 	if code != "" {
 		cause = code
 	}
-	program.Note("Note: could not read " + location + " (" + cause + "); " + consequence + ".")
+	coveragenotes.NoteUnreadable(program, coveragenotes.UnreadableNote{Code: cause, Location: location, Consequence: consequence})
 }
 
 func configuredModes(program *rule.Program, root string, state *schemaToolingState) *jskit.Set[string] {

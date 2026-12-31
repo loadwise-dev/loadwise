@@ -1,6 +1,6 @@
 package authorship
 
-import "regexp"
+import regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 
 // CodeMirror ships demo pages beside its modes, an index.html or one per dialect. Such a page carries no banner, but its
 // title and the paths into the release are its own.

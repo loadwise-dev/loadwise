@@ -236,7 +236,34 @@ type mergeImportsInput struct {
 }
 
 // mergeImports answers importTextEdits, and what coalesceImportChanges asks about the file before it uses them.
+// importMerge is what adding imports to a file takes, its offsets in bytes.
+type importMerge struct {
+	edits []sitefix.Edit
+	// matchesImport is true when the file already imports from one of the modules.
+	matchesImport bool
+	// leadingHeader is true when the file starts with a shebang or a directive the imports have to follow.
+	leadingHeader bool
+}
+
 func mergeImports(input mergeImportsInput) (any, error) {
+	merge, err := importMergeOf(input)
+	if err != nil {
+		return nil, err
+	}
+	// Import edits usually stop near the file header. The body cannot affect their offsets.
+	lastEditEnd := 0
+	for _, edit := range merge.edits {
+		lastEditEnd = max(lastEditEnd, edit.End)
+	}
+	offsets := utf16OffsetsOf(input.Text[:lastEditEnd])
+	result := []textEdit{}
+	for _, edit := range merge.edits {
+		result = append(result, textEdit{offsets.at(edit.Start), offsets.at(edit.End), edit.NewText})
+	}
+	return map[string]any{"textEdits": result, "matchesImport": merge.matchesImport, "leadingHeader": merge.leadingHeader}, nil
+}
+
+func importMergeOf(input mergeImportsInput) (importMerge, error) {
 	source := parse(input.File, input.Text)
 	matchesImport := false
 	for _, statement := range source.Statements.Nodes {
@@ -251,21 +278,11 @@ func mergeImports(input mergeImportsInput) (any, error) {
 	if statements := source.Statements.Nodes; len(statements) > 0 && ast.IsExpressionStatement(statements[0]) {
 		leadingHeader = leadingHeader || ast.IsStringLiteralLike(statements[0].AsExpressionStatement().Expression)
 	}
-	result := []textEdit{}
-	if len(input.Edits) > 0 {
-		edits, err := importTextEdits(source, input.Edits)
-		if err != nil {
-			return nil, err
-		}
-		// Import edits usually stop near the file header. The body cannot affect their offsets.
-		lastEditEnd := 0
-		for _, edit := range edits {
-			lastEditEnd = max(lastEditEnd, edit.End)
-		}
-		offsets := utf16OffsetsOf(input.Text[:lastEditEnd])
-		for _, edit := range edits {
-			result = append(result, textEdit{offsets.at(edit.Start), offsets.at(edit.End), edit.NewText})
-		}
+	merge := importMerge{matchesImport: matchesImport, leadingHeader: leadingHeader}
+	if len(input.Edits) == 0 {
+		return merge, nil
 	}
-	return map[string]any{"textEdits": result, "matchesImport": matchesImport, "leadingHeader": leadingHeader}, nil
+	var err error
+	merge.edits, err = importTextEdits(source, input.Edits)
+	return merge, err
 }

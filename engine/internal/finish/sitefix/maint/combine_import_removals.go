@@ -39,7 +39,7 @@ func CombineImportRemovals(before string, afters []string) (string, bool) {
 	if len(removed) != len(afters) {
 		return "", false
 	}
-	combined := (&run{}).removeImportBindings(declaration, removed)
+	combined := newRun(nil, Options{}).removeImportBindings(declaration, removed)
 	if combined == nil || len(combined.Edits) == 0 || combined.RequiresReview {
 		return "", false
 	}

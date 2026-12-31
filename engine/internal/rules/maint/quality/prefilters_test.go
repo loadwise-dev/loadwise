@@ -1,6 +1,19 @@
 package quality
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
+)
+
+// The patterns that the hints answer without running an expression over the text.
+var (
+	focusedTestHint         = jsre.MustCompile(`\bonly\b|\bf(?:it|describe)\b`, "")
+	doubleAssertionOpening  = jsre.MustCompile(`\bas\b|<`, "")
+	doubleAssertionTypeName = jsre.MustCompile(`\b(?:unknown|any)\b`, "")
+	escapeHint              = jsre.MustCompile(`\bany\b|\bFunction\b|\bObject\b|\{\s*(?:\}|/[/*])`, "")
+)
 
 func TestHygienePrefiltersMatchExpressions(test *testing.T) {
 	texts := []string{
@@ -18,16 +31,18 @@ func TestHygienePrefiltersMatchExpressions(test *testing.T) {
 		"ãany", "any界", "Object𐐀", "𐐀fit", "as any界 any", "fdescribe\u200D", "typeof {🍪}  {\v}",
 	}
 	for _, text := range texts {
-		if hasFocusedTestHint(text) != focusedTestHint.Test(text) {
+		marks := maintanalysis.TextMarksOf(text)
+		if marks.Has(maintanalysis.MarkFocusedTest) != focusedTestHint.Test(text) {
 			test.Errorf("focused test hint differs for %q", text)
 		}
-		if hasWatchedDirective(text) != watchedDirective.Test(text) {
+		if marks.Has(maintanalysis.MarkTsDirective) != watchedDirective.Test(text) {
 			test.Errorf("suppression hint differs for %q", text)
 		}
-		if hasDoubleAssertionHint(text) != (doubleAssertionOpening.Test(text) && doubleAssertionTypeName.Test(text)) {
+		reading := maintanalysis.ReadSource(parseTypeScript(text, "hints.ts"))
+		if hasDoubleAssertionHint(reading) != (doubleAssertionOpening.Test(text) && doubleAssertionTypeName.Test(text)) {
 			test.Errorf("double assertion hint differs for %q", text)
 		}
-		if hasEscapeHint(text) != escapeHint.Test(text) {
+		if hasEscapeHint(reading) != escapeHint.Test(text) {
 			test.Errorf("escape hint differs for %q", text)
 		}
 	}

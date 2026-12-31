@@ -139,5 +139,6 @@ func TestAmbiguousMarkupGetsNoEdit(t *testing.T) {
 		`<meta name=viewport content=width=device-width,user-scalable=no>`)
 	refused("a11y-viewport-zoom-disabled", "page.component.html", meta)
 
+	refused("a11y-button-missing-type", "page.html", `<form action="/save"><button type="buton" onclick="validate()">Continue</button></form>`)
 	refused("a11y-button-missing-type", "page.htm.j2", `<form><button onclick="validate()">Continue</button></form>`)
 }

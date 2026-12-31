@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
-import { collectChangedLines, fileKey } from '../../../lib/shared/reporting/changed-findings.js';
 import { parseReport } from '../../types/cli-report.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { reviewFirstOptInConfig } from '../../shared/show-review-first.js';
@@ -31,18 +30,6 @@ function gitRepository(context: TestContext) {
     spawnSync(process.execPath, [bin, 'perf', ...args], { cwd: root, encoding: 'utf8' });
   return { root, git, run };
 }
-
-test('source-only changed ranges include Vue and Svelte scripts', (context) => {
-  const { root, git } = gitRepository(context);
-  for (const file of ['app.vue', 'other.svelte', 'plain.html'])
-    fs.writeFileSync(path.join(root, file), '<script>run()</script>\n');
-  assert.equal(git('add', '.').status, 0);
-  for (const selection of [{ staged: true }, { ref: 'HEAD' }]) {
-    const changed = collectChangedLines(selection, root);
-    assert.equal(changed.size, 2);
-    for (const file of ['app.vue', 'other.svelte']) assert.ok(changed.has(fileKey(path.join(root, file))));
-  }
-});
 
 test('performance as the only source checker includes changed HTML entry points', (context) => {
   const { root, git } = gitRepository(context);

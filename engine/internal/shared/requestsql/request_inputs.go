@@ -901,8 +901,9 @@ func RequestInputOf(handler model.FunctionWithBody) model.InputSourceOf[struct{}
 // memberAfterRoot: `req.query.page` -> 'query'.
 func memberAfterRoot(access *ast.Node) string {
 	current := access
-	for ast.IsPropertyAccessExpression(current.Expression()) {
-		current = current.Expression()
+	// A cast or `!` on an inner step, as in `(req.query as Page).page`, still reads the same request member.
+	for inner := callsyntax.SkipOuterExpressions(current.Expression()); ast.IsPropertyAccessExpression(inner); inner = callsyntax.SkipOuterExpressions(current.Expression()) {
+		current = inner
 	}
 	return current.Name().Text()
 }

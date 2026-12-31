@@ -269,7 +269,8 @@ func includesDirective(directives []string, wanted string) bool {
 	return false
 }
 
-func isDefaultExported(node *ast.Node) bool {
+// IsDefaultExported: `export default` before the function, or on its name elsewhere in the file.
+func IsDefaultExported(node *ast.Node) bool {
 	if isExported(node) && tsx.HasModifier(node, ast.KindDefaultKeyword) {
 		return true
 	}
@@ -327,7 +328,7 @@ func IsPagesApiHandler(node *ast.Node) bool {
 	return IsFunctionLikeDeclaration(node) &&
 		nextPagesAPIFile.Test(ast.GetSourceFileOfNode(node).FileName()) &&
 		len(tsx.Parameters(node)) > 0 &&
-		isDefaultExported(node)
+		IsDefaultExported(node)
 }
 
 // An exported async function of a file that starts with 'use server', or a function whose own body
@@ -352,7 +353,7 @@ func IsServerAction(node *ast.Node) bool {
 	if _, found := exportedName(node); found {
 		return true
 	}
-	return isDefaultExported(node)
+	return IsDefaultExported(node)
 }
 
 // routeCall returns nil where the TypeScript returns undefined.

@@ -8,23 +8,21 @@ import (
 
 // formatTables is the `formats` section of finish-data.json (scripts/go-engine/finish-data/formats.mjs).
 type formatTables struct {
-	ToolVersion              string              `json:"toolVersion"`
-	RepositoryURL            string              `json:"repositoryUrl"`
-	SarifSchema              string              `json:"sarifSchema"`
-	FingerprintKey           string              `json:"fingerprintKey"`
-	SourceRootID             string              `json:"sourceRootId"`
-	SecuritySeverityByImpact map[string]string   `json:"securitySeverityByImpact"`
-	SecurityCwe              map[string][]string `json:"securityCwe"`
-	WcagCriteriaByRule       map[string][]string `json:"wcagCriteriaByRule"`
-	ScanRootFallbackFiles    []string            `json:"scanRootFallbackFiles"`
-	NoSourceConfigReason     string              `json:"noSourceConfigReason"`
-	IncompleteReasonText     map[string]string   `json:"incompleteReasonText"`
-	GitlabSeverity           map[string]string   `json:"gitlabSeverity"`
-	CoverageSource           string              `json:"coverageSource"`
-	ImpactRank               map[string]float64  `json:"impactRank"`
-	UnrankedImpact           float64             `json:"unrankedImpact"`
-	CommandNames             map[string]string   `json:"commandNames"`
-	MaxAnnotationsPerLevel   int                 `json:"maxAnnotationsPerLevel"`
+	ToolVersion              string             `json:"toolVersion"`
+	RepositoryURL            string             `json:"repositoryUrl"`
+	SarifSchema              string             `json:"sarifSchema"`
+	FingerprintKey           string             `json:"fingerprintKey"`
+	SourceRootID             string             `json:"sourceRootId"`
+	SecuritySeverityByImpact map[string]string  `json:"securitySeverityByImpact"`
+	ScanRootFallbackFiles    []string           `json:"scanRootFallbackFiles"`
+	NoSourceConfigReason     string             `json:"noSourceConfigReason"`
+	IncompleteReasonText     map[string]string  `json:"incompleteReasonText"`
+	GitlabSeverity           map[string]string  `json:"gitlabSeverity"`
+	CoverageSource           string             `json:"coverageSource"`
+	ImpactRank               map[string]float64 `json:"impactRank"`
+	UnrankedImpact           float64            `json:"unrankedImpact"`
+	CommandNames             map[string]string  `json:"commandNames"`
+	MaxAnnotationsPerLevel   int                `json:"maxAnnotationsPerLevel"`
 
 	rules     *data.Rules
 	contracts map[string]map[string]bool

@@ -274,8 +274,17 @@ func importedModules(sourceFile *ast.SourceFile) *jskit.Set[string] {
 	return modules
 }
 
-func importsPackage(sourceFile *ast.SourceFile, packages []string) bool {
-	for _, module := range importedModules(sourceFile).Values() {
+var frontendImports = rule.NewKey[[]string]("exposurecors.frontend-imports")
+
+func importsPackage(context *rule.Context, sourceFile *ast.SourceFile, packages []string) bool {
+	readModules := func() []string { return importedModules(sourceFile).Values() }
+	var modules []string
+	if context.File == sourceFile {
+		modules = frontendImports.InFile(context, readModules)
+	} else {
+		modules = readModules()
+	}
+	for _, module := range modules {
 		for _, name := range packages {
 			if module == name || strings.HasPrefix(module, name+"/") {
 				return true
@@ -294,7 +303,7 @@ func isReactAttribute(attribute *ast.Node, context *model.SecurityRuleContext) b
 	}
 	sourceFile := ast.GetSourceFileOfNode(attribute)
 	reactPackages := []string{"react", "preact"}
-	if importsPackage(sourceFile, reactPackages) {
+	if importsPackage(context.Context, sourceFile, reactPackages) {
 		return true
 	}
 	// The automatic JSX runtime needs no React import. An attribute without resolved types declares
@@ -393,7 +402,7 @@ func isVueRenderOptions(property *ast.Node, context *model.SecurityRuleContext) 
 	owner := tsx.Parent(tsx.Parent(property))
 	if ast.IsPropertyAssignment(owner) {
 		key := exposurefrontend.PropertyKey(owner)
-		return key != nil && *key == "domProps" && importsPackage(ast.GetSourceFileOfNode(property), []string{"vue"})
+		return key != nil && *key == "domProps" && importsPackage(context.Context, ast.GetSourceFileOfNode(property), []string{"vue"})
 	}
 	if !ast.IsCallExpression(owner) || !ast.IsIdentifier(tsx.Unreparse(owner.Expression())) {
 		return false

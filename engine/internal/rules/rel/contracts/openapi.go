@@ -2,6 +2,7 @@
 package contracts
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,7 @@ type parameterPart struct {
 	required     bool
 	paramType    *schemaType
 	enumValues   any
+	itemEnum     itemEnum
 	segments     []string
 	typeSegments []string
 	enumSegments []string
@@ -235,6 +237,7 @@ func addParameter(parameters *jskit.Map[string, parameterPart], document *openAP
 		required:     memberOf(parameter, "required") == true || location == "path",
 		paramType:    resolveSchemaType(document, schema.schema, schema.segments, map[record]bool{}),
 		enumValues:   values,
+		itemEnum:     arrayItemEnum(document, schema),
 		segments:     resolved.segments,
 		typeSegments: appendSegments(schema.segments, "type"),
 		enumSegments: appendSegments(enumSegments, "enum"),
@@ -377,6 +380,11 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 		context.report("api-enum-value-removed", "new", newFlat.root.segments,
 			"Request body of "+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
 	}
+	newItems := arrayItemEnum(newPart.document, newFlat.root)
+	if removed := removedValues(arrayItemEnum(oldPart.document, oldFlat.root).values, newItems.values); len(removed) > 0 {
+		context.report("api-enum-value-removed", "new", newItems.segments,
+			"Request body of "+context.label+" no longer accepts "+joinedValues(removed)+" in its list. Clients that send it are rejected.")
+	}
 	for _, fieldKey := range newFlat.fields.Keys() {
 		newField, _ := newFlat.fields.Get(fieldKey)
 		if excluded(newField, oldFlat.excludedBranches) {
@@ -407,6 +415,13 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 			context.report("api-enum-value-removed", "new", newField.segments,
 				`Request field "`+newField.label+`" of `+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
 		}
+		if !hasOld {
+			continue
+		}
+		if removed := removedValues(oldField.itemEnum.values, newField.itemEnum.values); len(removed) > 0 {
+			context.report("api-enum-value-removed", "new", newField.itemEnum.segments,
+				`Request field "`+newField.label+`[]" of `+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
+		}
 	}
 	return nil
 }
@@ -431,6 +446,13 @@ func compareParameters(context comparison, oldPart operationPart, newPart operat
 		if removed := removedValues(oldValues, newParameter.enumValues); len(removed) > 0 {
 			context.report("api-enum-value-removed", "new", newParameter.enumSegments,
 				"The "+newParameter.label+" of "+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
+		}
+		if !hasOld {
+			continue
+		}
+		if removed := removedValues(oldParameter.itemEnum.values, newParameter.itemEnum.values); len(removed) > 0 {
+			context.report("api-enum-value-removed", "new", newParameter.itemEnum.segments,
+				"The "+newParameter.label+" of "+context.label+" no longer accepts "+joinedValues(removed)+" in its list. Clients that send it are rejected.")
 		}
 	}
 }
@@ -594,43 +616,37 @@ type matchedPath struct {
 func compareOperations(oldDocument *openAPISources, newDocument *openAPISources, reporter *openAPIReporter, path matchedPath) error {
 	webhook, pathName, matchedPathName := path.webhook, path.oldName, path.newName
 	oldPath, newPath := path.oldItem, path.newItem
-	for _, method := range httpMethods {
-		oldOperation := oldPath.member(method)
-		if !truthy(oldOperation) {
-			continue
-		}
+	newOperations := newPath.operations(newDocument)
+	for _, oldOperation := range oldPath.operations(oldDocument) {
 		prefix := ""
 		if webhook {
 			prefix = "Webhook "
 		}
-		label := prefix + strings.ToUpper(method) + " " + pathName
-		operationSegments := appendSegments(oldPath.segmentsFor(method), method)
-		var newOperation any
-		if newPath != nil {
-			newOperation = newPath.member(method)
-		}
-		if newPath == nil || !truthy(newOperation) {
+		label := prefix + oldOperation.method + " " + pathName
+		matched := slices.IndexFunc(newOperations, func(operation pathOperation) bool { return operation.method == oldOperation.method })
+		if matched == -1 {
 			message := "Operation " + label + " was removed. Clients that call it get 404 or 405."
 			if webhook {
 				message = label + " was removed. Clients that rely on it stop receiving events."
 			}
-			reporter.report("api-removed-operation", "old", operationSegments, message)
+			reporter.report("api-removed-operation", "old", oldOperation.segments, message)
 			continue
 		}
+		newOperation := newOperations[matched]
 		context := comparison{reporter: reporter, label: label}
 		oldPart := operationParts(operationSource{
 			document:          oldDocument,
 			item:              oldPath,
-			operation:         oldOperation,
+			operation:         oldOperation.value,
 			pathSegments:      oldPath.segmentsFor("parameters"),
-			operationSegments: operationSegments,
+			operationSegments: oldOperation.segments,
 		}, pathName)
 		newPart := operationParts(operationSource{
 			document:          newDocument,
 			item:              newPath,
-			operation:         newOperation,
+			operation:         newOperation.value,
 			pathSegments:      newPath.segmentsFor("parameters"),
-			operationSegments: appendSegments(newPath.segmentsFor(method), method),
+			operationSegments: newOperation.segments,
 		}, matchedPathName)
 		if err := compareResponses(context, oldPart, newPart); err != nil {
 			return err

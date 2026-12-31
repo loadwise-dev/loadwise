@@ -316,9 +316,9 @@ func propertyKey(property *ast.Node) (key string, ok bool) {
 
 // A trace from a request part a parser can turn into an object, at a sink whose static type is not
 // `string`. A declared `string` comes from a DTO, a schema type or a validated service signature
-// (security design 2.4).
-func isObjectCapable(trace *model.Trace) bool {
-	if trace.Shape == model.TraceShapeString {
+// (security design 2.4), except where it only annotates a Nest body or query field that no pipe checks.
+func isObjectCapable(trace *model.Trace, context *model.SecurityRuleContext) bool {
+	if trace.Shape == model.TraceShapeString && !taintcall.IsUncheckedNestText(trace.SourceNode, programOf(context), context.Checker) {
 		return false
 	}
 	if objectCapableSource.Test(trace.Label) {
@@ -412,7 +412,7 @@ func isStringChecked(leaf *ast.Node, typeChecker *checker.Checker) bool {
 // string-typed, checked with `typeof` or validated as a string first. Nil when there is none.
 func ObjectValueTrace(leaf *ast.Node, context *model.SecurityRuleContext) *model.Trace {
 	trace := context.Taint.Trace(leaf, model.SinkKindNosql, nil)
-	if trace == nil || !isObjectCapable(trace) {
+	if trace == nil || !isObjectCapable(trace, context) {
 		return nil
 	}
 	if taintcall.ValidatesOriginalString(leaf, context.Checker, programOf(context)) {
@@ -655,7 +655,7 @@ func nosqlReportWhole(node *ast.Node, context *model.SecurityRuleContext, contex
 // WholeObjectTrace is the trace of a whole request object, or nil.
 func WholeObjectTrace(node *ast.Node, context *model.SecurityRuleContext) *model.Trace {
 	trace := context.Taint.Trace(node, model.SinkKindNosql, nil)
-	if trace != nil && trace.Whole && isObjectCapable(trace) {
+	if trace != nil && trace.Whole && isObjectCapable(trace, context) {
 		return trace
 	}
 	return nil

@@ -20,7 +20,7 @@ When the only consumer is a two-way `Promise.race` with an independent timer, th
 
 The rule accepts a catch that immediately settles the outer promise on every branch, for example with `reject(error)` or a primitive fallback such as `resolve(false)`. A catch that records an error before a shared `resolve(result)` can still receive a contextual warning because the recovery code could throw. The rule examines discarded rejections. It does not verify that every successful path settles the outer promise.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The async executor awaits a library call outside any try/catch, so its rejection never reaches the caller. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

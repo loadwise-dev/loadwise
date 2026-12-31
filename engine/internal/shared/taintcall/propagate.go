@@ -87,6 +87,9 @@ var globalFunctions = map[string]model.PropagationSource{
 	"structuredClone":    model.PropagationSourceKeep,
 }
 
+// Functions whose result can hold characters their input does not. `from` is `Buffer.from(text, 'base64')`.
+var decoders = membershipOf([]string{"decodeURI", "decodeURIComponent", "atob", "unescape", "from", "parse"})
+
 // Module or global namespaces: exported function -> 'first' (argument 0), 'any' (any argument), or
 // 'keep' (argument 0 with its `whole` flag kept, for copies of the whole object).
 var namespaceFunctions = map[string]map[string]model.PropagationSource{
@@ -111,6 +114,8 @@ var namespaceFunctions = map[string]map[string]model.PropagationSource{
 		"keys":        model.PropagationSourceFirst,
 		"values":      model.PropagationSourceFirst,
 	},
+	// `use(params)` in a client component is `await params` in a server one.
+	"react":       {"use": model.PropagationSourceKeep},
 	"path":        {"join": model.PropagationSourceAny, "resolve": model.PropagationSourceAny, "normalize": model.PropagationSourceFirst},
 	"url":         {"parse": model.PropagationSourceFirst, "resolve": model.PropagationSourceAny},
 	"querystring": {"parse": model.PropagationSourceKeep},

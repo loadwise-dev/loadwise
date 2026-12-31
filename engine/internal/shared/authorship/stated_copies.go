@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const (
@@ -178,7 +179,7 @@ func (copies *Judge) inStatedConfigFolder(file string) bool {
 	if !libraryPath.MatchString(file) && !servedLibrary.MatchString(file) {
 		return false
 	}
-	folders := copies.configStatedFolders()
+	folders := copies.indexes.statedFolders()
 	if len(folders) == 0 {
 		return false
 	}
@@ -186,12 +187,9 @@ func (copies *Judge) inStatedConfigFolder(file string) bool {
 	return slices.ContainsFunc(segments, func(segment string) bool { return folders[segment] })
 }
 
+// configStatedFolders are the folder names that a configuration comment states were copied from another repository.
 func (copies *Judge) configStatedFolders() map[string]bool {
-	if copies.statedFolders != nil {
-		return copies.statedFolders
-	}
 	folders := make(map[string]bool)
-	copies.statedFolders = folders
 	for _, file := range copies.inventory() {
 		if !configSourceFile.MatchString(file) {
 			continue

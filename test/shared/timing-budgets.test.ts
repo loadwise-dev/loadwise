@@ -9,7 +9,15 @@ import { packageRoot } from '../../lib/shared/package-root.js';
 // budgets did on main. A speed test compares two input sizes with assertLinearTime (test/shared/linear-time.ts), which
 // scripts/run-tests.ts also runs apart from the parallel suites.
 // Each entry counts the budgets it allows, so a further budget in the same file still fails.
-const allowedBudgets = new Map<string, { budgets: number; reason: string }>();
+const allowedBudgets = new Map<string, { budgets: number; reason: string }>([
+  [
+    'test/shared/go-check-launcher.test.ts',
+    {
+      budgets: 1,
+      reason: 'the stand-in engine stays alive for longer than the bound; only waiting for it exceeds that',
+    },
+  ],
+]);
 
 const thisFile = 'test/shared/timing-budgets.test.ts';
 // Folders the tsconfig excludes hold fixture sources, not test code.

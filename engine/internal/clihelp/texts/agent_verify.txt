@@ -1,0 +1,2 @@
+Usage: loadwise agent verify [--save] [--checker perf|rel|maint|sec|a11y] --outcomes outcomes.json report.json [more-reports.json ...]
+Pass raw scan, fix or history JSON, or a saved check or fix report from loadwise agent pending.

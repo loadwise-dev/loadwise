@@ -1,10 +1,10 @@
 package text
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // JavaScript's `.` (any character but a line terminator) and `\S` (not a JavaScript whitespace character), which

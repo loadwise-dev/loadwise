@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { loadQueryPolicy } from '../../lib/shared/query-policy.js';
 import { loadConfig, parseConfigFile } from '../../lib/shared/config.js';
-import { parseJsonc } from '../../lib/shared/system/jsonc-tree.js';
 import { maintPolicyRun } from './maint-policy-run.js';
 import { tempDirectory } from './temp-project.js';
 
@@ -68,16 +66,6 @@ test('strict JSON reports a leading comment or invalid whitespace before any lat
   }
 });
 
-test('editor JSONC accepts a leading BOM and keeps offsets but rejects invalid whitespace', () => {
-  const contents = '\uFEFF/* note */\r\n{ "tasks": ["\u00A0",], }';
-  const parsed = parseJsonc(contents);
-  assert.deepEqual(parsed?.value, { tasks: ['\u00A0'] });
-  assert.equal(parsed?.start, contents.indexOf('{'));
-  for (const invalid of ['\u00a0', '\uFEFF', '\v', '\f', '\u2028']) {
-    assert.equal(parseJsonc('{' + invalid + '"tasks": []}'), undefined);
-  }
-});
-
 test('policy files named .jsonc accept comments and other policy files stay strict JSON', (context) => {
   const directory = tempDirectory(context, 'loadwise-policy-jsonc-');
   const maintainability = path.join(directory, 'policy.jsonc');
@@ -86,17 +74,4 @@ test('policy files named .jsonc accept comments and other policy files stay stri
   const strictMaintainability = path.join(directory, 'strict.json');
   fs.writeFileSync(strictMaintainability, '{ // Layering\n  "boundaries": [] }');
   assert.match(maintPolicyRun(directory, strictMaintainability).stderr, /Invalid JSON/);
-
-  const query = path.join(directory, 'query-policy.jsonc');
-  const byteOrderMark = String.fromCodePoint(0xfeff);
-  fs.writeFileSync(query, byteOrderMark + '{ /* tenant */ "fireAndForget": ["track"] }');
-  assert.deepEqual(loadQueryPolicy(query), { fireAndForget: ['track'] });
-  fs.writeFileSync(query, '{ "fireAndForget": ["track"], /* again */ "fireAndForget": ["log"] }');
-  assert.throws(() => loadQueryPolicy(query), /Duplicate query policy key/);
-  fs.writeFileSync(query, '{\n  /* note */ "fireAndForget": nope\n}');
-  assert.throws(() => loadQueryPolicy(query), /Invalid JSONC in .*query-policy\.jsonc:2:/);
-
-  const strict = path.join(directory, 'policy.json');
-  fs.writeFileSync(strict, '{ // tenant\n  "fireAndForget": ["track"] }');
-  assert.throws(() => loadQueryPolicy(strict), /Query policy file contains invalid JSON/);
 });

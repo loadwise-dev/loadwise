@@ -3,7 +3,7 @@ package filesindex
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/sec"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
@@ -16,7 +16,7 @@ func init() {
 		Unit:  "R-sec-files-index",
 		Rules: []string{"pg-dynamic-query-text"},
 		Node: func(context *rule.Context, node *ast.Node) {
-			check(node, &model.SecurityRuleContext{Context: context})
+			check(node, injectionrequestforgery.SecurityContextOf(context))
 		},
 	})
 }

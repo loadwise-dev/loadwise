@@ -15,6 +15,18 @@ func TestValidationPipeRequiresAnActiveOption(t *testing.T) {
 		"new ValidationPipe({forbidNonWhitelisted:true, forbidNonWhitelisted:false})": false,
 		"new ValidationPipe({other: {forbidNonWhitelisted:true}})":                    false,
 		"new ValidationPipe()": false,
+		"new ValidationPipe({forbidNonWhitelisted: true} as ValidationPipeOptions)":                     true,
+		"new ValidationPipe({forbidNonWhitelisted: true} satisfies ValidationPipeOptions)":              true,
+		"new ValidationPipe(<ValidationPipeOptions>{forbidNonWhitelisted: true as boolean})":            true,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...(debug && {enableDebugMessages: true})})":   true,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...(debug ? {a: 1} : undefined)})":             true,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...{a: 1}})":                                   true,
+		"new ValidationPipe({...(production && {forbidNonWhitelisted: true})})":                         true,
+		"new ValidationPipe({forbidNonWhitelisted: false, ...(debug && {a: 1})})":                       false,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...(debug && {forbidNonWhitelisted: false})})": false,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...(debug ? {a: 1} : other)})":                 false,
+		"new ValidationPipe({forbidNonWhitelisted: true, ...(debug && {...other})})":                    false,
+		"new ValidationPipe({forbidNonWhitelisted: true, [name]: false})":                               false,
 	} {
 		if got := hasStrictValidationPipe(parseTypeScript("main.ts", text).AsNode()); got != want {
 			t.Errorf("%s: strict = %v, want %v", text, got, want)

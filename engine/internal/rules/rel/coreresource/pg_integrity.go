@@ -61,8 +61,7 @@ var startsWithLetter = jsre.MustCompile(`^[a-z]`, "i")
 var transactionKeyword = jsre.MustCompile(`^(?:begin|start|set transaction|end|abort|commit|rollback|release|savepoint|prepare transaction)\b`, "i")
 
 // Only simple boundaries can be wrapped in one checkout. A chained transaction
-// remains open, and a savepoint rollback leaves the enclosing transaction active. "" is the TS undefined; the TS
-// exports this function for the site fixes, which stay in Node.
+// remains open, and a savepoint rollback leaves the enclosing transaction active. "" is the TS undefined.
 func poolTransactionBoundary(text string) string {
 	if quoteCharacter.Test(text) && commentStart.Test(text) {
 		return "ambiguous"

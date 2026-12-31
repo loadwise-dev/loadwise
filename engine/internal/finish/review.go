@@ -1,10 +1,13 @@
 package finish
 
 import (
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -26,40 +29,66 @@ func (e *Env) reviewScriptKind(file string) (core.ScriptKind, bool) {
 	return kind, ok
 }
 
-// readReviews reads the review comments of a script file, none for one that cannot hold any; the lines of each file
-// read go to sourceLines.
-func (e *Env) readReviews(root, file string, sourceLines map[string][]string) []reviewcomment.Comment {
+// holdsReviews: a script or a template, whose comments the checkers read.
+func (e *Env) holdsReviews(file string) bool {
+	_, isScript := e.reviewScriptKind(file)
+	return isScript || reviewcomment.IsMarkupFile(file)
+}
+
+// readSource is a script file read for its review comments; not readable for a file that cannot hold any.
+type readSource struct {
+	absolute string
+	readable bool
+	lines    []string
+	reviews  []reviewcomment.Comment
+}
+
+func (e *Env) readReviews(root, file string) readSource {
 	if _, ok := e.reviewScriptKind(file); !ok {
-		return nil
+		return readSource{}
 	}
 	absolute := e.Resolve(root, file)
 	text, readable := e.Sources.Read(absolute)
 	if !readable {
-		return nil
+		return readSource{}
 	}
-	sourceLines[absolute] = strings.Split(strings.TrimPrefix(text, "\uFEFF"), "\n")
-	return e.ListReviewDirectives(absolute, text)
+	return readSource{absolute: absolute, readable: true, reviews: e.ListReviewDirectives(absolute, text),
+		lines: strings.Split(strings.TrimPrefix(text, "\uFEFF"), "\n")}
 }
 
 // ApplyReviewDirectives is maintainability/cli/review-directive applyReviewDirectives: a review comment above a finding,
 // in the JSX opening tag it is on, or on line 1 for a whole-file finding makes it contextual. It returns the lines it
 // split, by absolute path, for AssignMaintIDs.
 func (e *Env) ApplyReviewDirectives(findings []*jsv.Object, root string) map[string][]string {
-	sourceLines := map[string][]string{}
-	reviewsByFile := map[string][]reviewcomment.Comment{}
-	for _, finding := range findings {
-		ruleID := JSString(finding.Get("ruleId"))
+	files, reviewsByFile := []string{}, map[string][]reviewcomment.Comment{}
+	reviewable := func(finding *jsv.Object) (ruleID, file string, line int, ok bool) {
+		ruleID = JSString(finding.Get("ruleId"))
 		file, isString := finding.Get("file").(string)
 		line, isNumber := finding.Int("line")
-		if !isString || !isNumber || line < 1 || reviewProtectedRules[ruleID] {
+		return ruleID, file, line, isString && isNumber && line >= 1 && !reviewProtectedRules[ruleID]
+	}
+	for _, finding := range findings {
+		_, file, _, ok := reviewable(finding)
+		if _, seen := reviewsByFile[file]; ok && !seen {
+			reviewsByFile[file] = nil
+			files = append(files, file)
+		}
+	}
+	read := make([]readSource, len(files))
+	parallel.For(len(files), runtime.GOMAXPROCS(0), func(index int) { read[index] = e.readReviews(root, files[index]) })
+	sourceLines := map[string][]string{}
+	for index, source := range read {
+		reviewsByFile[files[index]] = source.reviews
+		if source.readable {
+			sourceLines[source.absolute] = source.lines
+		}
+	}
+	for _, finding := range findings {
+		ruleID, file, line, ok := reviewable(finding)
+		if !ok {
 			continue
 		}
-		reviews, seen := reviewsByFile[file]
-		if !seen {
-			reviews = e.readReviews(root, file, sourceLines)
-			reviewsByFile[file] = reviews
-		}
-		for _, review := range reviews {
+		for _, review := range reviewsByFile[file] {
 			if review.RuleID == ruleID && ReviewCovers(review, line) {
 				finding.Set("contextualReason", "Reviewed in source: "+review.Reason)
 				break
@@ -175,8 +204,9 @@ func SortMaintFindings(findings []*jsv.Object) {
 		return ""
 	}
 	number := func(finding *jsv.Object, key string) float64 { return numberOr(finding.Get(key), 0) }
+	ranks := localeRanks(findings, func(finding *jsv.Object) string { return text(finding, "file") })
 	jskit.SortStable(findings, func(left, right *jsv.Object) int {
-		if order := jskit.LocaleCompare(text(left, "file"), text(right, "file")); order != 0 {
+		if order := ranks[text(left, "file")] - ranks[text(right, "file")]; order != 0 {
 			return order
 		}
 		if order := number(left, "line") - number(right, "line"); order != 0 {
@@ -187,6 +217,28 @@ func SortMaintFindings(findings []*jsv.Object) {
 		}
 		return jskit.LocaleCompare(text(left, "ruleId"), text(right, "ruleId"))
 	})
+}
+
+// localeRanks numbers the findings' names in localeCompare order, names it calls equal alike. A project has far fewer
+// files than findings, and comparing two names costs far more than comparing two numbers.
+func localeRanks(findings []*jsv.Object, nameOf func(*jsv.Object) string) map[string]int {
+	ranks := map[string]int{}
+	var names []string
+	for _, finding := range findings {
+		name := nameOf(finding)
+		if _, seen := ranks[name]; !seen {
+			ranks[name] = 0
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, jskit.LocaleCompare)
+	for index, name := range names[min(1, len(names)):] {
+		ranks[name] = ranks[names[index]]
+		if jskit.LocaleCompare(names[index], name) != 0 {
+			ranks[name]++
+		}
+	}
+	return ranks
 }
 
 func sign(value float64) int {

@@ -86,6 +86,26 @@ func TestCorsOptionsOrderAndReasons(test *testing.T) {
 	}
 }
 
+func TestCredentialsStayInReachableFunctionBody(test *testing.T) {
+	const header = "res.setHeader('Access-Control-Allow-Credentials', 'true');"
+	for body, want := range map[string]bool{
+		header:                            true,
+		"if (enabled) { " + header + " }": true,
+		"const allow = () => { " + header + " }; allow();": true,
+		"load(() => { " + header + " });":                  true,
+		"app.use((req, res) => { " + header + " });":       false,
+		"if (false) { " + header + " }":                    false,
+		"if (true) {} else { " + header + " }":             false,
+		"return; " + header:                                false,
+		"throw problem; " + header:                         false,
+	} {
+		file := parseFrontendSource("function handler() { " + body + " }")
+		if got := allowsCredentials(tsx.Statements(file.AsNode())[0]); got != want {
+			test.Errorf("allowsCredentials(%q) = %v, want %v", body, got, want)
+		}
+	}
+}
+
 func TestCorsMembershipAndDevelopmentGuards(test *testing.T) {
 	context := exposureContext(test, `
  function send(origin, allowed) {

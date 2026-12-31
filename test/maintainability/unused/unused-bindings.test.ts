@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { tempDirectory } from '../../shared/temp-project.js';
 import type { TestContext } from 'node:test';
@@ -9,50 +9,6 @@ import ts from 'typescript';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const cli = path.join(import.meta.dirname, '../../../bin/loadwise.js');
-
-test('interactive checker and unified fixes remove only approved import siblings', async (context) => {
-  const root = tempDirectory(context, 'unused-import-approval-');
-  fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module","main":"index.ts"}');
-  const terminal = path.join(root, 'tty.cjs');
-  fs.writeFileSync(terminal, "Object.defineProperty(process.stdin, 'isTTY', { value: true });");
-  const file = path.join(root, 'index.ts');
-  const source = "import { first, second, used } from 'x';\nexport const value = used;\n";
-  for (const args of [
-    ['maint', '--fix'],
-    ['fix', '--interactive', '--only', 'maint', '--rule', 'unused-import', '--no-verify-types'],
-  ]) {
-    for (const answer of ['n', 'y']) {
-      fs.writeFileSync(file, source);
-      const child = spawn(process.execPath, ['--require', terminal, cli, ...args, '--no-format', '--no-comments'], {
-        cwd: root,
-        windowsHide: true,
-      });
-      context.after(() => child.kill());
-      const answers = ['y', answer];
-      let output = '';
-      let pending = '';
-      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (output += chunk));
-      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-        output += chunk;
-        pending += chunk;
-        if (!pending.includes('uit: ') && !pending.includes('[y/N/a/q] ')) return;
-        pending = '';
-        child.stdin.write(`${answers.shift() ?? 'q'}\n`);
-      });
-      const status = await new Promise((resolve, reject) => {
-        child.on('error', reject);
-        child.on('close', resolve);
-      });
-      assert.equal(status, 0, output);
-      assert.deepEqual(answers, [], output);
-      assert.equal(
-        fs.readFileSync(file, 'utf8'),
-        source.replace(answer === 'y' ? 'first, second, ' : 'first, ', ''),
-        output,
-      );
-    }
-  }
-});
 
 // `loadwise fix` stages every finding of a file together, so identical edits from findings of one
 // import must collapse into one change and different ones must not overlap.

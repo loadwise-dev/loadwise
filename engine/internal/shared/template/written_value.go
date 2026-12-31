@@ -1,9 +1,10 @@
 package template
 
 import (
-	"regexp"
 	"strings"
 	"unicode/utf16"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var writtenAttributeStart = regexp.MustCompile(`^[^\s=]+\s*=\s*`)

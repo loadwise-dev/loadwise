@@ -11,8 +11,10 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestwebhook"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -465,27 +467,63 @@ func hasTableDecorator(declaration *ast.Node, typeChecker *checker.Checker) bool
 	return false
 }
 
+// modelDefinitions is what the reads of a program have found out about their models, so that each read of one model does
+// not search the file again.
+type modelDefinitions struct {
+	initCalls map[*ast.SourceFile]map[*ast.Node][]*ast.Node
+	classes   map[*ast.Node][]*ast.Node
+}
+
+var modelDefinitionsKey = rule.NewKey[*modelDefinitions]("requestnode2.model-definitions")
+
+func modelDefinitionsOf(typeChecker *checker.Checker) *modelDefinitions {
+	return modelDefinitionsKey.InChecker(typeChecker, func() *modelDefinitions {
+		return &modelDefinitions{initCalls: map[*ast.SourceFile]map[*ast.Node][]*ast.Node{}, classes: map[*ast.Node][]*ast.Node{}}
+	})
+}
+
 // User.init(attributes, options) calls in the class's own file.
 func initCalls(declaration *ast.Node, typeChecker *checker.Checker) []*ast.Node {
-	var calls []*ast.Node
-	var visit func(*ast.Node)
-	visit = func(node *ast.Node) {
-		if ast.IsCallExpression(node) {
-			callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-			if name, known := coresyntaxast.StaticMemberName(callee); known && name == initMethod {
-				receiver := tsx.Unreparse(callee.Expression())
-				if ast.IsIdentifier(receiver) && slices.Contains(perfanalysis.SymbolDeclarations(receiver, typeChecker), declaration) {
-					calls = append(calls, node)
-				}
-			}
-		}
-		tsx.ForEachChild(node, visit)
+	files := modelDefinitionsOf(typeChecker).initCalls
+	file := ast.GetSourceFileOfNode(declaration)
+	if files[file] == nil {
+		files[file] = initCallsByDeclaration(file, typeChecker)
 	}
-	visit(ast.GetSourceFileOfNode(declaration).AsNode())
+	return files[file][declaration]
+}
+
+func initCallsByDeclaration(file *ast.SourceFile, typeChecker *checker.Checker) map[*ast.Node][]*ast.Node {
+	calls := map[*ast.Node][]*ast.Node{}
+	tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+		if !ast.IsCallExpression(node) {
+			return
+		}
+		callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
+		if name, known := coresyntaxast.StaticMemberName(callee); !known || name != initMethod {
+			return
+		}
+		receiver := tsx.Unreparse(callee.Expression())
+		if !ast.IsIdentifier(receiver) {
+			return
+		}
+		for _, declaration := range perfanalysis.SymbolDeclarations(receiver, typeChecker) {
+			calls[declaration] = append(calls[declaration], node)
+		}
+	})
 	return calls
 }
 
 func classDefinition(declaration *ast.Node, typeChecker *checker.Checker) []*ast.Node {
+	classes := modelDefinitionsOf(typeChecker).classes
+	definition, known := classes[declaration]
+	if !known {
+		definition = readClassDefinition(declaration, typeChecker)
+		classes[declaration] = definition
+	}
+	return definition
+}
+
+func readClassDefinition(declaration *ast.Node, typeChecker *checker.Checker) []*ast.Node {
 	if !extendsSequelizeModel(declaration, typeChecker) {
 		return nil
 	}
@@ -719,5 +757,12 @@ func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, contex
 	if definition == nil || modelCustomizesOutput(definition, sourceFile, context) {
 		return
 	}
-	context.Report(call, sequelizeRawRuleID, "Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.", "", nil)
+	// Outside a request handler a caller may still use the returned instances.
+	var details *rule.Object
+	if requestsources.EnclosingRequestHandler(call) != nil {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.UnneededInstances)
+	} else if context.Scan.ProofOnly(sequelizeRawRuleID) {
+		return
+	}
+	context.Report(call, sequelizeRawRuleID, "Sequelize read query is returned or serialized without raw: true, paying full model instance construction overhead.", "", details)
 }

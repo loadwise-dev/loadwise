@@ -99,15 +99,4 @@ function styleTerminalLine(line: string, enabled = supportsColor()): string {
   return line;
 }
 
-/** Colors a sanitized unified diff. Paths and source keep their markers in plain-text output. */
-function stylePatchLine(line: string, enabled = supportsColor()): string {
-  if (!enabled) return line;
-  let color: string = ansi.dim;
-  if (line.startsWith('--- ') || line.startsWith('+++ ')) color = ansi.boldWhite;
-  else if (line.startsWith('@@ ')) color = ansi.cyan;
-  else if (line.startsWith('+')) color = ansi.green;
-  else if (line.startsWith('-')) color = ansi.red;
-  return color + line + ansi.reset;
-}
-
-export { stylePatchLine, styleTerminalLine };
+export { styleTerminalLine };

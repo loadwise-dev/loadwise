@@ -1,4 +1,4 @@
-// Port of lib/performance/sql/sqlserver-control.ts and the batch-separated (T-SQL) split of local-statements.ts.
+// SQL Server control statements and the batch-separated (T-SQL) statement split.
 package sql
 
 import (

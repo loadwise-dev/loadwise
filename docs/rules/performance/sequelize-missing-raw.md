@@ -22,7 +22,7 @@ The rule follows an indexed element on the left of a `??` expression through out
 
 Other forms, such as class expressions, namespace-qualified decorators, `scope(...)` receivers and models reached through aliases, stay quiet.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This request handler reads Sequelize model instances only to send or copy their column values, and the model adds no getter or serializer, so building the instances is wasted work. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

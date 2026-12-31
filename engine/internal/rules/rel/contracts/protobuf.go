@@ -3,13 +3,13 @@ package contracts
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -342,6 +342,18 @@ func (p *protoParser) finishStatement(kind protoBlock, prefix string, statement 
 	}
 }
 
+// skipFieldOptions moves past the "]" of a field's options, whose values can hold braces of their own.
+func (p *protoParser) skipFieldOptions() {
+	for depth := 1; p.cursor < len(p.source) && depth > 0; p.cursor++ {
+		switch p.source[p.cursor].value {
+		case "[":
+			depth++
+		case "]":
+			depth--
+		}
+	}
+}
+
 func (p *protoParser) block(kind protoBlock, prefix string, message *protoMessage, depth int) {
 	checkNesting(depth)
 	start := p.cursor
@@ -349,6 +361,11 @@ func (p *protoParser) block(kind protoBlock, prefix string, message *protoMessag
 		at := p.cursor
 		p.cursor++
 		switch p.source[at].value {
+		case "[":
+			if kind == protoMessageBlock {
+				p.skipFieldOptions()
+			}
+			continue
 		case "}":
 			if kind == protoFile {
 				protoFail("Unexpected closing brace in Protobuf source.")

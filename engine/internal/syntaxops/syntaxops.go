@@ -1,5 +1,6 @@
-// Package syntaxops is the `syntax` scan kind: the parser, binder and checker questions the Node side asks about texts
-// it holds (lib/shared/system/syntax-engine.ts). One request carries a list of operations and gets one answer each.
+// Package syntaxops is the `syntax` scan kind: parser, binder and checker questions about texts a caller holds. The fix
+// and agent packages call it. One request carries a
+// list of operations and gets one answer each.
 package syntaxops
 
 import (

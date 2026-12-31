@@ -216,7 +216,11 @@ func (s *standaloneRun) snapshot() ([]byte, error) {
 	if name == nil {
 		return nil, nil
 	}
-	filename := s.resolve(*name)
+	return readSnapshot(s.resolve(*name))
+}
+
+// readSnapshot reads and validates a --schema file.
+func readSnapshot(filename string) ([]byte, error) {
 	data, err := observed.ReadFile(filename)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil, plain(fmt.Sprintf("ENOENT: no such file or directory, open '%s'", filename))
@@ -448,7 +452,7 @@ func (s *standaloneRun) emptyScope(project string) (*Result, error) {
 	return s.result(run)
 }
 
-// render is renderReports of lib/shared/reporting/formats.ts.
+// render renders the reports in the requested format.
 func (s *standaloneRun) render(format string, entries []text.Entry) string {
 	converted := make([]formats.Entry, len(entries))
 	for index, entry := range entries {
@@ -489,7 +493,7 @@ func (s *standaloneRun) namedPaths() []string {
 	return paths
 }
 
-// fixCommand is fixAllCommand of lib/shared/fix/fix-command.ts for a report of project ("" without -p).
+// fixCommand is the fix command suggested for a report of project ("" without -p).
 func (s *standaloneRun) fixCommand(command, project string) string {
 	args := s.args
 	if args.changed {

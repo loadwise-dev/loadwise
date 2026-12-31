@@ -75,7 +75,3 @@ function checkFlag(args: readonly string[], flag: 'help' | 'report-crashes'): bo
 export function checkCrashFlag(args: readonly string[]): boolean {
   return args.includes(crashReportOption) && checkFlag(args, 'report-crashes');
 }
-
-export function checkHelpFlag(args: readonly string[]): boolean {
-  return (args.includes('--help') || args.includes('-h')) && checkFlag(args, 'help');
-}

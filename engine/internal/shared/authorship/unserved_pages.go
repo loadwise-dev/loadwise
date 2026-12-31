@@ -2,8 +2,9 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const (

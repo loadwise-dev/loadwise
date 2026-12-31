@@ -1,4 +1,4 @@
-// Port of lib/shared/types.ts.
+// Finding, rule and report types shared by the checkers.
 //
 // Foundation types the TypeScript names here live elsewhere and are not redeclared: Finding is rule.Finding,
 // CheckerAdapter is *checker.Checker, ProgramAdapter is *compiler.Program, RuleContext is *rule.Context,
@@ -302,6 +302,9 @@ type TaintContainer struct {
 	Fields  *jskit.Map[string, *TaintField]
 	Element *TaintField
 	Calls   *jskit.Map[string, *TaintField]
+	// Entries is what the values copied out by `Object.fromEntries(...)` are, as for a `URLSearchParams`; nil when the
+	// object is not iterable.
+	Entries *TaintField
 }
 
 // TaintField is a field or call result of a request container: tainted, or another container.
@@ -366,6 +369,8 @@ type TaintState struct {
 	Instance       *TaintInstance
 	// Closure is a function whose own parameters a return summary already covered, so they read as clean.
 	Closure *ast.Node
+	// Decoded is set below `atob(...)` and the other decoders, which can bring back characters removed before them.
+	Decoded bool
 }
 
 // TaintResult is the internal result of resolving an expression, before it becomes a public Trace.

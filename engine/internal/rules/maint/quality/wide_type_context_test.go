@@ -3,6 +3,7 @@ package quality
 import (
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -54,7 +55,7 @@ func TestEmptyObjectContexts(t *testing.T) {
 		option + marker + "\n flag?: {} }":                                                          false,
 	} {
 		file := parseTypeScript(source, "/project/src/types.ts")
-		findings := checkEscapeCandidates(files, file, "src/types.ts")
+		findings := checkEscapeCandidates(files, maintanalysis.ReadSource(file), "src/types.ts")
 		if len(findings) != 1 || findings[0].RuleID() != "unsafe-wide-type" {
 			t.Errorf("%s: expected one unsafe-wide-type finding, got %v", source, findings)
 			continue
@@ -68,7 +69,7 @@ func TestEmptyObjectContexts(t *testing.T) {
 func TestEmptyPropsOfATypeArgumentStayVisible(t *testing.T) {
 	files := vfstest.FromMap(map[string]string{"/project/package.json": "{}"}, true)
 	source := parseTypeScript("export type Card = React.FC<{ header: {}; footer: {} }>;", "/project/src/types.ts")
-	findings := checkEscapeCandidates(files, source, "src/types.ts")
+	findings := checkEscapeCandidates(files, maintanalysis.ReadSource(source), "src/types.ts")
 	if len(findings) != 2 {
 		t.Fatalf("expected two unsafe-wide-type findings, got %v", findings)
 	}

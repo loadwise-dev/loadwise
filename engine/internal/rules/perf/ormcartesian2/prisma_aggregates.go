@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -84,7 +85,7 @@ func primaryKeyOf(prismaSchema *model.PrismaSchema, modelName string) []string {
 	return nil
 }
 
-func checkDistinct(call, access, options *ast.Node, context *rule.Context) {
+func checkDistinct(call, access, options *ast.Node, paged bool, context *rule.Context) {
 	fields := distinctFields(optionProperty(options, "distinct"))
 	if fields == nil {
 		return
@@ -97,6 +98,9 @@ func checkDistinct(call, access, options *ast.Node, context *rule.Context) {
 	directory := tspath.GetDirectoryPath(tspath.NormalizeSlashes(ast.GetSourceFileOfNode(call).FileName()))
 	root := schema.FindProjectRoot(context.FS(), directory)
 	prismaSchema := ormprisma.LoadPrismaSchema(context.FS(), root)
+	if prismaSchema == nil {
+		prismaSchema = ormprisma.PrismaSchemaFor(context.FS(), access, modelName, context.Checker)
+	}
 	if prismaSchema != nil && prismaSchema.NativeDistinct {
 		return
 	}
@@ -109,9 +113,15 @@ func checkDistinct(call, access, options *ast.Node, context *rule.Context) {
 		return
 	}
 	list := strings.Join(fields, ", ")
+	var details *rule.Object
+	// Without nativeDistinct the engine cannot put LIMIT in the SQL, so a page still reads every match. Only the schema
+	// shows that the feature is off.
+	if paged && prismaSchema != nil {
+		details = confirmedDetails(evidence.UnboundedDistinctPage)
+	}
 	context.Report(access.Name(), prismaDistinctRuleID,
 		modelName+".findMany({ distinct: ["+list+"] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: ["+list+"], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
-		"", nil)
+		"", details)
 }
 
 // Relation names listed in `_count: { select: { rel: true } }`; nil for `_count: true` (every relation).
@@ -176,7 +186,17 @@ func relationCountProperty(options *ast.Node) *ast.Node {
 	return nil
 }
 
-func checkRelationCount(access, options *ast.Node, context *rule.Context) {
+func confirmedDetails(reason string) *rule.Object {
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", reason)
+}
+
+// A page of one row is a lookup, not a list whose counts grow with the page.
+func isSingleRow(take *ast.Node) bool {
+	value := propertyValue(take)
+	return value != nil && ast.IsNumericLiteral(value) && value.Text() == "1"
+}
+
+func checkRelationCount(access, options, take *ast.Node, context *rule.Context) {
 	countProperty := relationCountProperty(options)
 	if countProperty == nil {
 		return
@@ -197,9 +217,13 @@ func checkRelationCount(access, options *ast.Node, context *rule.Context) {
 		}
 		counted = label + " " + strings.Join(relations, ", ")
 	}
+	var details *rule.Object
+	if !isSingleRow(take) {
+		details = confirmedDetails(evidence.PagedRelationCount)
+	}
 	context.Report(access.Name(), prismaRelationCountRuleID,
 		"Paged "+modelName+".findMany() selects `_count` of "+counted+". Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
-		"", nil)
+		"", details)
 }
 
 func PrismaAggregatesCheck(context *rule.Context, node *ast.Node) {
@@ -223,8 +247,8 @@ func PrismaAggregatesCheck(context *rule.Context, node *ast.Node) {
 		}
 		take = nil
 	}
-	checkDistinct(node, access, options, context)
+	checkDistinct(node, access, options, take != nil, context)
 	if take != nil {
-		checkRelationCount(access, options, context)
+		checkRelationCount(access, options, take, context)
 	}
 }

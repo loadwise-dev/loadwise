@@ -6,7 +6,7 @@ import test from 'node:test';
 import { pillarOrder } from '../../lib/shared/reporting/checker-names.js';
 import { scanResponse } from '../../lib/shared/reporting/scan-response.js';
 import type { ScanReport } from '../../types/scan.js';
-import type { BaselineDocument } from '../../lib/shared/types/baseline.js';
+import type { BaselineDocument } from '../types/baseline.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 

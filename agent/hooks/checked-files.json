@@ -1,0 +1,24 @@
+{
+  "extensions": [
+    ".cjs",
+    ".cs",
+    ".cts",
+    ".go",
+    ".java",
+    ".js",
+    ".jsx",
+    ".kt",
+    ".kts",
+    ".mjs",
+    ".mts",
+    ".php",
+    ".py",
+    ".rb",
+    ".rs",
+    ".sql",
+    ".ts",
+    ".tsx"
+  ],
+  "markup": "\\.(?:html?(?:\\.(?:jinja2?|j2))?|vue|svelte|astro)$",
+  "dockerfile": "^(?:.+\\.)?Dockerfile(?:\\..+)?$"
+}

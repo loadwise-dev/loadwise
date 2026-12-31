@@ -44,6 +44,26 @@ var (
 	regexpSpecialChars   = jsre.MustCompile(`[.*+?^${}()|[\]\\]`, "g")
 )
 
+// moduleMention is a module that a file may import.
+type moduleMention struct {
+	file   *ast.SourceFile
+	module string
+}
+
+var moduleMentionsKey = rule.NewKey[map[moduleMention]bool]("requestsql.module-mentions")
+
+// MayImport is ImportsModule for a check that asks about every call of a file: the text is searched once per module.
+func MayImport(sourceFile *ast.SourceFile, moduleName string, typeChecker *checker.Checker) bool {
+	mentions := moduleMentionsKey.InChecker(typeChecker, func() map[moduleMention]bool { return map[moduleMention]bool{} })
+	key := moduleMention{sourceFile, moduleName}
+	mentioned, known := mentions[key]
+	if !known {
+		mentioned = ImportsModule(sourceFile, moduleName)
+		mentions[key] = mentioned
+	}
+	return mentioned
+}
+
 // ImportsModule ports importsModule.
 func ImportsModule(sourceFile *ast.SourceFile, moduleName string) bool {
 	pattern := moduleImportPatterns.Get(moduleName, func() *jsre.Regexp {
@@ -145,21 +165,21 @@ func listenedFramework(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.C
 	sourceFile := ast.GetSourceFileOfNode(call)
 	receiver := callsyntax.SkipOuterExpressions(callee.Expression())
 	framework := func(value ServerFramework) *ServerFramework { return &value }
-	if ImportsModule(sourceFile, "express") &&
+	if MayImport(sourceFile, "express", typeChecker) &&
 		(perfanalysis.DeclaredInPackage(fileSystem, callee, typeChecker, expressPackages) || initializedByExpressCall(receiver, typeChecker)) {
 		return framework(ServerFrameworkExpress)
 	}
-	if ImportsModule(sourceFile, "@nestjs/core") && isNestHttpListen(fileSystem, callee, receiver, typeChecker) {
-		if ImportsModule(sourceFile, "@nestjs/platform-fastify") {
+	if MayImport(sourceFile, "@nestjs/core", typeChecker) && isNestHttpListen(fileSystem, callee, receiver, typeChecker) {
+		if MayImport(sourceFile, "@nestjs/platform-fastify", typeChecker) {
 			return framework(ServerFrameworkNestFastify)
 		}
 		return framework(ServerFrameworkNest)
 	}
-	if ImportsModule(sourceFile, "fastify") &&
+	if MayImport(sourceFile, "fastify", typeChecker) &&
 		(perfanalysis.DeclaredInPackage(fileSystem, callee, typeChecker, fastifyPackages) || initializedByPackageFactory(receiver, typeChecker, "fastify")) {
 		return framework(ServerFrameworkFastify)
 	}
-	if ImportsModule(sourceFile, "koa") &&
+	if MayImport(sourceFile, "koa", typeChecker) &&
 		(perfanalysis.DeclaredInPackage(fileSystem, callee, typeChecker, koaPackages) || initializedByPackageFactory(receiver, typeChecker, "koa")) {
 		return framework(ServerFrameworkKoa)
 	}

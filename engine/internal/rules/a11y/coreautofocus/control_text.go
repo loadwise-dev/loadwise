@@ -1,10 +1,10 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -23,7 +23,12 @@ func holdsText(part *template.MarkupElement, document *template.MarkupDocument) 
 	}) {
 		return true
 	}
-	text := withoutTags(writtenContent(part, document))
+	return namesByText(writtenContent(part, document))
+}
+
+// namesByText reports whether the markup of an element's content writes text or a value between its tags.
+func namesByText(content string) bool {
+	text := withoutTags(content)
 	for {
 		opened := strings.IndexByte(text, '{')
 		if opened < 0 {
@@ -35,6 +40,11 @@ func holdsText(part *template.MarkupElement, document *template.MarkupDocument) 
 		}
 		text = text[:opened] + " " + after
 	}
+}
+
+// WritesTextBeside reports text or a value in the control that stands outside the given part of it.
+func WritesTextBeside(control, part *template.MarkupElement, document *template.MarkupDocument) bool {
+	return namesByText(strings.Replace(writtenContent(control, document), writtenContent(part, document), "", 1))
 }
 
 // withoutTags takes every tag out of the markup and keeps what stands between them.

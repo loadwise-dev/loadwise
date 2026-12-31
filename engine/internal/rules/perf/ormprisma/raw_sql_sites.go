@@ -99,7 +99,7 @@ func parse(context *rule.Context, text string) model.PgStatementNode {
 				panic(failure)
 			}
 			// The parser loads asynchronously; a scan that did not load it has no raw SQL coverage.
-			context.Program.Note(fmt.Sprintf("Note: the SQL parser is not available (%v); skipped the raw SQL checks.", failure))
+			context.Program.NoteOnce("sql-parser-unavailable", fmt.Sprintf("Note: the SQL parser is not available (%v); skipped the raw SQL checks.", failure))
 		}
 	}()
 	statements := sql.ParseStatementsFor(context.Scan.SQLParser, text)

@@ -17,6 +17,11 @@ import (
 // readMatches passes each match line of an ast-grep JSON stream to record. After the first error it only drains the
 // stream, so that the process can end.
 func readMatches(stream io.Reader, record func(parsed *match) error) error {
+	return readMatchLines(stream, func(parsed *match, _ []byte) error { return record(parsed) })
+}
+
+// readMatchLines is readMatches with the line each match was decoded from, which record must not keep.
+func readMatchLines(stream io.Reader, record func(parsed *match, line []byte) error) error {
 	reader := bufio.NewReaderSize(stream, 1<<20)
 	var long []byte
 	var failure error
@@ -32,12 +37,7 @@ func readMatches(stream io.Reader, record func(parsed *match) error) error {
 		}
 		// Some launchers print warnings on stdout. Ignore those, but never silently discard a truncated match.
 		if failure == nil && isMatchLine(line) {
-			parsed, ok := decodeMatch(line)
-			if ok {
-				failure = record(parsed)
-			} else {
-				failure = errors.New("ast-grep returned malformed match JSON.")
-			}
+			failure = recordMatchLine(line, record)
 		}
 		long = long[:0]
 		if readErr != nil {
@@ -48,6 +48,17 @@ func readMatches(stream io.Reader, record func(parsed *match) error) error {
 			return failure
 		}
 	}
+}
+
+func recordMatchLine(line []byte, record func(parsed *match, line []byte) error) error {
+	parsed, ok := decodeMatch(line)
+	if ok {
+		return record(parsed, line)
+	}
+	if json.Valid(line) {
+		return errors.New("ast-grep returned an incomplete match.")
+	}
+	return errors.New("ast-grep returned malformed match JSON.")
 }
 
 // isMatchLine is `line.trimStart().startsWith('{')`.

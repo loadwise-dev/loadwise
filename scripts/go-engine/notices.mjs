@@ -15,6 +15,7 @@ const separator = '='.repeat(80);
 const embeddedComponents = [
   { title: 'Astro compiler (engine/third_party/astrocompiler)', directory: 'third_party/astrocompiler' },
   { title: 'libpg_query and PostgreSQL (embedded WebAssembly)', directory: 'third_party/libpg_query' },
+  { title: 'cvss.js (severity tables in engine/internal/depscan)', directory: 'third_party/cvss' },
 ];
 
 function goOutput(go, args) {

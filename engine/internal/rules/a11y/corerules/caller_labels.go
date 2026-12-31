@@ -2,10 +2,11 @@ package corerules
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
@@ -91,88 +92,168 @@ func renderingComponent(element *template.MarkupElement, document *template.Mark
 		}
 		return stem, false
 	case ".tsx", ".jsx":
-		return jsxComponent(before, document.Text, source.declarations)
+		return jsxComponent(document, len(before), source.declarations)
 	}
 	return "", false
 }
 
-func jsxComponent(before, text string, declarations [][]int) (name string, localOnly bool) {
-	following, _ := slices.BinarySearchFunc(declarations, len(before), func(found []int, offset int) int { return found[1] - offset })
+func jsxComponent(document *template.MarkupDocument, offset int, declarations [][]int) (name string, localOnly bool) {
+	following, _ := slices.BinarySearchFunc(declarations, offset, func(found []int, offset int) int { return found[1] - offset })
 	if following == 0 {
 		return "", false
 	}
-	last := declarations[following-1]
-	found := componentName.FindStringSubmatch(before[last[0]:last[1]])
+	last, end := declarations[following-1], len(document.Text)
+	if following < len(declarations) {
+		end = declarations[following][1]
+	}
+	found := componentName.FindStringSubmatch(document.Text[last[0]:last[1]])
 	if found == nil {
 		return "", false
 	}
-	name = found[1]
-	markup, returned := returnedMarkup(withoutComments(before[last[1]:]))
-	if !returned || firstLabelTaker(markup) >= 0 || insideRepetition(markup) {
+	component := document.Memo(componentReadingKey{last[1]}, func() any {
+		return readComponent(found[1], document.Text, document.Text[last[1]:end])
+	}).(*componentReading)
+	if component.isDefaultExport() || !component.isFirstControl(document, offset-last[1]) {
 		return "", false
 	}
-	// A default export has another name wherever a file imports it by one.
-	if template.DynamicPattern(`\bexport\s+default\s+(?:async\s+)?(?:function\s+)?` + name + `\b`).MatchString(text) {
-		return "", false
-	}
-	exported := template.DynamicPattern(`\bexport\s+(?:async\s+)?(?:function|const|let)\s+` + name + `\b|\bexport\s*\{[^}]*\b` + name + `\b`)
-	return name, !exported.MatchString(text)
+	return component.name, !component.isExported()
 }
 
-// returnedMarkup is what the component returns, up to the end of the text. returned is false when the text ends in a
-// function inside the component or in a value it keeps, since either may stand after another control or repeat.
-func returnedMarkup(component string) (markup string, returned bool) {
-	functions, hasBlock := openFunctions(component)
-	if functions > 1 {
-		return "", false
+type componentReadingKey struct{ start int }
+
+// componentReading is one JSX component, read once for all fields in it.
+type componentReading struct {
+	name string
+	// code is the component from its name to the next declaration, each comment replaced by one space.
+	code                        string
+	comments                    []commentSpan
+	brackets                    []openBracket
+	returns                     [][]int
+	isDefaultExport, isExported func() bool
+}
+
+type returnedMarkupKey struct {
+	component *componentReading
+	start     int
+}
+
+// returnedMarkup is one value a component returns: where it ends and where it first holds something that may take a
+// label, -1 for neither.
+type returnedMarkup struct{ end, firstControl int }
+
+func readComponent(name, text, component string) *componentReading {
+	code := withoutComments(component)
+	return &componentReading{
+		name: name, code: code, comments: commentsOf(component), brackets: openBrackets(code),
+		returns: returnStatement.FindAllStringIndex(code, -1),
+		// A default export has another name wherever a file imports it by one.
+		isDefaultExport: sync.OnceValue(func() bool {
+			return template.DynamicPattern(`\bexport\s+default\s+(?:async\s+)?(?:function\s+)?` + name + `\b`).MatchString(text)
+		}),
+		isExported: sync.OnceValue(func() bool {
+			return template.DynamicPattern(`\bexport\s+(?:async\s+)?(?:function|const|let)\s+` + name + `\b|\bexport\s*\{[^}]*\b` + name + `\b`).MatchString(text)
+		}),
 	}
-	start := strings.Index(component, "=>") + len("=>")
-	if hasBlock {
-		// What an earlier branch returns is not rendered beside this one.
-		returns := returnStatement.FindAllStringIndex(component, -1)
-		if returns == nil {
-			return "", false
+}
+
+// isFirstControl is true when what stands at the offset of the component is the first control of what it returns.
+func (component *componentReading) isFirstControl(document *template.MarkupDocument, offset int) bool {
+	offset = component.codeOffset(offset)
+	start := component.returnedBefore(offset)
+	if start < 0 {
+		return false
+	}
+	markup := document.Memo(returnedMarkupKey{component, start}, func() any {
+		return returnedMarkup{end: statementEnd(component.code[start:]), firstControl: firstLabelTaker(component.code[start:])}
+	}).(returnedMarkup)
+	length := offset - start
+	isBefore := func(position int) bool { return position >= 0 && position < length }
+	return !isBefore(markup.end) && !isBefore(markup.firstControl) && !insideRepetition(component.code[start:offset])
+}
+
+// codeOffset is where an offset of the component's text lies in its code.
+func (component *componentReading) codeOffset(offset int) int {
+	removed := 0
+	for _, comment := range component.comments {
+		if comment.start >= offset {
+			break
 		}
-		start = returns[len(returns)-1][1]
-	} else if start < len("=>") {
-		return "", false
+		removed += min(comment.end, offset) - comment.start - len(" ")
 	}
-	markup = component[start:]
-	return markup, !endsStatement(markup)
+	return offset - removed
 }
 
-// openFunctions counts the functions that the end of a component's text is inside. hasBlock tells whether the outermost
-// has statements rather than one expression.
-func openFunctions(component string) (count int, hasBlock bool) {
+// returnedBefore is where the value starts that the component returns at the offset, -1 inside a function of the
+// component or a value it keeps, since either may stand after another control or repeat.
+func (component *componentReading) returnedBefore(offset int) int {
+	following, _ := slices.BinarySearchFunc(component.brackets, offset, func(bracket openBracket, offset int) int { return bracket.position - offset })
+	var within openBracket
+	if following > 0 {
+		within = component.brackets[following-1]
+	}
+	switch {
+	case within.functions > 1:
+		return -1
+	case within.functions == 1 && within.hasBlock:
+		// What an earlier branch returns is not rendered beside this one.
+		later, _ := slices.BinarySearchFunc(component.returns, offset+1, func(found []int, offset int) int { return found[1] - offset })
+		if later == 0 {
+			return -1
+		}
+		return component.returns[later-1][1]
+	}
+	arrow := strings.Index(component.code[:offset], "=>")
+	if arrow < 0 {
+		return -1
+	}
+	return arrow + len("=>")
+}
+
+// openBracket is the state after one bracket: how many functions are open there, and whether the outermost has
+// statements rather than one expression.
+type openBracket struct {
+	position, functions int
+	hasBlock            bool
+}
+
+func openBrackets(code string) []openBracket {
+	var brackets []openBracket
 	var open []bool
-	for index, character := range component {
+	functions, hasBlock := 0, false
+	for index, character := range code {
 		switch character {
 		case '(', '{', '[':
-			header := strings.TrimSpace(component[max(0, index-maxFunctionHeader):index])
+			header := strings.TrimSpace(code[max(0, index-maxFunctionHeader):index])
 			isFunction := strings.HasSuffix(header, "=>") || character == '{' && (len(open) == 0 || functionHeader.MatchString(header))
-			if isFunction && !slices.Contains(open, true) {
-				hasBlock = character == '{'
+			if isFunction {
+				if functions == 0 {
+					hasBlock = character == '{'
+				}
+				functions++
 			}
 			open = append(open, isFunction)
 		case ')', '}', ']':
-			open = open[:max(0, len(open)-1)]
+			if len(open) > 0 {
+				if open[len(open)-1] {
+					functions--
+				}
+				open = open[:len(open)-1]
+			}
+		default:
+			continue
 		}
+		brackets = append(brackets, openBracket{index, functions, hasBlock})
 	}
-	for _, isFunction := range open {
-		if isFunction {
-			count++
-		}
-	}
-	return count, hasBlock && count > 0
+	return brackets
 }
 
 // How far before its brace the header of a nested function is looked for.
 const maxFunctionHeader = 200
 
-// endsStatement is true when the text leaves the expression it starts in.
-func endsStatement(text string) bool {
+// statementEnd is where the text leaves the expression it starts in, -1 when it does not.
+func statementEnd(text string) int {
 	depth := 0
-	for _, character := range text {
+	for index, character := range text {
 		switch character {
 		case '(', '{', '[':
 			depth++
@@ -180,33 +261,40 @@ func endsStatement(text string) bool {
 			depth--
 		case ';':
 			if depth == 0 {
-				return true
+				return index
 			}
 		}
 		if depth < 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// firstLabelTaker is where the markup first holds something that may take a label around it, -1 for nowhere.
-func firstLabelTaker(markup string) int {
-	for _, found := range mayTakeLabel.FindAllStringIndex(markup, -1) {
-		if !takesNoLabel.MatchString(markup[found[0]:found[1]]) {
-			return found[0]
+			return index
 		}
 	}
 	return -1
 }
 
+// firstLabelTaker is where the markup first holds something that may take a label around it, -1 for nowhere.
+func firstLabelTaker(markup string) int {
+	for start := 0; ; {
+		found := mayTakeLabel.FindStringIndex(markup[start:])
+		if found == nil {
+			return -1
+		}
+		if !takesNoLabel.MatchString(markup[start+found[0] : start+found[1]]) {
+			return start + found[0]
+		}
+		start += found[1]
+	}
+}
+
 // insideRepetition is true while a list callback or an `{#each}` is still open at the end of the markup.
 func insideRepetition(markup string) bool {
-	for _, call := range repeatsMarkup.FindAllStringIndex(markup, -1) {
-		rest := markup[call[1]:]
-		if strings.Count(rest, "(")+1 > strings.Count(rest, ")") {
+	unclosed, end := 1, len(markup)
+	for _, call := range slices.Backward(repeatsMarkup.FindAllStringIndex(markup, -1)) {
+		rest := markup[call[1]:end]
+		unclosed += strings.Count(rest, "(") - strings.Count(rest, ")")
+		if unclosed > 0 {
 			return true
 		}
+		end = call[1]
 	}
 	return strings.Count(markup, "{#each") > strings.Count(markup, "{/each}")
 }

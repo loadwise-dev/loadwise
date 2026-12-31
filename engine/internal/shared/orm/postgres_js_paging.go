@@ -77,6 +77,10 @@ func isNestedFragment(node *ast.Node) bool {
 }
 
 func Check(context *rule.Context, node *ast.Node) {
+	// A tagged template carries no whole-table proof, so a default scan that shows no deep offset has nothing to find.
+	if context.Scan.ProofOnly(ormtypeorm.RULE_ID) && (context.Scan.ProofOnly("orm-deep-offset") || context.Scan.SkipRules["orm-deep-offset"]) {
+		return
+	}
 	tag := tsx.Unreparse(node.AsTaggedTemplateExpression().Tag)
 	if !isPackageType(context, tag, postgresJsPackages, postgresJsSqlTypes) {
 		return

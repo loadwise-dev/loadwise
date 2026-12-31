@@ -2,7 +2,8 @@ package polyglot
 
 import (
 	"bytes"
-	"regexp"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // The C++ grammar lacks `->*` and the header operand of __has_include, and it sees the macros of an SDK header before

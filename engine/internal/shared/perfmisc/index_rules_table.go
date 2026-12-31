@@ -390,7 +390,7 @@ func ContextFor(fileSystem vfs.FS, info *TableInfo, node *ast.Node) (string, boo
 
 // isToolingSource needs a context but ContextFor has only a file system, so the context is rebuilt around it. The
 // scan's working directory and policy come from the scan the file system belongs to, and the reads go through the file
-// system given, so they are recorded for the job. TODO(F-scan-program): ContextFor should take the *rule.Context its
+// system given, so they are recorded for the job. TODO: ContextFor should take the *rule.Context its
 // callers hold; the rebuilt context has no program, so the per-program path caches of the review context are recomputed
 // (the result is the same).
 func isToolingSource(fileSystem vfs.FS, source *ast.SourceFile) bool {

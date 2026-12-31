@@ -122,7 +122,7 @@ Pass a saved report path from `loadwise agent pending` directly to `loadwise age
 
 ## Scan, fix and verify loop
 
-This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ. The three findings in this example come from rules that are [hidden by default](/false-positives#rules-hidden-by-default), and a plain `loadwise fix` proposes no fix for a hidden rule, so first save `{ "showUnprovenRules": true }` as `loadwise.config.json` in that folder.
+This loop runs on a copy of [`examples/slow.ts`](https://github.com/loadwise-dev/loadwise/blob/main/examples/slow.ts) and its `tsconfig.json` in an empty folder. Finding IDs depend on the file path, so yours can differ. Two of the three findings in this example are [hidden by default](/false-positives#rules-hidden-by-default); only the confirmed `reduce-copy-accumulator` one shows. A plain `loadwise fix` proposes no fix for the hidden two, so first save `{ "showUnprovenRules": true }` as `loadwise.config.json` in that folder.
 
 **1. Scan a scope.** Keep the scan read-only and save the JSON outside the project, here in the parent folder.
 
@@ -253,7 +253,7 @@ When feedback exceeds a hook's context budget, the hook gives the agent a report
 
 On subsequent edits, the hook removes feedback files older than 24 hours from its private `loadwise-hook-reports-<user>` temporary folder. You can delete a report at the supplied path once you have reviewed it. If you disable the hook, you can remove the remaining feedback files from that folder yourself.
 
-All checks for one hook run share a 20-second deadline, and up to two checkers run at once. Set `LOADWISE_HOOK_TIMEOUT_MS` to a positive whole number of milliseconds to change the deadline. If a checker hits its timeout or the 16 MiB checker output limit, the hook stops it and its child processes. Other checkers can still report. The hook flags the output limit as incomplete so the agent can rerun the affected check directly. The hook stays quiet when a check fails or times out before producing findings, when the local CLI is unavailable, or when the file is outside its scope. To turn hooks off, run `npx loadwise agent init --edit-hooks off`.
+All checks for one hook run share a 20-second deadline, and up to two checkers run at once. Set `LOADWISE_HOOK_TIMEOUT_MS` to a positive whole number of milliseconds to change the deadline. If a checker hits its timeout or the 16 MiB checker output limit, the hook stops it and its child processes. Other checkers can still report. The hook flags the output limit as incomplete so the agent can rerun the affected check directly. The hook stays quiet when a check fails or times out before producing findings, when the local CLI is unavailable, or when the file is outside its scope. One exception: a copy of the hook script kept outside the package says once that the project's installed `loadwise` is too old for it, so you know edits are not being checked until you update the package. To turn hooks off, run `npx loadwise agent init --edit-hooks off`.
 
 The Claude Code plugin that earlier releases offered through `/plugin install loadwise@loadwise` is removed. If you installed it, run `/plugin uninstall loadwise` in Claude Code and then `npx loadwise agent init`; until then `agent init` skips the Claude Code hook so edits are not checked twice.
 

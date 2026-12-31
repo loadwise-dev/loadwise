@@ -198,6 +198,27 @@ func readsFallibleResult(node *ast.Node, typeChecker *checker.Checker) bool {
 	})
 }
 
+// canLoseCause reports a try whose failure says more than the replacement: it reads a result or a file, or it cleans up
+// after an earlier failure, where the dropped error is the only record of why the cleanup failed.
+func canLoseCause(attempt *ast.Node, typeChecker *checker.Checker) bool {
+	block := attempt.AsTryStatement().TryBlock
+	return readsFallibleResult(block, typeChecker) || readsFile(block) || tsx.FindAncestor(attempt, ast.IsCatchClause) != nil
+}
+
+// readsFile reports `await readFile(path)` whose content is unused: it can fail for more reasons than a missing file.
+func readsFile(node *ast.Node) bool {
+	if ast.IsFunctionLike(node) || ast.IsTryStatement(node) {
+		return false
+	}
+	if ast.IsCallExpression(node) {
+		callee := sharedmisc.UnwrapExpression(node.Expression())
+		if ast.IsIdentifier(callee) && callee.Text() == "readFile" {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, readsFile)
+}
+
 func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file string, supportsErrorOptions bool) *rule.Finding {
 	caught := caughtError(clause, context.Checker)
 	// An underscore name says the value is unused on purpose; any other use in the block means the code looked at it.
@@ -222,7 +243,7 @@ func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file stri
 		"This throws a new "+created+" from a catch block without the caught error, so the original message and stack are lost. Pass it as `{ cause: "+caught.name+" }`.")
 	constructor := sharedmisc.UnwrapExpression(thrown)
 	if created == "Error" && context.Checker != nil && caught.symbol != nil && ast.IsNewExpression(constructor) &&
-		len(tsx.Arguments(constructor)) == 1 && readsFallibleResult(tsx.Parent(clause).AsTryStatement().TryBlock, context.Checker) {
+		len(tsx.Arguments(constructor)) == 1 && canLoseCause(tsx.Parent(clause), context.Checker) {
 		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedCause)
 	}
 	if created == "Error" && supportsErrorOptions && context.Checker != nil {
@@ -330,6 +351,16 @@ func returnsLocalFallback(node *ast.Node, typeChecker *checker.Checker, fallback
 	return false
 }
 
+// inDefaultClause is a guard for a case that should not happen.
+func inDefaultClause(node *ast.Node) bool {
+	for parent := tsx.Parent(node); parent != nil && !ast.IsFunctionLike(parent); parent = tsx.Parent(parent) {
+		if parent.Kind == ast.KindDefaultClause {
+			return true
+		}
+	}
+	return false
+}
+
 // throwCheck is what every throw statement of one file is checked with.
 type throwCheck struct {
 	context         *rule.Context
@@ -337,6 +368,26 @@ type throwCheck struct {
 	withProgram     bool
 	fallbackByCatch map[*ast.Node]bool
 	findings        *[]*rule.Finding
+}
+
+var storyFile = jsre.MustCompile(`\.stor(?:y|ies)\.[cm]?[jt]sx?$`, "i")
+
+// writesSentence reports text with words in it. A single token such as 'CANCELLED' can be a signal that the catching
+// code compares, while a sentence is written for whoever debugs the failure.
+func writesSentence(expression *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(expression)
+	switch {
+	case ast.IsStringLiteralLike(value):
+		return strings.Contains(value.Text(), " ")
+	case ast.IsTemplateExpression(value):
+		template := value.AsTemplateExpression()
+		return strings.Contains(template.Head.Text(), " ") || slices.ContainsFunc(template.TemplateSpans.Nodes, func(span *ast.Node) bool {
+			return strings.Contains(span.AsTemplateSpan().Literal.Text(), " ")
+		})
+	case ast.IsBinaryExpression(value):
+		return writesSentence(value.AsBinaryExpression().Left) || writesSentence(value.AsBinaryExpression().Right)
+	}
+	return false
 }
 
 func checkThrowNonError(node *ast.Node, check throwCheck) {
@@ -355,6 +406,9 @@ func checkThrowNonError(node *ast.Node, check throwCheck) {
 		message = "This object copies the original stack property but fails `instanceof Error` checks. Throw an Error if callers rely on its prototype."
 	}
 	finding := coreresource.FindingAt(context.File, file, node, "throw-non-error", message)
+	if kind == "a string" && writesSentence(expression) && !storyFile.Test(file) && !inDefaultClause(node) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.ThrownSentence)
+	}
 	if uncertain {
 		finding.Set("contextualReason", "The guarded error is typed as any. Check whether the source provides a stack and whether callers need an Error instance.")
 	}
@@ -619,27 +673,104 @@ func isShadowedByNestedCatch(node *ast.Node, name string, outer *ast.Node) bool 
 	return false
 }
 
-// Keep deliberate validation failures, recovery logic and terse console output
-// contextual. A direct application log followed by a bare return drops the error.
-func dropsStackAfterAwait(clause, logged *ast.Node) bool {
-	statements := tsx.Statements(clause.AsCatchClause().Block)
-	if len(statements) == 2 && ast.IsReturnStatement(statements[1]) && statements[1].Expression() == nil {
-		statements = statements[:1]
-	}
-	if len(statements) != 1 || !ast.IsExpressionStatement(statements[0]) || statements[0].Expression() != logged {
-		return false
-	}
+// errorLogReceiver reports `logger.error`, `this.logger.error` or the global `console.error`.
+func errorLogReceiver(logged *ast.Node, context *rule.Context, file string) bool {
 	callee := sharedmisc.UnwrapExpression(logged.Expression())
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "error" {
 		return false
 	}
 	receiver := sharedmisc.UnwrapExpression(callee.Expression())
-	if !(ast.IsIdentifier(receiver) && receiver.Text() == "logger") &&
-		!(ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "logger") {
+	if ast.IsPropertyAccessExpression(receiver) {
+		return receiver.Name().Text() == "logger"
+	}
+	if !ast.IsIdentifier(receiver) {
 		return false
 	}
+	// Scripts print a terse console line on purpose: the person running them reads it.
+	return receiver.Text() == "logger" || receiver.Text() == "console" && !scriptFile.Test(system.NormalizeSlashes(file)) &&
+		coresyntaxast.IsGlobalNamed(receiver, "console", context.Checker)
+}
+
+var cacheClient = jsre.MustCompile(`redis|cache$|^cache(?:client|manager|service|store)$`, "i")
+
+func awaitedCall(node *ast.Node) *ast.Node {
+	if !ast.IsAwaitExpression(node) {
+		return nil
+	}
+	if call := sharedmisc.UnwrapExpression(node.Expression()); ast.IsCallExpression(call) {
+		return call
+	}
+	return nil
+}
+
+// callsCache reports `redis.get(key)` or `this.redisService.getClient().del(key)`: the client is a cache, whatever the
+// arguments or a helper such as `initCache()` say.
+func callsCache(call *ast.Node) bool {
+	receiver := sharedmisc.UnwrapExpression(call.Expression())
+	for ast.IsPropertyAccessExpression(receiver) || ast.IsCallExpression(receiver) {
+		receiver = sharedmisc.UnwrapExpression(receiver.Expression())
+		if ast.IsIdentifier(receiver) && cacheClient.Test(receiver.Text()) ||
+			ast.IsPropertyAccessExpression(receiver) && cacheClient.Test(receiver.Name().Text()) {
+			return true
+		}
+	}
+	return false
+}
+
+// Folders of command line programs, and the file names Node's own test runner picks up (test-*.js, *.test.js).
+var scriptFile = jsre.MustCompile(`(?:^|\/)(?:scripts?|bin)\/|(?:^|\/)test-[^\/]*$|\.(?:test|spec)\.[cm]?[jt]sx?$`, "i")
+
+// onlyLogsAndLeaves reports a catch statement that neither handles the failure nor hands the error on: a log call, a
+// return of something else, or either of those behind a test of the error's class.
+func onlyLogsAndLeaves(statement, clause *ast.Node, caught *caughtErrorBinding, context *rule.Context) bool {
+	switch {
+	case ast.IsExpressionStatement(statement):
+		return isFailureLog(statement.Expression(), context.Checker)
+	case ast.IsReturnStatement(statement):
+		return statement.Expression() == nil || !containsCaughtRead(statement.Expression(), clause, caught, context.Checker)
+	case ast.IsBlock(statement):
+		return !slices.ContainsFunc(tsx.Statements(statement), func(child *ast.Node) bool {
+			return !onlyLogsAndLeaves(child, clause, caught, context)
+		})
+	case ast.IsIfStatement(statement):
+		branch := statement.AsIfStatement()
+		return branch.ElseStatement == nil && testsErrorClass(branch.Expression) &&
+			onlyLogsAndLeaves(branch.ThenStatement, clause, caught, context)
+	}
+	return false
+}
+
+func testsErrorClass(condition *ast.Node) bool {
+	value := sharedmisc.UnwrapExpression(condition)
+	if !ast.IsBinaryExpression(value) {
+		return false
+	}
+	binary := value.AsBinaryExpression()
+	switch binary.OperatorToken.Kind {
+	case ast.KindInstanceOfKeyword:
+		return true
+	case ast.KindBarBarToken:
+		return testsErrorClass(binary.Left) && testsErrorClass(binary.Right)
+	}
+	return false
+}
+
+func containsCaughtRead(node, clause *ast.Node, caught *caughtErrorBinding, typeChecker *checker.Checker) bool {
+	return readsCaughtError(node, caught, clause, typeChecker) || tsx.ForEachChildUntil(node, func(child *ast.Node) bool {
+		return containsCaughtRead(child, clause, caught, typeChecker)
+	})
+}
+
+// Keep deliberate validation failures, recovery logic and script output contextual. A catch that only logs the
+// message of an awaited operation's failure drops the error for good.
+func dropsStackAfterAwait(clause, logged *ast.Node, caught *caughtErrorBinding, context *rule.Context, file string) bool {
 	attempt := tsx.Parent(clause).AsTryStatement()
-	if attempt.FinallyBlock != nil {
+	if attempt.FinallyBlock != nil || !errorLogReceiver(logged, context, file) {
+		return false
+	}
+	if slices.ContainsFunc(tsx.Statements(clause.AsCatchClause().Block), func(statement *ast.Node) bool {
+		return !onlyLogsAndLeaves(statement, clause, caught, context)
+	}) {
 		return false
 	}
 	awaited := false
@@ -648,10 +779,15 @@ func dropsStackAfterAwait(clause, logged *ast.Node) bool {
 		if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
 			return false
 		}
+		// The code's own throw carries a message written to be logged alone.
 		if ast.IsThrowStatement(node) || ast.IsTryStatement(node) {
 			return true
 		}
-		if ast.IsAwaitExpression(node) && ast.IsCallExpression(sharedmisc.UnwrapExpression(node.Expression())) {
+		if call := awaitedCall(node); call != nil {
+			// A cache that is down is an expected, degraded mode: its message is the diagnosis.
+			if callsCache(call) {
+				return true
+			}
 			awaited = true
 		}
 		return tsx.ForEachChildUntil(node, ambiguous)
@@ -693,7 +829,7 @@ func checkLoggedWithoutStack(clause *ast.Node, context *rule.Context, file strin
 		}
 		finding := coreresource.FindingAt(context.File, file, logged, "error-logged-without-stack",
 			"This catch block logs only "+caught.name+".message and carries on, so the stack trace and any cause are lost. Log the error itself (for example `logger.error({ err: "+caught.name+" }, ...)`) or rethrow it.")
-		if dropsStackAfterAwait(clause, logged) {
+		if dropsStackAfterAwait(clause, logged, caught, context, file) {
 			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.DroppedStack)
 		}
 		*findings = append(*findings, finding)

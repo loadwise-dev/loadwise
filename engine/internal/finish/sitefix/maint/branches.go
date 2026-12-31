@@ -2,12 +2,12 @@ package maint
 
 import (
 	"math"
-	"regexp"
 	"sort"
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -247,7 +247,8 @@ func sameExitRuns(block *ast.Node) []countedEdit {
 	var edits []countedEdit
 	statements := tsx.Statements(block)
 	for index := 0; index < len(statements); {
-		end := sameExitRunEnd(statements, index)
+		// Every if adds at least one clause, so a longer run never makes one readable condition.
+		end := min(sameExitRunEnd(statements, index), index+maxConditionClauses)
 		// A run too long for one readable condition merges its longest readable prefix; the rest starts a new run.
 		for ; end-index > 1; end-- {
 			if edit := mergedRun(ifStatements(statements[index:end])); edit != nil {

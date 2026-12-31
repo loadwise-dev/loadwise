@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { mock } from 'node:test';
 import type { TestContext } from 'node:test';
 import { loadConfig, loadSettings } from '../../lib/shared/config.js';
-import { discoverWorkspaces, selectWorkspaces } from '../../lib/shared/workspaces.js';
+import { discoverWorkspaces } from '../../lib/shared/workspaces.js';
 import { tempDirectory } from './temp-project.js';
 
 function projectWith(context: TestContext, files: Record<string, string | object>): string {
@@ -68,7 +68,7 @@ test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is
 
   const loaded = loadSettings({ directory: jsoncOnly });
   assert.equal(loaded.filename, path.join(jsoncOnly, 'loadwise.config.jsonc'));
-  assert.equal(loaded.isRuleOffEverywhere('large-module'), true);
+  assert.equal(loadConfig({ directory: jsoncOnly })?.config.rules?.['large-module'], 'off');
   assert.equal(errors.mock.callCount(), 0);
 
   const withJson = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
@@ -107,11 +107,6 @@ test('--workspace accepts an unscoped name when exactly one package matches', (c
     discoverWorkspaces(root, ['api'], root).packages.map(({ name }) => name),
     ['@org/api'],
   );
-  const packages = discoverWorkspaces(root).packages;
-  assert.deepEqual(
-    selectWorkspaces(packages, root, ['api'], root).map(({ name }) => name),
-    ['@org/api'],
-  );
   assert.throws(() => discoverWorkspaces(root, ['web'], root), /matches no workspace package/);
 });
 
@@ -120,10 +115,6 @@ test('--workspace with no match lists the available names and suggests the neare
   assert.throws(
     () => discoverWorkspaces(root, ['@org/ap'], root),
     /--workspace @org\/ap matches no workspace package\. Available: @org\/api, @org\/web, @other\/web\. Did you mean "@org\/api"\?/,
-  );
-  assert.throws(
-    () => selectWorkspaces(discoverWorkspaces(root).packages, root, ['@org/ap'], root),
-    /Available: @org\/api, @org\/web, @other\/web\. Did you mean "@org\/api"\?/,
   );
 });
 

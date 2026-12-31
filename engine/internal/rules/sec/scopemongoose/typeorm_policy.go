@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -238,9 +239,93 @@ func verifiedCondition(step *ast.Node, alias *string, scope *scopePolicy, typeCh
 	return parameter != nil && trustedValue(parameter, scope, typeChecker)
 }
 
-func checkQueryBuilder(root *ast.Node, alias *string, modelName string, scope *scopePolicy, context *model.SecurityRuleContext) {
+func isExecutor(step QueryStep) bool { return executors[step.Name] }
+
+// builderSteps returns the calls made on a new QueryBuilder up to and including the one that executes it, and which of
+// them only run on some paths to that call. The builder may be chained at once or kept in a `const`. It returns nil
+// when nothing executes the builder, or when it goes somewhere that could change it unseen.
+func builderSteps(root *ast.Node, typeChecker *checker.Checker) ([]QueryStep, map[*ast.Node]bool) {
 	steps := secmisc.ChainedCalls(root, false)
-	executed := findIndexOf(steps, func(step QueryStep) bool { return executors[step.Name] })
+	if executed := findIndexOf(steps, isExecutor); executed >= 0 {
+		return steps[:executed+1], nil
+	}
+	built := root
+	if len(steps) > 0 {
+		built = steps[len(steps)-1].Call
+	}
+	declaration := tsx.Parent(built)
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) ||
+		tsx.Parent(declaration).Flags&ast.NodeFlagsConst == 0 {
+		return nil, nil
+	}
+	return storedBuilderSteps(declaration, steps, typeChecker)
+}
+
+// builderUse is the calls one reference adds to a stored builder.
+type builderUse struct {
+	reference *ast.Node
+	calls     []QueryStep
+}
+
+// appendEarlierSteps also returns the calls that do not run on every path to the execution.
+func appendEarlierSteps(steps []QueryStep, earlier []builderUse, execution *ast.Node) ([]QueryStep, map[*ast.Node]bool) {
+	conditional := map[*ast.Node]bool{}
+	for _, use := range earlier {
+		alwaysRuns := runsBefore(use.reference, execution)
+		for _, call := range use.calls {
+			steps = append(steps, call)
+			if !alwaysRuns {
+				conditional[call.Call] = true
+			}
+		}
+	}
+	return steps, conditional
+}
+
+func storedBuilderSteps(declaration *ast.Node, steps []QueryStep, typeChecker *checker.Checker) ([]QueryStep, map[*ast.Node]bool) {
+	name := declaration.Name()
+	symbol := typeChecker.GetSymbolAtLocation(name)
+	references, _ := sharedmisc.IdentifiersByName(ast.GetSourceFileOfNode(declaration).AsNode()).Get(name.Text())
+	var earlier []builderUse
+	for _, reference := range references {
+		if reference == name || sharedmisc.SymbolOf(reference, typeChecker) != symbol {
+			continue
+		}
+		calls := secmisc.ChainedCalls(reference, false)
+		if len(calls) == 0 {
+			return nil, nil
+		}
+		executed := findIndexOf(calls, isExecutor)
+		if executed < 0 {
+			// Only a call whose result is dropped leaves the builder where this can follow it.
+			if !ast.IsExpressionStatement(tsx.Parent(calls[len(calls)-1].Call)) {
+				return nil, nil
+			}
+			earlier = append(earlier, builderUse{reference, calls})
+			continue
+		}
+		steps, conditional := appendEarlierSteps(steps, earlier, calls[executed].Call)
+		return append(steps, calls[:executed+1]...), conditional
+	}
+	return nil, nil
+}
+
+// runsBefore reports whether the statement holding `node` is in a block that also encloses `later`.
+func runsBefore(node *ast.Node, later *ast.Node) bool {
+	statement := tsx.FindAncestor(node, func(candidate *ast.Node) bool {
+		parent := tsx.Parent(candidate)
+		return parent != nil && (ast.IsBlock(parent) || ast.IsSourceFile(parent))
+	})
+	if statement == nil || !ast.IsExpressionStatement(statement) {
+		return false
+	}
+	block := tsx.Parent(statement)
+	return tsx.FindAncestor(later, func(candidate *ast.Node) bool { return candidate == block }) != nil
+}
+
+func checkQueryBuilder(root *ast.Node, alias *string, modelName string, scope *scopePolicy, context *model.SecurityRuleContext) {
+	steps, conditional := builderSteps(root, context.Checker)
+	executed := findIndexOf(steps, isExecutor)
 	if executed < 0 {
 		return
 	}
@@ -258,10 +343,15 @@ func checkQueryBuilder(root *ast.Node, alias *string, modelName string, scope *s
 	effective := steps[max(lastWhere, 0):executed]
 	parameters := finalParameters(steps[:executed], context.Checker)
 	verified := someOf(effective, func(step QueryStep) bool {
-		return (step.Name == "where" || step.Name == "andWhere") &&
+		return (step.Name == "where" || step.Name == "andWhere") && !conditional[step.Call] &&
 			verifiedCondition(step.Call, alias, scope, context.Checker, parameters)
 	})
-	opaque := someOf(steps[:executed], func(step QueryStep) bool { return step.Name != "where" && !neutralSteps[step.Name] })
+	opaque := someOf(steps[:executed], func(step QueryStep) bool {
+		if step.Name == "where" {
+			return conditional[step.Call]
+		}
+		return !neutralSteps[step.Name]
+	})
 	if verified && !opaque {
 		return
 	}

@@ -1,0 +1,11 @@
+Usage: loadwise baseline prune [directory] [options]
+
+Remove baseline entries that no longer match a finding. A recorded count shrinks to the findings that remain.
+Run it from a full scan with the settings the baseline was written with.
+
+Options
+  --baseline <file>                 Baseline file (default: loadwise-baseline.json in the project)
+  --dry-run                         Show what would be removed and leave the file unchanged
+  --only <checkers> | --skip <checkers>
+  --config <file>                   Use a different Loadwise configuration
+  --online                          Include dependency advisories; match how the baseline was written

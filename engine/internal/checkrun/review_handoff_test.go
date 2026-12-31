@@ -7,7 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
-// What Node prints when neither the review inbox nor a folder of its own takes the report.
+// What is printed when neither the review inbox nor a folder of its own takes the report.
 func TestReviewHandoffOverTheSizeLimit(t *testing.T) {
 	context := &Context{check: &lwconfig.CheckOptions{Directory: t.TempDir()}}
 	got := context.deliverReview(strings.Repeat("x", maxReviewReportBytes+1))

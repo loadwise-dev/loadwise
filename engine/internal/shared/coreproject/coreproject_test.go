@@ -26,7 +26,7 @@ func TestRepositoryRelativePathWithLeadingDots(t *testing.T) {
 	}
 }
 
-// The expected values below were produced by running the TypeScript (dist/lib/security/*.js) on the same inputs.
+// The expected values below were produced by running the original TypeScript implementation on the same inputs.
 
 func TestShannonEntropy(t *testing.T) {
 	cases := []struct {

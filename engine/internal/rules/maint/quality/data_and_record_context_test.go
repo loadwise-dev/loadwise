@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
@@ -75,7 +76,7 @@ func TestExcludedMembersTypeNothing(t *testing.T) {
 		"export type Entry = Array<Function>;":                   1,
 	} {
 		file := parseTypeScript(source, "/project/src/entry.ts")
-		if got := checkEscapeCandidates(vfstest.FromMap(map[string]any{}, true), file, "src/entry.ts"); len(got) != want {
+		if got := checkEscapeCandidates(vfstest.FromMap(map[string]any{}, true), maintanalysis.ReadSource(file), "src/entry.ts"); len(got) != want {
 			t.Errorf("%s: got %d findings, want %d", source, len(got), want)
 		}
 	}

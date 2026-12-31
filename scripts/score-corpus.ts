@@ -270,6 +270,9 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
     allReposScheduled && options.repos === undefined && !targets && !scoped
       ? completedTimings(timings, completeUnits, pillars)
       : [];
+  // A run with no report or no checkout would otherwise pass with nothing measured.
+  const nothingScored = scanned.length === 0;
+  if (nothingScored) console.error('Nothing was scored: no checker run produced a report to score.');
   const { belowMinPrecision, insufficientPrecisionEvidence } = precisionGate(current.rules, minPrecision);
   const precisionFailed = insufficientPrecisionEvidence || belowMinPrecision.length > 0;
 
@@ -383,6 +386,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   const belowFloor = findBelowFloor(current.rules, options.holdout ? [] : readFloorExceptions());
   const incompleteRun = !options['allow-partial'] && failedChecks;
   const exitCode =
+    nothingScored ||
     regressions.length > 0 ||
     belowFloor.length > 0 ||
     precisionFailed ||

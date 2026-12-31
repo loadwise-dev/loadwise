@@ -4,11 +4,11 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"math"
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -184,13 +184,18 @@ func (e *Env) AssignSourceIDs(findings []*jsv.Object, root string) {
 func (e *Env) AssignMaintIDs(findings []*jsv.Object, root string, sourceLines map[string][]string) {
 	lines := newLineReader(e, sourceLines)
 	bases := make([]string, len(findings))
+	// The findings are in file order.
+	previous, absolute, relative := "", e.Resolve(root, ""), ""
+	relative = e.RelativePosix(root, absolute)
 	for index, finding := range findings {
 		file := ""
 		if value := finding.Get("file"); !jsv.Nullish(value) {
 			file = JSString(value)
 		}
-		absolute := e.Resolve(root, file)
-		relative := e.RelativePosix(root, absolute)
+		if file != previous {
+			previous, absolute = file, e.Resolve(root, file)
+			relative = e.RelativePosix(root, absolute)
+		}
 		ruleID := JSString(finding.Get("ruleId"))
 		if line, ok := lineIndex(numberOr(finding.Get("line"), 0)); ok {
 			bases[index] = lines.hash(ruleID, relative, absolute, line)

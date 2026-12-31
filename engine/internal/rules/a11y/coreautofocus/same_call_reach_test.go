@@ -54,6 +54,35 @@ func TestInnerControlThatMayNotShow(t *testing.T) {
 	}, jsxPage)
 }
 
+func TestMenuItemMakesTheCallOfItsRow(t *testing.T) {
+	const row = `const Page = ({ rows, busy }) => <table><tbody>{rows.map(({ code }) => <tr key={code} onClick={() => edit(code)}>
+  <td>{code}</td>
+  <td onClick={(event) => event.stopPropagation()}><DropdownMenu>
+    <DropdownMenuTrigger asChild><button type="button" aria-label="More"><DotsIcon /></button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end"><DropdownMenuItem onClick={() => edit(code)}>Edit</DropdownMenuItem></DropdownMenuContent>
+  </DropdownMenu></td></tr>)}</tbody></table>;`
+	assertClickReason(t, jsxPage(row), "An item in a menu")
+	for name, change := range map[string][2]string{
+		"menu without a trigger":     {`<DropdownMenuTrigger asChild><button type="button" aria-label="More"><DotsIcon /></button></DropdownMenuTrigger>`, ""},
+		"trigger without a name":     {` aria-label="More"`, ""},
+		"trigger out of reach":       {`<button type="button"`, `<button type="button" tabIndex={-1}`},
+		"trigger that is off":        {`<button type="button"`, `<button type="button" disabled={busy}`},
+		"hidden trigger":             {`<button type="button"`, `<button type="button" className="hidden"`},
+		"trigger that may be absent": {`<button type="button" aria-label="More"><DotsIcon /></button>`, `{busy && <button type="button" aria-label="More"><DotsIcon /></button>}`},
+		"another entry":              {`<DropdownMenuItem onClick={() => edit(code)}`, `<DropdownMenuItem onClick={() => edit(rows[0].code)}`},
+		"another action":             {`<DropdownMenuItem onClick={() => edit(code)}`, `<DropdownMenuItem onClick={() => remove(code)}`},
+		"item that may be absent":    {`<DropdownMenuItem onClick={() => edit(code)}>Edit</DropdownMenuItem>`, `{busy && <DropdownMenuItem onClick={() => edit(code)}>Edit</DropdownMenuItem>}`},
+		"item that is off":           {`<DropdownMenuItem `, `<DropdownMenuItem disabled `},
+		"submenu":                    {`<DropdownMenuItem onClick={() => edit(code)}>Edit</DropdownMenuItem>`, `<DropdownMenuSub><DropdownMenuItem onClick={() => edit(code)}>Edit</DropdownMenuItem></DropdownMenuSub>`},
+	} {
+		if !strings.Contains(row, change[0]) {
+			t.Fatalf("%s: nothing to change", name)
+		}
+		t.Run(name, func(t *testing.T) { assertClickReason(t, jsxPage(strings.Replace(row, change[0], change[1], 1)), "") })
+	}
+	assertClickReason(t, jsxPage(strings.ReplaceAll(row, "DropdownMenu", "ContextMenu")), "")
+}
+
 func TestReasonDoesNotClaimANameThatIsMissing(t *testing.T) {
 	const row = `const Row = () => <div onClick={onSelect}><b>Row</b><button onClick={onSelect}>Select</button></div>;`
 	assertClickReason(t, jsxPage(row), "A named control inside the element")

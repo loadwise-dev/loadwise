@@ -4,6 +4,7 @@ import {
   classifyDocCommand,
   docCommandCoverage,
   documentedCommands,
+  expectScan,
   extractDocCommands,
   loadDocSkips,
   parseSmokeArguments,
@@ -104,4 +105,22 @@ test('every documented command is run or skipped with a reason', () => {
   const { uncovered, stale } = docCommandCoverage(documentedCommands(), loadDocSkips(), FIXTURE_FILES);
   assert.deepEqual(uncovered, [], 'add these to scripts/doc-command-skips.json or make them runnable');
   assert.deepEqual(stale, [], 'remove these from scripts/doc-command-skips.json');
+});
+
+test('a crash or a package manager failure that exits 1 is not accepted as a scan with findings', () => {
+  const run = (status: number, stdout: string, stderr = '') => ({
+    pid: 1,
+    output: [],
+    signal: null,
+    status,
+    stdout,
+    stderr,
+  });
+  const crash = 'Error: Cannot find module\n    at load (node:internal/modules/cjs/loader:1:1)';
+
+  assert.doesNotThrow(() => expectScan(run(1, 'findings\n\nTotal: 3 findings.\n'), 'scan'));
+  assert.doesNotThrow(() => expectScan(run(0, 'Total: 0 findings.\n'), 'scan'));
+  assert.doesNotThrow(() => expectScan(run(1, '{}'), 'scan', true));
+  assert.throws(() => expectScan(run(1, '', 'error Command "loadwise" not found.'), 'scan'), /no scan summary/);
+  assert.throws(() => expectScan(run(1, '', crash), 'scan'), /stack trace/);
 });

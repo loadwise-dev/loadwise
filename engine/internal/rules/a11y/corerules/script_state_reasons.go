@@ -43,6 +43,9 @@ func elementStateReason(result *rule.Finding, element *template.MarkupElement, c
 		if slices.ContainsFunc(context.Ancestors, isLabelledButton) {
 			return namedButtonContentReason
 		}
+		if isInsideNamedControl(element, context) {
+			return namedControlReason
+		}
 	}
 	return ""
 }

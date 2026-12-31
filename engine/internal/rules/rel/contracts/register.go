@@ -1,4 +1,4 @@
-// Package contracts ports the contract comparers of lib/performance/contracts.
+// Package contracts holds the API contract comparers of `rel contracts`.
 package contracts
 
 import (

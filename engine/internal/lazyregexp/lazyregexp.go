@@ -13,6 +13,7 @@ type Regexp struct {
 	source   string
 	once     sync.Once
 	compiled *regexp.Regexp
+	invalid  error
 }
 
 // Compiled is the pattern of somebody who already compiled it, such as a cache.
@@ -36,7 +37,10 @@ func MustCompile(pattern string) *Regexp {
 func QuoteMeta(text string) string { return regexp.QuoteMeta(text) }
 
 func (r *Regexp) regex() *regexp.Regexp {
-	r.once.Do(func() { r.compiled = regexp.MustCompile(r.source) })
+	r.once.Do(func() { r.compiled, r.invalid = regexp.Compile(r.source) })
+	if r.invalid != nil {
+		panic(r.invalid)
+	}
 	return r.compiled
 }
 

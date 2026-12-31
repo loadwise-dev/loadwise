@@ -154,6 +154,39 @@ func runChecks(context *model.SecurityRuleContext) {
 	})
 }
 
+func TestBackslashLiteralSpellings(t *testing.T) {
+	const source = `/\x5c/g; /\u005C/g; /\u{5c}/gu; /\u{005C}/gv; /\u{5c}/g; /\x5d/g; /[^\x5c]/g;`
+	var reports []reportedFinding
+	context := securityContext(t, source, &reports)
+	for index, expected := range []bool{true, true, true, true, false, false, false} {
+		expression := context.File.Statements.Nodes[index].Expression()
+		if matchesBackslash(expression, context) != expected {
+			t.Errorf("incorrect backslash classification for %s", expression.Text())
+		}
+	}
+}
+
+func TestShellSettingRequiresLocalWrite(t *testing.T) {
+	const source = `const options = {};
+function unrelated() { options.shell = true; }
+inspect(options);
+options.shell = true;
+inspect(options);
+register(() => inspect(options));`
+	var reports []reportedFinding
+	context := securityContext(t, source, &reports)
+	for index, expected := range map[int]bool{2: false, 4: true} {
+		call := context.File.Statements.Nodes[index].Expression()
+		if shellEnabled(tsx.Arguments(call)[0], context) != expected {
+			t.Errorf("unexpected shell setting at statement %d", index)
+		}
+	}
+	handler := tsx.Arguments(context.File.Statements.Nodes[5].Expression())[0]
+	if !shellEnabled(tsx.Arguments(handler.Body())[0], context) {
+		t.Error("a module-level write runs before a later handler")
+	}
+}
+
 // TestRulesMatchJavaScript compares every report with what `loadwise sec --json --all-findings` printed for the same
 // source (testdata/<name>.expected.txt, produced by the JavaScript engine). The probes `cmd`, `code` and `tpl` need
 // request data, which the fake taint engine recognises by its text.

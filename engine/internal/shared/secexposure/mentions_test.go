@@ -1,6 +1,7 @@
 package secexposure
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"sync"
@@ -56,6 +57,31 @@ func TestFileMentionsConcurrent(test *testing.T) {
 		})
 	}
 	group.Wait()
+}
+
+// More files than slots, so some share one and replace each other.
+func TestFileMentionsWithSharedSlots(test *testing.T) {
+	files := make([]*ast.SourceFile, 4*len(recentMentions))
+	for index := range files {
+		files[index] = parseForMentions("/slots.ts", fmt.Sprintf("export const name%04d = 1;", index))
+	}
+	for range 2 {
+		for index, file := range files {
+			own, next := fmt.Sprintf("name%04d", index), fmt.Sprintf("name%04d", index+1)
+			if !FileMentions(file, []string{own}) || FileMentions(file, []string{next}) {
+				test.Fatalf("file %d answers for another file", index)
+			}
+		}
+	}
+}
+
+func BenchmarkFileMentions(benchmark *testing.B) {
+	file := parseForMentions("/bench.ts", strings.Repeat("export const x = 1;\n", 200))
+	benchmark.RunParallel(func(loop *testing.PB) {
+		for loop.Next() {
+			FileMentions(file, []string{"argon2", "pbkdf2", "scrypt"})
+		}
+	})
 }
 
 func TestFileMentionsDropsCollectedFiles(test *testing.T) {

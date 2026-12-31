@@ -3,11 +3,11 @@ package finish
 import (
 	"encoding/json"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 )

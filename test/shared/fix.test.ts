@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { applyBulkFixes, runFix } from '../../lib/shared/fix.js';
-import { renderFixPatch } from '../../lib/shared/fix/fix-patch.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type { TestContext } from 'node:test';
 import type { FixableFinding } from '../types/findings.js';
@@ -31,15 +29,6 @@ function project(context: TestContext, files: FileMap) {
       env: { ...process.env, LOADWISE_AGENT: '0' },
     });
   return { directory, run, read: (file: string) => fs.readFileSync(path.join(directory, file), 'utf8') };
-}
-
-function finding(file: string, line: number, before: string, after: string): FixableFinding {
-  return {
-    id: 'test',
-    ruleId: 'test-rule',
-    message: 'test message',
-    fix: { changes: [{ file, line, before, after }] },
-  };
 }
 
 test('configured resource budgets require selecting each fix by ID', (context) => {
@@ -127,18 +116,6 @@ test('configured resource budgets require selecting each fix by ID', (context) =
   assert.equal(stale.status, 2, stale.stderr + stale.stdout);
   assert.match(stale.stderr, /absent from the selected scan/);
   assert.equal(read('service.ts'), files['service.ts']);
-});
-
-test('patch export requires stdout to be redirected away from a terminal', async (context) => {
-  const stdout = process.stdout;
-  const previous = Object.getOwnPropertyDescriptor(stdout, 'isTTY');
-  Object.defineProperty(stdout, 'isTTY', { configurable: true, value: true });
-  context.after(() => {
-    if (previous) Object.defineProperty(stdout, 'isTTY', previous);
-    else Reflect.deleteProperty(stdout, 'isTTY');
-  });
-  const { directory } = project(context, {});
-  await assert.rejects(runFix(['--patch', path.join(directory, 'missing')]), /redirect stdout to a file or pipe/);
 });
 
 test('patch export is read-only and reproduces scoped fixes byte-for-byte', (context) => {
@@ -239,17 +216,16 @@ test('patch export and dry runs refuse a change invalidating another selected pr
   }
 });
 
-test('upload limits need explicit selection or individual interactive approval', (context) => {
+test('upload limits need explicit selection', (context) => {
   const source =
     "import { FileInterceptor } from '@nestjs/platform-express';\nexport const upload = FileInterceptor('file');\n";
-  const { run, read, directory } = project(context, {
+  const { run, read } = project(context, {
     'package.json': '{"type":"module","dependencies":{"@nestjs/platform-express":"1.0.0"}}',
     'tsconfig.json': '{"files":["upload.ts"],"compilerOptions":{"module":"NodeNext","target":"ES2022","types":[]}}',
     'node_modules/@nestjs/platform-express/package.json': '{"name":"@nestjs/platform-express","types":"index.d.ts"}',
     'node_modules/@nestjs/platform-express/index.d.ts':
       'export declare function FileInterceptor(field: string, options?: unknown): unknown;',
     'upload.ts': source,
-    '.loadwise-fixture/tty.cjs': "Object.defineProperty(process.stdin, 'isTTY', { value: true });",
   });
   const args = ['fix', '--only', 'rel', '--rule', 'upload-without-size-limit', '--no-format', '--no-comments'];
   let id = '';
@@ -263,118 +239,9 @@ test('upload limits need explicit selection or individual interactive approval',
     id = report.pendingReview[0].id;
     assert.equal(read('upload.ts'), source);
   }
-  const interactive = (input: string, flags = [...args, '--interactive']) =>
-    spawnSync(process.execPath, ['--require', './.loadwise-fixture/tty.cjs', bin, ...flags], {
-      cwd: directory,
-      input,
-      encoding: 'utf8',
-      env: { ...process.env, LOADWISE_AGENT: '0' },
-    });
-  for (const flags of [
-    [...args, '--interactive'],
-    ['rel', '--fix', '--no-format', '--no-comments'],
-  ]) {
-    const declined = interactive('a\nn\n', flags);
-    assert.equal(declined.status, 0, declined.stderr);
-    assert.match(declined.stdout, /Apply this review-marked fix/);
-    assert.equal(read('upload.ts'), source);
-  }
-  const accepted = interactive('y\n');
-  assert.equal(accepted.status, 0, accepted.stderr);
-  const expected = read('upload.ts');
-  assert.match(expected, /MAX_UPLOAD_FILE_SIZE_BYTES/);
-  fs.writeFileSync(path.join(directory, 'upload.ts'), source);
   const selected = run(...args, '--id', id, '--json');
   assert.equal(selected.status, 0, selected.stderr);
-  assert.equal(read('upload.ts'), expected);
-});
-
-test('a patch can create a nested file with exact line endings and no final newline', (context) => {
-  const directory = tempDirectory(context, 'loadwise-new-patch-');
-  const file = path.join(directory, 'nested folder', 'generated.txt');
-  const after = 'one\r\ntwo';
-  const patch = renderFixPatch([{ file, before: undefined, after }], directory);
-  assert.match(patch.toString('utf8'), /new file mode/);
-  assert.equal(fs.existsSync(file), false);
-  for (const args of [['--check'], []]) {
-    const result = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply', ...args], {
-      cwd: directory,
-      input: patch,
-      encoding: 'utf8',
-    });
-    assert.equal(result.status, 0, result.stderr);
-  }
-  assert.deepEqual(fs.readFileSync(file), Buffer.from(after));
-});
-
-test('patch context and new-file bytes ignore Git display and global attributes settings', (context) => {
-  const directory = tempDirectory(context, 'loadwise-patch-git-config-');
-  const config = path.join(directory, '.gitconfig');
-  const attributes = path.join(directory, 'attributes');
-  fs.writeFileSync(attributes, '*.txt text eol=lf\n');
-  execFileSync('git', ['config', '--file', config, 'diff.context', '0']);
-  execFileSync('git', ['config', '--file', config, 'core.attributesFile', attributes]);
-  const previousConfig = process.env.GIT_CONFIG_GLOBAL;
-  const previousDiffOpts = process.env.GIT_DIFF_OPTS;
-  context.after(() => {
-    if (previousConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
-    else process.env.GIT_CONFIG_GLOBAL = previousConfig;
-    if (previousDiffOpts === undefined) delete process.env.GIT_DIFF_OPTS;
-    else process.env.GIT_DIFF_OPTS = previousDiffOpts;
-  });
-  process.env.GIT_CONFIG_GLOBAL = config;
-  process.env.GIT_DIFF_OPTS = '--unified=0';
-  const existing = path.join(directory, 'existing.txt');
-  const generated = path.join(directory, 'generated.txt');
-  const before = 'first\nsecond\nthird\n';
-  const after = 'first\nchanged\nthird\n';
-  const created = 'one\r\ntwo';
-  fs.writeFileSync(existing, before);
-  const patch = renderFixPatch(
-    [
-      { file: existing, before, after },
-      { file: generated, before: undefined, after: created },
-    ],
-    directory,
-  );
-  for (const args of [['--check'], []]) {
-    const applied = spawnSync('git', ['apply', ...args], { cwd: directory, input: patch, encoding: 'utf8' });
-    assert.equal(applied.status, 0, applied.stderr);
-  }
-  assert.deepEqual(fs.readFileSync(existing), Buffer.from(after));
-  assert.deepEqual(fs.readFileSync(generated), Buffer.from(created));
-});
-
-test('patch export ignores attributes from an inherited Git repository', (context) => {
-  const repository = tempDirectory(context, 'loadwise-patch-inherited-git-');
-  const directory = tempDirectory(context, 'loadwise-patch-selected-project-');
-  const ordinaryEnv = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')),
-  );
-  execFileSync('git', ['init', '--quiet'], { cwd: repository, env: ordinaryEnv });
-  const gitDir = path.join(repository, '.git');
-  fs.mkdirSync(path.join(gitDir, 'info'), { recursive: true });
-  fs.writeFileSync(path.join(gitDir, 'info', 'attributes'), '*.txt text eol=lf\n');
-  const inherited = { GIT_DIR: gitDir, GIT_WORK_TREE: repository, GIT_COMMON_DIR: gitDir };
-  for (const [name, value] of Object.entries(inherited)) {
-    const previous = process.env[name];
-    context.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
-    });
-    process.env[name] = value;
-  }
-  const generated = path.join(directory, 'generated.txt');
-  const text = 'one\r\ntwo';
-  const patch = renderFixPatch([{ file: generated, before: undefined, after: text }], directory);
-  const applied = spawnSync('git', ['-c', 'core.autocrlf=false', 'apply'], {
-    cwd: directory,
-    env: ordinaryEnv,
-    input: patch,
-    encoding: 'utf8',
-  });
-  assert.equal(applied.status, 0, applied.stderr);
-  assert.deepEqual(fs.readFileSync(generated), Buffer.from(text));
+  assert.match(read('upload.ts'), /MAX_UPLOAD_FILE_SIZE_BYTES/);
 });
 
 test('a recorded apply prints an undo command for the selected project', (context) => {
@@ -493,79 +360,16 @@ test('numeric sort suggestions require review before the reduction can be select
   assert.match(selected.applied[0].fix.changes[0].after, /scores\.reduce/);
 });
 
-test('interactive unified fixes require a terminal and keep review approval separate from accept-all', (context) => {
-  const review = 'export function minimum(scores: number[]) { return [...scores].sort((a, b) => a - b)[0]; }';
-  const profile = '<form><input type="email" id="email" name="email" aria-label="Email"></form>\n';
-  const editedMeanwhile = 'export const changedDuringPrompt = true;';
-  const { directory, read, run } = project(context, {
-    'tsconfig.json': '{"compilerOptions":{"target":"ES2022","strict":true},"files":["slow.ts","reviews.ts"]}',
-    'slow.ts': example,
-    'reviews.ts': review,
-    'profile.html': profile,
-    '.loadwise-fixture/fixture-tty.cjs': `
-Object.defineProperty(process.stdin, 'isTTY', { value: true });
-if (process.env.LOADWISE_TEST_EDIT_DURING_PROMPT === '1') {
-  const write = process.stdout.write.bind(process.stdout);
-  process.stdout.write = (chunk, ...options) => {
-    if (String(chunk).startsWith('Apply this fix?')) {
-      require('node:fs').writeFileSync('slow.ts', ${JSON.stringify(editedMeanwhile)});
-    }
-    return write(chunk, ...options);
-  };
-}
-`,
-  });
+test('interactive unified fixes require a terminal and cannot be combined with --reverse', (context) => {
+  const { read, run } = project(context, { 'tsconfig.json': '{"files":["slow.ts"]}', 'slow.ts': example });
   const args = ['fix', '--only', 'perf', '--interactive', '--no-format'];
   const redirected = run(...args);
   assert.equal(redirected.status, 2, redirected.stdout + redirected.stderr);
   assert.match(redirected.stderr, /interactive.*terminal/i);
-  const terminal = (input: string, editDuringPrompt = false, modeArgs = args) =>
-    spawnSync(
-      process.execPath,
-      ['--require', path.join(directory, '.loadwise-fixture', 'fixture-tty.cjs'), bin, ...modeArgs],
-      {
-        cwd: directory,
-        input,
-        encoding: 'utf8',
-        env: { ...process.env, LOADWISE_AGENT: '0', LOADWISE_TEST_EDIT_DURING_PROMPT: editDuringPrompt ? '1' : '0' },
-      },
-    );
   const incompatible = run(...args, '--reverse', 'example');
   assert.equal(incompatible.status, 2, incompatible.stderr);
   assert.match(incompatible.stderr, /interactive cannot be combined with --reverse/);
-  const eof = terminal('');
-  assert.equal(eof.status, 0, eof.stderr);
   assert.equal(read('slow.ts'), example);
-  const refused = terminal('y\nq\n', true);
-  assert.equal(refused.status, 2, refused.stderr);
-  assert.match(refused.stderr, /changed since the scan.*No fixes applied/);
-  assert.equal(read('slow.ts'), editedMeanwhile);
-  fs.writeFileSync(path.join(directory, 'slow.ts'), example);
-
-  const accepted = terminal('a\na\nq\n');
-  assert.equal(accepted.status, 0, accepted.stderr);
-  assert.match(accepted.stdout, /slow\.ts.*array-repeated-membership/);
-  assert.match(accepted.stdout, /reviews\.ts.*numeric-sort-for-extreme/);
-  assert.match(accepted.stdout, /Apply this review-marked fix/);
-  assert.notEqual(read('slow.ts'), example);
-  assert.equal(read('reviews.ts'), review);
-
-  const emailMode = [
-    'fix',
-    '--only',
-    'a11y',
-    '--rule',
-    'a11y-input-missing-autocomplete',
-    '--interactive',
-    '--no-format',
-  ];
-  const emailDeclined = terminal('a\nn\n', false, emailMode);
-  assert.equal(emailDeclined.status, 0, emailDeclined.stderr);
-  assert.match(emailDeclined.stdout, /Apply this review-marked fix/);
-  assert.equal(read('profile.html'), profile);
-  const emailApproved = terminal('y\n', false, emailMode);
-  assert.equal(emailApproved.status, 0, emailApproved.stderr);
-  assert.match(read('profile.html'), /autocomplete="email"/);
 });
 
 test('a skipped or failed checker stops the batch before any source edit', (context) => {
@@ -628,103 +432,7 @@ test('bulk JSON keeps evidence of applied edits alongside findings left for the 
   assert.match(clean.instructions, /No findings in the selected checkers/);
 });
 
-test('bulk preflight coalesces identical edits, rejects stale ones and defers overlapping ones', (context) => {
-  const original = 'one\r\ntwo\r\nthree\r\n';
-  const { directory, read } = project(context, { 'source.txt': original, 'other.txt': 'other\n' });
-  const replaceOne = finding('source.txt', 1, 'one', 'first');
-  const unrelated = finding('other.txt', 1, 'other', 'updated');
-  const overlap = finding('source.txt', 1, 'one\ntwo', 'pair');
-  const stale = finding('source.txt', 2, 'one', 'first');
-  assert.throws(() => applyBulkFixes([unrelated, replaceOne, stale], directory), /changed since/);
-  assert.equal(read('source.txt'), original);
-  assert.equal(read('other.txt'), 'other\n');
-  const deferred = applyBulkFixes([unrelated, replaceOne, overlap], directory);
-  assert.deepEqual(
-    deferred.refused.map(({ finding: refusedFinding }) => refusedFinding),
-    [overlap],
-  );
-  assert.equal(read('source.txt'), original.replace('one', 'first'));
-  assert.equal(read('other.txt'), 'updated\n');
-  fs.writeFileSync(path.join(directory, 'source.txt'), original);
-  assert.equal(applyBulkFixes([replaceOne, replaceOne], directory).changedFiles, 1);
-  assert.equal(read('source.txt'), original.replace('one', 'first'));
-});
-
-test('a review-only hunk reserves its original lines against automatic fixes from every checker', (context) => {
-  const { directory, read } = project(context, { 'source.txt': 'one\ntwo\nthree\nfour\n', 'other.txt': 'other' });
-  const gated = finding('source.txt', 2, 'two\nthree', 'reviewed change');
-  gated.fix.requiresReview = true;
-  const identical = finding('./source.txt', 2, 'two\nthree', 'reviewed change');
-  const partial = finding(path.join(directory, 'source.txt'), 1, 'one\ntwo', 'different change');
-  partial.fix.changes.push(...finding('other.txt', 1, 'other', 'part of the same fix').fix.changes);
-  const adjacent = finding('source.txt', 4, 'four', 'automatic change');
-  const filtered = applyBulkFixes([identical], directory, { reviewReservations: [identical, gated] });
-  assert.deepEqual(filtered.review, [identical]);
-  assert.equal(read('source.txt'), 'one\ntwo\nthree\nfour\n');
-  const result = applyBulkFixes([identical, partial, adjacent, gated], directory);
-  assert.deepEqual(result.review, [identical, partial, gated]);
-  assert.deepEqual(result.automatic, [adjacent]);
-  assert.equal(read('source.txt'), 'one\ntwo\nthree\nautomatic change\n');
-  assert.equal(read('other.txt'), 'other');
-});
-
-test('disjoint edits may not add duplicate bindings or helper implementations to the same scope', (context) => {
-  const original = 'export function example() {\n  first();\n  second();\n}\n';
-  const { directory, read } = project(context, { 'sample.ts': original });
-  for (const helper of ['const lookup = new Map();', 'function lookup() {}']) {
-    const edits = ['first', 'second'].map((call, index) =>
-      finding('sample.ts', index + 2, `  ${call}();`, `  ${helper}\n  ${call}();`),
-    );
-    const result = applyBulkFixes(edits, directory);
-    assert.equal(result.applied.length, 0);
-    assert.equal(result.refused.length, edits.length);
-    assert.ok(result.refused.every(({ reason }) => /redeclare|duplicate implementation/.test(reason)));
-    assert.equal(read('sample.ts'), original);
-  }
-});
-
-test('a combined fix cannot change a target outside the current project', (context) => {
-  const outside = project(context, { 'sibling.txt': 'original' });
-  const inside = project(context, { 'source.txt': 'source' });
-  const sibling = path.relative(inside.directory, path.join(outside.directory, 'sibling.txt'));
-  const edits = [finding('source.txt', 1, 'source', 'edited'), finding(sibling, 1, 'original', 'edited')];
-  assert.throws(() => applyBulkFixes(edits, inside.directory), /outside the current project/);
-  assert.equal(inside.read('source.txt'), 'source');
-  assert.equal(outside.read('sibling.txt'), 'original');
-});
-
-test('a failed file replacement preserves previous file contents and cleans up staged copies', (context) => {
-  const { directory, read } = project(context, { 'first.txt': 'one', 'second.txt': 'two' });
-  const rename = fs.renameSync;
-  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
-    if (path.basename(to) === 'second.txt') throw new Error('replacement failed');
-    return rename(from, to);
-  });
-  const edits = [finding('first.txt', 1, 'one', 'first'), finding('second.txt', 1, 'two', 'second')];
-  assert.throws(() => applyBulkFixes(edits, directory), /replacement failed/);
-  assert.equal(read('first.txt'), 'one');
-  assert.equal(read('second.txt'), 'two');
-  assert.deepEqual(fs.readdirSync(directory).sort(), ['first.txt', 'loadwise.config.json', 'second.txt']);
-});
-
-test('transient EPERM errors during file replacement are retried before succeeding', (context) => {
-  const { directory, read } = project(context, { 'file.txt': 'before' });
-  const rename = fs.renameSync;
-  let attempts = 0;
-  context.mock.method(fs, 'renameSync', (from: string, to: string) => {
-    attempts++;
-    if (attempts <= 2) {
-      const error = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
-      throw error;
-    }
-    return rename(from, to);
-  });
-  applyBulkFixes([finding('file.txt', 1, 'before', 'after')], directory);
-  assert.equal(attempts, 3);
-  assert.equal(read('file.txt'), 'after');
-});
-
-test('fix preview, apply and a checker-specific fix refuse lossy UTF-8 without writing source', (context) => {
+test('fix skips and names a file that is not UTF-8, fixes the others, and never writes it', (context) => {
   const source =
     'export const label = "PLACEHOLDER";\nexport function hasRows(rows: number[]) {\n  return rows.filter(row => row > 0).length > 0;\n}\n';
   const { directory, run, read } = project(context, {
@@ -733,6 +441,7 @@ test('fix preview, apply and a checker-specific fix refuse lossy UTF-8 without w
     'legacy.ts': source,
   });
   const legacy = path.join(directory, 'legacy.ts');
+  const safe = path.join(directory, 'safe.ts');
   const [head, tail] = source.split('PLACEHOLDER');
   const bytes = Buffer.concat([Buffer.from(head), Buffer.from([0xe9]), Buffer.from(tail)]);
   fs.writeFileSync(
@@ -768,12 +477,24 @@ test('fix preview, apply and a checker-specific fix refuse lossy UTF-8 without w
   assert.equal(findings.length, 2);
   const ids = findings.map((finding: Finding) => finding.id).join(',');
   for (const mode of [[], ['--apply', '--uncommitted'], ['--apply'], ['--id', ids]]) {
+    fs.writeFileSync(safe, source);
     const result = run('fix', '--only', 'perf', '--rule', 'filter-for-existence', '--json', ...mode);
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Invalid UTF-8.*legacy\.ts/);
+    assert.equal(result.status, 2, result.stderr);
+    const { applied, skippedFiles } = JSON.parse(result.stdout);
+    assert.deepEqual(
+      skippedFiles.map(({ file }: { file: string }) => path.basename(file)),
+      ['legacy.ts'],
+    );
+    assert.deepEqual(
+      applied.map(({ file }: Finding) => path.basename(file ?? '')),
+      mode.includes('--uncommitted') ? [] : ['safe.ts'],
+    );
     assert.deepEqual(fs.readFileSync(legacy), bytes);
-    assert.equal(read('safe.ts'), source);
+    assert.equal(read('safe.ts') !== source, mode.length > 0 && !mode.includes('--uncommitted'));
   }
+  const readable = run('fix', '--only', 'perf', '--rule', 'filter-for-existence');
+  assert.equal(readable.status, 2, readable.stderr);
+  assert.match(readable.stdout, /Skipped files \(1\)\n  legacy\.ts\n +Reason: Invalid UTF-8/);
   const legacyId = findings.find((finding: Finding) => finding.file?.endsWith('legacy.ts')).id;
   const selected = run('perf', '-p', '.', '--fix', '--only', legacyId, '--json');
   assert.equal(selected.status, 2);

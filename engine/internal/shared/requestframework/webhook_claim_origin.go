@@ -52,6 +52,12 @@ func identifierDerivesFromRequest(expr *ast.Node, field *string, typeChecker *ch
 	if parameterBinding(declaration) {
 		return true
 	}
+	if ast.IsBindingElement(declaration) {
+		var bound bool
+		if declaration, field, bound = destructuredSource(declaration); !bound {
+			return false
+		}
+	}
 	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
 		return false
 	}
@@ -60,6 +66,28 @@ func identifierDerivesFromRequest(expr *ast.Node, field *string, typeChecker *ch
 	}
 	visited[symbol] = true
 	return ClaimKeyDerivesFromRequest(declaration.Initializer(), field, typeChecker, visited)
+}
+
+// destructuredSource is the variable declaration a destructured element reads from, and the property it reads when it
+// is bound directly. ok is false where a default could supply a new value on each delivery.
+func destructuredSource(element *ast.Node) (declaration *ast.Node, field *string, ok bool) {
+	declaration = element
+	for ast.IsBindingElement(declaration) {
+		if declaration.Initializer() != nil {
+			return nil, nil, false
+		}
+		declaration = declaration.Parent.Parent
+	}
+	if element.Parent.Parent == declaration && ast.IsObjectBindingPattern(element.Parent) {
+		property := element.PropertyName()
+		if property == nil {
+			property = element.Name()
+		}
+		if name, found := coresyntaxast.StaticPropertyName(property, nil); found {
+			field = &name
+		}
+	}
+	return declaration, field, true
 }
 
 func objectLiteralDerivesFromRequest(expr *ast.Node, field *string, typeChecker *checker.Checker, visited map[*ast.Symbol]bool) bool {

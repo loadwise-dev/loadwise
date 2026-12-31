@@ -1,23 +1,19 @@
 // loadwise.config.json: one file for the checker selection, ignored paths, per-rule levels and each pillar's policy.
-// Every checker calls loadSettings once and filters its findings through the result, so a new pillar gets the
-// whole configuration by making that one call.
+// The launcher and the Node API load it to reject mistakes and read the checker selection.
 import fs from 'node:fs';
 import path from 'node:path';
-import { relativeToBase } from './project-root.js';
-import { defaultHidingReason, unprovenRuleReason } from './review-first-rules.js';
-import { withdrawConfirmation } from './reporting/confidence.js';
-import { rememberedVerdicts } from './agent/remembered-verdicts.js';
+
 import { configuredRuleIds, pillarNames } from './reporting/pillar-rules.js';
-import { createGlobMatcher, createIgnoreMatcher } from './system/glob.js';
+
 import { errorCode } from './system/error-code.js';
 import { isEditorScan } from './system/environment.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInsideOrEqual } from './system/path-inside.js';
 import { jsoncSyntaxError, maskJsonComments } from './system/jsonc-config.js';
-import type { Finding } from './types.js';
-import type { LoadedConfig, LoadwiseConfig, LoadwiseSettings, RuleOptions, RuleSetting } from './types/settings.js';
+
+import type { LoadedConfig, LoadwiseConfig, LoadwiseSettings } from './types/settings.js';
 import { rejectDuplicateKeys } from './query-policy.js';
-import { loadEditorRulePacks, loadRulePacks } from './declarative-rule-packs.js';
+import { loadRulePacks } from './declarative-rule-packs.js';
 import type { DeclarativeImportRule } from './declarative-rule-packs.js';
 import {
   checkOverrides,
@@ -28,13 +24,13 @@ import {
 } from './config-rule-validation.js';
 import { normalizeSlashes } from './system/posix-path.js';
 import { readPolicyTextSync } from './system/read-policy-text.js';
+import { CliUsageError } from './system/sentry.js';
 import { didYouMean } from './system/nearest-match.js';
 import { noteIgnoredJsoncConfig } from './config-jsonc-note.js';
 import { validateAccessibilityPolicy } from './component-settings.js';
 import { validateSecurityModels } from './project-models.js';
 
 const configFileName = 'loadwise.config.json';
-const showUnprovenRulesVariable = /^(?:1|true)$/i;
 const jsoncConfigFileName = 'loadwise.config.jsonc';
 const topLevelKeys = [
   '$schema',
@@ -107,7 +103,7 @@ function validatedConfig(
 ): LoadedConfig {
   for (const { ruleId } of parent?.declarativeRules ?? []) knownRules.add(ruleId);
   for (const { ruleId } of declarativeRules ?? []) {
-    if (knownRules.has(ruleId)) throw new Error(`${filename}: duplicate inherited rule ID ${ruleId}.`);
+    if (knownRules.has(ruleId)) throw new CliUsageError(`${filename}: duplicate inherited rule ID ${ruleId}.`);
     knownRules.add(ruleId);
   }
   validateConfig(config, filename, knownRules);
@@ -150,9 +146,9 @@ function parseConfigFile(filename: string, source: string): LoadedConfig {
 const maxInheritanceFiles = 32;
 
 function recordConfig(visited: Set<string>, identity: string, filename: string): void {
-  if (visited.has(identity)) throw new Error(`Circular config inheritance at ${filename}.`);
+  if (visited.has(identity)) throw new CliUsageError(`Circular config inheritance at ${filename}.`);
   if (visited.size >= maxInheritanceFiles)
-    throw new Error(`Config inheritance exceeds ${maxInheritanceFiles} files at ${filename}.`);
+    throw new CliUsageError(`Config inheritance exceeds ${maxInheritanceFiles} files at ${filename}.`);
   visited.add(identity);
 }
 
@@ -211,43 +207,6 @@ function loadConfigChain(
     ? loadConfigChain(parsed.parentPath, visited, { getEditorRoot, onDependency })
     : undefined;
   return parseLocalConfig(parsed, parent, onDependency);
-}
-
-function loadEditorConfigFile(filename: string, source: string, directory: string): LoadedConfig {
-  let root: string | undefined;
-  return loadConfigChain(filename, new Set(), { getEditorRoot: () => (root ??= editorPolicyRoot(directory)), source });
-}
-
-type ReadEditorParent = (filename: string) => Promise<{ identity: string; source: string }>;
-
-async function parseEditorConfigFile(
-  filename: string,
-  source: string,
-  signal: AbortSignal,
-  readParent: ReadEditorParent,
-): Promise<LoadedConfig> {
-  const visited = new Set<string>();
-  async function load(parsed: ConfigSource): Promise<LoadedConfig> {
-    signal.throwIfAborted();
-    let parent: LoadedConfig | undefined;
-    if (parsed.parentPath) {
-      if (!visited.size) recordConfig(visited, await fs.promises.realpath(parsed.filename), parsed.filename);
-      signal.throwIfAborted();
-      const inherited = await readParent(parsed.parentPath);
-      signal.throwIfAborted();
-      recordConfig(visited, inherited.identity, parsed.parentPath);
-      parent = await load(parseConfigSource(parsed.parentPath, inherited.source));
-    }
-    const knownRules = configuredRuleIds();
-    const declarativeRules = parsed.packPaths.length
-      ? await loadEditorRulePacks(parsed.directory, parsed.packPaths, knownRules, signal)
-      : undefined;
-    signal.throwIfAborted();
-    return validatedConfig(parsed, knownRules, declarativeRules, parent);
-  }
-
-  signal.throwIfAborted();
-  return load(parseConfigSource(filename, source));
 }
 
 const trustedBindingKeys = ['module', 'export', 'use'];
@@ -365,177 +324,6 @@ function loadConfig({
   return loadConfigChain(filename, new Set(), { getEditorRoot, onDependency });
 }
 
-function levelOf(setting: RuleSetting | undefined): string | undefined {
-  return typeof setting === 'object' ? setting.level : setting;
-}
-
-function optionsOf(setting: RuleSetting | undefined): RuleOptions | undefined {
-  return typeof setting === 'object' ? setting.options : undefined;
-}
-
-// What a checker needs from the config: its policy section, plus the filters that apply to its
-// findings.
-function createSettings(loaded: LoadedConfig | undefined, cliIgnore: readonly string[]): LoadwiseSettings {
-  const config: LoadwiseConfig = loaded?.config ?? {};
-  const cliOff = new Set(cliIgnore);
-  const sources: LoadedConfig[] = [];
-  for (let source = loaded; source; source = source.parent) sources.unshift(source);
-  const layers = sources.map(({ directory, config }) => {
-    const overrides = new Map<string, { matches: ReturnType<typeof createGlobMatcher>; setting: RuleSetting }[]>();
-    for (const { files, rules } of config.overrides ?? []) {
-      const matches = createGlobMatcher(files);
-      for (const [ruleId, setting] of Object.entries(rules)) {
-        const entries = overrides.get(ruleId) ?? [];
-        entries.push({ matches, setting });
-        overrides.set(ruleId, entries);
-      }
-    }
-    return {
-      directory,
-      config,
-      isIgnored: createIgnoreMatcher(config.ignore ?? []),
-      overrides,
-    };
-  });
-  // LOADWISE_SHOW_UNPROVEN_RULES turns it on for one run or CI job; otherwise the nearest config that sets it
-  // decides, like a rule level.
-  const showUnprovenRules =
-    showUnprovenRulesVariable.test(process.env.LOADWISE_SHOW_UNPROVEN_RULES ?? '') ||
-    layers.reduce<boolean>((shown, layer) => layer.config.showUnprovenRules ?? shown, false);
-
-  function levelFor(ruleId: string, fileBase?: string, file = ''): string | undefined {
-    if (cliOff.has(ruleId)) return 'off';
-    let level: string | undefined;
-    let absolute: string | undefined;
-    for (const layer of layers) {
-      const rules = layer.config.rules;
-      if (rules && Object.hasOwn(rules, ruleId)) level = levelOf(rules[ruleId]);
-      const entries = layer.overrides.get(ruleId);
-      if (!entries || fileBase === undefined) continue;
-      absolute ??= path.resolve(fileBase, file);
-      const relative = relativeToBase(layer.directory, absolute);
-      for (const { matches, setting } of entries) {
-        if (matches(relative)) level = levelOf(setting);
-      }
-    }
-    return level;
-  }
-
-  function ruleOptions(ruleId: string, relativeFile = ''): RuleOptions | undefined {
-    let merged: RuleOptions | undefined;
-    let file: string | undefined;
-    for (const layer of layers) {
-      const rules = layer.config.rules;
-      const baseOptions = rules && Object.hasOwn(rules, ruleId) ? optionsOf(rules[ruleId]) : undefined;
-      if (baseOptions) merged = { ...merged, ...baseOptions };
-      const entries = layer.overrides.get(ruleId);
-      if (!entries || !loaded || !relativeFile) continue;
-      let relative: string | undefined;
-      for (const { matches, setting } of entries) {
-        const options = optionsOf(setting);
-        if (!options) continue;
-        file ??= path.resolve(loaded.directory, relativeFile);
-        relative ??= relativeToBase(layer.directory, file);
-        if (matches(relative)) merged = { ...merged, ...options };
-      }
-    }
-    return merged;
-  }
-
-  function isRuleOffEverywhere(ruleId: string): boolean {
-    if (cliOff.has(ruleId)) return true;
-    let disabled = false;
-    for (const layer of layers) {
-      const rules = layer.config.rules;
-      if (rules && Object.hasOwn(rules, ruleId)) disabled = levelOf(rules[ruleId]) === 'off';
-      if (disabled && layer.overrides.get(ruleId)?.some(({ setting }) => levelOf(setting) !== 'off')) disabled = false;
-    }
-    return disabled;
-  }
-
-  function isIgnoredIn(fileBase: string, file: string, subtree?: boolean): boolean {
-    const absolute = path.resolve(fileBase, file);
-    return layers.some(
-      (layer) => layer.config.ignore?.length && layer.isIgnored(relativeToBase(layer.directory, absolute), subtree),
-    );
-  }
-
-  return {
-    filename: loaded?.filename,
-    directory: loaded?.directory,
-    // Lets a checker leave ignored files out of its scan; undefined when the config ignores
-    // nothing.
-    isIgnored: layers.some((layer) => layer.config.ignore?.length) ? isIgnoredIn : undefined,
-    performance: config.performance,
-    maintainability: config.maintainability,
-    security: config.security,
-    accessibility: config.accessibility,
-    checkers: config.checkers,
-    ...(loaded?.declarativeRules && { declarativeRules: loaded.declarativeRules }),
-    ruleLayers: layers.map(({ directory, config }) => ({
-      directory,
-      ...(config.rules && { rules: config.rules }),
-      overrides: config.overrides ?? [],
-    })),
-    ruleOptions,
-    mayEnableRule: (ruleId: string): boolean => !isRuleOffEverywhere(ruleId),
-    isRuleEnabled(ruleId: string, fileBaseOrFilename: string, file?: string): boolean {
-      return levelFor(ruleId, fileBaseOrFilename, file) !== 'off';
-    },
-    isRuleOffEverywhere,
-    mayShowHiddenRule(ruleId: string): boolean {
-      if (showUnprovenRules) return true;
-      const shows = (setting: RuleSetting) => ['warn', 'error'].includes(levelOf(setting) ?? '');
-      return layers.some(
-        ({ config, overrides }) =>
-          (config.rules !== undefined && Object.hasOwn(config.rules, ruleId) && shows(config.rules[ruleId])) ||
-          overrides.get(ruleId)?.some(({ setting }) => shows(setting)),
-      );
-    },
-    // Drops ignored paths and "off" rules and tags the rest with their "warn" or "error" level.
-    // fileBase is the folder the findings' file paths are relative to.
-    apply(findings: Finding[], fileBase: string): Finding[] {
-      const remembered = rememberedVerdicts(fileBase, { findings });
-      return findings.filter((finding: Finding) => {
-        if (finding.file && isIgnoredIn(fileBase, finding.file)) return false;
-        const level = levelFor(finding.ruleId, finding.file ? fileBase : undefined, finding.file);
-        if (level === 'off') return false;
-        if (level) finding.level = level;
-        // An agent's saved false-positive or intentional verdict for this unchanged line; analyzer reasons stay.
-        const verdict = finding.contextualReason ? undefined : remembered(finding);
-        if (verdict) finding.contextualReason = verdict;
-        // An explicit "warn" or "error" opts the rule out of the hidden-by-default policy, and so does a factual
-        // confirmation (an exact dependency advisory match or a provider token format); other reasons stay.
-        // `showUnprovenRules` shows the rules evidence has not admitted yet, as before the strict default.
-        let hidingReason = level === 'warn' || level === 'error' ? undefined : defaultHidingReason(finding);
-        if (hidingReason === unprovenRuleReason && showUnprovenRules) hidingReason = undefined;
-        if (!finding.contextualReason && hidingReason) finding.contextualReason = hidingReason;
-        if (finding.contextualReason) withdrawConfirmation(finding);
-        return true;
-      });
-    },
-    // A contextual finding never counts, even when --include-contextual lists it, unless the checker shows it
-    // without that option. Of the rest, "warn" never counts, "error" always counts, and others count when
-    // isContract allows them.
-    exitCount(
-      findings: Finding[],
-      isContract: (finding: Finding) => boolean = () => true,
-      isShownWithoutContextual: (finding: Finding) => boolean = () => false,
-    ): number {
-      return findings.filter(
-        (finding: Finding) =>
-          (!finding.contextualReason || isShownWithoutContextual(finding)) &&
-          finding.level !== 'warn' &&
-          (finding.level === 'error' || isContract(finding)),
-      ).length;
-    },
-    warningNote(findings: Finding[]): string {
-      const count = findings.filter((finding: Finding) => finding.level === 'warn').length;
-      return count ? `${count} finding(s) are warnings and do not affect the exit code.` : '';
-    },
-  };
-}
-
 function knownRuleIds(rules: readonly DeclarativeImportRule[] = []): Set<string> {
   const known = configuredRuleIds();
   for (const { ruleId } of rules) known.add(ruleId);
@@ -552,20 +340,8 @@ function unknownRuleIdMessage(unknown: readonly string[], rules?: readonly Decla
   return 'Unknown rule id: ' + unknown.join(', ') + didYouMean(unknown[0], knownRuleIds(rules));
 }
 
-// Source commands apply --ignore during reporting so explicit fix IDs can still name those
-// findings. Validate against the same built-in and project rules as other commands.
-export function loadSourceSettings(
-  values: { ignore: readonly string[]; 'loadwise-config'?: string },
-  directory: string,
-): LoadwiseSettings {
-  const settings = loadSettings({ directory, explicit: values['loadwise-config'] });
-  const [unknown] = unknownRuleIds(values.ignore, settings.declarativeRules);
-  if (unknown !== undefined) throw new Error('Unknown source rule: ' + unknown);
-  return settings;
-}
-
-// The one hook every checker calls. ignore holds rule ids from the command line, which beat the
-// config.
+// Rejects an invalid config, rule pack or --ignore rule id before a run starts, and reports which checkers the
+// config selects. ignore holds rule ids from the command line. The Go engine applies the config to findings.
 function loadSettings({
   directory,
   explicit,
@@ -582,15 +358,8 @@ function loadSettings({
   if (explicit === undefined) noteIgnoredJsoncConfig(directory, configFileName, jsoncConfigFileName, configFlag);
   const unknown = unknownRuleIds(ignore, loaded?.declarativeRules);
   if (unknown.length) throw new Error(unknownRuleIdMessage(unknown, loaded?.declarativeRules));
-  return createSettings(loaded, ignore);
+  return { filename: loaded?.filename, checkers: loaded?.config.checkers };
 }
 
 export { loadConfig, loadSettings, ruleOptionSchemas };
-export {
-  configFileName,
-  jsoncConfigFileName,
-  loadEditorConfigFile,
-  parseConfigFile,
-  parseEditorConfigFile,
-  projectConfigFile,
-};
+export { configFileName, jsoncConfigFileName, parseConfigFile, projectConfigFile };

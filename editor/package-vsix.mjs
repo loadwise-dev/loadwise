@@ -137,32 +137,17 @@ async function stageServer(stage) {
   await installRuntime(root, server);
   const compiled = path.join(root, 'dist');
   const outdir = path.join(server, 'dist');
-  // Keep usage, editor startup and agent commands independent of the full set of checker implementations.
-  const commands = [
-    'lib/shared/cli-dispatch.js',
-    'lib/shared/explain.js',
-    'lib/shared/report-fp.js',
-    'lib/shared/agent/agent-init.js',
-    'lib/editor/setup.js',
-    'lib/editor/language-server.js',
-  ];
   await build({
     ...bundleOptions,
     absWorkingDir: compiled,
     // CI can supply dist without installing the root dependencies a second time.
     nodePaths: [path.join(server, 'node_modules')],
-    entryPoints: [
-      'bin/loadwise.js',
-      ...commands,
-      'lib/shared/workspaces.js',
-      'lib/shared/fix/fix-presentation.js',
-      'lib/shared/system/engine-session-worker.js',
-    ],
+    entryPoints: ['bin/loadwise.js', 'lib/shared/workspaces.js', 'lib/shared/system/engine-session-worker.js'],
     outbase: '.',
     outdir,
     splitting: false,
     // The SQL parser and the native binaries use their own loaders.
-    external: [...commands.map((file) => '../' + file), 'libpg-query', '@ast-grep/*'],
+    external: ['libpg-query', '@ast-grep/*'],
   });
   const [inventory] = JSON.parse(await npm(root, ['pack', '--dry-run', '--ignore-scripts', '--json']));
   for (const { path: relative } of inventory.files) {

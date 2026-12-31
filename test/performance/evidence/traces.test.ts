@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { inspectTraces } from '../../../lib/performance/evidence/traces.js';
-
+import test, { after } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDirectory } from '../../shared/temp-project.js';
+import { createTempDirectory, removeTempDirectory, tempDirectory } from '../../shared/temp-project.js';
+import type { Finding } from '../../../lib/shared/types.js';
 
 /**
  * One OTLP attribute value; exporters set exactly one member. Integers arrive as numbers or decimal
@@ -19,7 +18,34 @@ interface OtlpValue {
   arrayValue?: { values?: OtlpValue[] };
 }
 
-type TraceOptions = Parameters<typeof inspectTraces>[1];
+interface TraceOptions {
+  threshold?: number;
+}
+
+interface TraceInspection {
+  scannedSpans: number;
+  eligibleDbSpans: number;
+  findings: Finding[];
+}
+
+const bin = join(import.meta.dirname, '..', '..', '..', 'bin', 'loadwise.js');
+const exportDirectory = createTempDirectory('loadwise-traces-');
+after(() => removeTempDirectory(exportDirectory));
+
+/** Runs `loadwise perf traces --json` on the document; a refused run throws what the command printed. */
+function inspectTraces(document: unknown, { threshold }: TraceOptions = {}): TraceInspection {
+  const file = join(exportDirectory, 'trace.json');
+  writeFileSync(file, JSON.stringify(document));
+  const thresholdFlag = threshold === undefined ? [] : ['--threshold', String(threshold)];
+  const run = spawnSync(process.execPath, [bin, 'perf', 'traces', file, '--json', ...thresholdFlag], {
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.status !== 0 && run.status !== 1) throw new Error(run.stderr);
+  const inspection: TraceInspection = JSON.parse(run.stdout);
+  return inspection;
+}
 
 // Attribute values as the fixtures write them: numbers become intValue, strings stringValue.
 type AttributeMap = Record<string, string | number>;
@@ -456,12 +482,16 @@ test('valid empty exports pass and malformed input returns a redacted error', ()
   for (const document of illegal)
     assert.throws(
       () => analyzeTraces(document),
-      (error) => error instanceof TypeError && !error.message.includes('private'),
+      (error) =>
+        error instanceof Error &&
+        /(Expected|Invalid|Duplicate) /.test(error.message) &&
+        !error.message.includes('private'),
     );
-  for (const threshold of [1, 2.5, Infinity, '5'])
-    // A non-numeric threshold is the invalid input under test, so it cannot satisfy TraceOptions.
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- the invalid threshold is the input under test
-    assert.throws(() => analyzeTraces({ resourceSpans: [] }, { threshold } as TraceOptions), RangeError);
+  for (const threshold of [1, 2.5, Infinity])
+    assert.throws(
+      () => analyzeTraces({ resourceSpans: [] }, { threshold }),
+      /--threshold must be an integer of at least 2/,
+    );
 });
 
 test('late malformed and duplicate attributes invalidate the whole scan, including a non-DB span', () => {
@@ -472,7 +502,7 @@ test('late malformed and duplicate attributes invalidate the whole scan, includi
   ];
   for (const invalid of invalidAttributes) {
     const last = span(13, {}, { kind: 1, attributes: invalid });
-    assert.throws(() => inspectTraces({ resourceSpans: [resource([...repeated, last])] }), TypeError);
+    assert.throws(() => inspectTraces({ resourceSpans: [resource([...repeated, last])] }), /(Invalid|Duplicate) /);
   }
 });
 
@@ -750,8 +780,8 @@ test('canonical protobuf enum names behave like numeric OTLP kinds and status co
   const failed = inspect([named[0], { ...named[1], status: { code: 'STATUS_CODE_ERROR' } }]);
   assert.deepEqual(failed, inspect([reads[0], { ...reads[1], status: { code: 2 } }]));
   assert.ok(!failed.findings.some(({ ruleId }) => ruleId === 'duplicate-key-read'));
-  assert.throws(() => inspect([{ ...named[0], kind: 'SPAN_KIND_UNKNOWN' }]), TypeError);
-  assert.throws(() => inspect([{ ...named[0], status: { code: 'STATUS_CODE_UNKNOWN' } }]), TypeError);
+  assert.throws(() => inspect([{ ...named[0], kind: 'SPAN_KIND_UNKNOWN' }]), /Invalid /);
+  assert.throws(() => inspect([{ ...named[0], status: { code: 'STATUS_CODE_UNKNOWN' } }]), /Invalid /);
 });
 
 test('reused non-database layouts still check all values, span IDs, status and layout changes', () => {
@@ -765,7 +795,7 @@ test('reused non-database layouts still check all values, span IDs, status and l
     { ...next, parentSpanId: false },
     { ...next, status: { code: 'ERROR' } },
   ]) {
-    assert.throws(() => cacheFindings([first, invalid]), TypeError);
+    assert.throws(() => cacheFindings([first, invalid]), /Invalid /);
   }
   const keyed = [span(3, redisKeyRead), span(4, redisKeyRead)];
   assert.equal(cacheFindings([first, next, ...keyed])[0]?.ruleId, 'duplicate-key-read');
@@ -1021,13 +1051,9 @@ test('traces text output prints the Impact line under a finding', (context) => {
   const file = join(tempDirectory(context, 'traces-impact-'), 'trace.json');
   const spans = [1, 2, 3, 4, 5].map((index) => timed(index, 0, 10));
   writeFileSync(file, JSON.stringify({ resourceSpans: [resource(spans)] }));
-  const result = spawnSync(
-    process.execPath,
-    [join(import.meta.dirname, '..', '..', '..', 'bin', 'loadwise.js'), 'perf', 'traces', file],
-    {
-      encoding: 'utf8',
-    },
-  );
+  const result = spawnSync(process.execPath, [bin, 'perf', 'traces', file], {
+    encoding: 'utf8',
+  });
   assert.match(
     result.stdout,
     /\[repeated-db-span\][^\n]*\n {2}Impact: ~?10 ms measured -> ~?10 ms estimated; method: OTLP start\/end times/,

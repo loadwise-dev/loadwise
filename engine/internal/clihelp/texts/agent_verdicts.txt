@@ -1,0 +1,5 @@
+Usage: loadwise agent verdicts list [--rule <rule-id>] [--json]
+       loadwise agent verdicts revoke <finding-id> | --rule <rule-id>
+       loadwise agent verdicts stats [--json]
+Verdicts are saved by `loadwise agent verify --save`. Revoking one brings its finding back on the next scan.
+Stats are computed from local review history only; nothing is sent anywhere.

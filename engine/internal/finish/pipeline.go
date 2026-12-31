@@ -306,15 +306,44 @@ type MaintRun struct {
 	ChangedLines bool
 	// Baseline is set under --baseline and --write-baseline.
 	Baseline ApplyBaseline
+	// PrepareFixes, when set, starts building the fixes of these findings, before it is settled which of them AttachFixes
+	// gets. It must not keep the findings. A report that a filter or a baseline may leave with
+	// few findings goes without.
+	PrepareFixes func(findings []*jsv.Object)
 	// AttachFixes is prepareScanFixes for a source scan.
 	AttachFixes func(findings []*jsv.Object)
 	Output      text.MaintOptions
+}
+
+// reportable are the findings that may still be reported when they reach the report as they are now.
+func (run MaintRun) reportable(findings []*jsv.Object) []*jsv.Object {
+	off, shown := map[string]bool{}, map[string]bool{}
+	if run.Settings != nil {
+		for _, finding := range findings {
+			ruleID := finding.Str("ruleId")
+			if _, known := off[ruleID]; !known {
+				off[ruleID], shown[ruleID] = run.Settings.IsRuleOffEverywhere(ruleID), run.Settings.MayShowHiddenRule(ruleID)
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(findings), func(finding *jsv.Object) bool {
+		ruleID := finding.Str("ruleId")
+		if off[ruleID] {
+			return true
+		}
+		hidden := jsv.Truthy(finding.Get("contextualReason")) ||
+			run.Settings != nil && !shown[ruleID] && DefaultHidingReason(finding) != ""
+		return hidden && !run.IncludeContextual && !isMaintContract(finding)
+	})
 }
 
 // FinishMaint is the maintainability CLI from the scan's report to its exit status.
 func (e *Env) FinishMaint(run MaintRun) Outcome {
 	report := run.Report
 	findings := Findings(report)
+	if run.PrepareFixes != nil && report.Get("mode") == "source" && run.FilterFindings == nil && run.Baseline == nil {
+		run.PrepareFixes(run.reportable(findings))
+	}
 	SortMaintFindings(findings)
 	if report.Get("mode") == "source" {
 		e.AssignMaintIDs(findings, run.Root, e.ApplyReviewDirectives(findings, run.Root))

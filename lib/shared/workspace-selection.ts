@@ -6,6 +6,9 @@ import type { WorkspaceDirectory } from './workspaces.js';
 
 const workspaceBoundaryError = 'Workspace packages must stay within the configured project.';
 
+/** A `--workspace` selector that matches nothing: the caller's to correct, so its message can be shown to them. */
+class UnmatchedWorkspaceError extends Error {}
+
 function workspaceBoundary(root: string): (filename: string) => boolean {
   const canonicalRoot = realTarget(root);
   const results = new Map<string, boolean>();
@@ -79,7 +82,7 @@ function scopedWorkspaceDirectories(
     }
     if (!matches.length) {
       if (leavesProject) throw new Error(workspaceBoundaryError);
-      throw new Error(unmatchedWorkspaceMessage(selector, namedWorkspaces()));
+      throw new UnmatchedWorkspaceError(unmatchedWorkspaceMessage(selector, namedWorkspaces()));
     }
     for (const workspace of matches) selected.set(workspace.directory, workspace);
   }
@@ -89,4 +92,4 @@ function scopedWorkspaceDirectories(
   });
 }
 
-export { scopedWorkspaceDirectories, workspaceBoundary, workspaceBoundaryError };
+export { scopedWorkspaceDirectories, UnmatchedWorkspaceError, workspaceBoundary, workspaceBoundaryError };

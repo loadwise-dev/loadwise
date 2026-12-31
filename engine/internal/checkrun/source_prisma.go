@@ -103,9 +103,9 @@ func (c *Context) projectRoots(projects []string) *jskit.Set[string] {
 	return roots
 }
 
-// prismaSchemaFindings is appendPrismaSchemaFindings of lib/performance/cli/prisma-schema-findings.ts: the redundant
-// indexes of every project root's schema and migrations, then the foreign keys of its schema.prisma. A changed-line
-// scope keeps the redundant indexes of changed files and checks foreign keys only for changed schema sources.
+// prismaSchemaFindings adds the redundant indexes of every project root's schema and migrations, then the foreign keys
+// of its schema.prisma. A changed-line scope keeps the redundant indexes of changed files and checks foreign keys only
+// for changed schema sources.
 func (c *Context) prismaSchemaFindings(roots *jskit.Set[string]) ([]*rule.Finding, []model.SkippedFile, error) {
 	redundant := rule.DirectFor("perf", "checkRedundantSchemaIndexes")
 	schemaFile := rule.DirectFor("perf", "checkSchemaFile")

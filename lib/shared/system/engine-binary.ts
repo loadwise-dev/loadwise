@@ -106,7 +106,7 @@ function pinnedHashes(manifest: Record<string, unknown>): Record<string, unknown
   return isRecord(pins) ? pins : {};
 }
 
-// The folder defaultCacheDirectory of lib/security/deps/osv.ts names, which this module cannot import.
+// Loadwise's per-user cache folder, the same one the engine keeps its advisory cache under.
 function cacheDirectory(environment: NodeJS.ProcessEnv): string {
   const configured = environment[cacheRootVariable];
   if (configured && path.isAbsolute(configured)) return configured;

@@ -171,6 +171,26 @@ func TestEntryPointClassificationsMatchOriginalPaths(test *testing.T) {
 	}
 }
 
+func TestNuxtLoadsItsLocalModules(test *testing.T) {
+	files := []string{"modules/headers.ts", "modules/reports/index.ts", "modules/reports/runtime/plugin.ts", "src/modules/orders.ts"}
+	for manifest, loaded := range map[string][]string{
+		`{"name":"site","private":true,"dependencies":{"nuxt":"4"}}`: files[:2],
+		`{"name":"site","private":true,"dependencies":{"vue":"3"}}`:  nil,
+	} {
+		onDisk := map[string]string{"/proj/package.json": manifest}
+		for _, file := range files {
+			onDisk["/proj/"+file] = "export const value = 1"
+		}
+		entryPoints := createEntryPoints(entryPointInput{fileSystem: vfstest.FromMap(onDisk, true), root: "/proj",
+			inventory: append([]string{"package.json"}, files...), sourceFiles: files})
+		for _, file := range files {
+			if got, want := entryPoints.IsEntryPoint(file), slices.Contains(loaded, file); got != want {
+				test.Errorf("%s with %s: entry point %v, want %v", file, manifest, got, want)
+			}
+		}
+	}
+}
+
 func TestCreateEntryPoints(test *testing.T) {
 	fileSystem := vfstest.FromMap(map[string]any{
 		"/proj/package.json":      &fstest.MapFile{Data: []byte(`{"name":"proj","main":"dist/index.js","scripts":{"start":"node server/run.js"},"dependencies":{"nuxt":"1"}}`)},

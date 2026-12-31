@@ -3,6 +3,7 @@ package checkrun
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,10 +43,7 @@ func TestRefreshBaselineReclaimsTheClaimOfADeadProcess(t *testing.T) {
 
 func TestRefreshBaselineKeepsTheClaimOfAnotherOwner(t *testing.T) {
 	// The test process stands for a live one; a text that names no process is not known to be dead either.
-	live, err := claimOwner()
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := strconv.Itoa(os.Getpid()) + "-12345678-1234-1234-1234-123456789012.lock"
 	for _, owner := range []string{live, "someone else"} {
 		file, claim := claimedBaseline(t, owner)
 		err := refreshBaseline(file, unchanged)

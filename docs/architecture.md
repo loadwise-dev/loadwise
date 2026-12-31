@@ -9,19 +9,16 @@ A high-level map of how Loadwise is built.
 
 ```
 bin/loadwise.ts ──► bin/go-check.ts ──► loadwise-engine (Go, engine/)
-   │                 check, perf, rel, maint, sec, a11y,
-   │                 perf plan, perf traces, rel contracts, rel migrations, sec dockerfile
+   │                 every command except the two below
    ▼
-lib/shared/cli-dispatch.ts and the command modules in lib/
-   explain, lsp, editor, agent, report-fp, completion, fix,
-   perf db | polyglot
+--version, perf db
 ```
 
 ## CLI entry
 
-`bin/loadwise.ts` handles `--version`, `--help` and crash-reporting opt-in. `bin/go-check.ts` starts the engine for scans, before the CLI loads any command module. Other commands are TypeScript modules under `lib/`; `fix` and `--fix` get their findings and edits from the engine and write the files in TypeScript.
+`bin/loadwise.ts` answers `--version` and runs `perf db`. `bin/go-check.ts` finds the engine and starts it for every other command: scans, `fix`, `explain`, `completion`, `report-fp`, `lsp`, `editor`, `agent`, `baseline`, `--watch` and `--tui`. The engine writes the help texts too.
 
-For `perf plan` and `perf traces`, the launcher starts the Go command directly. Go parses the options, reads the bounded file, analyzes the document and formats the report. During `perf db`, Node reads and normalizes the PostgreSQL, MySQL or MongoDB catalog. Go checks the catalog in the same engine session used for plan inspections. A missing engine stops the inspection with an error. Live database connections and standalone polyglot orchestration still use Node.
+`perf db` stays in Node because it connects to live databases through the project's own drivers. Node reads and normalizes the PostgreSQL, MySQL or MongoDB catalog, and the engine checks it in the same session used for plan inspections. A missing engine stops the inspection with an error. The Node `scan()` API, the GitHub Action runner and the editor extension are TypeScript or JavaScript because their hosts load them directly.
 
 ## The scan engine
 
@@ -41,9 +38,9 @@ Changed-line mode filters reported findings. A checker may still read the whole 
 
 ## Fix pipeline
 
-`lib/shared/fix.ts` and `lib/shared/fix/` select fixes by checker, id or scope, and preview them by default. The engine builds the edits. For scoped fixes, `fix-scope.ts` checks the proposed hunks against the workspace and changed lines, then rechecks the final file contents and scope before writing. Staged mode edits the working tree and leaves the index alone.
+`engine/internal/fix` selects fixes by checker, id or scope, and previews them by default. For scoped fixes it checks the proposed hunks against the workspace and changed lines, then rechecks the final file contents and scope before writing. Staged mode edits the working tree and leaves the index alone.
 
-On apply, `fix-safety.ts` refuses a JavaScript or TypeScript file whose new text parses worse than the original; other files get no syntax check. `fix-typecheck.ts` refuses edits that add selected type errors to modified TypeScript files covered by a usable `tsconfig.json`, and `--no-verify-types` turns it off. Neither replaces your own build and tests. `project-file-access.ts` stages replacements and backups before committing each file. If a later write fails, it attempts rollback and reports any originals it could not restore. `fix-history.ts` and `fix-reverse.ts` record and undo applied fixes. Applied edits are formatted with the project's own Prettier, or Biome when `LOADWISE_ALLOW_BIOME=1`, unless `--no-format` is passed.
+On apply, it refuses a JavaScript or TypeScript file whose new text parses worse than the original; other files get no syntax check. It refuses edits that add selected type errors to modified TypeScript files covered by a usable `tsconfig.json`, and `--no-verify-types` turns that off. Neither replaces your own build and tests. Replacements and backups are staged before each file is committed. If a later write fails, it attempts rollback and reports any originals it could not restore. `engine/internal/fixhistory` records and undoes applied fixes. Applied edits are formatted with the project's own Prettier, or Biome when `LOADWISE_ALLOW_BIOME=1`, unless `--no-format` is passed. Prettier runs in a small Node helper, because it and its plugins are JavaScript.
 
 ## Reporting formats
 
@@ -55,11 +52,11 @@ The Node API in `lib/shared/node-scan.ts` runs `check --json` in a child process
 
 ## Editors and agents
 
-`lib/editor/` implements the language server behind `loadwise lsp` (`language-server.ts`) and `loadwise editor setup`. When workspace folders overlap, `workspace-diagnostics.ts` deduplicates findings using the deepest folder’s settings. `editor/` is the VS Code-compatible extension packaged as VSIX, and `integrations/` holds the Zed, Sublime Text and Eclipse clients. `lib/shared/agent/` implements `loadwise agent`: instructions, the MCP server, pending reports, history and `verify`.
+`engine/internal/editorserver` is the language server behind `loadwise lsp`, and `engine/internal/editorsetup` runs `loadwise editor setup` and `doctor`. When workspace folders overlap, the server deduplicates findings using the deepest folder’s settings. `editor/` is the VS Code-compatible extension packaged as VSIX, and `integrations/` holds the Zed, Sublime Text and Eclipse clients. `engine/internal/agentinit`, `agentcmd` and `agentreview` implement `loadwise agent`: instructions, the MCP server, pending reports, history and `verify`. `engine/internal/edithook` is the after-edit hook that `agent init` registers.
 
 ## Other languages
 
-`polyglot/` holds ast-grep rules for Python, Go, Java, C#, Rust, Kotlin, PHP and Ruby. Maintainability also covers C and C++. The engine (maintainability) and `lib/performance/polyglot.ts` (the `polyglot` commands) run the optional ast-grep binary (from the `@ast-grep/cli-<platform>` package) and parse its JSON output.
+`polyglot/` holds ast-grep rules for Python, Go, Java, C#, Rust, Kotlin, PHP and Ruby. Maintainability also covers C and C++. The engine runs the optional ast-grep binary (from the `@ast-grep/cli-<platform>` package) and parses its JSON output.
 
 ## GitHub Action
 

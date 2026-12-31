@@ -1,8 +1,9 @@
 package corerules
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var pageTitle = regexp.MustCompile(`(?i)<title[^<>]*>([^<]*)</title>`)

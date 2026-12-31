@@ -40,7 +40,7 @@ Inside a `useEffect` or `useLayoutEffect` callback (matched by name), a listener
 
 A `this.on()`, `this.addListener()` or `this.addEventListener()` call inside a class method, constructor or accessor is not reported when the class has no `extends` clause and declares a method with a body of the same name (static or instance, matching the calling member). That call goes to the class's own registry, not an event emitter. The check is by method name only. For classes with an `extends` clause, the usual listener checks apply.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This effect adds a listener to an emitter it did not create, and nothing it returns removes that listener, so it stays attached after the effect ends. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

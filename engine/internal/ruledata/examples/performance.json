@@ -1,0 +1,1290 @@
+{
+  "examples": {
+    "array-repeated-find": [
+      "const firstById = new Map();\nfor (const row of rows) {\n  if (!firstById.has(row.id)) firstById.set(row.id, row);\n}\nconst matches = ids.map(id => firstById.get(id));",
+      "For stable string IDs this preserves the first match, duplicate requests and undefined for missing IDs. Check equality semantics for other key types."
+    ],
+    "array-repeated-membership": [
+      "const allowed = new Set(allowedIds);\nconst visible = rows.filter(row => allowed.has(row.id));",
+      "Build the set once while allowedIds is stable."
+    ],
+    "array-shift-in-fifo-drain": [
+      "for (let head = 0; head < queue.length; head += 1) {\n  processJob(queue[head]);\n}\nqueue.length = 0;",
+      "Use a head index for a private queue when processing cannot fail or mutate the queue. Use a queue with explicit dequeue behavior when callers observe removals."
+    ],
+    "drizzle-last-insert-id": [
+      "const [result] = await db.insert(orders).values(order);\nconst id = result.insertId;",
+      "For one row with an auto-increment key, verify that the mysql2 result has the ID type expected by the caller."
+    ],
+    "drizzle-query-in-loop": [
+      "const rows = ids.length\n  ? await db.select().from(users).where(and(scope, inArray(users.id, ids)))\n  : [];\nconst byId = new Map(rows.map(row => [row.id, row]));\nconst matches = ids.map(id => byId.get(id));",
+      "and and inArray come from drizzle-orm. This example batches independent reads by a unique key."
+    ],
+    "drizzle-unfiltered-write": [
+      "await db.update(orders).set(changes).where(and(scope, eq(orders.id, orderId)));",
+      "Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional."
+    ],
+    "drizzle-write-preflight": [
+      "const [result] = await db.delete(items).where(eq(items.id, id));\nif (result.affectedRows === 0) throw new NotFoundError();",
+      "For MySQL deletes, preserve the original scope and error contract. For inserts, check for a matching unique constraint and translate only its duplicate-key error."
+    ],
+    "filter-for-existence": [
+      "const hasPending = rows.some(row => row.status === pendingStatus);",
+      "Use for a pure predicate when the consumer needs only a yes/no answer."
+    ],
+    "graphql-n-plus-one-resolver": [
+      "const resolvers = {\n  Order: {\n    items: (order, _args, ctx) => ctx.itemsLoader.load(order.id),\n  },\n};",
+      "Batch per-parent field queries through a request-scoped DataLoader."
+    ],
+    "js-fixed-regexp-in-loop": [
+      "const pattern = new RegExp('^[a-z]+$', 'i');\nfor (const value of values) {\n  if (pattern.test(value)) collect(value);\n}",
+      "Measure allocation overhead before reusing a fixed expression. A global or sticky expression changes lastIndex."
+    ],
+    "json-stringify-in-loop": [
+      "const serialized = JSON.stringify(items);\nlogger.info(serialized);",
+      "Serialize once outside the loop or stream NDJSON instead of stringifying per iteration."
+    ],
+    "known-reads-awaited-serially": [
+      "const [profile, preferences] = await Promise.all([readProfile(), readPreferences()]);",
+      "Use this for independent reads whose ordering, failure behavior and concurrency budget allow it."
+    ],
+    "loop-copy-accumulator": [
+      "const result = [];\nfor (const batch of batches) {\n  for (const item of batch) result.push(item);\n}",
+      "For dense arrays, build one fresh result if nothing observes intermediate copies."
+    ],
+    "mikroorm-missing-identity-map-bypass": [
+      "const orders = await em.find(Order, { status: 'open' }, { disableIdentityMap: true });",
+      "Use this only when the entities are not changed or flushed; untracked entities are not saved, and the same row read twice gives two objects."
+    ],
+    "mongoose-missing-lean": [
+      "const users = await UserModel.find({ active: true }).lean();",
+      "Add .lean() on read-only queries when Document methods (.save, .markModified) are not needed."
+    ],
+    "next-server-fetch-waterfall": [
+      "const [profile, preferences] = await Promise.all([\n  fetch(profileUrl),\n  fetch(preferencesUrl),\n]);",
+      "Start the GET requests together when they are independent and neither depends on the other request succeeding."
+    ],
+    "node-event-listener-leak": [
+      "useEffect(() => {\n  window.addEventListener('resize', onResize);\n  return () => window.removeEventListener('resize', onResize);\n}, []);",
+      "Remove listeners on cleanup, or use .once() / { once: true } / AbortSignal."
+    ],
+    "node-sync-compression-in-async": [
+      "const { promisify } = require('node:util');\nconst gzip = promisify(require('node:zlib').gzip);\nconst compressed = await gzip(contents, options);",
+      "gzip example. Match the codec and options used by the synchronous operation."
+    ],
+    "node-sync-crypto-in-async": [
+      "const { promisify } = require('node:util');\nconst scrypt = promisify(require('node:crypto').scrypt);\nconst key = await scrypt(password, salt, keyLength, options);",
+      "scrypt example. Preserve the selected algorithm and cost parameters, and bound concurrent work."
+    ],
+    "node-sync-fs-in-async": [
+      "const { readFile } = require('node:fs/promises');\nconst contents = await readFile(filename, 'utf8');",
+      "readFile example. Choose the asynchronous counterpart of the original operation and preserve its options and errors."
+    ],
+    "node-sync-process-in-async": [
+      "const { promisify } = require('node:util');\nconst execFile = promisify(require('node:child_process').execFile);\nconst { stdout } = await execFile(executable, args, options);",
+      "Use a trusted executable and pass arguments separately. For streaming output use spawn and handle completion and errors."
+    ],
+    "numeric-array-default-sort": [
+      "values.sort((left, right) => left - right);",
+      "This sorts numbers in ascending order. Keep toSorted if the original leaves the array unchanged, and define how to order NaN when it can occur."
+    ],
+    "orm-count-for-existence": [
+      "const hasOrders = await orders.existsBy({ customerId });",
+      "TypeORM example; Mongoose has Model.exists(filter). Keep the original filter; the check stops at the first match."
+    ],
+    "orm-filter-materialization": [
+      "const paid = await orders.find({ where: { ...where, status: 'paid' } });",
+      "TypeORM example. Keep every existing condition, and check NULL handling and collation against the JavaScript comparison."
+    ],
+    "orm-first-materialization": [
+      "const first = await orders.findOne({ where, order: { createdAt: 'DESC' } });",
+      "TypeORM example; Knex has .first(), Drizzle and Kysely need .limit(1). findOne returns null, not undefined, when nothing matches."
+    ],
+    "orm-top-k-materialization": [
+      "const top = await orders.find({ where, order: { total: 'DESC', id: 'ASC' }, take: limit });",
+      "TypeORM example. Keep NULL ordering, and add a tie-break column because the database order of ties is unspecified."
+    ],
+    "orm-transaction-client-escape": [
+      "await knex.transaction(async (trx) => {\n  await trx('orders').insert(order);\n  await trx('audit_log').insert(entry);\n});",
+      "Both writes now commit or roll back together. Move a write that must survive a rollback after the transaction instead."
+    ],
+    "orm-transaction-in-loop": [
+      "await knex.transaction(async (trx) => {\n  await trx('rows').insert(rows);\n});",
+      "One transaction writes every row. Keep a transaction per item only where one failed row must not roll back the others."
+    ],
+    "orm-unfiltered-write": [
+      "await prisma.order.updateMany({ where: { customerId }, data: { archived: true } });",
+      "Use the intended filter for this operation. Confirm explicitly if a whole-table mutation is intentional."
+    ],
+    "orm-unused-count": [
+      "const orders = await Order.findAll({ where, order, offset, limit });",
+      "When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone."
+    ],
+    "pg-count-materialization": [
+      "const { rows } = await client.query(\n  'SELECT count(*) AS total FROM orders WHERE status = $1', [status]\n);\nconst total = BigInt(rows[0].total);",
+      "PostgreSQL COUNT returns bigint. If your API returns a JavaScript number, convert only within its safe integer range."
+    ],
+    "pg-filter-materialization": [
+      "const { rows } = await client.query(\n  'SELECT id, status FROM orders WHERE status = $1', [status]\n);",
+      "Combine the filter with all existing predicates. Check collation and NULL handling against the JavaScript comparison."
+    ],
+    "pg-first-materialization": [
+      "const { rows: [first] } = await client.query(\n  'SELECT id FROM orders WHERE status = $1 ORDER BY id LIMIT 1', [status]\n);",
+      "Preserve the intended ordering, filters and projection. An empty result leaves first undefined."
+    ],
+    "pg-query-in-loop": [
+      "const { rows } = await client.query(\n  'SELECT id, name FROM users WHERE organization_id = $1 AND id = ANY($2::uuid[])',\n  [authorizedOrganizationId, ids]\n);\nconst byId = new Map(rows.map(row => [row.id, row]));\nconst matches = ids.map(id => byId.get(id));",
+      "For independent reads with unique UUID keys. Preserve every original scope predicate, the transaction client, missing-row behavior and query batch limits."
+    ],
+    "pg-top-k-materialization": [
+      "const { rows } = await client.query(\n  'SELECT id, score FROM entries WHERE category = $1 ORDER BY score DESC, id ASC LIMIT $2',\n  [category, limit]\n);",
+      "Use the original ordering and tie-break rule, including NULL handling. Here ties are ordered by ID."
+    ],
+    "pg-transaction-on-pool": [
+      "const client = await pool.connect();\ntry {\n  await client.query('BEGIN'); await updateOrders(client); await client.query('COMMIT');\n} catch (error) { await client.query('ROLLBACK'); throw error; }\nfinally { client.release(); }",
+      "Send every operation in the transaction through this client; discard an unusable connection if rollback itself fails."
+    ],
+    "pg-unreleased-checkout": [
+      "const { rows } = await pool.query('SELECT id FROM orders WHERE status = $1', [status]);",
+      "For a single statement, the pool borrows and returns the client. A multi-statement transaction needs its own checked-out client."
+    ],
+    "pool-created-per-request-or-item": [
+      "const { Pool } = require('pg');\nconst pool = new Pool(databaseOptions); // module scope\nasync function loadOrders(status) {\n  return pool.query('SELECT id FROM orders WHERE status = $1', [status]);\n}",
+      "PostgreSQL example. Share the client only across compatible credentials, endpoint and lifecycle. Close it at application shutdown."
+    ],
+    "prisma-count-for-existence": [
+      "const hasOrder = (await prisma.order.findFirst({ where, select: { id: true } })) !== null;",
+      "Keep the original filter and select a small field from the actual model when you only need to know whether a row exists."
+    ],
+    "prisma-count-materialization": [
+      "const total = await prisma.order.count({ where });",
+      "Keep the original filters and verify that pagination or distinct rows do not change the count."
+    ],
+    "prisma-dependent-writes": [
+      "await prisma.$transaction(async tx => {\n  const order = await tx.order.create({ data: orderData });\n  await tx.lineItem.create({ data: { ...lineData, orderId: order.id } });\n});",
+      "Use when the writes must succeed or fail together. A nested write is another option for an existing relation."
+    ],
+    "prisma-filter-materialization": [
+      "const rows = await prisma.order.findMany({\n  where: { AND: [where, { status }] }, orderBy, select\n});",
+      "For an unbounded read with an equivalent database equality comparison. Check collation and NULL handling."
+    ],
+    "prisma-first-materialization": [
+      "const first = (await prisma.order.findFirst({ where, orderBy, select })) ?? undefined;",
+      "Carry over the original filters, ordering and projection. Here null is converted to match array indexing."
+    ],
+    "prisma-query-in-loop": [
+      "const rows = await prisma.user.findMany({ where: { AND: [scope, { id: { in: ids } }] } });\nconst byId = new Map(rows.map(row => [row.id, row]));\nconst matches = ids.map(id => byId.get(id) ?? null);",
+      "For independent findUnique-style reads on unique IDs. Keep projection, authorization scope, transaction and original missing-row behavior."
+    ],
+    "prisma-read-modify-write": [
+      "await prisma.counter.update({\n  where: uniqueCounterFilter, data: { value: { increment: delta } }\n});",
+      "For a non-null counter and a simple addition. Conditional business rules may require a guarded update or version check."
+    ],
+    "prisma-top-k-materialization": [
+      "const top = await prisma.entry.findMany({\n  where, orderBy: [{ score: 'desc' }, { id: 'asc' }], take: limit, select\n});",
+      "Use a nonnegative limit and preserve the previous sort direction, tie behavior and NULL handling."
+    ],
+    "prisma-transaction-client-escape": [
+      "await prisma.$transaction(async tx => {\n  await tx.order.create({ data: orderData });\n  await tx.auditEntry.create({ data: auditData });\n});",
+      "Pass tx to any helper that participates in this transaction."
+    ],
+    "react-context-value-recreated": [
+      "const value = useMemo(() => ({ user, logout }), [user, logout]);\nreturn <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;",
+      "Memoize Context.Provider values so consumers do not re-render on every parent render."
+    ],
+    "reduce-copy-accumulator": [
+      "const labels = [];\nfor (const row of rows) labels.push(row.label);",
+      "Mutate only a fresh result whose intermediate versions are never observed."
+    ],
+    "repeated-workbook-decode": [
+      "const workbook = new Workbook();\nawait workbook.xlsx.load(bytes);\nconst rows = readRows(workbook);\nconst images = readImages(workbook);",
+      "Share a workbook only when both readers can use the same decoded data and preserve each other’s view of the sheets."
+    ],
+    "sequelize-missing-raw": [
+      "const users = await User.findAll({ where: { active: true }, raw: true });",
+      "Add raw: true on read-only queries when getters, virtuals, instance methods and the model toJSON are not needed."
+    ],
+    "typeorm-unused-count": [
+      "const orders = await orderRepository.find({ where, order, skip, take });",
+      "When only the rows are used, keep the original filters, ordering and pagination and choose the equivalent method that returns rows alone."
+    ],
+    "unbounded-promise-all": [
+      "import pLimit from 'p-limit';\nconst limit = pLimit(10);\nawait Promise.all(items.map((item) => limit(() => processItem(item))));",
+      "Cap concurrency with p-limit, p-map, PromisePool, or chunked batches."
+    ]
+  },
+  "polyglot": {
+    "csharp-ef-count-materialized": [
+      "csharp",
+      "var count = await db.Orders.Where(order => order.IsOpen).CountAsync(cancellationToken);",
+      "Preserve filters and cancellation. Count only when the caller does not need the rows themselves."
+    ],
+    "csharp-ef-query-in-loop": [
+      "csharp",
+      "var byId = await db.Orders.Where(order => ids.Contains(order.Id))\n    .ToDictionaryAsync(order => order.Id, cancellationToken);",
+      "For unique keys, read the results in input order. Preserve filters and missing-row behavior, and batch large ID lists."
+    ],
+    "csharp-fixed-regex-in-loop": [
+      "csharp",
+      "var digits = new Regex(\"^[0-9]+$\");\nforeach (var value in values) {\n    if (digits.IsMatch(value)) Collect(value);\n}",
+      "Preserve the original options and timeout."
+    ],
+    "csharp-string-concat-in-loop": [
+      "csharp",
+      "var builder = new System.Text.StringBuilder();\nforeach (var part in parts) builder.Append(part);\nvar text = builder.ToString();",
+      "Keep the original prefix, separators and order. Only defer conversion when intermediate strings are unused."
+    ],
+    "go-fixed-regexp-in-loop": [
+      "go",
+      "pattern := regexp.MustCompile(`^[0-9]+$`)\nfor _, value := range values {\n    if pattern.MatchString(value) { collect(value) }\n}",
+      "For a known valid constant pattern. Keep error handling if the original used regexp.Compile."
+    ],
+    "go-sql-query-in-loop": [
+      "go",
+      "rows, err := db.QueryContext(ctx, \"SELECT id, name FROM users WHERE id = ANY($1)\", pq.Array(ids))\nif err != nil { return err }\ndefer rows.Close()\nreturn readUsers(rows)",
+      "For PostgreSQL with lib/pq. Check Scan and rows.Err in readUsers. Match results back to input IDs in order."
+    ],
+    "go-string-concat-in-loop": [
+      "go",
+      "var result strings.Builder\nfor _, part := range parts {\n    result.WriteString(part)\n}\ntext := result.String()",
+      "Use a builder when only the final concatenated string is needed. Keep the original order and separators."
+    ],
+    "java-fixed-regex-in-loop": [
+      "java",
+      "Pattern digits = Pattern.compile(\"^[0-9]+$\");\nfor (String value : values) {\n    if (digits.matcher(value).matches()) collect(value);\n}",
+      "Reuse the Pattern and create a matcher per input. Preserve the original matching method and flags."
+    ],
+    "java-jdbc-query-in-loop": [
+      "java",
+      "try (PreparedStatement query = connection.prepareStatement(batchSql)) {\n    for (int i = 0; i < ids.size(); i++) query.setLong(i + 1, ids.get(i));\n    try (ResultSet rows = query.executeQuery()) { readById(rows); }\n}",
+      "Prepare an IN clause with one placeholder per ID. Skip empty lists, chunk large inputs and preserve order by key."
+    ],
+    "java-string-concat-in-loop": [
+      "java",
+      "StringBuilder builder = new StringBuilder();\nfor (String part : parts) builder.append(part);\nString text = builder.toString();",
+      "Preserve the original prefix, separators and order. Build the final string once."
+    ],
+    "php-eloquent-query-in-loop": [
+      "php",
+      "$ordersByKey = Order::query()->whereKey($ids)->get()->keyBy(fn (Order $order) => $order->getKey());",
+      "Retain the query scope. Read results in input order and keep the original missing-record behavior."
+    ],
+    "python-blocking-sleep-in-async": [
+      "python",
+      "async def wait():\n    await asyncio.sleep(1)",
+      "For code running on the asyncio event loop."
+    ],
+    "python-copy-growing-list": [
+      "python",
+      "items = []\nfor value in values:\n    items.append(value)",
+      "For a list with no observers depending on intermediate copies."
+    ],
+    "python-fixed-regex-in-loop": [
+      "python",
+      "pattern = re.compile(r\"^[0-9]+$\")\nfor value in values:\n    pattern.match(value)",
+      "For a constant pattern; hoist the compile out of the loop."
+    ],
+    "python-n-plus-one-orm-loop": [
+      "python",
+      "orders_by_id = Order.objects.filter(account=account).in_bulk(ids)\nfor order_id in ids:\n    show(orders_by_id.get(order_id))",
+      "For Django primary keys. Keep the original query scope and decide how the caller should handle a missing order."
+    ],
+    "python-sync-requests-in-async": [
+      "python",
+      "async def fetch(client, url):\n    return await client.get(url)",
+      "For an httpx.AsyncClient or aiohttp session."
+    ],
+    "python-unbounded-comprehension": [
+      "python",
+      "total = sum(item.price for item in items)",
+      "Use a generator for a single pass. With any or all, verify that skipping later expressions preserves behavior."
+    ],
+    "ruby-active-record-query-in-loop": [
+      "ruby",
+      "orders_by_id = Order.where(id: ids).index_by(&:id)",
+      "Retain the query scope. Match the original lookup key and preserve ordering and missing-record behavior."
+    ],
+    "rust-clone-in-loop": [
+      "rust",
+      "for item in &items {\n    inspect(item);\n}",
+      "Borrow only when the consumer can work with a reference and does not need an owned copy."
+    ],
+    "rust-fixed-regex-in-loop": [
+      "rust",
+      "let digits = regex::Regex::new(r\"^[0-9]+$\")?;\nfor value in values {\n    if digits.is_match(value) { collect(value); }\n}",
+      "This example propagates a regex construction error from the enclosing function."
+    ],
+    "rust-format-in-loop": [
+      "rust",
+      "use std::fmt::Write;\nlet mut output = String::new();\nfor item in &items {\n    write!(&mut output, \"{}\", item)?;\n}",
+      "For one combined string. Keep separators and propagate formatting errors from the enclosing function."
+    ]
+  },
+  "ormBatchReads": {
+    "TypeORM": "const { In } = require('typeorm');\nconst rows = await repository.findBy({ organizationId: authorizedOrganizationId, id: In(ids) });",
+    "Sequelize": "const rows = await User.findAll({ where: { [Op.and]: [scope, { id: { [Op.in]: ids } }] } });",
+    "Mongoose": "const rows = await User.find({ $and: [scope, { _id: { $in: ids } }] }).exec();",
+    "Knex": "const rows = await db('users').select('id', 'name').where(scope).whereIn('id', ids);",
+    "Kysely": "const rows = ids.length\n  ? await db.selectFrom('users').select(['id', 'name']).where(scope).where('id', 'in', ids).execute()\n  : [];"
+  },
+  "prismaWrites": {
+    "create": [
+      "await tx.order.createMany({ data: authorizedRows });",
+      "For independent inserts when you only need a count. Preserve validated ownership fields and check your connector’s support."
+    ],
+    "update": [
+      "await tx.order.updateMany({ where: { AND: [scope, { id: { in: ids } }] }, data: changes });",
+      "Use when every target receives the same validated change and counts meet your return contract. Check expected affected rows in the transaction."
+    ],
+    "delete": [
+      "await tx.order.deleteMany({ where: { AND: [scope, { id: { in: ids } }] } });",
+      "For an authorized set of rows when you only need a count. Preserve missing-row behavior, referential actions and transaction scope."
+    ],
+    "upsert": [
+      "for (const args of authorizedUpserts) {\n  await tx.order.upsert(args);\n}",
+      "When upsert order, return values or per-row behavior matter, keep the individual upserts. Only substitute a connector-specific bulk upsert after verifying conflict keys and atomicity."
+    ]
+  },
+  "mongooseIndexExamples": {
+    "index-missing-filter": {
+      "language": "javascript",
+      "before": "await Order.find({ status: 'open' });",
+      "code": "orderSchema.index({ status: 1 }, { name: 'orders_status_idx' });",
+      "note": "Skip it for a field with very few distinct values unless the query also filters further."
+    },
+    "index-missing-order": {
+      "language": "javascript",
+      "before": "await Order.find({ customerId }).sort({ createdAt: -1 }).limit(20);",
+      "code": "orderSchema.index({ customerId: 1, createdAt: -1 }, { name: 'orders_customer_created_idx' });",
+      "note": "Equality fields first, then the sort field, so the index returns documents already ordered."
+    }
+  },
+  "standalone": {
+    "angular-default-change-detection": {
+      "language": "typescript",
+      "before": "@Component({ selector: 'x' })\nclass X {}",
+      "code": "@Component({ selector: 'x', changeDetection: ChangeDetectionStrategy.OnPush })\nclass X {}",
+      "note": "Check inputs are not mutated in place first."
+    },
+    "angular-missing-cleanup": {
+      "language": "typescript",
+      "before": "class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n}",
+      "code": "class Clock {\n  ngOnInit() { this.timer = setInterval(() => this.refresh(), 5000); }\n  ngOnDestroy() { clearInterval(this.timer); }\n}",
+      "note": "Release what the init hook started when the component is destroyed."
+    },
+    "angular-ngfor-missing-trackby": {
+      "language": "typescript",
+      "before": "@Component({ template: '<li *ngFor=\"let item of items\"></li>' })\nclass List {}",
+      "code": "@Component({ template: '<li *ngFor=\"let item of items; trackBy: trackById\"></li>' })\nclass List { trackById(index: number, item: { id: string }) { return item.id; } }",
+      "note": "Return a stable identifier from trackBy."
+    },
+    "angular-route-missing-title": {
+      "language": "typescript",
+      "before": "const routes: Routes = [{ path: 'pricing', component: PricingComponent }];",
+      "code": "const routes: Routes = [{ path: 'pricing', component: PricingComponent, title: 'Pricing' }];",
+      "note": "Every page route needs its own title, or the previous page title stays."
+    },
+    "angular-subscribe-without-cleanup": {
+      "language": "typescript",
+      "before": "interval(1000).subscribe(tick);",
+      "code": "interval(1000).pipe(takeUntilDestroyed()).subscribe(tick);",
+      "note": "End the subscription with the component."
+    },
+    "angular-template-method-call": {
+      "language": "typescript",
+      "before": "@Component({ template: '{{ total() }}' })\nclass Cart { total() { return this.lines.reduce((sum, line) => sum + line.price, 0); } }",
+      "code": "@Component({ template: '{{ total() }}' })\nclass Cart { total = computed(() => this.lines().reduce((sum, line) => sum + line.price, 0)); }",
+      "note": "A computed signal recalculates only when the lines change."
+    },
+    "angular-track-by-index": {
+      "language": "typescript",
+      "before": "@Component({ template: '@for (todo of todos; track $index) { <app-todo-row [todo]=\"todo\" /> }' })\nclass TodoList {}",
+      "code": "@Component({ template: '@for (todo of todos; track todo.id) { <app-todo-row [todo]=\"todo\" /> }' })\nclass TodoList {}",
+      "note": "Track a stable identifier so each row keeps its own state."
+    },
+    "api-enum-value-removed": {
+      "language": "typescript",
+      "before": "type Status = 'open' | 'closed' | 'archived';",
+      "code": "type Status = 'open' | 'closed' | 'archived'; // keep accepting 'archived'",
+      "note": "Keep accepting the old value (map it to the new one) until clients stop sending it."
+    },
+    "api-removed-field": {
+      "language": "typescript",
+      "before": "class UserDto {\n  name: string;\n}",
+      "code": "class UserDto {\n  name: string;\n  /** @deprecated read name */\n  fullName?: string;\n}",
+      "note": "Deprecate a response field first and remove it after clients stop reading it."
+    },
+    "api-removed-operation": {
+      "language": "graphql",
+      "before": "type Query {\n  user(id: ID!): User\n}",
+      "code": "type Query {\n  user(id: ID!): User\n  userV2(id: ID!): User\n}",
+      "note": "Keep the old operation (or serve /v1 beside a new /v2) until no deployed client calls it."
+    },
+    "api-required-input": {
+      "language": "typescript",
+      "before": "class CreateUserDto {\n  nickname?: string;\n}",
+      "code": "class CreateUserDto {\n  nickname?: string;\n}\n// make it required only in a new API version",
+      "note": "A newly required input rejects every client that has not been updated; give it a default or version the API."
+    },
+    "api-type-changed": {
+      "language": "typescript",
+      "before": "class OrderDto {\n  total: number;\n}",
+      "code": "class OrderDto {\n  total: number;\n  totalText: string;\n}",
+      "note": "Add a new field for the new type and keep the old one until clients migrate."
+    },
+    "async-callback-unhandled-rejection": {
+      "language": "javascript",
+      "before": "setInterval(async () => {\n  await syncAccounts();\n}, 60_000);",
+      "code": "setInterval(async () => {\n  try {\n    await syncAccounts();\n  } catch (error) { logger.error(error); }\n}, 60_000);",
+      "note": "Nothing awaits a callback timers and emitters call, so its rejection is unhandled unless the callback catches it."
+    },
+    "async-route-unhandled-rejection": {
+      "language": "javascript",
+      "before": "app.get('/users', async (req, res) => {\n  res.json(await loadUsers());\n});",
+      "code": "app.get('/users', async (req, res, next) => {\n  try {\n    res.json(await loadUsers());\n  } catch (error) { next(error); }\n});",
+      "note": "Express 4 ignores the promise a handler returns; passing the error to next reaches the error middleware."
+    },
+    "await-before-early-exit": {
+      "language": "javascript",
+      "before": "const user = await prisma.user.findUnique({ where: { id } });\nif (!dto.name) throw new BadRequestException('name required');",
+      "code": "if (!dto.name) throw new BadRequestException('name required');\nconst user = await prisma.user.findUnique({ where: { id } });",
+      "note": "Run the guard before the read it does not use. Keep the order when the read is there for its own error or timing."
+    },
+    "check-then-update-race": {
+      "language": "typescript",
+      "before": "account.balance -= amount; await account.save();",
+      "code": "await Account.updateOne({ _id: id, balance: { $gte: amount } }, { $inc: { balance: -amount } });",
+      "note": "Let the database apply the change atomically."
+    },
+    "count-then-page-serial": {
+      "language": "javascript",
+      "before": "const total = await qb.getCount();\nconst rows = await qb.skip(offset).take(limit).getMany();",
+      "code": "const [rows, total] = await qb.skip(offset).take(limit).getManyAndCount();",
+      "note": "The page waits for the count, so one list costs two round trips. Prisma has no combined call; run both with Promise.all."
+    },
+    "db-duplicate-index": {
+      "language": "sql",
+      "before": "CREATE INDEX a_idx ON orders (customer_id);\nCREATE INDEX b_idx ON orders (customer_id);",
+      "code": "DROP INDEX CONCURRENTLY b_idx;",
+      "note": "Keep one of two identical indexes. An index that is a prefix of another is also redundant."
+    },
+    "db-missing-index": {
+      "language": "sql",
+      "before": "SELECT id FROM orders WHERE customer_id = $1;",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "Check that the write cost of one more index is acceptable for this table."
+    },
+    "db-seq-scan-heavy-table": {
+      "language": "sql",
+      "before": "SELECT relname, seq_scan, idx_scan FROM pg_stat_user_tables ORDER BY seq_scan DESC;",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "Find the queries scanning this table (pg_stat_statements) and index their filter columns."
+    },
+    "db-slow-query-plan": {
+      "language": "sql",
+      "before": "EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM orders WHERE customer_id = $1;",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "Add the index the plan lacks, or rewrite the query, then compare the plan."
+    },
+    "db-sqlite-large-scan": {
+      "language": "sql",
+      "before": "EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 42;",
+      "code": "CREATE INDEX orders_customer_id_idx ON orders (customer_id);",
+      "note": "Compare the filtered query plan before and after adding an index."
+    },
+    "db-unindexed-foreign-key": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES customers (id);",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "PostgreSQL does not index the referencing column; joins and parent deletes scan without it."
+    },
+    "db-unused-index": {
+      "language": "sql",
+      "before": "SELECT indexrelname FROM pg_stat_user_indexes WHERE idx_scan = 0;",
+      "code": "DROP INDEX CONCURRENTLY orders_legacy_idx;",
+      "note": "Confirm on every replica over a full business cycle, and that no constraint depends on the index."
+    },
+    "discarded-error-result": {
+      "language": "javascript",
+      "before": "await updateProvider();",
+      "code": "const result = await updateProvider();\nif (result._tag === 'Left') return result;",
+      "note": "This fp-ts Either example forwards the failure to a caller that handles it. Keep the success path after the guard."
+    },
+    "dom-layout-thrashing": {
+      "language": "typescript",
+      "before": "for (const el of els) { const w = el.offsetWidth; el.style.width = w + 1 + 'px'; }",
+      "code": "const widths = els.map((el) => el.offsetWidth); els.forEach((el, i) => { el.style.width = widths[i] + 1 + 'px'; });",
+      "note": "Batch reads before writes."
+    },
+    "dom-listener-without-cleanup": {
+      "language": "typescript",
+      "before": "window.addEventListener('online', () => sync());",
+      "code": "window.addEventListener('online', () => sync(), { signal: controller.signal });",
+      "note": "Make the listener removable."
+    },
+    "dom-unthrottled-scroll-resize": {
+      "language": "typescript",
+      "before": "window.addEventListener('wheel', onWheel);",
+      "code": "window.addEventListener('wheel', onWheel, { passive: true });",
+      "note": "Passive listeners, and throttle work with requestAnimationFrame."
+    },
+    "duplicate-key-read": {
+      "language": "javascript",
+      "before": "const user = await cache.get(key);\nconst again = await cache.get(key); // same key, same request",
+      "code": "const user = await cache.get(key);\n// reuse `user` for the rest of this request",
+      "note": "Reuse the first result only when freshness, ordering and authorization allow it; otherwise keep the separate read."
+    },
+    "express-missing-compression": {
+      "language": "javascript",
+      "before": "const app = express(); app.listen(3000);",
+      "code": "import compression from 'compression';\nconst app = express();\napp.use(compression());\napp.listen(3000);",
+      "note": "Compresses JSON and HTML responses on the wire; skip if your reverse proxy already compresses responses."
+    },
+    "external-call-in-transaction": {
+      "language": "javascript",
+      "before": "await prisma.$transaction(async (tx) => {\n  await tx.order.create({ data });\n  await fetch(webhookUrl, { method: \"POST\" });\n});",
+      "code": "await prisma.$transaction(async (tx) => {\n  await tx.order.create({ data });\n});\nawait fetch(webhookUrl, { method: \"POST\" }); // after commit",
+      "note": "The transaction holds a pool connection and its locks for the whole network call. Make the call after commit, or before the transaction when the write needs its result."
+    },
+    "find-then-create-race": {
+      "language": "javascript",
+      "before": "const found = await prisma.user.findFirst({ where: { email } });\nif (!found) await prisma.user.create({ data: { email } });",
+      "code": "await prisma.user.upsert({ where: { email }, update: {}, create: { email } });",
+      "note": "Needs a unique constraint on email; two requests can otherwise both find nothing and both insert. Or insert and catch P2002."
+    },
+    "floating-promise": {
+      "language": "javascript",
+      "before": "sendWelcomeEmail(user.email);",
+      "code": "await sendWelcomeEmail(user.email);\n// or, on purpose in the background:\nvoid sendWelcomeEmail(user.email).catch((error) => logger.error(error));",
+      "note": "An unawaited rejection is unhandled and can stop the process. List deliberate background helpers under fireAndForget in the policy."
+    },
+    "frontend-barrel-heavy-import": {
+      "language": "tsx",
+      "before": "import _ from 'lodash';",
+      "code": "import debounce from 'lodash/debounce';",
+      "note": "Import subpaths."
+    },
+    "frontend-navigation-without-link": {
+      "language": "tsx",
+      "before": "<div onClick={() => router.push('/pricing')}>Pricing</div>",
+      "code": "<Link href=\"/pricing\">Pricing</Link>",
+      "note": "Link from next/link (or react-router) renders an <a href> that crawlers follow and users can open in a new tab."
+    },
+    "frontend-render-blocking-script": {
+      "language": "tsx",
+      "before": "<head><script src=\"https://cdn.example.com/tag.js\"></script></head>",
+      "code": "<head><script defer src=\"https://cdn.example.com/tag.js\"></script></head>",
+      "note": "defer keeps document order; async or next/script also stop the script blocking first paint."
+    },
+    "guard-query-per-request": {
+      "language": "javascript",
+      "before": "async function canActivate(context) {\n  const user = await this.users.findOne({ where: { id } });\n}",
+      "code": "async function canActivate(context) {\n  const user = await this.userCache.wrap(id, () => this.users.findOne({ where: { id } }), 60_000);\n}",
+      "note": "A global guard runs this query before every handler. Cache it by id with a short TTL and invalidate it when the user changes."
+    },
+    "heavy-media-in-request-handler": {
+      "language": "javascript",
+      "before": "app.post('/avatar', async (req, res) => { res.send(await sharp(req.body).resize(256).toBuffer()); });",
+      "code": "app.post('/avatar', async (req, res) => { await mediaQueue.add('resize', { fileId }); res.status(202).json({ queued: true }); });",
+      "note": "Move CPU-intensive sharp or PDF rendering to a background worker queue to protect request latency."
+    },
+    "http-call-without-timeout": {
+      "language": "javascript",
+      "before": "const response = await fetch(url, { method: 'POST', body });",
+      "code": "const response = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(10_000) });",
+      "note": "Without a timeout a hung upstream holds this request and its socket for up to 5 minutes (undici defaults). Tune the limit per API."
+    },
+    "index-missing-filter": {
+      "language": "sql",
+      "before": "SELECT id FROM orders WHERE status = $1;",
+      "code": "CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);",
+      "note": "Skip it for a column with very few distinct values unless the query also filters further."
+    },
+    "index-missing-foreign-key": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES customers (id);",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "PostgreSQL does not index the referencing column; joins and parent deletes scan without it."
+    },
+    "index-missing-order": {
+      "language": "sql",
+      "before": "SELECT id FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20;",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_created_idx ON orders (customer_id, created_at DESC);",
+      "note": "Equality columns first, then the sort column, so the index returns rows already ordered."
+    },
+    "index-redundant-prefix": {
+      "language": "sql",
+      "before": "CREATE INDEX orders_tenant_idx ON orders (tenant_id);\nCREATE INDEX orders_tenant_created_idx ON orders (tenant_id, created_at);",
+      "code": "CREATE INDEX orders_tenant_created_idx ON orders (tenant_id, created_at);",
+      "note": "The composite index already serves lookups on tenant_id alone. Drop the shorter one with DROP INDEX orders_tenant_idx; in a new migration."
+    },
+    "index-unusable-expression": {
+      "language": "sql",
+      "before": "SELECT id FROM users WHERE lower(email) = $1;",
+      "code": "CREATE INDEX CONCURRENTLY users_email_lower_idx ON users (lower(email));",
+      "note": "Index the exact expression the query uses, or compare the plain column."
+    },
+    "index-unusable-pattern": {
+      "language": "sql",
+      "before": "SELECT id FROM users WHERE name LIKE '%smith';",
+      "code": "CREATE INDEX CONCURRENTLY users_name_trgm_idx ON users USING gin (name gin_trgm_ops);",
+      "note": "A leading wildcard defeats a btree index. A trigram index (pg_trgm extension) serves it."
+    },
+    "json-parse-unguarded": {
+      "language": "javascript",
+      "before": "const settings = JSON.parse(req.body.settings);",
+      "code": "let settings;\ntry {\n  settings = JSON.parse(req.body.settings);\n} catch {\n  return res.status(400).json({ error: 'Invalid settings' });\n}",
+      "note": "Malformed input becomes a 400 instead of an unhandled throw."
+    },
+    "json-roundtrip-clone": {
+      "language": "javascript",
+      "before": "items.map((item) => JSON.parse(JSON.stringify(item)))",
+      "code": "items.map((item) => structuredClone(item))",
+      "note": "structuredClone is faster and keeps Dates and Maps, which a JSON round trip drops."
+    },
+    "list-count-per-request": {
+      "language": "javascript",
+      "before": "const [rows, total] = await Promise.all([prisma.order.findMany({ skip, take }), prisma.order.count()]);",
+      "code": "const rows = await prisma.order.findMany({ skip, take: take + 1 });\nconst hasMore = rows.length > take;",
+      "note": "A full count scans the table on every page. Fetch one extra row for \"has more\", or count once and cache it."
+    },
+    "list-query-overfetch": {
+      "language": "javascript",
+      "before": "const posts = await prisma.post.findMany({ include: { author: { include: { team: true } } } });",
+      "code": "const posts = await prisma.post.findMany({ select: { id: true, title: true, author: { select: { name: true } } } });",
+      "note": "Each row drags large columns or nested relations along. Select the fields the list shows and load the rest on demand."
+    },
+    "lit-missing-cleanup": {
+      "language": "typescript",
+      "before": "class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n}",
+      "code": "class LivePanel extends LitElement {\n  connectedCallback() { this.socket = new WebSocket(url); }\n  disconnectedCallback() { this.socket.close(); }\n}",
+      "note": "Close what connectedCallback opened when the element is removed."
+    },
+    "llm-call-without-max-tokens": {
+      "language": "javascript",
+      "before": "await openai.chat.completions.create({ model, messages });",
+      "code": "await openai.chat.completions.create({ model, messages, max_completion_tokens: 1024 });",
+      "note": "Without a cap a long or runaway completion is billed in full. Pick a limit the feature can justify."
+    },
+    "migration-breaking-drop": {
+      "language": "sql",
+      "before": "ALTER TABLE users DROP COLUMN legacy_name;",
+      "code": "-- release 1: stop reading and writing legacy_name\n-- release 2:\nALTER TABLE users DROP COLUMN legacy_name;",
+      "note": "Dropping while old application versions still run breaks them. Drop after the code no longer uses it."
+    },
+    "migration-breaking-rename": {
+      "language": "sql",
+      "before": "ALTER TABLE users RENAME COLUMN name TO full_name;",
+      "code": "ALTER TABLE users ADD COLUMN full_name text;\n-- dual-write, backfill, switch reads, then drop name",
+      "note": "A rename breaks every running application version that still uses the old name."
+    },
+    "migration-column-type-rewrite": {
+      "language": "sql",
+      "before": "ALTER TABLE payments ALTER COLUMN amount TYPE bigint;",
+      "code": "ALTER TABLE payments ADD COLUMN amount_big bigint;\n-- backfill in batches, switch reads and writes, then drop amount",
+      "note": "A type change that is not binary compatible rewrites the table under an exclusive lock."
+    },
+    "migration-concurrent-in-transaction": {
+      "language": "sql",
+      "before": "BEGIN;\nCREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);\nCOMMIT;",
+      "code": "CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status); -- no transaction",
+      "note": "Run it in its own migration with the runner transaction disabled."
+    },
+    "migration-constraint-not-valid": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id);",
+      "code": "ALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk;",
+      "note": "NOT VALID skips the blocking scan; VALIDATE CONSTRAINT checks existing rows with a weaker lock."
+    },
+    "migration-constraint-without-index": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD FOREIGN KEY (customer_id) REFERENCES customers (id);",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "Index the referencing column in the same release so parent deletes and joins do not scan the table."
+    },
+    "migration-index-not-concurrent": {
+      "language": "sql",
+      "before": "CREATE INDEX orders_status_idx ON orders (status);",
+      "code": "CREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);",
+      "note": "Plain CREATE INDEX blocks writes for the whole build. CONCURRENTLY cannot run inside a transaction."
+    },
+    "migration-missing-lock-timeout": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD COLUMN note text;",
+      "code": "SET lock_timeout = '5s';\nALTER TABLE orders ADD COLUMN note text;",
+      "note": "Without a timeout the DDL queues behind a long transaction and blocks every later query on the table."
+    },
+    "migration-mysql-lock-unspecified": {
+      "language": "sql",
+      "before": "ALTER TABLE orders ADD COLUMN note TEXT;",
+      "code": "ALTER TABLE orders ADD COLUMN note TEXT, ALGORITHM=INSTANT;",
+      "note": "State ALGORITHM (and LOCK) so MySQL refuses a statement that would silently lock or copy the table."
+    },
+    "migration-mysql-table-copy": {
+      "language": "sql",
+      "before": "ALTER TABLE orders MODIFY status VARCHAR(20);",
+      "code": "ALTER TABLE orders MODIFY status VARCHAR(20), ALGORITHM=INPLACE, LOCK=NONE;",
+      "note": "MySQL fails instead of copying the table if the change cannot run online; use gh-ost for those."
+    },
+    "migration-not-null-without-default": {
+      "language": "sql",
+      "before": "ALTER TABLE users ADD COLUMN plan text NOT NULL;",
+      "code": "ALTER TABLE users ADD COLUMN plan text NOT NULL DEFAULT 'free';",
+      "note": "Existing rows need a value. A constant default is cheap on PostgreSQL 11 and later."
+    },
+    "migration-set-not-null-scan": {
+      "language": "sql",
+      "before": "ALTER TABLE users ALTER COLUMN email SET NOT NULL;",
+      "code": "ALTER TABLE users ADD CONSTRAINT users_email_nn CHECK (email IS NOT NULL) NOT VALID;\nALTER TABLE users VALIDATE CONSTRAINT users_email_nn;\nALTER TABLE users ALTER COLUMN email SET NOT NULL;",
+      "note": "On PostgreSQL 12 and later the validated CHECK lets SET NOT NULL skip its scan. Drop the CHECK afterwards."
+    },
+    "migration-sqlserver-offline-index": {
+      "language": "sql",
+      "before": "CREATE INDEX orders_customer_id_idx ON dbo.orders (customer_id);",
+      "code": "CREATE INDEX orders_customer_id_idx ON dbo.orders (customer_id) WITH (ONLINE = ON);",
+      "note": "Check that the SQL Server edition, version, and index type support online builds before changing the migration."
+    },
+    "migration-table-access-exclusive-lock": {
+      "language": "sql",
+      "before": "LOCK TABLE orders;",
+      "code": "LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE;",
+      "note": "Use SHARE ROW EXCLUSIVE when the migration needs to block concurrent writes while allowing ordinary reads."
+    },
+    "migration-table-rewrite-command": {
+      "language": "sql",
+      "before": "VACUUM FULL orders;",
+      "code": "VACUUM orders; -- or pg_repack for an online rewrite",
+      "note": "VACUUM FULL and CLUSTER hold an exclusive lock while they rewrite the table."
+    },
+    "migration-unparsed": {
+      "language": "sql",
+      "before": "DO $$ BEGIN EXECUTE format('CREATE INDEX ON %I (id)', tbl); END $$;",
+      "code": "CREATE INDEX CONCURRENTLY orders_id_idx ON orders (id);",
+      "note": "Plain static statements can be analyzed; dynamic SQL cannot, so it is not checked."
+    },
+    "migration-volatile-default": {
+      "language": "sql",
+      "before": "ALTER TABLE users ADD COLUMN token uuid DEFAULT gen_random_uuid();",
+      "code": "ALTER TABLE users ADD COLUMN token uuid;\n-- backfill in batches, then:\nALTER TABLE users ALTER COLUMN token SET DEFAULT gen_random_uuid();",
+      "note": "A volatile default rewrites the whole table under an exclusive lock."
+    },
+    "mongo-collection-scan": {
+      "language": "javascript",
+      "before": "await orders.find({ status: 'open' }).toArray(); // COLLSCAN",
+      "code": "await orders.createIndex({ status: 1 });\nawait orders.find({ status: 'open' }).toArray(); // IXSCAN",
+      "note": "Index the filtered fields and re-run explain(\"executionStats\") to confirm an index scan."
+    },
+    "mongo-collection-scan-observed": {
+      "language": "javascript",
+      "before": "await orders.find({ status: 'open' }).toArray(); // COLLSCAN",
+      "code": "await orders.createIndex({ status: 1 });\nawait orders.find({ status: 'open' }).toArray(); // IXSCAN",
+      "note": "Index the filtered fields and re-run explain(\"executionStats\") to confirm an index scan."
+    },
+    "mongo-deep-skip": {
+      "language": "javascript",
+      "before": "orders.find(filter).sort({ _id: 1 }).skip(page * size).limit(size);",
+      "code": "orders.find({ ...filter, _id: { $gt: lastSeenId } }).sort({ _id: 1 }).limit(size);",
+      "note": "Keyset pagination: return the last _id with each page. It fits sequential navigation, not random page jumps."
+    },
+    "mongo-disk-sort": {
+      "language": "javascript",
+      "before": "orders.find({ status: 'open' }).sort({ createdAt: -1 });",
+      "code": "await orders.createIndex({ status: 1, createdAt: -1 });\norders.find({ status: 'open' }).sort({ createdAt: -1 });",
+      "note": "An index in sort order lets MongoDB skip the in-memory sort. Equality fields come first in the index."
+    },
+    "mongodb-uncast-id": {
+      "language": "javascript",
+      "before": "await users.findOne({ _id: req.params.id });",
+      "code": "await users.findOne({ _id: new ObjectId(req.params.id) });",
+      "note": "The MongoDB driver never casts strings; a string never equals an ObjectId _id."
+    },
+    "mongoose-aggregate-uncast-id": {
+      "language": "javascript",
+      "before": "await Order.aggregate([{ $match: { _id: id } }]);",
+      "code": "await Order.aggregate([{ $match: { _id: new Types.ObjectId(id) } }]);",
+      "note": "Mongoose does not auto-cast strings inside aggregate() pipelines; wrap string ids in Types.ObjectId."
+    },
+    "mongoose-hydrate-for-to-object": {
+      "language": "javascript",
+      "before": "const doc = await User.findById(id); return doc.toObject();",
+      "code": "// Verify that schema and plugin redactions, getters, defaults and virtuals are preserved.\nreturn await User.findById(id).lean();",
+      "note": "A lean query bypasses document conversion. Verify that schema and plugin redactions, getters, defaults and virtuals are preserved. Keep the conversion if the output differs."
+    },
+    "mysql-last-insert-id-on-pool": {
+      "language": "javascript",
+      "before": "await pool.query('INSERT INTO orders SET ?', [row]);\nconst [[{ id }]] = await pool.query('SELECT LAST_INSERT_ID() AS id');",
+      "code": "const [result] = await pool.query('INSERT INTO orders SET ?', [row]);\nconst id = result.insertId;",
+      "note": "LAST_INSERT_ID() is per connection, and a pool may run the lookup on another one."
+    },
+    "next-client-fetched-page-content": {
+      "language": "tsx",
+      "before": "'use client';\nexport default function Page() {\n  const [posts, setPosts] = useState([]);\n  useEffect(() => { fetch('/api/posts').then((r) => r.json()).then(setPosts); }, []);\n  return <PostList posts={posts} />;\n}",
+      "code": "export default async function Page() {\n  const posts = await getPosts();\n  return <PostList posts={posts} />;\n}",
+      "note": "Fetch on the server so the content is in the HTML; keep interactive parts in a client child component."
+    },
+    "next-missing-route-metadata": {
+      "language": "tsx",
+      "before": "export default function Page() {\n  return <Pricing />;\n}",
+      "code": "export const metadata = { title: 'Pricing', description: 'Plans for teams of every size.' };\n\nexport default function Page() {\n  return <Pricing />;\n}",
+      "note": "Or set title.template and a default description once in app/layout.tsx."
+    },
+    "next-sitewide-noindex": {
+      "language": "tsx",
+      "before": "export const metadata = { robots: { index: false } };",
+      "code": "export const metadata = {\n  robots: process.env.VERCEL_ENV === 'production' ? undefined : { index: false },\n};",
+      "note": "Keep preview and staging deploys out of search without hiding production."
+    },
+    "notification-send-in-loop": {
+      "language": "javascript",
+      "before": "for (const token of tokens) await messaging.send({ token, notification });",
+      "code": "await messaging.sendEach(tokens.map((token) => ({ token, notification })));",
+      "note": "One request per recipient multiplies latency and rate-limit use. Keep per-recipient sends only when each message is personalised."
+    },
+    "nuxt-client-fetched-page-content": {
+      "language": "typescript",
+      "before": "onMounted(async () => { posts.value = await $fetch('/api/posts'); });",
+      "code": "const { data: posts } = await useFetch('/api/posts');",
+      "note": "useFetch runs on the server and hands the data to the client."
+    },
+    "nuxt-fetch-waterfall": {
+      "language": "typescript",
+      "before": "const { data: posts } = await useFetch('/api/posts');\nconst { data: tags } = await useFetch('/api/tags');",
+      "code": "const [{ data: posts }, { data: tags }] = await Promise.all([\n  useFetch('/api/posts'),\n  useFetch('/api/tags'),\n]);",
+      "note": "Start independent requests together. Relative `useFetch` calls keep forwarding SSR request headers and cookies."
+    },
+    "nuxt-missing-route-metadata": {
+      "language": "typescript",
+      "before": "const { data: plans } = await useFetch('/api/plans');",
+      "code": "useSeoMeta({ title: 'Pricing', description: 'Plans for teams of every size.' });\nconst { data: plans } = await useFetch('/api/plans');",
+      "note": "Or set app.head.titleTemplate once in nuxt.config."
+    },
+    "nuxt-sitewide-noindex": {
+      "language": "typescript",
+      "before": "export default defineNuxtConfig({ app: { head: { meta: [{ name: 'robots', content: 'noindex' }] } } });",
+      "code": "export default defineNuxtConfig({\n  app: {\n    head: { meta: process.env.NUXT_ENV === 'production' ? [] : [{ name: 'robots', content: 'noindex' }] },\n  },\n});",
+      "note": "Keep staging out of search without hiding production. This needs no robots module."
+    },
+    "orm-cartesian-include": {
+      "language": "javascript",
+      "before": "repo.createQueryBuilder('u').leftJoinAndSelect('u.posts', 'p').leftJoinAndSelect('u.tags', 't').getMany();",
+      "code": "repo.find({ relations: ['posts', 'tags'], relationLoadStrategy: 'query' });",
+      "note": "Each collection loads in its own query, so no row is repeated for every combination."
+    },
+    "orm-deep-offset": {
+      "language": "javascript",
+      "before": "const rows = await prisma.order.findMany({ skip: Number(req.query.page) * 50, take: 50 });",
+      "code": "const rows = await prisma.order.findMany({ take: 50, ...(cursor && { cursor: { id: cursor }, skip: 1 }), orderBy: { id: 'asc' } });",
+      "note": "A deep offset makes the database read and discard every earlier row. Page by the last seen key instead."
+    },
+    "orm-load-then-save": {
+      "language": "javascript",
+      "before": "const user = await User.findByPk(id);\nif (!user) return;\nuser.lastLoginAt = loggedInAt;\nawait user.save();",
+      "code": "import { Op } from 'sequelize';\n\nconst changed = loggedInAt === null\n  ? { lastLoginAt: { [Op.ne]: null } }\n  : { [Op.or]: [{ lastLoginAt: { [Op.ne]: loggedInAt } }, { lastLoginAt: { [Op.is]: null } }] };\nawait User.update({ lastLoginAt: loggedInAt }, { where: { [Op.and]: [{ [User.primaryKeyAttribute]: id }, changed] } });",
+      "note": "For Mongoose, use the model-specific recommendation in the finding. This Sequelize example imports Op, uses one primary key and compares values at write time. For composite keys use the complete key. Keep the lookup and save when timestamps depend on the loaded value, an unchanged assignment must preserve intervening writes, database equality differs from instance equality, or you need to distinguish missing and unchanged rows."
+    },
+    "password-hash-pure-js": {
+      "language": "javascript",
+      "before": "import { hash } from 'bcryptjs';",
+      "code": "import { hash } from 'bcrypt';",
+      "note": "bcryptjs hashes in pure JavaScript on the main thread and blocks every request for 50-400 ms. Native bcrypt runs on the libuv threadpool with the same API and hash format; install bcrypt and @types/bcrypt."
+    },
+    "password-hash-sync-in-async": {
+      "language": "javascript",
+      "before": "const hash = bcrypt.hashSync(password, 10);",
+      "code": "const hash = await bcrypt.hash(password, 10);\nconst matches = await bcrypt.compare(password, hash);",
+      "note": "The synchronous hash blocks the event loop for every other request. Keep the same cost factor."
+    },
+    "payment-missing-idempotency-key": {
+      "language": "typescript",
+      "before": "await stripe.paymentIntents.create({ amount, currency });",
+      "code": "await stripe.paymentIntents.create({ amount, currency }, { idempotencyKey: `order-${orderId}` });",
+      "note": "Derive the key from a stable order or attempt id."
+    },
+    "pg-deep-offset": {
+      "language": "sql",
+      "before": "SELECT id FROM orders ORDER BY id LIMIT 50 OFFSET 100000;",
+      "code": "SELECT id FROM orders WHERE id > $1 ORDER BY id LIMIT 50;",
+      "note": "Keyset pagination with the last id of the previous page. Needs a unique, indexed sort key."
+    },
+    "pg-disk-sort": {
+      "language": "sql",
+      "before": "SELECT * FROM events ORDER BY created_at DESC LIMIT 50;",
+      "code": "CREATE INDEX CONCURRENTLY events_created_at_idx ON events (created_at DESC);\nSELECT id, created_at FROM events ORDER BY created_at DESC LIMIT 50;",
+      "note": "An index in the requested order removes the sort. Selecting fewer columns also shrinks it."
+    },
+    "pg-sequential-scan": {
+      "language": "sql",
+      "before": "SELECT id FROM orders WHERE customer_id = $1;",
+      "code": "CREATE INDEX CONCURRENTLY orders_customer_id_idx ON orders (customer_id);",
+      "note": "Index the filtered column, then re-run EXPLAIN ANALYZE to confirm an index scan."
+    },
+    "prisma-distinct-in-memory": {
+      "language": "javascript",
+      "before": "await prisma.product.findMany({ where, select: { storeId: true }, distinct: ['storeId'] });",
+      "code": "await prisma.product.groupBy({ by: ['storeId'], where });",
+      "note": "Prisma applies distinct after reading every matching row; groupBy dedupes in SQL. Not needed with the nativeDistinct preview feature."
+    },
+    "prisma-relation-count-in-list": {
+      "language": "javascript",
+      "before": "await prisma.brand.findMany({ take: 20, include: { _count: { select: { products: true } } } });",
+      "code": "const brands = await prisma.brand.findMany({ take: 20 });\nconst counts = await prisma.product.groupBy({\n  by: ['brandId'],\n  where: { brandId: { in: brands.map((brand) => brand.id) } },\n  _count: { _all: true },\n});",
+      "note": "The _count join groups the whole related table, not just the page. Counting only the page ids keeps the cost tied to take."
+    },
+    "prisma-wide-projection": {
+      "language": "javascript",
+      "before": "const user = await prisma.user.findUnique({ where: { id } });\nreturn user?.name;",
+      "code": "const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });\nreturn user?.name;",
+      "note": "The read loads Json, Bytes or long-text columns the code never touches. Select the fields it reads, or omit the large columns."
+    },
+    "promise-return-escapes-catch": {
+      "language": "javascript",
+      "before": "try {\n  return loadProfile();\n} catch (error) {\n  return respondToFailure(error);\n}",
+      "code": "try {\n  return await loadProfile();\n} catch (error) {\n  return respondToFailure(error);\n}",
+      "note": "Await inside the protected try block when its catch is responsible for handling the rejection."
+    },
+    "queue-add-in-loop": {
+      "language": "javascript",
+      "before": "for (const id of ids) await queue.add('render', { id });",
+      "code": "await queue.addBulk(ids.map((id) => ({ name: 'render', data: { id } })));",
+      "note": "addBulk sends every job in one Redis call instead of one round trip per job."
+    },
+    "react-component-defined-in-component": {
+      "language": "tsx",
+      "before": "function List() { const Row = () => <li />; return <Row />; }",
+      "code": "const Row = () => <li />;\nfunction List() { return <Row />; }",
+      "note": "Declare the component at module scope and pass props."
+    },
+    "react-fetch-in-effect-no-abort": {
+      "language": "tsx",
+      "before": "useEffect(() => { fetch(url); }, [url]);",
+      "code": "useEffect(() => { const controller = new AbortController(); fetch(url, { signal: controller.signal }); return () => controller.abort(); }, [url]);",
+      "note": "Abort the request on cleanup."
+    },
+    "react-index-as-key": {
+      "language": "tsx",
+      "before": "rows.map((r, i) => <li key={i}>{r.name}</li>)",
+      "code": "rows.map((r) => <li key={r.id}>{r.name}</li>)",
+      "note": "Use a stable id from the item."
+    },
+    "react-inline-object-in-jsx-prop": {
+      "language": "tsx",
+      "before": "<Row options={{ dense: true }} />",
+      "code": "const options = { dense: true };\n<Row options={options} />",
+      "note": "Hoist the object or memoise it."
+    },
+    "react-missing-cleanup": {
+      "language": "tsx",
+      "before": "useEffect(() => { window.addEventListener('resize', onResize); }, []);",
+      "code": "useEffect(() => { window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);",
+      "note": "Return a cleanup that removes what the effect added."
+    },
+    "react-unthrottled-input-fetch": {
+      "language": "tsx",
+      "before": "<input onChange={(event) => fetch(`/api/search?q=${event.target.value}`)} />",
+      "code": "const search = useMemo(() => debounce((q: string) => fetch('/api/search?q=' + q), 300), []);\n<input onChange={(event) => search(event.target.value)} />",
+      "note": "Debounce the request, or fetch from an effect that aborts the previous one."
+    },
+    "redis-command-in-loop": {
+      "language": "javascript",
+      "before": "for (const id of ids) await redis.get('user:' + id);",
+      "code": "const values = await redis.mGet(ids.map((id) => 'user:' + id));",
+      "note": "Use a multi-key command or a pipeline. Ignore if each command depends on the previous reply."
+    },
+    "redis-incr-then-expire": {
+      "language": "javascript",
+      "before": "const hits = await redis.incr(key);\nif (hits === 1) await redis.expire(key, 60);",
+      "code": "const [[, hits]] = await redis.multi().incr(key).expire(key, 60, 'NX').exec();",
+      "note": "Two round trips, and a crash between them leaves the counter with no TTL. One MULTI sends both; NX needs Redis 7+."
+    },
+    "redis-keys-command": {
+      "language": "javascript",
+      "before": "const keys = await redis.keys('session:*');",
+      "code": "const keys = [];\nfor await (const batch of redis.scanStream({ match: 'session:*', count: 100 })) keys.push(...batch);",
+      "note": "KEYS blocks every Redis client while it walks the whole keyspace; SCAN works in small steps."
+    },
+    "redis-keys-scan": {
+      "language": "javascript",
+      "before": "const keys = await redis.keys('session:*');",
+      "code": "for await (const key of redis.scanIterator({ MATCH: 'session:*', COUNT: 100 })) await handle(key);",
+      "note": "KEYS blocks Redis while it walks the whole keyspace; SCAN is incremental. ioredis offers scanStream."
+    },
+    "redis-repeated-read": {
+      "language": "javascript",
+      "before": "for (const id of ids) values.push(await redis.get('user:' + id));",
+      "code": "const values = await redis.mGet(ids.map((id) => 'user:' + id));",
+      "note": "One MGET replaces one round trip per key. ioredis spells it mget; use a pipeline for HGET."
+    },
+    "repeated-db-span": {
+      "language": "javascript",
+      "before": "for (const id of ids) await db.query('SELECT * FROM users WHERE id = $1', [id]);",
+      "code": "const { rows } = await db.query('SELECT * FROM users WHERE id = ANY($1)', [ids]);",
+      "note": "Batch repeated lookups into one statement and keep the original scope predicates."
+    },
+    "request-number-unvalidated": {
+      "language": "javascript",
+      "before": "const page = Number(req.query.page);\nconst rows = await db.order.findMany({ skip: page * 20, take: 20 });",
+      "code": "const page = Number(req.query.page);\nif (!Number.isInteger(page) || page < 0) return res.status(400).json({ error: 'Invalid page' });\nconst rows = await db.order.findMany({ skip: page * 20, take: 20 });",
+      "note": "NaN or a negative number reaching the query errors or returns the wrong rows; reject it first."
+    },
+    "retry-without-backoff": {
+      "language": "javascript",
+      "before": "for (let attempt = 0; attempt < 3; attempt++) {\n  try { return await fetch(url); } catch {}\n}",
+      "code": "for (let attempt = 0; attempt < 3; attempt++) {\n  try { return await fetch(url); } catch { await sleep(2 ** attempt * 100 + Math.random() * 100); }\n}",
+      "note": "Waiting longer after each failure keeps retries from hammering a struggling service."
+    },
+    "return-in-finally": {
+      "language": "javascript",
+      "before": "try {\n  return readValue();\n} finally {\n  return release();\n}",
+      "code": "try {\n  return readValue();\n} finally {\n  release();\n}",
+      "note": "Keep cleanup in finally so the caller receives the original return value or error."
+    },
+    "return-newline": {
+      "language": "javascript",
+      "before": "function read() {\n  return\n    ({ value: 1 });\n}",
+      "code": "function read() {\n  return { value: 1 };\n}",
+      "note": "Start the expression on the same line as return to prevent automatic semicolon insertion."
+    },
+    "sequential-http-in-loop": {
+      "language": "typescript",
+      "before": "for (const url of urls) { await fetch(url); }",
+      "code": "await Promise.all(urls.map((url) => fetch(url)));",
+      "note": "Bound concurrency (p-limit) for large lists or rate-limited APIs."
+    },
+    "serial-awaits-in-literal": {
+      "language": "javascript",
+      "before": "const [posts, accounts] = [await syncPosts(), await syncAccounts()];",
+      "code": "const [posts, accounts] = await Promise.all([syncPosts(), syncAccounts()]);",
+      "note": "Awaits inside a literal still run one after the other, so the wait is the sum. Keep them serial if one depends on the other."
+    },
+    "service-query-in-loop": {
+      "language": "javascript",
+      "before": "for (const id of ids) await this.approve(id); // approve() runs findOne + save",
+      "code": "await this.approveMany(ids); // one In(ids) read and one bulk save",
+      "note": "The helper hides queries that run once per item. Add a batch variant and keep per-item validation and transaction needs."
+    },
+    "session-memory-store": {
+      "language": "javascript",
+      "before": "app.use(session({ secret, resave: false }));",
+      "code": "app.use(session({ secret, resave: false, store: new RedisStore({ client: redisClient }) }));",
+      "note": "A shared store keeps sessions across restarts and instances and does not grow process memory."
+    },
+    "solid-missing-cleanup": {
+      "language": "typescript",
+      "before": "createEffect(() => { const timer = setInterval(tick, 1000); });",
+      "code": "createEffect(() => { const timer = setInterval(tick, 1000); onCleanup(() => clearInterval(timer)); });",
+      "note": "Register onCleanup for what the effect starts."
+    },
+    "sql-select-star-in-query": {
+      "language": "typescript",
+      "before": "await pool.query('SELECT * FROM orders WHERE status = $1', [s]);",
+      "code": "await pool.query('SELECT id, total, status FROM orders WHERE status = $1', [s]);",
+      "note": "List the columns the caller uses."
+    },
+    "stream-pipe-unhandled-error": {
+      "language": "javascript",
+      "before": "fs.createReadStream(file).pipe(zlib.createGzip()).pipe(res);",
+      "code": "import { pipeline } from 'node:stream/promises';\n\nawait pipeline(fs.createReadStream(file), zlib.createGzip(), res);",
+      "note": "pipeline forwards an error from any stage and closes every stream; .pipe() does neither."
+    },
+    "svelte-client-fetched-page-content": {
+      "language": "typescript",
+      "before": "onMount(async () => { posts = await (await fetch('/api/posts')).json(); });",
+      "code": "export const load = async ({ fetch }) => ({ posts: await (await fetch('/api/posts')).json() });",
+      "note": "Load the data in +page.ts so it is in the server HTML."
+    },
+    "svelte-each-missing-key": {
+      "language": "typescript",
+      "before": "// {#each todos as todo}<TodoRow {todo} />{/each}",
+      "code": "// {#each todos as todo (todo.id)}<TodoRow {todo} />{/each}",
+      "note": "Key the block by a stable identifier from the item."
+    },
+    "svelte-index-as-key": {
+      "language": "typescript",
+      "before": "// {#each todos as todo, i (i)}<TodoRow {todo} />{/each}",
+      "code": "// {#each todos as todo, i (todo.id)}<TodoRow {todo} />{/each}",
+      "note": "An index key is the same as no key; use a stable identifier."
+    },
+    "svelte-load-fetch-waterfall": {
+      "language": "typescript",
+      "before": "const posts = await fetch('/api/posts');\nconst tags = await fetch('/api/tags');",
+      "code": "const [posts, tags] = await Promise.all([fetch('/api/posts'), fetch('/api/tags')]);",
+      "note": "Start independent requests together."
+    },
+    "svelte-missing-cleanup": {
+      "language": "typescript",
+      "before": "onMount(() => { setInterval(tick, 1000); });",
+      "code": "onMount(() => { const timer = setInterval(tick, 1000); return () => clearInterval(timer); });",
+      "note": "Return a cleanup function from onMount."
+    },
+    "svelte-missing-route-metadata": {
+      "language": "typescript",
+      "before": "const title = 'Pricing';",
+      "code": "const title = 'Pricing'; // and <svelte:head><title>{title}</title></svelte:head>",
+      "note": "Write a title in <svelte:head>, here or in a layout."
+    },
+    "typeorm-load-then-save": {
+      "language": "javascript",
+      "before": "const user = await users.findOneBy({ id });\nuser.lastLoginAt = new Date();\nuser.tokenVersion += 1;\nawait users.save(user);",
+      "code": "await users.increment({ id }, 'tokenVersion', 1);\nawait users.update({ id }, { lastLoginAt: new Date() });",
+      "note": "save() of a loaded entity costs a SELECT, an UPDATE and a transaction. update() skips entity listeners."
+    },
+    "typeorm-transaction-client-escape": {
+      "language": "javascript",
+      "before": "await dataSource.transaction(async (manager) => {\n  await manager.save(order);\n  await this.usageRepository.increment({ organizationId }, 'orders', 1);\n});",
+      "code": "await dataSource.transaction(async (manager) => {\n  await manager.save(order);\n  await manager.getRepository(Usage).increment({ organizationId }, 'orders', 1);\n});",
+      "note": "An injected repository runs on its own pooled connection and autocommits. Use the callback manager, or pass it to helpers that write."
+    },
+    "unbounded-list-query": {
+      "language": "javascript",
+      "before": "return prisma.order.findMany({ where: { userId } });",
+      "code": "return prisma.order.findMany({ where: { userId }, orderBy: { id: \"desc\" }, take: 50, cursor });",
+      "note": "The response grows with the table. Page the list with a stable order and cap the page size."
+    },
+    "unbounded-module-cache": {
+      "language": "javascript",
+      "before": "const cache = new Map();\nfunction load(id) {\n  if (!cache.has(id)) cache.set(id, read(id));\n  return cache.get(id);\n}",
+      "code": "const cache = new LRUCache({ max: 5000, ttl: 60_000 });\nfunction load(id) {\n  if (!cache.has(id)) cache.set(id, read(id));\n  return cache.get(id);\n}",
+      "note": "A cache keyed by request data with no eviction grows until the process runs out of memory. Cap it by size or age."
+    },
+    "upload-without-size-limit": {
+      "language": "javascript",
+      "before": "FileInterceptor('file')",
+      "code": "FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } })",
+      "note": "10 MiB is an example. Verify the endpoint’s accepted file sizes and preserve any inherited upload limits."
+    },
+    "vue-index-as-key": {
+      "language": "typescript",
+      "before": "// <TodoRow v-for=\"(todo, index) in todos\" :key=\"index\" :todo=\"todo\" />",
+      "code": "// <TodoRow v-for=\"todo in todos\" :key=\"todo.id\" :todo=\"todo\" />",
+      "note": "Key each row by a stable identifier from the item."
+    },
+    "vue-v-for-missing-key": {
+      "language": "typescript",
+      "before": "rows.map((r) => h('li', r.name))",
+      "code": "rows.map((r) => h('li', { key: r.id }, r.name))",
+      "note": "Give each item a stable key."
+    },
+    "vue-v-if-with-v-for": {
+      "language": "typescript",
+      "before": "// <li v-for=\"order in orders\" v-if=\"order.paid\" :key=\"order.id\">",
+      "code": "const paidOrders = computed(() => orders.value.filter((order) => order.paid));\n// <li v-for=\"order in paidOrders\" :key=\"order.id\">",
+      "note": "Filter once in a computed list and loop over it."
+    },
+    "vue-watch-missing-cleanup": {
+      "language": "typescript",
+      "before": "onMounted(() => { window.addEventListener('resize', f); });",
+      "code": "onMounted(() => window.addEventListener('resize', f)); onUnmounted(() => window.removeEventListener('resize', f));",
+      "note": "Pair each mount resource with unmount cleanup."
+    },
+    "webhook-missing-idempotency-check": {
+      "language": "typescript",
+      "before": "app.post('/webhooks/stripe', async (req, res) => { await Payment.create({ eventId: req.body.id }); });",
+      "code": "app.post('/webhooks/stripe', async (req, res) => { await ProcessedEvent.create({ eventId: req.body.id }); /* unique index rejects redelivery */ });",
+      "note": "Record the event id under a unique constraint before applying the effect."
+    },
+    "whole-payload-in-memory": {
+      "language": "javascript",
+      "before": "const body = Buffer.from(await response.arrayBuffer());\nawait writeFile(path, body);",
+      "code": "await pipeline(Readable.fromWeb(response.body), createWriteStream(path));",
+      "note": "Streaming keeps memory flat however large the payload is."
+    }
+  },
+  "templates": {
+    "fileSystem": {
+      "exists": [
+        "const { access } = require('node:fs/promises');\ntry {\n  await access(filename);\n} catch (error) {\n  if (error.code !== 'ENOENT') throw error;\n  handleMissingFile();\n}",
+        "If checking before a read or write, attempt the actual operation and handle its errors to avoid a check/use race."
+      ],
+      "commonArguments": {
+        "writeFile": "filename, contents, options",
+        "appendFile": "filename, contents, options",
+        "copyFile": "source, destination",
+        "mkdir": "directory, options",
+        "readdir": "directory, options",
+        "rename": "source, destination",
+        "stat": "filename",
+        "unlink": "filename"
+      },
+      "resultMethods": [
+        "stat",
+        "readdir"
+      ],
+      "common": [
+        "const { {{method}} } = require('node:fs/promises');\n{{assignment}}await {{method}}({{arguments}});",
+        "Keep the original paths, options, error handling and ordering."
+      ],
+      "glob": [
+        "const { glob } = require('node:fs/promises');\nconst matches = [];\nfor await (const name of glob(pattern, options)) matches.push(name);"
+      ],
+      "mkdtempDisposable": [
+        "const { mkdtempDisposable } = require('node:fs/promises');\nconst temp = await mkdtempDisposable(prefix);\ntry {\n  await useDirectory(temp.path);\n} finally {\n  await temp.remove();\n}"
+      ],
+      "fallback": [
+        "const { promisify } = require('node:util');\nconst {{method}}Async = promisify(require('node:fs').{{method}});\nconst result = await {{method}}Async(...originalArguments);",
+        "Preserve arguments, error handling and descriptor cleanup. Some callback APIs return multiple values via promisify."
+      ]
+    },
+    "ormQueryInLoop": {
+      "note": "{{owner}} example for independent reads by a unique key. Keep all original authorization predicates and transaction scope. Map results to the original key order if needed.",
+      "inline": "Review: batch independent reads by key while preserving filters, order and transaction scope."
+    },
+    "ormCount": {
+      "countBy": [
+        "const count = await repository.countBy(where);"
+      ],
+      "count": [
+        "const count = await repository.count({ where });"
+      ],
+      "countDocuments": [
+        "const count = await Model.countDocuments(filter).exec();"
+      ],
+      "modelCount": [
+        "const count = await Model.count({ where });"
+      ],
+      "default": [
+        "SELECT COUNT(*) AS total FROM orders WHERE status = ?;",
+        "Parameterized SQL shape. Use your query builder’s count aggregate and binding syntax. Preserve filters, scopes and the expected numeric result type.",
+        "sql"
+      ]
+    },
+    "pool": {
+      "note": "Create one client at application startup per compatible endpoint and credential set. Close it during shutdown.",
+      "clients": {
+        "PrismaClient": "const prisma = new PrismaClient(options); // module scope\nasync function findOrder(id) {\n  return prisma.order.findUnique({ where: { id } });\n}",
+        "MongoClient": "const mongo = new MongoClient(uri);\nawait mongo.connect(); // startup\nconst orders = mongo.db(databaseName).collection(collectionName);",
+        "createClient": "const redis = createClient(options);\nredis.on('error', handleRedisError);\nawait redis.connect(); // startup"
+      }
+    },
+    "typeormExistence": {
+      "exists": "const found = await repository.exists({ where });",
+      "existsBy": "const found = await repository.existsBy(where);",
+      "note": "Keep every original predicate. This is appropriate when only existence matters and entity loading has no required side effects."
+    },
+    "typeormWideProjection": {
+      "code": "const rows = await repository.find({ ...options, {{select}} });",
+      "defaultSelect": "select: selectedColumns",
+      "inline": "Review: select only the mapped columns after checking subscribers.",
+      "selectedInline": "Consider {{select}} after checking subscribers.",
+      "note": "Preserve the original options and output mapping. Check subscribers and loaders before returning partially loaded entities."
+    },
+    "typeormTransaction": {
+      "before": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n\n  async saveAll(batches: Batch[]) {\n    for (const batch of batches) {\n      await this.saveBatch(batch);\n    }\n  }\n\n  private async saveBatch(batch: Batch) {\n    await this.dataSource.transaction((manager) => writeBatch(manager, batch));\n  }\n}",
+      "code": "class BatchImporter {\n  constructor(private readonly dataSource: DataSource) {}\n  saveAll(batches: Batch[]) {\n    return this.dataSource.transaction((manager) => writeBatches(manager, batches));\n  }\n}",
+      "review": "Consider bounded batch writes only if ordering, per-row failures and rollback behavior can be preserved."
+    },
+    "numericSort": {
+      "code": "let extreme = values[0];\nfor (const value of values) {\n  if (extreme === undefined || value {{operator}} extreme) extreme = value;\n}",
+      "note": "For dense finite numbers. Empty input yields undefined. If signed-zero ties matter, preserve which tied element the original sort selected."
+    },
+    "promiseCombinator": {
+      "code": "const results = await Promise.{{method}}([loadProfile(), loadSettings()]);",
+      "all": "Start independent calls together only when later work may still run after an earlier failure.",
+      "allSettled": "For independent operations when callers expect a settlement record for each result, including rejected ones."
+    },
+    "rebuildLookup": {
+      "set": "const allowed = new Set(allowedIds);\nfor (const id of ids) {\n  if (allowed.has(id)) consume(id);\n}",
+      "map": "const byId = new Map(entries);\nfor (const id of ids) consume(byId.get(id));",
+      "note": "Reuse this lookup only while the source entries stay stable."
+    }
+  }
+}

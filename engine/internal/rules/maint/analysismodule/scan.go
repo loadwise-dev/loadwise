@@ -11,6 +11,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
@@ -220,7 +221,7 @@ const readersPerWorker = 4
 // readAhead reads the files in the order the workers want them, faster than they get to them. The scan keeps every
 // source it read until it ends, so this only reads them earlier. The returned function waits for the readers.
 func readAhead(host ScanHost, root string, files []string) func() {
-	var readers sync.WaitGroup
+	var readers parallel.Group
 	if host.ReadAhead == nil {
 		return readers.Wait
 	}
@@ -242,10 +243,12 @@ type sourceSlot struct {
 	fileIndex  int
 	options    model.AnalysisOptions
 	parsed     parsedSource
-	failure    any
-	stack      string
-	running    chan struct{}
-	testPaths  *analysis.TestPaths
+	// reading is reused from file to file. Like parsed it belongs to the slot's task, and to the owner between tasks.
+	reading   maintanalysis.SourceReading
+	failure   any
+	stack     string
+	running   chan struct{}
+	testPaths *analysis.TestPaths
 }
 
 func (slot *sourceSlot) start(root string, files []string, index int, options model.AnalysisOptions, finish func()) {
@@ -270,6 +273,7 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 			finish()
 		}
 		slot.parsed = parsedSource{}
+		slot.reading.Release()
 		if index >= len(files) {
 			return
 		}
@@ -284,7 +288,7 @@ func (slot *sourceSlot) start(root string, files []string, index int, options mo
 		holding = true
 		options.Disk = &entry
 		slot.options = options
-		parsed := parseSource(slot.fileSystem, root, file, entry.Text, options)
+		parsed := parseSource(slot.fileSystem, SourceInput{Root: root, File: file, Text: entry.Text}, options, &slot.reading)
 		if len(parsed.parseErrors) == 0 {
 			facts := computeFileFacts(analysis.TestProbe{FileSystem: slot.fileSystem, Paths: slot.testPaths}, &parsed, file, options)
 			facts.SourceFacts = withIdentifierIndex(facts.SourceFacts, parsed.source.Text(), parsed.disk, options.IndexIdentifiers)
@@ -648,6 +652,12 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 		entryPoints:  entryPoints,
 		skipped:      skippedFiles,
 	}, snapshotIsCurrent)
+	// Nothing below reads these findings before their context is known.
+	analysedFindings := len(findings)
+	explainSources := startSourceContext(project, findings[:analysedFindings:analysedFindings], architecturequalitydata.ProjectSources{
+		Root: root, Archived: architecturequalitydata.ArchivedCopies(append(append([]string{}, jsFiles...), otherSources...)),
+		Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
+	}, inventory)
 	if completeScope && len(jsFiles) > 0 && len(skippedFiles) == 0 {
 		findings = append(findings, rootunused.CheckUnusedDependencies(fileSystem, root, rootunused.PackageInventory{Inventory: inventory, Usages: usages, Declarations: declarations})...)
 	}
@@ -671,11 +681,7 @@ func Scan(fileSystem vfs.FS, host ScanHost, root string, policy model.Maintainab
 	} else {
 		skippedRules = enabledRules(options, "unreferenced-file", "unused-dependency", "unused-export")
 	}
-	snapshots := architecturequalitydata.ArchivedCopies(append(append([]string{}, jsFiles...), otherSources...))
-	attachContextualReasons(findings, architecturequalitydata.ProjectSources{
-		Files: fileSystem, Root: root, Archived: snapshots, Generated: groups.Generated, Notices: groups.Notices, Bundles: groups.Bundles,
-	})
-	authorship.NewJudge(fileSystem, root, func() []string { return inventory }).Contextualize(findings, host.WorkerLimit)
+	explainSources(findings[analysedFindings:])
 	explainImplicitUse(project, inventory, findings)
 	explainHostExports(project, inventory, findings)
 	explainKeptCode(project, inventory, jsFiles, usages, findings)

@@ -1,6 +1,5 @@
-// Package coveragenotes is the port of lib/shared/reporting/coverage-notes.ts. The engine has no terminal: a note
-// goes to the Sink of the program or scan that made it, keyed notes keep their key, and Node prints each key once
-// across every job and scan.
+// Package coveragenotes words the notes about lost coverage. A note goes to the Sink of the program or scan that made
+// it, keyed notes keep their key, and the check prints each key once across every job and scan.
 package coveragenotes
 
 import (

@@ -2,7 +2,7 @@ package syntaxops
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish"
 
-// indexScopes of lib/editor/diagnostics.ts: the names of the declarations around a position.
+// The names of the declarations around a position, as editor diagnostics index them.
 
 type scopesInput struct {
 	File      string `json:"file"`

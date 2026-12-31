@@ -18,7 +18,7 @@ import (
 const configByteLimit = 1024 * 1024
 const noInputs = 18003
 
-// DirectoryEntries is the DirectoryEntries type of lib/shared/fix/fix-project-membership.ts (stays in Node).
+// DirectoryEntries is the files and directories listed in one folder.
 type DirectoryEntries struct {
 	Files       []string
 	Directories []string
@@ -70,10 +70,9 @@ func resolvePath(file string) string {
 // ConfigInputs re-reads config via the compiler's resolver, including arbitrarily named inherited configs. Directory
 // reads see the already bounded, first-party inventory rather than walking the disk. The result is nil where
 // TypeScript returns undefined.
-// TODO(F-scan-program): readBoundedFixText stays in Node; the Go side reads the bounded text itself, through the file
-// system so the read is recorded.
+// The bounded text is read through the file system so the read is recorded.
 func ConfigInputs(fileSystem vfs.FS, config string, directories *jskit.Map[string, DirectoryEntries], expectedSources *jskit.Set[string]) (inputs *jskit.Map[string, string]) {
-	// The TypeScript compiler reports no path normalisation of the keys: both engines resolve them the same way.
+	// Keys are resolved paths.
 	inventory := map[string]DirectoryEntries{}
 	directories.Each(func(directory string, entries DirectoryEntries) { inventory[resolvePath(directory)] = entries })
 	expected := map[string]bool{}
@@ -102,8 +101,8 @@ func ConfigInputs(fileSystem vfs.FS, config string, directories *jskit.Map[strin
 		reads.Set(filename, text)
 		return text, true
 	}
-	// TODO(F-scan-program): ts.sys.getCurrentDirectory() is the scan's working directory, which the config's own
-	// folder stands in for; the compiler resolves the config's `extends` and `include` against the config's folder.
+	// The config's own folder stands in for the current directory: the compiler resolves the config's `extends` and
+	// `include` against that folder.
 	host := &configHost{
 		currentDirectory: pathpkg.Dir(resolvePath(config)),
 		fileSystem: &boundedConfigHost{
@@ -145,7 +144,7 @@ func ConfigInputs(fileSystem vfs.FS, config string, directories *jskit.Map[strin
 // readBoundedFixText is readBoundedFixText of lib/shared/fix/read-fix-text.ts: the text of a regular file of at most
 // maximumBytes that is valid UTF-8. The bytes are read as they are on disk (vfs.FS.ReadFile drops a byte order mark
 // and decodes UTF-16, which the TypeScript does not).
-// TODO(F-scan-program): the TypeScript opens the file itself and checks the file type and growth on the descriptor.
+// TODO: unlike fixwrite.ReadBoundedText, this does not check the file type or growth on an open descriptor.
 func readBoundedFixText(fileSystem vfs.FS, file string, maximumBytes int) (string, bool) {
 	bytes, ok := rule.ReadFileBytes(fileSystem, file)
 	if !ok || len(bytes) > maximumBytes || !utf8.Valid(bytes) {

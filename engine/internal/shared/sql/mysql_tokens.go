@@ -1,4 +1,3 @@
-// Port of lib/performance/sql/mysql-tokens.ts.
 package sql
 
 import (
@@ -468,6 +467,20 @@ func describeAdd(tokens []model.MysqlToken) model.AlterAction {
 	return describeAddColumn(tokens, afterAdd)
 }
 
+// addedElements splits `ADD [COLUMN] (c int, d int, KEY (c))`, which adds several columns and keys in one action. Any
+// other action is returned whole.
+func addedElements(action []model.MysqlToken) [][]model.MysqlToken {
+	open := skipColumnKeywords(action, 1)
+	if action[0].Upper != "ADD" || upperAt(action, open) != "(" {
+		return [][]model.MysqlToken{action}
+	}
+	elements := tokensFrom(action, open+1)
+	if last := len(elements) - 1; last >= 0 && elements[last].Value == ")" {
+		elements = elements[:last]
+	}
+	return splitTopLevelCommas(elements)
+}
+
 func describeDrop(tokens []model.MysqlToken) model.AlterAction {
 	next := upperAt(tokens, 1)
 	if next == "PRIMARY" {
@@ -576,10 +589,17 @@ func recognizeAlterTable(tokens []model.MysqlToken) (model.RecognizedStatement, 
 		if isStatementOption(group) {
 			continue
 		}
-		action := describeAlterAction(group)
-		start := group[0].Start
-		action.Start = &start
-		actions = append(actions, action)
+		for _, element := range addedElements(group) {
+			start := element[0].Start
+			action := model.AlterAction{}
+			if element[0].Start == group[0].Start {
+				action = describeAlterAction(element)
+			} else {
+				action = describeAdd(append([]model.MysqlToken{group[0]}, element...))
+			}
+			action.Start = &start
+			actions = append(actions, action)
+		}
 	}
 	return model.RecognizedStatement{
 		Kind:      model.StatementKindAlterTable,
@@ -723,7 +743,7 @@ func recognizeRenameTable(tokens []model.MysqlToken) (model.RecognizedStatement,
 	return model.RecognizedStatement{}, false
 }
 
-// RECOGNIZERS of mysql-tokens.ts.
+// recognizerFor picks the recognizer of the statement's first word.
 func recognizerFor(keyword string) recognizer {
 	switch keyword {
 	case "ALTER":

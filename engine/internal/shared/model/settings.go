@@ -1,4 +1,4 @@
-// Port of lib/shared/types/settings.ts.
+// Rule setting types of the config.
 package model
 
 import (

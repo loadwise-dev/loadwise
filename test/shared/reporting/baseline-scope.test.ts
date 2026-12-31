@@ -3,9 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { applyBaselineOptions } from '../../../lib/shared/reporting/baseline.js';
 import type { Finding } from '../../../lib/shared/types.js';
-import type { BaselineScope } from '../../../lib/shared/types/baseline.js';
 import type { TestContext } from 'node:test';
 import type { FileMap } from '../../types/project-files.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
@@ -46,124 +44,6 @@ const readBaseline = (root: string) => JSON.parse(fs.readFileSync(path.join(root
 const recordedFiles = (root: string, pillar: string) => [
   ...new Set(readBaseline(root).pillars[pillar].findings.map(({ file }: Finding) => file)),
 ];
-
-test('min-impact prunes only loaded declarative rules within the impact scope', (context) => {
-  const root = project(context, {});
-  const declarativeRules = [{ ruleId: 'project-example--ban' }];
-  const write = (findings: Finding[], minImpact?: string) =>
-    applyBaselineOptions({
-      options: { writeBaseline: {}, scope: { workspaces: [], ignoredRules: [], paths: [], minImpact } },
-      pillar: 'maintainability',
-      declarativeRules,
-      findings,
-      projectRoot: root,
-      absoluteFileOf: (item) => path.join(root, item.file ?? ''),
-    });
-  write(
-    ['ban', 'missing'].map((name) => ({
-      ruleId: 'project-example--' + name,
-      id: name,
-      file: name + '.ts',
-      message: name,
-    })),
-  );
-  write([], 'medium');
-  assert.deepEqual(recordedFiles(root, 'maintainability'), ['ban.ts', 'missing.ts']);
-  write([], 'low');
-  assert.deepEqual(recordedFiles(root, 'maintainability'), ['missing.ts']);
-});
-
-test('a write limited to scanned paths keeps entries outside them, a full write drops them', (context) => {
-  const root = project(context, {});
-  const finding = (file: string): Finding => ({
-    ruleId: 'rule',
-    message: 'rule',
-    file,
-    id: file.replaceAll(/\W/g, ''),
-  });
-  const write = (findings: Finding[], scope?: Pick<BaselineScope, 'paths'>) =>
-    applyBaselineOptions({
-      options: { writeBaseline: {}, scope: scope && { workspaces: [], ignoredRules: [], ...scope } },
-      pillar: 'performance',
-      findings,
-      projectRoot: root,
-      absoluteFileOf: (item) => path.join(root, item.file ?? ''),
-    });
-  write([finding('src/a.ts'), finding('lib/b.ts')]);
-  write([], { paths: [path.join(root, 'src')] });
-  assert.deepEqual(recordedFiles(root, 'performance'), ['lib/b.ts']);
-  write([], { paths: [root] });
-  assert.deepEqual(recordedFiles(root, 'performance'), []);
-});
-
-test('baseline keys for findings without a file are independent of the invoking directory', (context) => {
-  const root = project(context, { 'nested/example.ts': '' });
-  const run = (cwd: string, write: boolean) =>
-    applyBaselineOptions({
-      options: write ? { writeBaseline: {} } : { baseline: {} },
-      pillar: 'performance',
-      projectRoot: root,
-      findings: [{ id: 'table', ruleId: 'example', message: 'No source file.' }],
-      absoluteFileOf: (finding) => path.resolve(cwd, finding.file ?? ''),
-    });
-  run(root, true);
-  assert.deepEqual(run(path.join(root, 'nested'), false), { findings: [], hidden: 1, stale: 0 });
-  run(path.join(root, 'nested'), true);
-  assert.deepEqual(recordedFiles(root, 'performance'), ['']);
-});
-
-test('overlapping baseline refreshes cannot silently overwrite a different pillar', (context) => {
-  const root = project(context, {});
-  const file = path.join(root, 'loadwise-baseline.json');
-  const write = (pillar: 'performance' | 'reliability') =>
-    applyBaselineOptions({
-      options: { writeBaseline: {} },
-      pillar,
-      projectRoot: root,
-      findings: [],
-      absoluteFileOf: () => root,
-    });
-  fs.writeFileSync(file, JSON.stringify({ version: 1, pillars: {} }));
-  const read = fs.readFileSync;
-  let attempted = false;
-  context.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
-    const snapshot = read(...args);
-    if (args[0] === file && !attempted) {
-      attempted = true;
-      assert.throws(() => write('reliability'), /already in progress/);
-    }
-    return snapshot;
-  });
-  write('performance');
-  assert.ok(attempted);
-  write('reliability');
-  assert.deepEqual(Object.keys(readBaseline(root).pillars), ['performance', 'reliability']);
-});
-
-test('partial baseline writes retain moved rules across both pillar write orders', (context) => {
-  const root = project(context, {});
-  const moved = { ruleId: 'swallowed-error', file: 'other.ts', fingerprint: 'existing', count: 2 };
-  const write = (pillar: 'performance' | 'reliability', paths: string[]) =>
-    applyBaselineOptions({
-      options: { writeBaseline: {}, scope: { paths, workspaces: [], ignoredRules: [] } },
-      pillar,
-      projectRoot: root,
-      findings: [],
-      absoluteFileOf: () => root,
-    });
-  for (const oldFirst of [false, true]) {
-    for (const reliability of [undefined, { findings: [] }]) {
-      const previous = { version: 1, pillars: { performance: { findings: [moved] }, reliability } };
-      fs.writeFileSync(path.join(root, 'loadwise-baseline.json'), JSON.stringify(previous));
-      if (oldFirst) write('performance', [root]);
-      write('reliability', [path.join(root, 'src')]);
-      assert.deepEqual(readBaseline(root).pillars.reliability.findings, [moved]);
-      assert.deepEqual(readBaseline(root).pillars.performance.findings, []);
-      write('reliability', [root]);
-      assert.deepEqual(readBaseline(root).pillars.reliability.findings, []);
-    }
-  }
-});
 
 test('perf --write-baseline on named files keeps the entries of other files', (context) => {
   const root = project(context, { 'tsconfig.json': tsconfig, 'a.ts': slowSource, 'b.ts': slowSource });

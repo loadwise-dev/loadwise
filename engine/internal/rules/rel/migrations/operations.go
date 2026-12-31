@@ -15,6 +15,7 @@ type columnType struct {
 	Name      text      `json:"name"`
 	Modifiers []*number `json:"modifiers"`
 	Array     bool      `json:"array"`
+	schema    text
 }
 
 type createdColumn struct {
@@ -103,9 +104,19 @@ type migrationOperation struct {
 	Identity           bool               `json:"identity"`
 	GeneratedStored    bool               `json:"generatedStored"`
 	generatedVirtual   bool
-	DefaultExpression  *defaultExpression `json:"defaultExpression"`
-	Builder            bool               `json:"builder"`
-	DynamicDefinition  bool               `json:"dynamicDefinition"`
+	// allowsQueries marks a PostgreSQL command whose SHARE UPDATE EXCLUSIVE lock holds up no read or write.
+	allowsQueries bool
+	// sqlServerBranch is positive for a statement under an IF; operations of one path through it share the number.
+	sqlServerBranch int
+	// sqlServerFlow counts the statements up to a control statement that may skip it or end its transaction, such as IF.
+	sqlServerFlow int
+	// domainChange is what a CREATE, ALTER or DROP DOMAIN does.
+	domainChange *domainChange
+	// mysqlNewSchema is the schema RENAME TABLE moves the table to.
+	mysqlNewSchema    text
+	DefaultExpression *defaultExpression `json:"defaultExpression"`
+	Builder           bool               `json:"builder"`
+	DynamicDefinition bool               `json:"dynamicDefinition"`
 
 	// A DO block imposes its own transaction even if the migration wrapper opts out.
 	inDoBlock                  bool
@@ -316,7 +327,11 @@ func tableKey(name text, dialect string, schema text) text {
 		return someText(stringify([]any{schemaPart, foldASCII(name.value)}))
 	}
 	if dialect == "mysql" {
-		return someText(jskit.ToLowerCase(name.value))
+		var schemaPart any
+		if schema.isString() {
+			schemaPart = jskit.ToLowerCase(schema.value)
+		}
+		return someText(stringify([]any{schemaPart, jskit.ToLowerCase(name.value)}))
 	}
 	return someText(stringify([]any{schema.jsonValue(), name.value}))
 }

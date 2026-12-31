@@ -32,7 +32,6 @@ var (
 	metadataAPI = jsre.MustCompile(`\bReflect\.(?:get|getOwn|define|has)Metadata\b|\bSetMetadata\b`, "")
 	// `target: Function`, `entityClass: Function` and `type EntityClassOrSchema = Function | ...` hold class constructors.
 	classHolderName = jsre.MustCompile(`^target$|class|constructor|ctor`, "i")
-	escapeHint      = jsre.MustCompile(`\bany\b|\bFunction\b|\bObject\b|\{\s*(?:\}|/[/*])`, "")
 )
 
 // `any` as a type argument of these containers widens the values the code reads; for other generics it usually
@@ -447,7 +446,10 @@ func isMixinConstructorRestAny(node *ast.Node, sourceFile *ast.SourceFile) bool 
 	return false
 }
 
-func collectEscapes(sourceFile *ast.SourceFile) []*escape {
+var wideTypeKinds = maintanalysis.KindsOf(ast.KindAnyKeyword, ast.KindTypeLiteral, ast.KindTypeReference)
+
+func collectEscapes(reading *maintanalysis.SourceReading) []*escape {
+	sourceFile := reading.Source
 	escapes := []*escape{}
 	escapeByKey := map[string]*escape{}
 	shadowCache := map[string]bool{}
@@ -457,7 +459,7 @@ func collectEscapes(sourceFile *ast.SourceFile) []*escape {
 		}
 		return shadowCache[name]
 	}
-	maintanalysis.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) {
+	reading.EachNode(wideTypeKinds, func(node *ast.Node) {
 		if node.Kind == ast.KindAnyKeyword && isMixinConstructorRestAny(node, sourceFile) {
 			return
 		}
@@ -637,10 +639,11 @@ func escapeMessage(candidate *escape) string {
 	return "`" + candidate.typeText + "` as a type accepts almost any value, so the compiler cannot check what is passed in or read out. Use " + replacement + "."
 }
 
-func hasEscapeHint(text string) bool {
-	if hasWordHint(text, escapeHint, "any", "Function", "Object") {
+func hasEscapeHint(reading *maintanalysis.SourceReading) bool {
+	if reading.Mentions(maintanalysis.MarkWideWord) {
 		return true
 	}
+	text := reading.Source.Text()
 	// Comment-only type literals are still empty. A brace inside apparent
 	// trivia could be real syntax after a string, so leave it to the AST.
 	for _, rest, found := strings.Cut(text, "{"); found; _, rest, found = strings.Cut(rest, "{") {
@@ -659,7 +662,8 @@ func hasEscapeHint(text string) bool {
 	return false
 }
 
-func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file string) []*rule.Finding {
+func checkEscapeCandidates(fileSystem vfs.FS, reading *maintanalysis.SourceReading, file string) []*rule.Finding {
+	sourceFile := reading.Source
 	if !typescriptFile.Test(file) || storyFile.Test(file) {
 		return []*rule.Finding{}
 	}
@@ -674,7 +678,7 @@ func checkEscapeCandidates(fileSystem vfs.FS, sourceFile *ast.SourceFile, file s
 	if isGeneratedSource(sourceFile) {
 		return []*rule.Finding{}
 	}
-	candidates := collectEscapes(sourceFile)
+	candidates := collectEscapes(reading)
 	if len(candidates) == 0 {
 		return []*rule.Finding{}
 	}

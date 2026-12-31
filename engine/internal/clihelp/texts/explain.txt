@@ -1,0 +1,2 @@
+Usage: loadwise explain <rule-id>
+       loadwise explain --list [--checker <checker>] [--search <text>]

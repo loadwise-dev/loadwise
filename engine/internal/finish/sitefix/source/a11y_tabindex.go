@@ -1,13 +1,13 @@
 package source
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"

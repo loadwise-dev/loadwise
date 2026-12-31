@@ -3,7 +3,7 @@ import { constants } from 'node:os';
 import { ChildOutput, defaultMaxOutputBytes } from './child-output.js';
 import { checkerGroupVariable, killWindowsTree, killWindowsTreeSync } from '../check-watch-process.js';
 import { cliEntryPath } from '../package-root.js';
-import { childEnvironment } from '../system/child-environment.js';
+import { cliEnvironment } from '../system/child-environment.js';
 import type { ChildRun } from '../types/checker-run.js';
 import { titleList } from './checker-names.js';
 
@@ -144,7 +144,7 @@ export function spawnChecker(args: readonly string[], cwd: string, signal?: Abor
       detached,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: childEnvironment({
+      env: cliEnvironment(args, {
         [checkerGroupVariable]: '1',
         // The caller owns the review and its scope.
         LOADWISE_AGENT: '0',

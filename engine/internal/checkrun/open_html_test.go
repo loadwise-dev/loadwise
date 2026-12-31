@@ -2,6 +2,8 @@ package checkrun
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -45,5 +47,34 @@ func TestWriteAndOpenHTMLReport(t *testing.T) {
 	raw, err := os.ReadFile(file)
 	if err != nil || !strings.Contains(string(raw), "<title>ok</title>") {
 		t.Fatalf("unexpected html file contents: %q err=%v", string(raw), err)
+	}
+}
+
+func TestXdgOpenIsLookedUpOutsideTheProject(t *testing.T) {
+	root := t.TempDir()
+	// Windows only finds programs with an extension of PATHEXT.
+	name := "xdg-open"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	place := func(folder string) string {
+		directory := filepath.Join(root, filepath.FromSlash(folder))
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return directory
+	}
+	system, packages := place("run/current-system/sw/bin"), place("node_modules/.bin")
+	place("relative")
+	t.Chdir(root)
+	search := strings.Join([]string{"relative", packages, filepath.Join(root, "missing"), system}, string(os.PathListSeparator))
+	if got, want := xdgOpen(search), filepath.Join(system, name); got != want {
+		t.Errorf("xdg-open = %q, want %q", got, want)
+	}
+	if got := xdgOpen(packages); got != "/usr/bin/xdg-open" {
+		t.Errorf("without a program of the system: %q", got)
 	}
 }

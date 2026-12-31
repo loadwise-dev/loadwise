@@ -1,0 +1,18 @@
+Usage: loadwise agent <command> [options]
+
+Setup
+  loadwise agent init          Set up project instructions, agent edit hooks, MCP and an optional Git hook
+  loadwise agent init --print-config  Preview an optional starter configuration
+  loadwise agent mcp           Start the MCP server or print its configuration
+
+Review
+  loadwise agent instructions  Read the review workflow
+  loadwise agent prompt        Print a prompt for a coding agent
+  loadwise agent pending       List saved handoff reports
+  loadwise agent history       Read past fixes and review decisions
+  loadwise agent verify        Verify that all findings were accounted for
+  loadwise agent triage        List findings to verify against the project, with decision checklists
+  loadwise agent forget        Clear remembered false-positive and intentional verdicts
+  loadwise agent verdicts      List, revoke or summarize remembered verdicts (list, revoke, stats)
+
+Run loadwise agent <command> --help for command options.

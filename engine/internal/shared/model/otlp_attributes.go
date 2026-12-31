@@ -1,4 +1,4 @@
-// Port of lib/performance/types/otlp-attributes.ts.
+// OTLP attribute types of runtime trace evidence.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

@@ -28,10 +28,9 @@ import type { DbFinding, ExtensionRow, SchemaModel } from '../types/db-model.js'
 import type { PlanDocument } from '../types/db-plan.js';
 import type { HypotheticalResult, Measurement, SeqScanCandidate, SourceLocation } from '../types/db-plan-findings.js';
 import type { RoundTrip } from '../types/db-snapshot.js';
-import * as parser from '../sql/pg-parser.js';
+import { postgresStatements, preparePostgresChecks } from './sql-reading.js';
 import { hiddenFindingsLine, printFindingSections } from '../../shared/reporting/needs-review.js';
-import { parseMysqlStatements } from '../sql/mysql-tokens.js';
-import { isMysqlSelect } from './mysql-catalog.js';
+import { mysqlQueries } from './mysql-catalog.js';
 import { minimumGenericPlanVersion } from './pg-catalog.js';
 import { inspectPlan } from '../evidence/plans.js';
 import { createMongoGateway, inspectMongo } from './mongo.js';
@@ -205,16 +204,15 @@ async function readQueries(filename: string, engine: DbEngine): Promise<QueryLoa
   const queries: DbQuery[] = [];
   if (engine === 'mongo') throw new CliUsageError('--queries supports PostgreSQL and MySQL.');
   if (engine === 'postgres') {
-    await parser.ensureLoaded();
-    for (const statement of parser.parseStatements(text)) {
+    for (const statement of postgresStatements(text)) {
       if (statement.error) notes.push(`${filename}:${statement.line} does not parse and was skipped.`);
       else if (statement.kind !== 'SelectStmt')
         notes.push(`${filename}:${statement.line} is not a SELECT and was skipped.`);
       else queries.push({ sql: statement.text, file: filename, line: statement.line, column: statement.column });
     }
   } else {
-    for (const statement of parseMysqlStatements(text)) {
-      if (isMysqlSelect(statement.text)) {
+    for (const statement of mysqlQueries(text)) {
+      if (statement.select) {
         queries.push({ sql: statement.text, file: filename, line: statement.line, column: statement.column });
       } else notes.push(`${filename}:${statement.line} is not a SELECT and was skipped.`);
     }
@@ -276,6 +274,7 @@ async function topStatementFindings(gateway: RelationalGateway, context: Postgre
   }
   const findings: DbFinding[] = [];
   let unexplained = 0;
+  preparePostgresChecks(rows.flatMap((row) => (row.query && dmlStart.test(row.query) ? [row.query] : [])));
   for (const row of rows) {
     // Utility statements (ALTER USER ...) are never explained or printed.
     if (!row.query || !dmlStart.test(row.query)) continue;
@@ -291,9 +290,8 @@ async function topStatementFindings(gateway: RelationalGateway, context: Postgre
       `${formatMs(row.mean_exec_time)} ms measured by pg_stat_statements)`;
     for (const candidate of planEstimates.seqScanCandidates(plan, model)) {
       const taken = checks.indexNamesInSchema(model, candidate.table.schema);
-      const fix = checks.createIndexSql(candidate.table, candidate.columns, taken);
       const hypothetical = await tryHypothetical(gateway, context, { sql: row.query, generic: true, candidate });
-      findings.push(planEstimates.planFinding({ subject, candidate, fix, hypothetical }));
+      findings.push(planEstimates.planFinding({ subject, candidate, takenNames: taken, hypothetical }));
     }
   }
   if (unexplained)
@@ -355,7 +353,6 @@ async function postgresQueryFindings(gateway: RelationalGateway, context: Postgr
     }
     for (const candidate of planEstimates.seqScanCandidates(plan, model)) {
       const taken = checks.indexNamesInSchema(model, candidate.table.schema);
-      const fix = checks.createIndexSql(candidate.table, candidate.columns, taken);
       const hypothetical = await tryHypothetical(gateway, context, { sql: query.sql, generic: false, candidate });
       let measured: Measurement | undefined;
       try {
@@ -368,7 +365,7 @@ async function postgresQueryFindings(gateway: RelationalGateway, context: Postgr
         subject: 'This query',
         location,
         candidate,
-        fix,
+        takenNames: taken,
         hypothetical,
         measured: measured?.impact,
       });
@@ -637,4 +634,4 @@ async function run(argv: string[], overrides: Partial<DbDependencies> = {}): Pro
   }
 }
 
-export { run };
+export { run, usage };

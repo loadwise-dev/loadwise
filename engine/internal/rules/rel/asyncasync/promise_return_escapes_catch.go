@@ -1,8 +1,11 @@
 package asyncasync
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
@@ -497,6 +500,56 @@ func escapingRejection(value, helper *ast.Node, context *rule.Context) bool {
 		reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(owner))
 }
 
+const earlierFailureReason = "The catch reports a failed parse or decode of an earlier step, so awaiting here would report this operation's failure as that one."
+
+var parseFailureWording = jsre.MustCompile(
+	`\b(?:pars(?:e|ed|ing)|unparsable|decod(?:e|ed|ing)|deserializ\w*|malformed|invalid (?:json|yaml|xml|url))\b`, "i")
+
+// catchNamesEarlierFailure reports a catch whose own words are about parsing, around a try that parses before it
+// returns: `try { JSON.parse(body); return fetch(url) } catch { log('could not parse the body') }`.
+func catchNamesEarlierFailure(statement *ast.Node) bool {
+	guard := guardingCatch(statement)
+	if guard == nil {
+		return false
+	}
+	var namesParsing func(node *ast.Node) bool
+	namesParsing = func(node *ast.Node) bool {
+		switch node.Kind {
+		case ast.KindStringLiteral, ast.KindNoSubstitutionTemplateLiteral,
+			ast.KindTemplateHead, ast.KindTemplateMiddle, ast.KindTemplateTail:
+			return parseFailureWording.Test(node.Text())
+		}
+		return tsx.ForEachChildUntil(node, namesParsing)
+	}
+	if !namesParsing(guard.AsCatchClause().Block) {
+		return false
+	}
+	var parsesBefore func(node *ast.Node) bool
+	parsesBefore = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) || node.Pos() >= statement.Pos() {
+			return false
+		}
+		return isParsingStep(node) || tsx.ForEachChildUntil(node, parsesBefore)
+	}
+	return parsesBefore(tsx.Parent(guard).AsTryStatement().TryBlock)
+}
+
+func isParsingStep(node *ast.Node) bool {
+	switch node.Kind {
+	case ast.KindNewExpression:
+		callee := expressionOf(node)
+		return ast.IsIdentifier(callee) && callee.Text() == "URL"
+	case ast.KindCallExpression:
+		callee := skipOuterExpressions(expressionOf(node))
+		if ast.IsIdentifier(callee) {
+			return callee.Text() == "atob" || callee.Text() == "decodeURIComponent" || strings.HasPrefix(callee.Text(), "parse")
+		}
+		name, ok := coresyntaxast.StaticMemberName(callee)
+		return ok && name == "parse"
+	}
+	return false
+}
+
 // CheckPromiseReturnEscapesCatch is checkPromiseReturnEscapesCatch.
 func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) {
 	if statement.Expression() == nil {
@@ -544,6 +597,8 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 		if isExplicitRejection(value, context) {
 			reason = explicitRejectionReason
 		}
+	} else if catchNamesEarlierFailure(statement) {
+		reason = earlierFailureReason
 	} else if HasDownstreamRecovery(statement) {
 		reason = downstreamRecoveryReason
 	} else if handled {

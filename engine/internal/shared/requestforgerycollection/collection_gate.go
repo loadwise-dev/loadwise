@@ -45,10 +45,30 @@ func isCheckedInCollection(condition *ast.Node, truth bool, value *ast.Node, con
 	return context.Taint.Trace(found.Receiver, model.SinkKindPath, nil) == nil
 }
 
+// `const script = plugin.scripts[name]; if (!script) return;`: the lookup finds nothing unless the name is one of the
+// object's keys, so the exit is the same check as `name in plugin.scripts`. An inherited name such as `constructor`
+// also passes and holds no separator.
+func isFoundInRecord(condition *ast.Node, truth bool, value *ast.Node, context *model.SecurityRuleContext) bool {
+	found := condition
+	if ast.IsIdentifier(found) {
+		initializer := sharedmisc.ConstInitializer(found, context.Checker)
+		if initializer == nil {
+			return false
+		}
+		found = strip(initializer)
+	}
+	if !truth || !ast.IsElementAccessExpression(found) {
+		return false
+	}
+	return queryloopsguard.SameReference(tsx.Unreparse(found.AsElementAccessExpression().ArgumentExpression), value, context.Checker) &&
+		context.Taint.Trace(tsx.Unreparse(found.Expression()), model.SinkKindPath, nil) == nil
+}
+
 // Every request value in the path, or the const it was copied from, passes such a check.
 func isGatedValue(sink *ast.Node, value *ast.Node, context *model.SecurityRuleContext, depth int) bool {
 	if taintpath.IsGuardedByCondition(sink, func(condition *ast.Node, truth bool) bool {
-		return isCheckedInCollection(strip(condition), truth, value, context)
+		checked := strip(condition)
+		return isCheckedInCollection(checked, truth, value, context) || isFoundInRecord(checked, truth, value, context)
 	}) {
 		return true
 	}

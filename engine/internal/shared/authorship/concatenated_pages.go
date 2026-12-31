@@ -2,9 +2,10 @@ package authorship
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const concatenatedReason = "A build file of this project writes this page with cat from other pages. Change the source page and run the build again."

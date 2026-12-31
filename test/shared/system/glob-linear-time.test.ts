@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGlobMatcher, createIgnoreMatcher, globExpression } from '../../../lib/shared/system/glob.js';
+import { globExpression } from '../../../lib/shared/system/glob.js';
 import { assertLinearTime } from '../linear-time.js';
 
 const fullPathLength = 12_800;
@@ -11,14 +11,12 @@ const repetitions = 200;
 test('patterns of many wildcards match in time linear in the path', () => {
   const pattern = '*a'.repeat(8) + 'b';
   const expression = globExpression(pattern);
-  const ignore = createIgnoreMatcher([pattern, { include: 'kept/*' }]);
   assert.equal(expression.test('a'.repeat(fullPathLength)), false);
   assert.equal(expression.test('a'.repeat(fullPathLength) + 'b'), true);
   assertLinearTime((scale) => {
     const path = 'a'.repeat(fullPathLength * scale);
     for (let repetition = 0; repetition < repetitions; repetition++) {
       expression.test(path);
-      ignore(path);
     }
   }, 'many-wildcard glob');
 });
@@ -58,18 +56,12 @@ test('the linear matcher keeps the glob dialect', () => {
   // final line terminator too.
   assert.equal(/^a$/.test('a\n'), false);
   assert.equal(globExpression('a').test('a\n'), false);
-  assert.equal(/^(?:a)(?:\/|$)/.test('a\n'), false);
-  assert.equal(createGlobMatcher(['a'])('a\n'), false);
   assert.equal(globExpression('a?c').test('abc'), true);
   assert.equal(globExpression('a?c').test('a/c'), false);
   assert.equal(globExpression('{src,lib}/*.{ts,js}').test('lib/a.js'), true);
   assert.equal(globExpression('{src,lib}/*.{ts,js}').test('test/a.js'), false);
   assert.equal(globExpression('a.b').test('axb'), false);
   assert.equal(globExpression('').test(''), true);
-  const matcher = createGlobMatcher(['generated']);
-  assert.equal(matcher('generated'), true);
-  assert.equal(matcher('generated/a.ts'), true);
-  assert.equal(matcher('generated-a.ts'), false);
 });
 
 test('long chains of optional groups and very wide brace groups compile and match', () => {

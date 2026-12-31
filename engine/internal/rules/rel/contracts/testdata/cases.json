@@ -644,13 +644,10 @@
   "after": {
    "openapi.json": "77u/ewogICJvcGVuYXBpIjogIjMuMC4wIiwKICAicGF0aHMiOiB7CiAgICAiL2EiOiB7CiAgICAgICJnZXQiOiB7CiAgICAgICAgInJlc3BvbnNlcyI6IHsKICAgICAgICAgICIyMDAiOiB7CiAgICAgICAgICAgICJkZXNjcmlwdGlvbiI6ICJvayIKICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9Cn0K"
   },
-  "scannedFiles": 0,
-  "incomplete": true,
+  "scannedFiles": 1,
+  "incomplete": false,
   "findings": [],
-  "stderr": [
-   "Skipped openapi.json: incomplete OpenAPI comparison: Unexpected token '﻿', \"﻿{",
-   "  \"open\"... is not valid JSON"
-  ]
+  "stderr": []
  },
  {
   "name": "json non-ASCII error",

@@ -1,0 +1,3 @@
+Usage: loadwise agent triage [directory] [--json] [--only <checkers>] [--include-review-first]
+       [--staged | --uncommitted | --changed-since <git-ref>] [--outcomes <outcomes.json>]
+       loadwise agent forget [--rule <rule-id>] [--file <path>]

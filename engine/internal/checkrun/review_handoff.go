@@ -1,7 +1,7 @@
 package checkrun
 
-// --review: writeReviewHandoff of lib/shared/agent/review-delivery.ts over savePendingReview, the history storage of
-// lib/shared/fix/history-store.ts and the fallback of lib/shared/agent/review-request.ts.
+// --review: saves the report as a pending review in the history store, with a fallback when the review request cannot
+// be delivered.
 
 import (
 	"crypto/rand"
@@ -30,7 +30,7 @@ const (
 )
 
 // reviewHandoff saves the report in the project's review inbox, or in a folder of its own when that fails, and
-// returns what Node prints on stderr about it.
+// returns what the check prints on stderr about it.
 func (c *Context) reviewHandoff(report *jsv.Object, exitCode int, runs []reviewNote) string {
 	event := jsv.NewObject()
 	event.Set("version", float64(1))
@@ -38,7 +38,7 @@ func (c *Context) reviewHandoff(report *jsv.Object, exitCode int, runs []reviewN
 	event.Set("directory", c.check.Directory)
 	event.Set("cwd", c.Options.Cwd)
 	event.Set("format", "json")
-	event.Set("args", stringValues(c.Options.Argv[1:]))
+	event.Set("args", jskit.AnyItems(c.Options.Argv[1:]))
 	event.Set("report", report)
 	event.Set("exitCode", float64(exitCode))
 	notes := jsv.NewObject()

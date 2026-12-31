@@ -109,7 +109,7 @@ const polyglotCommandByRule: ReadonlyMap<string, string> = new Map([
   ...reliabilityPolyglotRules.map((ruleId) => [ruleId, 'rel'] as const),
   ...securityPolyglotRules.map((ruleId) => [ruleId, 'sec'] as const),
 ]);
-// lib/performance/polyglot.ts runs these only with `--all-findings`, whatever `rules` says.
+// engine/internal/polyglotcli runs these only with `--all-findings`, whatever `rules` says.
 const allFindingsOnlyRules: ReadonlySet<string> = new Set([
   'go-http-call-without-deadline',
   'python-requests-without-timeout',

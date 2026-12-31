@@ -1,5 +1,4 @@
-// Package rel ports the reliability site-fix builders under lib/reliability/site-fixes/ (except unreachable-code, which
-// lives in package source).
+// Package rel holds the reliability site-fix builders (except unreachable-code, which lives in package source).
 package rel
 
 import "github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"

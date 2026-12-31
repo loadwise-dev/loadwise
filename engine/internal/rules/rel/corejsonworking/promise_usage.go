@@ -2,14 +2,18 @@ package corejsonworking
 
 import (
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -657,6 +661,8 @@ type ignoredExecutor struct {
 	executor         *ast.Node
 	failureInFinally bool
 	contextualReason string
+	// pending is the executor whose failure can leave its callers waiting; nil when something else settles them.
+	pending *ast.Node
 }
 
 func racesTimeout(node *ast.Node, typeChecker *checker.Checker, writes *sourceWrites) bool {
@@ -724,13 +730,22 @@ func ignoredAsyncExecutor(node *ast.Node, typeChecker *checker.Checker, getWrite
 		}
 	}
 	if !armsSettlingTimer(definition, scan) {
-		return &ignoredExecutor{executor: executor, failureInFinally: failure == "finally"}
+		ignored := &ignoredExecutor{executor: executor, failureInFinally: failure == "finally"}
+		if failure == "pending" {
+			ignored.pending = definition
+		}
+		return ignored
 	}
 	return &ignoredExecutor{
 		executor:         executor,
 		contextualReason: "A timer armed before the first await settles the outer promise, so callers cannot stay pending. A failure in the awaited work is still an unhandled rejection.",
 	}
 }
+
+const (
+	asyncExecutorRule       = "async-promise-executor"
+	asyncArrayPredicateRule = "async-array-predicate"
+)
 
 // strictNullChecks is read from context.StrictNullChecks() by the caller in TS; the parameter is kept for the final
 // signature of the TS function.
@@ -741,16 +756,29 @@ func CheckPromiseUsage(context *rule.Context, file string, strictNullChecks bool
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
+	// Resolving every array call is the expensive half, and the scan would drop its findings.
+	skipPredicates := context.Scan.SkipRules[asyncArrayPredicateRule]
+	if skipPredicates && !strings.Contains(sourceFile.Text(), "Promise") {
+		return findings
+	}
 	getWrites := sourceWriteLookup(typeChecker)
+	proofOnly := context.Scan.ProofOnly(asyncExecutorRule)
+	// A test fails on a rejection or a timeout, so only shipped code can strand a caller.
+	testSource := sync.OnceValue(func() bool {
+		return seccore.IsTestSource(context.FS(), context.Scan.CurrentDirectory, context.FileName())
+	})
 	relmisc.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) bool {
 		if ast.IsCallExpression(node) {
+			if skipPredicates {
+				return false
+			}
 			predicate := asyncArrayPredicate(node, typeChecker, getWrites, strictNullChecks)
 			if predicate != nil {
 				findings = append(findings, coreresource.FindingAt(
 					sourceFile,
 					file,
 					predicate,
-					"async-array-predicate",
+					asyncArrayPredicateRule,
 					"This array method tests each result immediately. A promise object is truthy even when it fulfills with false.",
 				))
 			}
@@ -759,11 +787,19 @@ func CheckPromiseUsage(context *rule.Context, file string, strictNullChecks bool
 			if ignored == nil {
 				return false
 			}
+			proven := ignored.pending != nil && !testSource() && awaitsUnguardedLibraryCall(ignored.pending, context)
+			if proofOnly && !proven {
+				return false
+			}
 			message := "The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending."
 			if ignored.failureInFinally {
 				message = "A failure in finally can reject the ignored executor promise. That rejection can go unhandled even if a separate callback settles the outer promise. Handle cleanup failures explicitly."
 			}
-			finding := coreresource.FindingAt(sourceFile, file, ignored.executor, "async-promise-executor", message)
+			finding := coreresource.FindingAt(sourceFile, file, ignored.executor, asyncExecutorRule, message)
+			if proven {
+				finding.Set("confidence", "confirmed")
+				finding.Set("confidenceReason", evidence.StrandedExecutor)
+			}
 			if ignored.contextualReason != "" {
 				finding.Set("contextualReason", ignored.contextualReason)
 			}

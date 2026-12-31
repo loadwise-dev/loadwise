@@ -41,8 +41,8 @@ func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error
 	return &text.ChildRun{Stderr: note + "\n", NotApplicable: reason}, nil
 }
 
-// checkOutput is runCheck of lib/shared/check.ts from the checkers' runs to what check prints and its exit status,
-// with the agent review prompt bin/loadwise.ts adds after it.
+// checkOutput takes a check from the checkers' runs to what check prints and its exit status, with the agent review
+// prompt added after it.
 func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport) (*Result, error) {
 	check := c.Plan.Check
 	runs = dedupeCompilerNotes(dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs)))

@@ -164,7 +164,8 @@ func IsRegexEscape(call *ast.Node, typeChecker *checker.Checker) bool {
 	if len(arguments) < 2 {
 		return false
 	}
-	pattern, replacement := arguments[0], arguments[1]
+	pattern := ast.SkipOuterExpressions(arguments[0], ast.OEKAll)
+	replacement := ast.SkipOuterExpressions(arguments[1], ast.OEKAll)
 	return ast.IsRegularExpressionLiteral(pattern) &&
 		hasAllRegexMetacharacters(pattern.Text()) &&
 		ast.IsStringLiteralLike(replacement) &&
@@ -246,8 +247,11 @@ func methodReceiver(node *ast.Node, method string, expected []any) *ast.Node {
 		argument := arguments[index]
 		switch want := value.(type) {
 		case int:
+			if !ast.IsNumericLiteral(argument) {
+				return nil
+			}
 			parsed, err := strconv.ParseFloat(argument.Text(), 64)
-			if !ast.IsNumericLiteral(argument) || err != nil || parsed != float64(want) {
+			if err != nil || parsed != float64(want) {
 				return nil
 			}
 		case string:
@@ -319,7 +323,8 @@ func IsLdapFilterEscape(call *ast.Node, typeChecker *checker.Checker) bool {
 	if len(arguments) < 2 {
 		return false
 	}
-	pattern, replacement := arguments[0], arguments[1]
+	pattern := ast.SkipOuterExpressions(arguments[0], ast.OEKAll)
+	replacement := ast.SkipOuterExpressions(arguments[1], ast.OEKAll)
 	return ast.IsRegularExpressionLiteral(pattern) &&
 		isRfc4515CharClass(pattern.Text()) &&
 		((ast.IsStringLiteralLike(replacement) && hexEscapes.Test(replacement.Text())) || encodesFilterCharacter(replacement)) &&

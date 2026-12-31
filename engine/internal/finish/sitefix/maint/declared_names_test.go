@@ -34,7 +34,7 @@ func TestDeclaredNamesAnswerAsTheWalkOfTheFileDoes(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		source := sitefix.NewFile(testCase.file, "/"+testCase.file, testCase.text, nil).Source
-		fixes := &run{}
+		fixes := newRun(nil, Options{})
 		names := []string{"missing"}
 		for _, node := range descendants(source)[1:] {
 			if name, binds := boundName(node); binds {
@@ -56,7 +56,7 @@ func TestDeclaredNamesAnswerAsTheWalkOfTheFileDoes(t *testing.T) {
 
 func TestTheTextOfAFileIsCopiedOnceForAllItsPrograms(t *testing.T) {
 	source := sitefix.NewFile("a.ts", "/a.ts", "export const value = 1;\n", nil).Source
-	fixes := &run{}
+	fixes := newRun(nil, Options{})
 	first, second := fixes.textBytes(source), fixes.textBytes(source)
 	if string(first) != source.Text() {
 		t.Fatalf("the bytes are %q, want the text of the file", first)

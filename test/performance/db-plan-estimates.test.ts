@@ -143,7 +143,7 @@ test('without validation a candidate is a slow-plan finding with no impact numbe
   const finding = planFinding({
     subject: '`SELECT * FROM orders WHERE customer_id = $1` (1,204 calls, mean 41 ms measured by pg_stat_statements)',
     candidate,
-    fix: 'CREATE INDEX CONCURRENTLY "orders_customer_id_idx" ON "public"."orders" ("customer_id");',
+    takenNames: new Set(),
   });
   assert.equal(finding.ruleId, 'db-slow-query-plan');
   assert.equal(finding.target, 'public.orders');
@@ -157,7 +157,7 @@ test('a HypoPG-validated candidate is a missing-index finding with an estimated 
     subject: 'This query',
     location: { file: 'queries.sql', line: 3, column: 1 },
     candidate,
-    fix: 'CREATE INDEX ...;',
+    takenNames: new Set(),
     hypothetical: { before: 48_210.5, after: 8.44, used: true },
   });
   assert.equal(finding.ruleId, 'db-missing-index');
@@ -176,7 +176,7 @@ test('a HypoPG-validated candidate is a missing-index finding with an estimated 
   const unused = planFinding({
     subject: 'This query',
     candidate,
-    fix: 'X',
+    takenNames: new Set(),
     hypothetical: { before: 5, after: 5, used: false },
   });
   assert.equal(unused.ruleId, 'db-slow-query-plan');
@@ -188,7 +188,7 @@ test('a missing HypoPG cost stays unknown across the engine session', () => {
   const finding = planFinding({
     subject: 'This query',
     candidate,
-    fix: 'CREATE INDEX ...;',
+    takenNames: new Set(),
     hypothetical: { before: undefined, after: 0, used: true },
   });
   assert.equal(finding.impact?.before, Number.NaN);
@@ -199,9 +199,9 @@ test('a missing HypoPG cost stays unknown across the engine session', () => {
 test('a measured index must lower the median time even when HypoPG selected it', () => {
   const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
   const location = { file: 'queries.sql', line: 3, column: 1 };
-  const fix = 'CREATE INDEX ON orders (customer_id);';
+  const fix = 'CREATE INDEX CONCURRENTLY "orders_customer_id_idx" ON "public"."orders" ("customer_id");';
   const measured = { kind: 'measured' as const, before: 5, after: 4.999, unit: 'ms', method: 'median' };
-  const request = { subject: 'This query', location, candidate, fix };
+  const request = { subject: 'This query', location, candidate, takenNames: new Set<string>() };
   const faster = planFinding({ ...request, measured });
   assert.equal(faster.ruleId, 'db-missing-index');
   assert.equal(faster.suggestion, fix);

@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { verifyCloneOrigin } from '../../scripts/score-recall-git.js';
 import {
   AMBIGUOUS_LINE,
@@ -431,4 +431,30 @@ test('a root-level scan of an owner__repo worktree is inside its worktree, and t
   assertStrictlyInside(worktree, path.join(worktree, 'packages', 'a'), true);
   assert.throws(() => assertStrictlyInside(owned, owned), /not inside/);
   assert.throws(() => assertStrictlyInside(worktree, path.join(worktree, '..'), true), /not inside/);
+});
+
+test('a run in which every case scan failed exits 2 instead of passing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-recall-'));
+  try {
+    const cases = path.join(root, 'cases.json');
+    const recallCase = {
+      repo: 'gone',
+      url: path.join(root, 'owner', 'gone.git'),
+      commit: 'a'.repeat(40),
+      fixCommit: 'b'.repeat(40),
+      pillar: 'reliability',
+      ruleId: 'react-list-missing-key',
+      file: 'src/view.tsx',
+      line: 1,
+      note: '',
+    };
+    fs.writeFileSync(cases, JSON.stringify({ cases: [recallCase] }));
+    const script = path.resolve(import.meta.dirname, '../../scripts/score-recall.js');
+    const args = [script, '--loadwise', root, '--cases', cases, '--mining', path.join(root, 'mining'), '--out', '-'];
+    const run = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(JSON.parse(run.stdout).results[0].outcome, 'scan-error');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

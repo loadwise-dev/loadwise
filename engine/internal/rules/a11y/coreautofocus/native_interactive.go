@@ -1,11 +1,11 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -147,11 +147,18 @@ func isSilentSVG(element *template.MarkupElement, documentIds DocumentIds) bool 
 	}
 	for _, child := range element.Children {
 		switch child.TagName {
-		case "g":
+		case "g", "defs", "mask":
 			if !isSilentSVG(child, documentIds) {
 				return false
 			}
-		case "path", "circle", "ellipse", "line", "polygon", "polyline", "rect":
+		case "clipPath", "clippath", "linearGradient", "lineargradient", "radialGradient", "radialgradient":
+			// JSX keeps the capital of these names, and a name with one does not count as intrinsic.
+			definition := *child
+			definition.IsIntrinsic = true
+			if !isSilentSVG(&definition, documentIds) {
+				return false
+			}
+		case "path", "circle", "ellipse", "line", "polygon", "polyline", "rect", "stop":
 			if len(child.Children) != 0 || isUncertainNamingMarkup(child) || maySupplyOwnName(child, documentIds) {
 				return false
 			}

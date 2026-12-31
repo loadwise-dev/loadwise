@@ -1,7 +1,7 @@
 package reportcontext
 
 import (
-	"regexp"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // Patterns for test and vendored paths. `\s` never appears in them, so the RE2 spelling is the same.

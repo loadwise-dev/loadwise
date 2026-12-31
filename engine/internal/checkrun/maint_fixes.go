@@ -27,48 +27,69 @@ import (
 
 // maintFixes is prepareScanFixes of the maintainability CLI: attachSiteFixes with the scan's preview inputs and
 // boundaries. A requested fix (--fix-selection) also selects the imports to rewrite, previews strictness and shares
-// the edit of a list's unused exports.
-func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) func(findings []*jsv.Object) {
-	selection := selectedFixes(c.check.FixSelection)
+// the edit of a list's unused exports. prepare may run before attach, on the findings attach will choose from.
+func (c *Context) maintFixes(scan *plan.MaintScan, options *fixOptions) (prepare, attach func(findings []*jsv.Object)) {
 	if c.standalone != nil && c.standalone.fix != nil {
-		return c.standalone.maintFixScan(c.attachMaintFixes(scan, options, c.standalone.fixSelection()))
+		return nil, c.standalone.maintFixScan(c.attachMaintFixes(scan, options, c.standalone.fixSelection()))
 	}
-	return c.attachMaintFixes(scan, options, selection)
+	fixes := &maintFixes{context: c, scan: scan, options: options, selection: selectedFixes(c.check.FixSelection)}
+	return fixes.prepare, fixes.attach
 }
 
 // attachMaintFixes attaches the edits of the findings `selection` pays for.
 func (c *Context) attachMaintFixes(scan *plan.MaintScan, options *fixOptions, selection fixSelection) func(findings []*jsv.Object) {
-	return func(findings []*jsv.Object) {
-		root := c.Env.Resolve(scan.Root)
-		var sessionFS vfs.FS
-		if c.Session != nil {
-			sessionFS = c.Session.FS()
-		}
-		maintFS := c.Env.FS
-		if sessionFS != nil {
-			maintFS = sessionFS
-		}
-		loader := newMaintLoader(c.Env.Path, root, sessionFS, c.Session)
-		projectFiles := scan.ProjectFiles
-		if selection.requested {
-			// The private-method builder lists the files again, so new ones can still veto its rewrite.
-			projectFiles = nil
-		}
-		maint.Attach(findings, loader, maint.Options{
-			ImportSelection:     selection.ids,
-			ImportSelectionAll:  selection.all,
-			StrictnessPreview:   selection.strictness,
-			IdentifierIndex:     scan.IdentifierIndex,
-			IdentifierWitnesses: scan.IdentifierWitnesses,
-			ProjectFiles:        projectFiles,
-			Project:             maintProject{root: root, scan: scan, options: options, session: c.Session, fs: sessionFS},
-			Paths:               &c.Env.Path,
-			FS:                  maintFS,
-			Boundaries:          scan.Boundaries,
-		})
-		if selection.share {
-			shareListRemovals(sharable(findings, selection), loader, selection.ids)
-		}
+	return (&maintFixes{context: c, scan: scan, options: options, selection: selection}).attach
+}
+
+// maintFixes are the fixes of one maintainability report.
+type maintFixes struct {
+	context   *Context
+	scan      *plan.MaintScan
+	options   *fixOptions
+	selection fixSelection
+	loader    *maintLoader
+	prepared  *maint.Prepared
+}
+
+func (f *maintFixes) prepare(findings []*jsv.Object) {
+	c, scan, selection := f.context, f.scan, f.selection
+	root := c.Env.Resolve(scan.Root)
+	var sessionFS vfs.FS
+	if c.Session != nil {
+		sessionFS = c.Session.FS()
+	}
+	maintFS := c.Env.FS
+	if sessionFS != nil {
+		maintFS = sessionFS
+	}
+	f.loader = newMaintLoader(c.Env.Path, root, sessionFS, c.Session)
+	projectFiles := scan.ProjectFiles
+	if selection.requested {
+		// The private-method builder lists the files again, so new ones can still veto its rewrite.
+		projectFiles = nil
+	}
+	prepared := maint.Prepare(findings, f.loader, maint.Options{
+		ImportSelection:     selection.ids,
+		ImportSelectionAll:  selection.all,
+		StrictnessPreview:   selection.strictness,
+		IdentifierIndex:     scan.IdentifierIndex,
+		IdentifierWitnesses: scan.IdentifierWitnesses,
+		ProjectFiles:        projectFiles,
+		Project:             maintProject{root: root, scan: scan, options: f.options, session: c.Session, fs: sessionFS},
+		Paths:               &c.Env.Path,
+		FS:                  maintFS,
+		Boundaries:          scan.Boundaries,
+	})
+	f.prepared = &prepared
+}
+
+func (f *maintFixes) attach(findings []*jsv.Object) {
+	if f.prepared == nil {
+		f.prepare(findings)
+	}
+	f.options.limitNotes = strings.TrimSuffix(f.prepared.Attach(findings), "\n")
+	if f.selection.share {
+		shareListRemovals(sharable(findings, f.selection), f.loader, f.selection.ids)
 	}
 }
 
@@ -251,6 +272,8 @@ type maintProject struct {
 type fixOptions struct {
 	mutex  sync.Mutex
 	byFile map[string]*fileOptions
+	// limitNotes names the files with more fixes than one run builds.
+	limitNotes string
 }
 
 type fileOptions struct {
@@ -316,6 +339,9 @@ func (options *fixOptions) notes() []string {
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(options.byFile)) {
 		lines = append(lines, options.byFile[name].notes...)
+	}
+	if options.limitNotes != "" {
+		lines = append(lines, options.limitNotes)
 	}
 	return lines
 }

@@ -1,8 +1,9 @@
 package corerules
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // Some components copy their own click handler onto the element they are given, so a tag without the prop still gets

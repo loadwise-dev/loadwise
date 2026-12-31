@@ -185,6 +185,25 @@ export async function unrelated() { const response = await other.get("/x"); retu
 	}
 }
 
+func TestTypeOnlyAxiosImportFollowsDeclaredClient(t *testing.T) {
+	const file = "client.ts"
+	const source = `import type { AxiosInstance } from 'axios';
+declare const other: { get(url: string): Promise<{ data: any }> };
+export class Pages {
+	constructor(private readonly http: AxiosInstance) {}
+	async total() { const response = await this.http.get("/pages"); return response.data.page.total }
+	async unrelated() { const response = await other.get("/pages"); return response.data.page.total }
+}`
+	project := testprogram.New(t, map[string]string{
+		file:                            source,
+		"node_modules/axios/index.d.ts": "export interface AxiosInstance { get(url: string): Promise<{ data: any }> }",
+	})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	if findings := CheckBoundaryAccess(context, file); len(findings) != 1 || findings[0].Line() != 5 {
+		t.Errorf("expected only the axios client's response to be flagged, got %v", findings)
+	}
+}
+
 func TestAxiosImportRequiresModuleSyntax(t *testing.T) {
 	for source, want := range map[string]bool{
 		"// import client from 'axios'":              false,
@@ -199,6 +218,9 @@ func TestAxiosImportRequiresModuleSyntax(t *testing.T) {
 		if got := axiosClients(boundaryContext(source)).imported; got != want {
 			t.Errorf("axiosClients(%q).imported = %v, want %v", source, got, want)
 		}
+	}
+	if !axiosClients(boundaryContext("import type { AxiosInstance } from 'axios'")).typeOnly {
+		t.Error("a type-only import should be remembered for declared clients")
 	}
 }
 

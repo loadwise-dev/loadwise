@@ -1,0 +1,18 @@
+Usage: loadwise editor setup [--editor <name>] [--vsix <file> | --no-extension]
+       loadwise editor doctor [directory] [--workspace <name|path>] [--editor <name>] [--json]
+
+Choose the integration for your editor:
+  code, code-insiders, codium       Install the Loadwise VSIX in VS Code, VS Code Insiders or VSCodium
+  cursor, windsurf                  Install the VSIX (cursor or grok-build is Grok Build; windsurf or devin is Devin)
+  antigravity-ide, trae, qoder      Install the VSIX in Antigravity IDE, Trae or Qoder
+  kiro, positron                    Install the VSIX in Kiro or Positron
+  nvim, helix, emacs, vim           Set up an editor language client
+  jetbrains                        Prepare the JetBrains LSP integration
+  zed                              Install the Loadwise Zed extension
+  sublime                          Install the Sublime Text LSP client package
+  stdio                            Get the command for another LSP client
+
+Setup recognizes supported editor terminals and installed editor launchers.
+If several editors are available, choose one in the terminal or pass --editor.
+It verifies the matching release download against GitHub's SHA-256 digest.
+Use --vsix with a trusted local package to install without downloading.

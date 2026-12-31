@@ -2,10 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Finding } from '../../lib/shared/types.js';
-import { providerTokenEvidence } from '../../lib/shared/review-first-rules.js';
+import { readRuleData } from '../../lib/shared/rule-data.js';
 import { generatedPrivateKeys } from './generated-keys.js';
 import { cliPath } from './helpers.js';
 import { tempProject } from '../shared/temp-project.js';
+
+const { providerTokenEvidence } = readRuleData<{ providerTokenEvidence: string }>('policy.json');
 
 // Confirmation depends on the file's path from its repository root, so these scans run on a project outside this
 // repository, whose test folder would make every fixture a sample.

@@ -3,10 +3,10 @@ package formats
 import (
 	"errors"
 	iofs "io/fs"
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // findingLevel is the SARIF-style level of a finding: error, warning or note.

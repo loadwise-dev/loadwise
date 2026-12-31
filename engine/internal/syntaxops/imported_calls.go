@@ -12,8 +12,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// helperCallsAt of lib/shared/agent/model-suggestions.ts, up to the point where Node looks for the module on disk:
-// the calls on a line, and those building the local variables it reads, whose callee is one of the file's imports.
+// The imported helper calls behind a model suggestion, up to the point where Node looks for the module on disk: the
+// calls on a line, and those building the local variables it reads, whose callee is one of the file's imports.
 
 const maxVariableHops = 3
 

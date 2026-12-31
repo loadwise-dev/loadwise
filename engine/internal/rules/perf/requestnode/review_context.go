@@ -323,6 +323,22 @@ func IsSeedSource(fileSystem vfs.FS, file string) bool {
 	return seedSourcePattern.Test(RelativeToProject(fileSystem, file, false))
 }
 
+// The tools of an agent, for example, live in src/tools and ship with the product; a tools folder outside the source
+// folders holds what its developers run.
+var developerScriptPattern = jsre.MustCompile(
+	`(?:^|/)scripts?/|^(?:(?!(?:src|source|lib|app|server)/)[^/]+/)*(?:docker|tools?)/`, "i")
+
+// IsDeveloperScript reports a file in a folder of developer or benchmark scripts, which the product does not ship.
+func IsDeveloperScript(context *rule.Context, source *ast.SourceFile) bool {
+	// The path from the scanned root: a package such as packages/scripts has its own package.json, which would hide the
+	// folder name. A program without a scan has only the package's.
+	relative := reviewPaths(context)(source.FileName(), true)
+	if reviewWorkingDirectory(context.FS()) != "" {
+		relative = requesthelpers.RootRelativePath(context.FS(), source.FileName())
+	}
+	return developerScriptPattern.Test(relative) || benchmarkSourcePattern.Test(relative)
+}
+
 // Operator tooling is a tooling folder, a database run script, or a standalone process entry point
 // (a require.main === module guard, or a top-level main() that sets the exit status).
 func IsToolingSource(context *rule.Context, source *ast.SourceFile) bool {

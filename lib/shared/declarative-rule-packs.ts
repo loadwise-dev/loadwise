@@ -5,7 +5,7 @@ import { rejectDuplicateKeys } from './query-policy.js';
 import { errorCode } from './system/error-code.js';
 import { isRecord } from './system/is-record.js';
 import { isPathInside } from './system/path-inside.js';
-import { readPolicyText, readPolicyTextSync } from './system/read-policy-text.js';
+import { readPolicyTextSync } from './system/read-policy-text.js';
 
 export interface DeclarativeImportRule {
   ruleId: string;
@@ -80,24 +80,6 @@ function readPack(filename: string, requested: string): string {
   }
 }
 
-async function readEditorPack(filename: string, requested: string, signal: AbortSignal): Promise<string> {
-  const checked = await fs.promises.lstat(filename, { bigint: true });
-  signal.throwIfAborted();
-  checkPackFile(checked, requested);
-  const file = await fs.promises.open(filename, packReadFlags);
-  try {
-    signal.throwIfAborted();
-    const opened = await file.stat({ bigint: true });
-    signal.throwIfAborted();
-    checkOpenedPack(checked, opened, requested);
-    const source = await readPolicyText(file, opened.size, maxPackBytes, signal);
-    if (source === undefined) throw invalidPackFile(requested);
-    return source;
-  } finally {
-    await file.close();
-  }
-}
-
 function parsePack(source: string, filename: string): unknown {
   const json = source.replace(/^\uFEFF/, '');
   try {
@@ -166,30 +148,6 @@ export function loadRulePacks(
   for (const requested of paths) {
     const filename = resolvePack(directory, requested, onDependency);
     addPackRules(readPack(filename, requested), filename, rules, builtInIds);
-  }
-  return [...rules.values()];
-}
-
-export async function loadEditorRulePacks(
-  directory: string,
-  paths: readonly string[],
-  builtInIds: ReadonlySet<string>,
-  signal: AbortSignal,
-): Promise<DeclarativeImportRule[]> {
-  signal.throwIfAborted();
-  const realDirectory = await fs.promises.realpath(directory);
-  const rules = new Map<string, DeclarativeImportRule>();
-  for (const requested of paths) {
-    signal.throwIfAborted();
-    const candidate = packCandidate(directory, requested);
-    const filename = await fs.promises.realpath(candidate).catch((cause: unknown) => {
-      throw new Error('Cannot find rule pack ' + candidate, { cause });
-    });
-    signal.throwIfAborted();
-    checkPackLocation(realDirectory, filename, requested);
-    const source = await readEditorPack(filename, requested, signal);
-    signal.throwIfAborted();
-    addPackRules(source, filename, rules, builtInIds);
   }
   return [...rules.values()];
 }

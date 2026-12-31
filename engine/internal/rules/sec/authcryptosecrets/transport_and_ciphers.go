@@ -418,7 +418,7 @@ func noteUnreadableMysql2Version(context *model.SecurityRuleContext, err error) 
 			cause = "SyntaxError"
 		}
 	}
-	context.Program.Note("Note: could not read the mysql2 version (" + cause + "); skipped its hostname-check rule.")
+	context.Program.NoteOnce("mysql2-version:"+cause, "Note: could not read the mysql2 version ("+cause+"); skipped its hostname-check rule.")
 }
 
 // SettingValue is the boolean the setting is set to, nil when it is not one. The property is a PropertyAssignment or

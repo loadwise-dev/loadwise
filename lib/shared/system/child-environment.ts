@@ -10,10 +10,14 @@ const inheritedNames = new Set(
     NO_COLOR FORCE_COLOR COLUMNS LINES CI GITHUB_ACTIONS GITHUB_EVENT_NAME GITHUB_EVENT_PATH GITHUB_WORKSPACE
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR
     FLATPAK_XDG_CONFIG_HOME FLATPAK_XDG_DATA_HOME DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+    TERM_PROGRAM TERMINAL_EMULATOR NVIM VIM_TERMINAL INSIDE_EMACS __CFBundleIdentifier
+    VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_ASKPASS_MAIN
+    BROWSER DESKTOP_SESSION KDE_FULL_SESSION KDE_SESSION_VERSION
+    XDG_CONFIG_DIRS XDG_CURRENT_DESKTOP XDG_DATA_DIRS XDG_SESSION_TYPE
     NODE_ENV NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_NO_WARNINGS NODE_COMPILE_CACHE NODE_DISABLE_COMPILE_CACHE
     NODE_V8_COVERAGE NODE_USE_SYSTEM_CA SSL_CERT_FILE SSL_CERT_DIR
     npm_execpath npm_config_cache npm_config_registry npm_config_userconfig npm_config_cafile npm_config_offline
-    NPM_CONFIG_CACHE NPM_CONFIG_REGISTRY NPM_CONFIG_USERCONFIG NPM_CONFIG_CAFILE NPM_CONFIG_OFFLINE
+    BUN_CONFIG_REGISTRY NPM_CONFIG_CACHE NPM_CONFIG_REGISTRY NPM_CONFIG_USERCONFIG NPM_CONFIG_CAFILE NPM_CONFIG_OFFLINE
     GOGC GOMEMLIMIT GOMAXPROCS GOTRACEBACK RAYON_NUM_THREADS BIOME_BINARY
     GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
     GIT_CEILING_DIRECTORIES GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM GIT_ATTR_NOSYSTEM
@@ -25,7 +29,8 @@ const inheritedNames = new Set(
     LOADWISE_AGENT LOADWISE_ALLOW_BIOME LOADWISE_AST_GREP_DIR LOADWISE_BATCH_SOURCE_BYTES
     LOADWISE_CHECK_DEBUG LOADWISE_CHECK_TIMINGS LOADWISE_CHECKER_GROUP LOADWISE_CHECKER_TIMEOUT_MS
     LOADWISE_CONCURRENCY LOADWISE_CONFIG LOADWISE_CPU_PROBE_ENGINE LOADWISE_CPU_PROBE_RECORD
-    LOADWISE_CRASH_REPORTS LOADWISE_DEPENDENCY_HELPER
+    LOADWISE_CRASH_REPORTS
+    LOADWISE_EXIT_NOTICE LOADWISE_WATCH_STOP
     LOADWISE_EDITOR_SCAN LOADWISE_EDITOR_SHARED_MARKUP LOADWISE_EDITOR_WATCH_EVENTS
     LOADWISE_ENGINE_BINARY LOADWISE_ENGINE_RULES LOADWISE_ENGINE_UNITS LOADWISE_FINISH_GOLDEN
     LOADWISE_FIX_SCAN LOADWISE_HEAP_RESPAWNED LOADWISE_INTERNAL_COLLECT_FIX_SIGNALS
@@ -34,6 +39,7 @@ const inheritedNames = new Set(
     LOADWISE_OSV_CACHE_TTL_SECONDS LOADWISE_OSV_URL LOADWISE_PACKAGE_ROOT LOADWISE_PGO_PROFILE_DIR LOADWISE_PROGRAM_CHECKERS
     LOADWISE_REPLAY LOADWISE_SCAN_CACHE_MAX_ENTRIES LOADWISE_SCAN_CACHE_ROOT LOADWISE_SHOW_UNPROVEN_RULES
     LOADWISE_SKIP_EDITOR_REFRESH LOADWISE_STRICT_COVERAGE LOADWISE_TAINT_CALL_HOPS LOADWISE_TUI_SAFE_ONLY
+    LOADWISE_NODE_PATH LOADWISE_NODE_VERSION
     LOADWISE_MODULE_TRACE LOADWISE_NETWORK_GUARD_LOG LOADWISE_TEST_RESPAWN_LOG LOADWISE_TEST_KEEP
     EDITOR_TEST_LOG EDITOR_TEST_EXTENSIONS EDITOR_TEST_LIST_STATUS EDITOR_TEST_UNINSTALL_STATUS
   `
@@ -76,6 +82,38 @@ function copyGitSettings(environment: NodeJS.ProcessEnv, names: string[]): void 
     copied++;
   }
   if (copied) environment.GIT_CONFIG_COUNT = String(copied);
+}
+
+// npm and Node read a proxy from these. A proxy URL can hold a password, so only launches that use the network get them.
+const networkName =
+  /^(?:(?:https?|all|no)_proxy|node_use_env_proxy|npm_config_(?:proxy|https?_proxy|noproxy|strict_ssl))$/i;
+
+/** childEnvironment with the user's proxy settings, for a child that uses the network. */
+export function networkEnvironment(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const environment = childEnvironment(overrides);
+  for (const name of Object.keys(process.env)) {
+    if (networkName.test(name)) environment[name] = process.env[name];
+  }
+  return environment;
+}
+
+/** For the scan engine with `args`, which looks dependencies up itself under --online. */
+export function engineEnvironment(args: readonly string[], overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const endOfOptions = args.indexOf('--');
+  const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
+  if (!options.includes('--online')) return childEnvironment(overrides);
+  const environment = networkEnvironment(overrides);
+  // The option asks the same of this process as the variable does; the engine reads the variable.
+  if (process.execArgv.includes('--use-env-proxy')) environment.NODE_USE_ENV_PROXY = '1';
+  return environment;
+}
+
+/** For another process of this CLI with `args`, which sends its own crash reports to the user's destination. */
+export function cliEnvironment(args: readonly string[], overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const environment = engineEnvironment(args, overrides);
+  const destination = process.env.LOADWISE_SENTRY_DSN;
+  if (destination !== undefined) environment.LOADWISE_SENTRY_DSN = destination;
+  return environment;
 }
 
 /** Filter inherited names and command overrides before reading their values. */

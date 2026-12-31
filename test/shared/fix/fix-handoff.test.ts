@@ -3,56 +3,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { formatHandoff } from '../../../lib/shared/fix/fix-handoff.js';
 import { packagePath } from '../../../lib/shared/package-root.js';
 import { tempDirectory } from '../temp-project.js';
 import { reviewFirstOptInConfig } from '../show-review-first.js';
 
 const bin = path.resolve(import.meta.dirname, '../../../bin/loadwise.js');
-
-test('handoff lists every manual location, groups repeated messages, and excludes all generated fixes', () => {
-  const first = {
-    checker: 'sec',
-    ruleId: 'rule-a',
-    id: 'a1',
-    file: 'src/routes.ts',
-    line: 3,
-    column: 12,
-    related: [{ file: 'src/caller.ts', line: 9, column: 1 }],
-    message: 'Inspect this call.',
-  };
-  const result = formatHandoff(
-    [
-      first,
-      { ...first, id: 'a2', line: 4 },
-      { ...first, id: 'a3', fix: { changes: [] } },
-      { ...first, id: 'a4', fix: { requiresReview: true, changes: [] } },
-    ],
-    ['sec'],
-  );
-  assert.match(result, /## sec \/ rule-a/);
-  assert.match(result, /#a1 "src\/routes\.ts:3:12"/);
-  assert.match(result, /#a2 "src\/routes\.ts:4:12"/);
-  assert.match(result, /related: "src\/caller\.ts:9:1"/);
-  assert.equal(result.match(/Inspect this call\./g)?.length, 1);
-  assert.doesNotMatch(result, /#a[34]/);
-  assert.match(result, /loadwise check --only sec --json/);
-  assert.match(result, /Reevaluate each diagnostic/);
-  assert.match(result, /intentional behavior and false positives with a reason/);
-  assert.match(formatHandoff([], []), /No manual findings/);
-});
-
-test('handoff follow-up commands preserve the directory, config, workspaces, ref and rule selection', () => {
-  const findings = [{ checker: 'sec', ruleId: 'rule-a', id: 'a1', message: 'Inspect this call.' }];
-  const args = ['./my project', '--config', 'policy file.json', '--workspace', 'api', '--changed-since', 'HEAD'];
-  const expected = "'./my project' --config 'policy file.json' --workspace api --changed-since HEAD";
-  assert.ok(formatHandoff(findings, ['sec'], args).includes(`loadwise check --only sec ${expected} --json`));
-  assert.ok(
-    formatHandoff(findings, ['sec'], args, new Set(['rule-a'])).includes(
-      `loadwise fix --handoff sec ${expected} --rule rule-a`,
-    ),
-  );
-});
 
 test('CLI handoff scans the selected checker and writes only its brief to stdout', (context) => {
   const directory = tempDirectory(context, 'loadwise-handoff-');

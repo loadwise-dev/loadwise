@@ -1,14 +1,18 @@
 package filesindex
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taint"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -89,6 +93,62 @@ func localQueryText(argument *ast.Node, context *model.SecurityRuleContext) *ast
 	return initializer
 }
 
+func reachesRequest(part *ast.Node, context *model.SecurityRuleContext) bool {
+	return context.Taint.Trace(part, model.SinkKindSQL, nil) != nil
+}
+
+// unresolvedQueryParts are the runtime parts of the text that are neither fixed, a number, an escaped identifier, nor
+// a query whose values Knex escaped; ok is false when the text is not assembled in this function.
+func unresolvedQueryParts(query *ast.Node, call *ast.Node, context *model.SecurityRuleContext) (parts []*ast.Node, ok bool) {
+	parts, ok = injection.UnresolvedParts(query, call, injection.PlaceholderContext{
+		Checker:        context.Checker,
+		LibraryCall:    context.LibraryCall,
+		WholeText:      true,
+		ReachesRequest: func(part *ast.Node) bool { return reachesRequest(part, context) },
+	}, 0)
+	return slices.DeleteFunc(parts, func(part *ast.Node) bool {
+		return injectionrequestforgery.KnexFillsEveryValue(part, call, context)
+	}), ok
+}
+
+// isProvenWhereBuilt is true for a fragment this function builds only from proven parts. A declared type such as
+// `sort: 'asc' | 'desc'` or `id: number` proves nothing about a value that comes from elsewhere.
+func isProvenWhereBuilt(operand *ast.Node, query *ast.Node, call *ast.Node, context *model.SecurityRuleContext) bool {
+	if injectionrequestforgery.KnexFillsEveryValue(operand, call, context) {
+		return true
+	}
+	fragment := operand
+	if seccore.IsInsideSingleQuotes(query, ast.SkipOuterExpressions(operand, ast.OEKAll), context.Checker) {
+		// The fragment alone does not show that it stands inside a string, where an escaped identifier is not safe.
+		fragment = query
+	}
+	if _, builtHere := injection.UnresolvedParts(operand, call, injection.PlaceholderContext{Checker: context.Checker, WholeText: true}, 0); !builtHere {
+		return false
+	}
+	unresolved, assembled := unresolvedQueryParts(fragment, call, context)
+	return assembled && len(unresolved) == 0
+}
+
+// isOverwritten is true when a variable takes a new text that does not extend its old one, as in `sql = 'SELECT 1'`:
+// the runtime part may no longer be in the text that runs.
+func isOverwritten(text *ast.Node, typeChecker *checker.Checker) bool {
+	symbol := typeChecker.GetSymbolAtLocation(text)
+	if !ast.IsIdentifier(text) || symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	scope := tsx.FindAncestor(symbol.ValueDeclaration, func(node *ast.Node) bool {
+		return ast.IsFunctionLike(node) || ast.IsSourceFile(node)
+	})
+	var mentions func(node *ast.Node) bool
+	mentions = func(node *ast.Node) bool {
+		return ast.IsIdentifier(node) && typeChecker.GetSymbolAtLocation(node) == symbol || tsx.ForEachChildUntil(node, mentions)
+	}
+	return slices.ContainsFunc(taint.AssignmentsTo(symbol.ValueDeclaration, scope, typeChecker), func(assignment *ast.Node) bool {
+		binary := assignment.AsBinaryExpression()
+		return binary.OperatorToken.Kind == ast.KindEqualsToken && !mentions(binary.Right)
+	})
+}
+
 func check(call *ast.Node, context *model.SecurityRuleContext) {
 	if coreresource.QueryMethod(call) == nil {
 		return
@@ -96,18 +156,20 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 	argument := ast.SkipOuterExpressions(tsx.Arguments(call)[0], ast.OEKAll)
 	first := localQueryText(argument, context)
 	if first == nil {
-		return
+		// A text variable that is written again: UnresolvedParts reads every value it can hold.
+		first = argument
 	}
 	text := coreresource.TextArgument(first)
-	var query *ast.Node
-	if text != nil {
-		query = localQueryText(text, context)
-	}
-	if query == nil {
+	if text == nil {
 		return
 	}
+	query := localQueryText(text, context)
+	if query == nil {
+		query = text
+	}
 	concatenation := ast.IsBinaryExpression(query) && query.AsBinaryExpression().OperatorToken.Kind == ast.KindPlusToken
-	if !ast.IsTemplateExpression(query) && !concatenation {
+	isSingleExpression := ast.IsTemplateExpression(query) || concatenation
+	if !isSingleExpression && !ast.IsIdentifier(query) && !ast.IsCallExpression(query) && !ast.IsConditionalExpression(query) {
 		return
 	}
 	callee := tsx.Unreparse(call.Expression())
@@ -123,14 +185,28 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 	if requestnode.AnalyzeFragment(query, context.Checker) != nil {
 		return
 	}
-	var extraSafe func(operand *ast.Node) bool
-	if hasSeparateValues(call, first) {
-		extraSafe = func(operand *ast.Node) bool {
-			return isBoundPlaceholderFragment(operand, call, context)
+	contextualReason := ""
+	if isSingleExpression {
+		isProven := func(operand *ast.Node) bool {
+			if isBoundPlaceholderFragment(operand, call, context) {
+				return hasSeparateValues(call, first)
+			}
+			return isProvenWhereBuilt(operand, query, call, context)
 		}
-	}
-	if seccore.AllRuntimePartsValidated(query, call, context.Checker, extraSafe) {
-		return
+		if seccore.AllRuntimePartsValidated(query, call, context.Checker, isProven) {
+			return
+		}
+	} else {
+		unresolved, assembled := unresolvedQueryParts(query, call, context)
+		if !assembled || len(unresolved) == 0 {
+			return
+		}
+		if !slices.ContainsFunc(unresolved, func(part *ast.Node) bool { return reachesRequest(part, context) }) {
+			if isOverwritten(query, context.Checker) {
+				return
+			}
+			contextualReason = injection.UntracedTextReason
+		}
 	}
 	reported := argument
 	if ast.IsObjectLiteralExpression(argument) && text != nil {
@@ -140,7 +216,7 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 		reported,
 		"pg-dynamic-query-text",
 		"A runtime value is concatenated into SQL text, which defeats parameter binding and the plan cache and allows injection. Pass data as `$1` placeholders with a values array; pick dynamic identifiers from a fixed allowlist.",
-		"",
+		contextualReason,
 		nil,
 	)
 }

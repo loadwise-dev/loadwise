@@ -1,7 +1,6 @@
 // EXPLAIN (FORMAT JSON) documents as `db` reads them.
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-export type JsonObject = { [key: string]: JsonValue };
 
 /** One PostgreSQL plan node; only the fields `db` reads. */
 export interface PlanNode {
@@ -37,12 +36,4 @@ type PlanPayload = string | PlanRoot | PlanRoot[];
 export interface PlanRow {
   'QUERY PLAN'?: PlanPayload;
   EXPLAIN?: PlanPayload;
-}
-
-/** A MySQL table access entry found anywhere inside `query_block`. */
-export interface MysqlTableAccess {
-  access_type: string;
-  table_name: string;
-  attached_condition?: JsonValue;
-  rows_examined_per_scan?: JsonValue;
 }

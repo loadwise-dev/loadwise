@@ -1,4 +1,4 @@
-// Port of lib/performance/sql/sqlite-tokens.ts.
+// Tokenizer for SQLite statements.
 package sql
 
 import (

@@ -121,6 +121,30 @@ func effectiveProperty(object *ast.Node, key string) (property *ast.Node, unknow
 	return coresyntaxast.EffectiveProperty(object, key, nil, 0)
 }
 
+// declaredValue is the expression a model declaration holds: a variable's initializer, or what `export default`,
+// `module.exports = …`, `exports.name = …` or a property of an exported object hands to the files that import it.
+// Nil for every other declaration.
+func declaredValue(declaration *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	switch {
+	case ast.IsVariableDeclaration(declaration):
+		return tsx.Unreparse(declaration.Initializer())
+	case ast.IsExportAssignment(declaration):
+		return expressionOf(declaration)
+	case ast.IsBinaryExpression(declaration):
+		if declaration.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+			return tsx.Unreparse(declaration.AsBinaryExpression().Right)
+		}
+	case ast.IsPropertyAssignment(declaration):
+		return tsx.Unreparse(declaration.Initializer())
+	case ast.IsShorthandPropertyAssignment(declaration):
+		if symbol := typeChecker.GetShorthandAssignmentValueSymbol(declaration); symbol != nil && symbol.ValueDeclaration != nil &&
+			ast.IsVariableDeclaration(symbol.ValueDeclaration) {
+			return tsx.Unreparse(symbol.ValueDeclaration.Initializer())
+		}
+	}
+	return nil
+}
+
 // expressionOf is `node.expression` of a call, access or similar node, without synthesized JSDoc casts.
 func expressionOf(node *ast.Node) *ast.Node {
 	return tsx.Unreparse(node.Expression())

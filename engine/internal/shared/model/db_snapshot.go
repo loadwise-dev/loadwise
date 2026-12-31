@@ -1,4 +1,4 @@
-// Port of lib/performance/types/db-snapshot.ts.
+// Types of the database snapshot, which `perf db` (lib/performance/db) writes and the schema rules read.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

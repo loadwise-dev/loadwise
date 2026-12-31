@@ -5,14 +5,7 @@
       "findings": []
     },
     "maintainability": {
-      "findings": [
-        {
-          "ruleId": "large-module",
-          "file": "../../lib/editor/standalone-performance-examples.ts",
-          "fingerprint": "3b890a180539",
-          "count": 1
-        }
-      ]
+      "findings": []
     },
     "performance": {
       "findings": []

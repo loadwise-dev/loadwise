@@ -39,5 +39,13 @@
         "null": "ignore"
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["engine/internal/fix/*_helper.cjs"],
+      "rules": {
+        "typescript/no-require-imports": "off"
+      }
+    }
+  ]
 }

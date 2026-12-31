@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { applyChangesToText } from '../../lib/editor/apply-fix.js';
+import { applyChanges } from './apply-changes.js';
 import { tempProject } from './temp-project.js';
 import type { Finding } from '../../lib/shared/types.js';
 
@@ -20,9 +20,7 @@ function fixedSource(context: TestContext, ruleId: string, file: string, files: 
   const finding = report.findings.find((candidate) => candidate.ruleId === ruleId);
   assert.ok(finding, run.stdout + run.stderr);
   if (!finding.fix) return;
-  const applied = applyChangesToText(files[file], finding.fix.changes, { exactLocation: true });
-  assert.equal(applied.error, undefined);
-  return applied.text;
+  return applyChanges(files[file], finding.fix.changes);
 }
 
 function parameterFix(context: TestContext, text: string, extraFiles: Record<string, string> = {}) {

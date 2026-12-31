@@ -118,3 +118,12 @@ func TestRecordUnparsedFileLeavesOutBuiltBundles(t *testing.T) {
 		t.Fatalf("notes %+v", sink.notes)
 	}
 }
+
+func TestUnparsedFileNotePlacesTheFailureByTheRelativePath(t *testing.T) {
+	for _, reason := range []string{"C:/repo/src/a(1).ts(2,7) ':' expected. (TS1005)", "/repo/src/a(1).ts(2,7) ':' expected. (TS1005)"} {
+		noted := UnparsedFileNote("src/a(1).ts", reason)
+		if noted.Note != "src/a(1).ts:2:7 ':' expected. (TS1005) Skipped that file, which does not parse." || noted.Skipped.Reason != reason {
+			t.Errorf("%q is noted as %+v", reason, noted)
+		}
+	}
+}

@@ -1,7 +1,7 @@
 package checkrun
 
-// The scan of a --fix command. The Node CLI asks for it with LOADWISE_FIX_SCAN=1, and it prints, in place of a report,
-// what the Node CLI applies (lib/shared/fix/checker-fix.ts):
+// The scan of a --fix command. It is asked for with LOADWISE_FIX_SCAN=1, and it prints, in place of a report,
+// what the fix command applies:
 //
 //	{"fixScan": {"options": {<the fix options, by their names on the command line>}, "project": "<the scanned project, or the maintainability folder>",
 //	  "directory": "<the folder that names the project in the fix history>", "incomplete": "<why no security fix is
@@ -21,7 +21,7 @@ import (
 
 const fixScanVariable = "LOADWISE_FIX_SCAN"
 
-// controlledAutoplayReview is the contextual reason of lib/accessibility/media-rules.ts for media with controls.
+// controlledAutoplayReview is the contextual reason the accessibility media rules give for media with controls.
 const controlledAutoplayReview = "Playback controls are present. Review whether the media should start by itself."
 
 // fixScan is what one --fix scan collects.

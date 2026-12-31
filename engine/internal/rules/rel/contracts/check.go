@@ -121,6 +121,7 @@ func Check(directory string, ref string, includes func(file string) bool) (*Repo
 			run.report.Findings = append(run.report.Findings, run.comparison(file, compareGraphql)...)
 		}
 	}
+	compared += run.compareRemovedContracts(projectFiles, worktree)
 	run.report.Findings = append(run.report.Findings, run.controllerFindings(controllers, forbidsUnknownInput)...)
 	run.report.Findings = slices.Concat(run.report.Findings, trpcFindings, protobufFindings)
 	for _, file := range slices.Concat(documents, controllers) {
@@ -501,10 +502,40 @@ func (run *comparisonRun) compareOpenAPIDocument(root string, file string, liste
 	if !found {
 		return false, errors.New("document is outside the project or is not a regular file")
 	}
-	affected := run.changed[file]
+	compared, err := run.openAPIChanges(root, listed, openAPIDocument{file, oldText}, openAPIDocument{file, newText})
+	if err != nil {
+		return false, err
+	}
+	if !compared.affected && !compared.coverageUnknown {
+		return false, nil
+	}
+	run.reportOpenAPI(file, compared)
+	return true, nil
+}
+
+type openAPIDocument struct{ file, text string }
+
+type openAPIComparison struct {
+	findings []*rule.Finding
+	// affected says a compared file changed; coverageUnknown, that one may have.
+	affected, coverageUnknown bool
+	unresolved                []string
+}
+
+func (run *comparisonRun) reportOpenAPI(file string, compared openAPIComparison) {
+	if len(compared.unresolved) > 0 {
+		run.skip("Skipped " + file + ": incomplete OpenAPI comparison: cannot resolve " + strings.Join(compared.unresolved, "; "))
+		return
+	}
+	run.report.Findings = append(run.report.Findings, compared.findings...)
+}
+
+// openAPIChanges compares a document of the base with one of the working tree, which has another name after a rename.
+func (run *comparisonRun) openAPIChanges(root string, listed map[string]bool, oldDocument, newDocument openAPIDocument) (openAPIComparison, error) {
+	affected := run.changed[oldDocument.file] || oldDocument.file != newDocument.file
 	coverageUnknown := false
 	unresolved := jskit.NewSet[string]()
-	options := &referenceOptions{entryFile: file}
+	options := &referenceOptions{entryFile: oldDocument.file, newEntryFile: newDocument.file}
 	options.readDocument = func(side string, dependency string) (string, bool) {
 		affected = affected || run.changed[dependency] || run.deleted[dependency]
 		segments := strings.Split(dependency, "/")
@@ -539,17 +570,8 @@ func (run *comparisonRun) compareOpenAPIDocument(root string, file string, liste
 		unresolved.Add(location)
 	}
 	options.reportFindings = func() any { return affected && unresolved.Len() == 0 }
-	findings, err := compareOpenApi(oldText, newText, options)
-	if err != nil {
-		return false, err
-	}
-	if !affected && !coverageUnknown {
-		return false, nil
-	}
-	if unresolved.Len() > 0 {
-		run.skip("Skipped " + file + ": incomplete OpenAPI comparison: cannot resolve " + strings.Join(unresolved.Values(), "; "))
-		return true, nil
-	}
-	run.report.Findings = append(run.report.Findings, findings...)
-	return true, nil
+	findings, err := compareOpenApi(oldDocument.text, newDocument.text, options)
+	return openAPIComparison{
+		findings: findings, affected: affected, coverageUnknown: coverageUnknown, unresolved: unresolved.Values(),
+	}, err
 }

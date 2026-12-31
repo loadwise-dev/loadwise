@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { startEngine } from '../lib/shared/fix/fix-scan.js';
+import { startEngine } from '../lib/shared/system/start-engine.js';
 import { comparisonArgs, omittedFindingCount } from '../lib/shared/reporting/action-comparison.js';
 import { renderReports } from '../lib/shared/formats/index.js';
 import { actionLogText, actionSummary, actionText } from '../lib/shared/reporting/action-summary.js';

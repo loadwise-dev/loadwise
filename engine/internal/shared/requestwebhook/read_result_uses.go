@@ -279,6 +279,50 @@ func isSafeMemberRead(access *ast.Node, typeChecker *checker.Checker, visited ma
 	return bindingUsesSafeReads(consumer, typeChecker, visited)
 }
 
+// `{ users }` is not among the binding uses, and a literal that is not itself the output hands the
+// loaded value to code that may use it as a document.
+func shorthandsOnlyOutput(binding *ast.Node, typeChecker *checker.Checker) bool {
+	for _, shorthand := range ShorthandUses(binding, typeChecker) {
+		if outputContainer(shorthand.Name()) == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Whether an indexed element of an array read, taken on its own, is never needed as a document.
+func isSafeElementUse(element *ast.Node, typeChecker *checker.Checker, allowStoredResult bool) bool {
+	consumer := tsx.Parent(element)
+	switch {
+	case ast.IsCallExpression(consumer) && isArgumentOf(consumer, element):
+		return IsJsonSerializationCall(consumer, element)
+	case ast.IsBinaryExpression(consumer) &&
+		consumer.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken &&
+		tsx.Unreparse(consumer.AsBinaryExpression().Right) == element:
+		return false
+	case ast.IsVariableDeclaration(consumer) && tsx.Unreparse(consumer.Initializer()) == element:
+		return ast.IsIdentifier(consumer.Name()) && storedElementUsesSafeReads(consumer, typeChecker, allowStoredResult)
+	}
+	return true
+}
+
+func storedElementUsesSafeReads(binding *ast.Node, typeChecker *checker.Checker, allowStoredResult bool) bool {
+	for _, use := range requestnode.BindingUses(binding, typeChecker) {
+		result := sharedmisc.OutermostExpression(use)
+		parent := tsx.Parent(result)
+		if isMemberAccessOn(parent, result) {
+			if !IsSafeMemberUse(parent, false, typeChecker, allowStoredResult) {
+				return false
+			}
+			continue
+		}
+		if !IsDirectReadReturnOrSerialize(result) && !IsSafeTruthinessCheck(result, parent) {
+			return false
+		}
+	}
+	return shorthandsOnlyOutput(binding, typeChecker)
+}
+
 // bindingUsesSafeReads: binding is a VariableDeclaration or ParameterDeclaration.
 func bindingUsesSafeReads(binding *ast.Node, typeChecker *checker.Checker, visited map[*ast.Node]bool) bool {
 	for _, use := range requestnode.BindingUses(binding, typeChecker) {
@@ -297,7 +341,7 @@ func bindingUsesSafeReads(binding *ast.Node, typeChecker *checker.Checker, visit
 			return false
 		}
 	}
-	return true
+	return shorthandsOnlyOutput(binding, typeChecker)
 }
 
 // The callback parameters that receive a loaded entity: the element and the array; a reducer without
@@ -368,9 +412,12 @@ func IsSafeMemberUse(memberAccess *ast.Node, isArrayRead bool, checkerAdapter *c
 	if ast.IsAssignmentTarget(member) || ast.IsDeleteExpression(consumer) {
 		return false
 	}
-	if isArrayRead && ast.IsElementAccessExpression(memberAccess) && isMemberAccessOn(consumer, member) {
+	if isArrayRead && ast.IsElementAccessExpression(memberAccess) {
 		// An indexed element is a Document, so follow its member uses (e.g. users[0]?.validate()).
-		return IsSafeMemberUse(consumer, false, checkerAdapter, allowStoredResult)
+		if isMemberAccessOn(consumer, member) {
+			return IsSafeMemberUse(consumer, false, checkerAdapter, allowStoredResult)
+		}
+		return isSafeElementUse(member, checkerAdapter, allowStoredResult)
 	}
 	if !ast.IsCallExpression(consumer) {
 		return true
@@ -442,5 +489,6 @@ func resultUseVerdict(declaration *ast.Node, typeChecker *checker.Checker, isArr
 }
 
 func IsVariableReturnedOrSerialized(declaration *ast.Node, checkerAdapter *checker.Checker, isArrayRead bool) bool {
-	return resultUseVerdict(declaration, checkerAdapter, isArrayRead, nil) == ResultUseVerdictOutput
+	return resultUseVerdict(declaration, checkerAdapter, isArrayRead, nil) == ResultUseVerdictOutput &&
+		shorthandsOnlyOutput(declaration, checkerAdapter)
 }

@@ -18,7 +18,7 @@ Probot waits for webhook handlers registered with `app.on(...)`. Loadwise checks
 
 The check accounts for same-file async helpers that handle failure and return a primitive fallback. An untyped return covered only by a declared primitive result is reported as contextual. The rule also follows const callbacks and private function-valued fields on `this`. When a helper catches a promise rejection or handles a failed await by reporting it and returning a fallback, possible failures in argument evaluation or recovery are marked contextual. Those findings do not offer a wrapping edit. A rethrow, a returned promise that can reject, or a separate unguarded await still needs attention.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The function that runs this callback drops its promise, and the callback awaits an operation that can reject without a catch. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

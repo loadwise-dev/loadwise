@@ -142,15 +142,12 @@ test('a refused command is reported as a usage error, without the crash report h
   }
 });
 
-test('the launcher and engine both document interactive edits and unused dismissals in check help', () => {
-  const checkUsage = (file: string) =>
-    fs
-      .readFileSync(path.join(packageRoot, file), 'utf8')
-      .match(/const checkUsage = `([^`]+)`/)?.[1]
-      .replaceAll('\r\n', '\n');
-  const engineHelp = checkUsage('engine/internal/checkrun/help.go');
+test('check help documents interactive edits and unused dismissals', () => {
+  const engineHelp = fs
+    .readFileSync(path.join(packageRoot, 'engine/internal/clihelp/texts/check.txt'), 'utf8')
+    .replaceAll('\r\n', '\n')
+    .replace(/\n$/, '');
   assert.ok(engineHelp);
   assert.match(engineHelp, /^ {2}--report-unused-dismissals /m);
   assert.match(engineHelp, /^ {2}--tui .*apply .*fixes/m);
-  assert.equal(checkUsage('bin/loadwise.ts'), engineHelp);
 });

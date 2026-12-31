@@ -1,6 +1,6 @@
 package coreautofocus
 
-import "regexp"
+import regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 
 // Vue and Angular name the key in the event, `@keydown.enter="pick"`, so the handler itself never does.
 var (

@@ -1,4 +1,4 @@
-// Port of lib/performance/evidence/cache-reads.ts.
+// Cache read evidence: finds repeated reads in traces that a cache could serve.
 package datastoresevidence
 
 import (

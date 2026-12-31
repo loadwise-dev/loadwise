@@ -2,10 +2,10 @@ package coreautofocus
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
@@ -45,8 +45,10 @@ func nearest(controls []*callingControl, offset int) []*callingControl {
 type callingControlsKey struct{}
 
 // reasonFor says what the control offers in place of the element's click.
-func (candidate *callingControl) reasonFor(element *template.MarkupElement) string {
+func (candidate *callingControl) reasonFor(element *template.MarkupElement, inside []*template.MarkupElement) string {
 	switch {
+	case isDroppedItem(candidate.control) && slices.ContainsFunc(candidate.path[sharedSteps(candidate.path, inside):], isMenuRoot):
+		return menuItemReason
 	case candidate.naming == lacksReportedName:
 		return unnamedControlReason
 	case candidate.naming == drawsOwnContent:
@@ -94,7 +96,7 @@ func sameCallControl(element *template.MarkupElement, context *RuleContext) stri
 			if !stands || len(missing) > 1 {
 				continue
 			}
-			reason := candidate.reasonFor(element)
+			reason := candidate.reasonFor(element, inside)
 			listed, named, complete := candidate.standsInList(inside, document), candidate.naming == hasName, len(missing) == 0
 			switch {
 			case listed && named && complete:
@@ -209,6 +211,9 @@ func letsControlShow(candidate *callingControl, element *template.MarkupElement,
 		if step.TagName == "dialog" && isEmptyLayer(element, context.Document) {
 			continue
 		}
+		if isMenuRoot(step) && isDroppedItem(candidate.control) {
+			return letsMenuItemShow(candidate, index, context)
+		}
 		if !step.IsIntrinsic && !tooltipName.MatchString(step.TagName) && !layoutComponent.MatchString(step.TagName) && !showsSlot(step, steps[index+1], context) ||
 			hasAnyAttribute(step, []string{"popover", "x-data"}) || !staysVisible(step, context) {
 			return false
@@ -294,7 +299,8 @@ var semanticMenu = regexp.MustCompile(`from\s+['"]semantic-ui-react(?:/[^'"]*)?[
 func controlReadings(control *template.MarkupElement, path []*template.MarkupElement, context *RuleContext) []*callingControl {
 	document := context.Document
 	isChoice := isChoiceComponent(control) || isBubblingChoice(control)
-	isMenuItem := strings.HasSuffix(control.TagName, "Menu.Item") && !semanticMenu.MatchString(document.Text)
+	isMenuItem := (strings.HasSuffix(control.TagName, "Menu.Item") || isDroppedItem(control) && slices.ContainsFunc(path, isMenuRoot)) &&
+		!semanticMenu.MatchString(document.Text)
 	if !isChoice && !isMenuItem && !isButtonOrLink(control) || !isOperable(control, path, context) {
 		return nil
 	}

@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
-import childProcess, { spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
-import { runHiddenRulesVariable } from '../../lib/shared/check-watch-process.js';
-import { watchCheck } from '../../lib/shared/check-watch.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 import { tempProject } from './temp-project.js';
 
 const cli = path.resolve(import.meta.dirname, '../../bin/loadwise.js');
 const binary = packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
 const skip = !process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(binary) && 'Go engine is not built';
+// Set by a watch or a test to run the rules a default check skips.
+const runHiddenRulesVariable = 'LOADWISE_INTERNAL_RUN_HIDDEN_RULES';
 const strictPillars = ['performance', 'reliability', 'security'];
 
 function fixture(context: TestContext): string {
@@ -60,37 +57,6 @@ function shown(report: Record<string, Record<string, unknown>>) {
     }),
   );
 }
-
-test('a watch inherits the hidden-rule override only when explicitly set', async (context) => {
-  const root = tempProject(context);
-  const previousBinary = process.env.LOADWISE_ENGINE_BINARY;
-  const previousOverride = process.env[runHiddenRulesVariable];
-  process.env.LOADWISE_ENGINE_BINARY = process.execPath;
-  const worker = Object.assign(new EventEmitter(), { stdout: new PassThrough() });
-  const launch = context.mock.method(childProcess, 'spawn', () => worker);
-  syncBuiltinESMExports();
-  try {
-    for (const override of [undefined, '1']) {
-      if (override) process.env[runHiddenRulesVariable] = override;
-      else delete process.env[runHiddenRulesVariable];
-      const previous = new Set(process.rawListeners('SIGTERM'));
-      const stopped = watchCheck({ directory: root, args: ['--json'], format: 'json', dependencyFiles: [] });
-      const close = process.rawListeners('SIGTERM').find((handler) => !previous.has(handler));
-      assert.ok(close);
-      close.call(process, 'SIGTERM');
-      worker.emit('close', 0, null);
-      await stopped;
-      assert.equal(launch.mock.calls.at(-1)?.arguments[2]?.env?.[runHiddenRulesVariable], override);
-    }
-  } finally {
-    if (previousBinary === undefined) delete process.env.LOADWISE_ENGINE_BINARY;
-    else process.env.LOADWISE_ENGINE_BINARY = previousBinary;
-    if (previousOverride === undefined) delete process.env[runHiddenRulesVariable];
-    else process.env[runHiddenRulesVariable] = previousOverride;
-    launch.mock.restore();
-    syncBuiltinESMExports();
-  }
-});
 
 test('a default check on the Go engine shows what a run of every rule shows', { skip }, (context) => {
   const root = fixture(context);

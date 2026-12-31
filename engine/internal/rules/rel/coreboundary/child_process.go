@@ -6,12 +6,17 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	requestnodeperf "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	resource "github.com/loadwise-dev/loadwise/engine/internal/rules/rel/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
@@ -791,6 +796,138 @@ func mayReadReplacement(read *ast.Node, firstWrite int) bool {
 	return position == nil || *position >= firstWrite
 }
 
+// Windows ships these, so starting them does not fail in practice.
+func systemShell(command string) bool {
+	switch strings.ToLower(command) {
+	case "taskkill", "cmd", "cmd.exe":
+		return true
+	}
+	return false
+}
+
+func runsShellLine(command *ast.Node, arguments []*ast.Node) bool {
+	if !ast.IsStringLiteralLike(command) || (command.Text() != "sh" && command.Text() != "bash") || len(arguments) < 2 {
+		return false
+	}
+	list := sharedmisc.UnwrapExpression(arguments[1])
+	if !ast.IsArrayLiteralExpression(list) || len(list.Elements()) == 0 {
+		return false
+	}
+	first := tsx.Unreparse(list.Elements()[0])
+	return ast.IsStringLiteralLike(first) && first.Text() == "-c"
+}
+
+// forwardsArguments reports `spawn("bun", ["run", ...args])`, which passes its caller's arguments on.
+func forwardsArguments(arguments []*ast.Node) bool {
+	if len(arguments) < 2 {
+		return false
+	}
+	list := sharedmisc.UnwrapExpression(arguments[1])
+	return ast.IsArrayLiteralExpression(list) && slices.ContainsFunc(list.Elements(), func(element *ast.Node) bool {
+		return ast.IsSpreadElement(tsx.Unreparse(element))
+	})
+}
+
+// launchOptionsLiteral is the object literal behind an options value: written in place, or a const nothing changes.
+func launchOptionsLiteral(value *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	value = sharedmisc.UnwrapExpression(value)
+	if ast.IsObjectLiteralExpression(value) {
+		return value
+	}
+	if !ast.IsIdentifier(value) {
+		return nil
+	}
+	literal := sharedmisc.ConstInitializer(value, typeChecker)
+	if literal == nil || !ast.IsObjectLiteralExpression(literal) ||
+		requestnode.MayWriteLimit(literal, value, []string{"shell", "stdio"}, nil, typeChecker) {
+		return nil
+	}
+	return literal
+}
+
+// launchOptions is the options literal of a launch, or nil when it has none. It is unknown when the call passes
+// options that cannot be read here.
+func launchOptions(arguments []*ast.Node, typeChecker *checker.Checker) (options *ast.Node, unknown bool) {
+	const optionsIndex = 2
+	if slices.ContainsFunc(arguments, ast.IsSpreadElement) {
+		return nil, true
+	}
+	if len(arguments) > optionsIndex {
+		options = launchOptionsLiteral(arguments[optionsIndex], typeChecker)
+		return options, options == nil
+	}
+	if len(arguments) < optionsIndex {
+		return nil, false
+	}
+	// The list of arguments may be left out, so the second place can hold either.
+	if options = launchOptionsLiteral(arguments[1], typeChecker); options != nil {
+		return options, false
+	}
+	return nil, typeChecker.GetPropertyOfType(typeChecker.GetTypeAtLocation(arguments[1]), "shell") != nil
+}
+
+func inheritsOutput(options *ast.Node, lookup *coresyntaxast.EffectivePropertyOptions) bool {
+	stdio, _ := coresyntaxast.EffectiveProperty(options, "stdio", lookup, 0)
+	if stdio == nil || !ast.IsPropertyAssignment(stdio) {
+		return false
+	}
+	value := sharedmisc.UnwrapExpression(stdio.Initializer())
+	return ast.IsStringLiteralLike(value) && value.Text() == "inherit"
+}
+
+// mayStartShell reports options that turn the shell on, or that may do so out of sight.
+func mayStartShell(options *ast.Node, lookup *coresyntaxast.EffectivePropertyOptions) bool {
+	shell, unknown := coresyntaxast.EffectiveProperty(options, "shell", lookup, 0)
+	if shell == nil {
+		return unknown
+	}
+	return !ast.IsPropertyAssignment(shell) || sharedmisc.UnwrapExpression(shell.Initializer()).Kind != ast.KindFalseKeyword
+}
+
+// launchCanFail reports a spawn or fork whose crash on a failed start is worth reporting. A shell always starts and
+// reports a missing command by exit code, and a wrapper that forwards a caller's command and its output already ends
+// with that command's error.
+func launchCanFail(call *ast.Node, member string, typeChecker *checker.Checker) bool {
+	arguments := tsx.Arguments(call)
+	if len(arguments) == 0 {
+		return false
+	}
+	command := sharedmisc.UnwrapExpression(arguments[0])
+	literalCommand := ast.IsStringLiteralLike(command)
+	if literalCommand && systemShell(command.Text()) {
+		return false
+	}
+	// This program is running, so its own binary exists, and `sh -c` is a shell by another name.
+	if tsx.Text(ast.GetSourceFileOfNode(command), command) == "process.execPath" || runsShellLine(command, arguments) {
+		return false
+	}
+	// Only spawn takes a shell; fork always starts Node itself.
+	takesShell := member == "spawn"
+	options, unknown := launchOptions(arguments, typeChecker)
+	if options == nil {
+		return !unknown || !takesShell
+	}
+	lookup := &coresyntaxast.EffectivePropertyOptions{Checker: typeChecker, ResolveSpread: func(spread *ast.Node) *ast.Node {
+		return launchOptionsLiteral(spread, typeChecker)
+	}}
+	if takesShell && mayStartShell(options, lookup) {
+		return false
+	}
+	forwarded := !literalCommand || forwardsArguments(arguments)
+	return !forwarded || !inheritsOutput(options, lookup)
+}
+
+// A script run by hand to test something, where a failed launch is seen at once by whoever ran it.
+var (
+	handRunTestFile = jsre.MustCompile(`(?:^|/)test-[^/]*\.[cm]?[jt]sx?$`, "i")
+	testFolder      = jsre.MustCompile(`(?:^|/)(?:test|e2e|fixtures)/`, "i")
+)
+
+func runsOnlyInTests(context *rule.Context, file string) bool {
+	return handRunTestFile.Test(file) || testFolder.Test(file) ||
+		seccore.IsTestSource(context.FS(), context.Scan.CurrentDirectory, context.FileName())
+}
+
 func CheckChildProcesses(context *rule.Context, file string) []*rule.Finding {
 	sourceFile := context.File
 	text := sourceFile.Text()
@@ -851,7 +988,12 @@ func CheckChildProcesses(context *rule.Context, file string) []*rule.Finding {
 		if !lacksErrorListener(spawned.call, context.Checker) {
 			continue
 		}
-		findings = append(findings, coreresource.FindingAt(sourceFile, file, spawned.call, "child-process-without-error-listener", failureMessage(spawned.member)))
+		finding := coreresource.FindingAt(sourceFile, file, spawned.call, "child-process-without-error-listener", failureMessage(spawned.member))
+		if alwaysEmitting(spawned.member) && launchCanFail(spawned.call, spawned.member, context.Checker) && !runsOnlyInTests(context, file) &&
+			!requestnodeperf.IsDeveloperScript(context, sourceFile) {
+			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnheardLaunchFailure)
+		}
+		findings = append(findings, finding)
 	}
 	return findings
 }

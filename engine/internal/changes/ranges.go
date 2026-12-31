@@ -1,17 +1,16 @@
 // Package changes implements `--staged`, `--uncommitted`, and `--changed-since <ref>` git diff parsing, path unquoting,
-// range overlap matching, and checker-specific changed-line filtering, matching
-// lib/shared/changed-lines.ts.
+// range overlap matching, and checker-specific changed-line filtering.
 package changes
 
 import (
 	"math"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -163,7 +162,7 @@ func (c *Changes) DeleteWhere(drop func(file string) bool) {
 }
 
 // UnquoteGitPath unquotes a C-quoted git path, reassembling octal UTF-8 byte
-// escapes with WHATWG UTF-8 decoding. Invalid escape sequences return name unchanged.
+// escapes. Invalid escape sequences and bytes that are not UTF-8 return name unchanged.
 func UnquoteGitPath(name string) string {
 	name = normalizeUTF8(name)
 	if len(name) < 2 || name[0] != '"' || name[len(name)-1] != '"' {
@@ -194,7 +193,11 @@ func UnquoteGitPath(name string) string {
 			return name
 		}
 	}
-	return system.DecodeUTF8(bytes)
+	// Decoding other bytes would name a different file.
+	if !utf8.Valid(bytes) {
+		return name
+	}
+	return string(bytes)
 }
 
 func newSidePath(headerLine string) string {

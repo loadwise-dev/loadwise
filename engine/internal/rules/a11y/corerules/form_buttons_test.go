@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/corerules"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
 func TestButtonThatClosesADialogForm(t *testing.T) {
@@ -136,4 +139,46 @@ func TestStepperNextThatAlsoSubmits(t *testing.T) {
 		{"runs the submit handler", page, `<form (ngSubmit)="save()"><button matStepperNext (click)="check()">Next</button></form>`, false},
 		{"posts the page", page, `<form ngNoForm><button matStepperNext (click)="check()">Next</button></form>`, false},
 	})
+}
+
+func TestAButtonTypeTheBrowserDoesNotKnowSubmits(t *testing.T) {
+	const ruleID = "a11y-button-missing-type"
+	jsx := func(kind string) *template.MarkupDocument {
+		return jsxComponentPage(`<form onSubmit={save}><input name="q" /><button ` + kind + ` onClick={open}>Open</button></form>`)
+	}
+	for kind, written := range map[string]string{
+		`type=""`: `type=""`, `type="buton"`: `type="buton"`, `type=" button"`: `type=" button"`, `type={"link"}`: `type="link"`,
+	} {
+		messages := []string{}
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, jsx(kind)) {
+			if finding.RuleID() == ruleID {
+				messages = append(messages, finding.String("message"))
+			}
+		}
+		if len(messages) != 1 || !strings.Contains(messages[0], written+", which the browser treats as submit,") || strings.Contains(messages[0], "no type") {
+			t.Errorf("%s: %q", kind, messages)
+		}
+	}
+	// A finding held for review names the written type too, so no fix adds a second one.
+	cancelled := jsxComponentPage(`<form><button type="btn" onClick={(event) => { stop(event); event.preventDefault(); }}>Open</button></form>`)
+	noEffect := jsxComponentPage(`<form><button type="btn" onClick={open}>Open</button></form>`)
+	for _, document := range []*template.MarkupDocument{cancelled, noEffect} {
+		for _, finding := range corerules.CheckMarkupInFileSystem(nil, document) {
+			if finding.RuleID() == ruleID && !strings.Contains(finding.String("message"), corerules.ReadAsSubmit) {
+				t.Errorf("held finding: %q", finding.String("message"))
+			}
+		}
+	}
+	if reportsOf(noEffect, ruleID) != 1 {
+		t.Error("a button in a form that runs nothing is not reported")
+	}
+	for _, kind := range []string{`type="button"`, `type="BUTTON"`, `type="submit"`, `type="reset"`, `type={kind}`, "type={`${kind}`}"} {
+		if got := reportsOf(jsx(kind), ruleID); got != 0 {
+			t.Errorf("%s: %d findings, want none", kind, got)
+		}
+	}
+	const page = `<!doctype html><html lang="en"><body><form action="/save"><input name="q"><button type="{{ kind }}" onclick="open()">Open</button></form></body></html>`
+	if got := reportsOf(template.TemplateDocument("page.html", page, template.DialectHTML, nil), ruleID); got != 0 {
+		t.Errorf("server template: %d findings, want none", got)
+	}
 }

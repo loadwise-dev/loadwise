@@ -361,12 +361,34 @@ func sameModifiers(left []*number, right []*number) bool {
 	return true
 }
 
+var fractionalSecondTypes = map[string]bool{"timestamp": true, "timestamptz": true, "time": true, "timetz": true}
+
+// secondsPrecision is the fractional digits a date or time type keeps; without a modifier it keeps all six.
+func secondsPrecision(columnType *columnType) float64 {
+	if len(columnType.Modifiers) == 0 {
+		return maxSecondsPrecision
+	}
+	return min(modifierAt(columnType.Modifiers, 0), maxSecondsPrecision)
+}
+
+const maxSecondsPrecision = 6
+
 func isSafeTypeChange(previous *columnType, next *columnType) bool {
 	if previous.Array != next.Array {
 		return false
 	}
 	if previous.Name == next.Name && sameModifiers(previous.Modifiers, next.Modifiers) {
 		return true
+	}
+	// Any length or element change of an array converts every element, except dropping the length.
+	if next.Array {
+		return previous.Name == next.Name && len(next.Modifiers) == 0
+	}
+	if next.Name.is("inet") {
+		return previous.Name.is("cidr")
+	}
+	if next.Name == previous.Name && next.Name.isString() && fractionalSecondTypes[next.Name.value] {
+		return secondsPrecision(next) >= secondsPrecision(previous)
 	}
 	textual := func(name text) bool { return name.is("varchar") || name.is("text") }
 	if next.Name.is("text") {
@@ -688,19 +710,35 @@ func dropTarget(operation *migrationOperation, dialect string) (label string, su
 	return "DROP COLUMN " + column, "`" + table + "." + column + "`"
 }
 
+// isScript says the unit is SQL that runs from start to end: a rollback in a code migration may be conditional or on
+// another connection.
+func (u *unit) isScript() bool {
+	switch u.framework {
+	case "sql", "drizzle", "prisma", "prisma8":
+		return true
+	}
+	return false
+}
+
 func breakingDrop(operation *migrationOperation, unit *unit, _ *postgresRegistry) *rule.Finding {
 	if operation.Kind == "drop-schema-cascade" {
 		return ddlWarning(operation, "migration-breaking-drop",
 			"DROP SCHEMA CASCADE removes all objects in the schema and can remove dependent objects in other schemas.",
 			"Review dependencies, retire app usage and verify backups before dropping the schema.")
 	}
+	if operation.Kind == "drop-database" {
+		return ddlWarning(operation, "migration-breaking-drop",
+			"DROP DATABASE removes the whole database, with every table and all of its data.",
+			"Verify that nothing uses the database any more and that its backups restore before dropping it.")
+	}
+	if operation.Kind == "truncate" && unit.dialect == "mysql" && holdsRows(operation) {
+		return ddlWarning(operation, "migration-breaking-drop",
+			"TRUNCATE removes all rows from `"+displayTable(operation, "mysql")+"` and commits at once, so MySQL cannot roll it back.",
+			"Verify that all rows are disposable before truncating.")
+	}
 	if operation.Kind == "truncate" && unit.dialect == "postgres" && holdsRows(operation) {
-		// A rollback in a code migration may be conditional or on another connection.
-		switch unit.framework {
-		case "sql", "drizzle", "prisma", "prisma8":
-			if operation.truncateRolledBack {
-				return nil
-			}
+		if operation.truncateRolledBack && unit.isScript() {
+			return nil
 		}
 		return ddlWarning(operation, "migration-breaking-drop",
 			"TRUNCATE removes all rows from `"+displayTable(operation, "postgres")+"` and blocks reads and writes until commit.",
@@ -713,6 +751,10 @@ func breakingDrop(operation *migrationOperation, unit *unit, _ *postgresRegistry
 		return nil
 	}
 	label, subject := dropTarget(operation, unit.dialect)
+	return droppedInUse(operation, label, subject)
+}
+
+func droppedInUse(operation *migrationOperation, label string, subject string) *rule.Finding {
 	fix := "Remove all reads and writes (and the ORM field), deploy, then drop it in a later release"
 	return createFinding(operation, "migration-breaking-drop", findingText{
 		message:    "`" + label + "` breaks app versions still running during the deploy, because they still read or write " + subject + ". " + fix + ". If no deployed version uses it any more, mark it reviewed.",
@@ -819,7 +861,11 @@ func unparsedStatement(operation *migrationOperation, _ *unit, _ *postgresRegist
 	return finding
 }
 
-func notNullWithoutDefaultRule(operation *migrationOperation, unit *unit, _ *postgresRegistry) *rule.Finding {
+func notNullWithoutDefaultRule(operation *migrationOperation, unit *unit, registry *postgresRegistry) *rule.Finding {
+	// Without a DEFAULT of its own, the column takes the one of its domain.
+	if domain := registry.domainOf(operation.Type); domain != nil && domain.hasDefault && !operation.HasDefault {
+		return nil
+	}
 	return notNullWithoutDefault(operation, unit)
 }
 
@@ -836,6 +882,7 @@ var operationRules = []operationRule{
 	columnTypeRewrite,
 	setNotNullScan,
 	constraintNotValid,
+	domainColumn,
 	constraintWithoutIndex,
 }
 

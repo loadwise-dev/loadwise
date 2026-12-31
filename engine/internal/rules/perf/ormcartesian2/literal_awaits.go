@@ -466,7 +466,7 @@ func LiteralAwaitsCheck(context *rule.Context, call *ast.Node) {
 	context.Report(call, literalAwaitsRuleID,
 		fmt.Sprintf("This %s literal awaits %s values one after another, so it looks parallel but takes the sum of all the waits instead of the slowest one. ", shape, jskit.NumberToString(float64(len(awaits))))+
 			"Independent calls can overlap with `await Promise.all([...])`. Verify that their resources support concurrency and that later calls may start even if an earlier one fails.",
-		"", nil)
+		"", independentReadDetails(context, found.literal, awaits))
 }
 
 // countWithIO is `awaits.filter((awaited) => !isInProcessWork(awaited)).length`.

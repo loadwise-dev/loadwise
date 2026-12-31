@@ -5,7 +5,6 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -64,13 +63,14 @@ type SourceFactsResult struct {
 
 // SourceFacts: `size` is the file's size in bytes. UTF-16 files are decoded differently by later readers, so
 // they get no index.
-func SourceFacts(source *ast.SourceFile, text string, diskFacts DiskFacts, options SourceFactsOptions) SourceFactsResult {
+func SourceFacts(reading *SourceReading, diskFacts DiskFacts, options SourceFactsOptions) SourceFactsResult {
+	source, text := reading.Source, reading.Source.Text()
 	result := SourceFactsResult{
 		Placeholder:    diskFacts.Size <= PlaceholderMaxBytes && len(tsx.Statements(source.AsNode())) == 0,
 		RuntimeFolders: []string{},
 	}
-	if diskFacts.Size > 0 && diskFacts.Size <= MaxConsumerBytes {
-		result.RuntimeFolders = append(result.RuntimeFolders, RuntimeDirectories(text).Values()...)
+	if diskFacts.Size > 0 && diskFacts.Size <= MaxConsumerBytes && reading.Mentions(MarkFileReader) {
+		result.RuntimeFolders = append(result.RuntimeFolders, runtimeDirectories(text, reading.marks).Values()...)
 	}
 	if options.IndexIdentifiers && !diskFacts.Utf16 {
 		index := IdentifierIndexOf(text)

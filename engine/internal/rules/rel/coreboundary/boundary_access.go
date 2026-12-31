@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -112,6 +113,8 @@ func declaresBodyType(node *ast.Node) bool {
 type axiosBindings struct {
 	imported bool
 	ambient  bool
+	// Only `import type`: the file cannot call axios itself, but can hold a client declared with its types.
+	typeOnly bool
 }
 
 var axiosImportByFile = rule.NewKey[axiosBindings]("R-rel-core-boundary.axiosImportByFile")
@@ -136,6 +139,7 @@ func axiosClients(context *rule.Context) axiosBindings {
 				return false
 			}
 			if ast.IsImportDeclaration(node) && node.ImportClause() != nil && node.ImportClause().IsTypeOnly() {
+				clients.typeOnly = true
 				return false
 			}
 			clients.imported = !ast.IsTypeOnlyImportDeclaration(node)
@@ -151,7 +155,7 @@ func isAxiosData(node *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	clients := axiosClients(context)
-	if !clients.imported && !clients.ambient {
+	if !clients.imported && !clients.ambient && !clients.typeOnly {
 		return false
 	}
 	receiver := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
@@ -169,8 +173,8 @@ func isAxiosData(node *ast.Node, context *rule.Context) bool {
 	if clients.imported {
 		return true
 	}
-	// An ambient Axios client can supply its own response type without an
-	// import. Only follow the declared client, never other awaits in the file.
+	// An ambient Axios client, or one declared with an imported axios type, supplies
+	// its own response type. Only follow that client, never other awaits in the file.
 	call := ast.SkipOuterExpressions(awaited.Expression(), ast.OEKAll)
 	if !ast.IsCallExpression(call) {
 		return false
@@ -180,12 +184,50 @@ func isAxiosData(node *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	client := ast.SkipOuterExpressions(callee.Expression(), ast.OEKAll)
-	if !ast.IsIdentifier(client) || client.Text() != "axios" {
+	if clients.typeOnly && isDeclaredByAxios(client, context.Checker) {
+		return true
+	}
+	if !clients.ambient || !ast.IsIdentifier(client) || client.Text() != "axios" {
 		return false
 	}
 	symbol := context.Checker.GetSymbolAtLocation(client)
 	return symbol != nil && len(symbol.Declarations) == 1 && ast.IsVariableDeclaration(symbol.Declarations[0]) &&
 		symbol.Declarations[0].LoadFlags()&ast.NodeFlagsAmbient != 0
+}
+
+// isDeclaredByAxios reports `this.http` or `http` whose written type is imported from axios.
+func isDeclaredByAxios(client *ast.Node, typeChecker *checker.Checker) bool {
+	name := client
+	if ast.IsPropertyAccessExpression(client) {
+		name = client.Name()
+	}
+	if !ast.IsIdentifier(name) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(name)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	typeNode := tsx.DeclaredType(symbol.ValueDeclaration)
+	if typeNode == nil || !ast.IsTypeReferenceNode(typeNode) {
+		return false
+	}
+	typeName := typeNode.AsTypeReferenceNode().TypeName
+	for ast.IsQualifiedName(typeName) {
+		typeName = typeName.AsQualifiedName().Left
+	}
+	imported := typeChecker.GetSymbolAtLocation(typeName)
+	return imported != nil && slices.ContainsFunc(imported.Declarations, func(declaration *ast.Node) bool {
+		if !isImportDeclaration(declaration) {
+			return false
+		}
+		statement := tsx.FindAncestor(declaration, ast.IsImportDeclaration)
+		if statement == nil {
+			return false
+		}
+		module := ast.GetExternalModuleName(statement)
+		return module != nil && ast.IsStringLiteralLike(module) && module.Text() == "axios"
+	})
 }
 
 func isImportDeclaration(declaration *ast.Node) bool {
@@ -408,6 +450,8 @@ type riskyRead struct {
 	root             *ast.Node
 	message          string
 	contextualReason string
+	// An untyped two-level read of a remote server's JSON answer, which nothing inspects first.
+	unchecked bool
 }
 
 const declaredBodyTypeReason = "The response is read with a declared type; confirm it is validated at runtime."
@@ -524,6 +568,107 @@ func mayBeRisky(access *ast.Node, context *rule.Context) bool {
 	return mayReadUntypedInput(access, firstRiskyDepth, mayBeAlias) || mayReadLookupResult(access, context)
 }
 
+// remoteAddress reports a fixed http(s) address, written directly, through a const, or as the fallback of a setting.
+func remoteAddress(expression *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	if expression == nil || depth > coreresource.MAX_ALIAS_DEPTH {
+		return false
+	}
+	value := sharedmisc.UnwrapExpression(expression)
+	switch {
+	case ast.IsStringLiteralLike(value):
+		return isRemoteText(value.Text())
+	case ast.IsTemplateExpression(value):
+		template := value.AsTemplateExpression()
+		if head := template.Head.Text(); head != "" {
+			return isRemoteText(head)
+		}
+		return remoteAddress(tsx.Unreparse(template.TemplateSpans.Nodes[0].AsTemplateSpan().Expression), typeChecker, depth+1)
+	case ast.IsIdentifier(value):
+		initializer := coreresource.ConstInitializer(value, typeChecker)
+		return initializer != nil && remoteAddress(tsx.Unreparse(initializer), typeChecker, depth+1)
+	case ast.IsBinaryExpression(value):
+		binary := value.AsBinaryExpression()
+		operator := binary.OperatorToken.Kind
+		return (operator == ast.KindBarBarToken || operator == ast.KindQuestionQuestionToken) &&
+			remoteAddress(binary.Right, typeChecker, depth+1)
+	}
+	return false
+}
+
+var localAddress = jsre.MustCompile(`^https?://(?:localhost|127\.|0\.0\.0\.0|\[)`, "i")
+
+func isRemoteText(text string) bool {
+	return (strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "http://")) && !localAddress.Test(text)
+}
+
+// valueOf follows an identifier to what its const holds, without the parentheses and type assertions around it.
+func valueOf(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	value := ast.SkipOuterExpressions(expression, ast.OEKAll)
+	for depth := 0; depth < coreresource.MAX_ALIAS_DEPTH && ast.IsIdentifier(value); depth++ {
+		initializer := coreresource.ConstInitializer(value, typeChecker)
+		if initializer == nil {
+			break
+		}
+		value = ast.SkipOuterExpressions(tsx.Unreparse(initializer), ast.OEKAll)
+	}
+	return value
+}
+
+// readsRemoteAnswer reports `body.user.email` where body is `await response.json()` of a fetch to another server, and
+// no earlier condition or call receives body.
+func readsRemoteAnswer(access *ast.Node, typeChecker *checker.Checker) bool {
+	body := access
+	for coreresource.IsAccess(body) {
+		body = ast.SkipOuterExpressions(body.Expression(), ast.OEKAll)
+	}
+	if !ast.IsIdentifier(body) {
+		return false
+	}
+	answer := valueOf(body, typeChecker)
+	if !ast.IsAwaitExpression(answer) || !isAwaitedJson(answer) {
+		return false
+	}
+	response := valueOf(tsx.Unreparse(ast.SkipOuterExpressions(answer.Expression(), ast.OEKAll).Expression()).Expression(), typeChecker)
+	if !ast.IsAwaitExpression(response) {
+		return false
+	}
+	request := ast.SkipOuterExpressions(response.Expression(), ast.OEKAll)
+	if !ast.IsCallExpression(request) || len(tsx.Arguments(request)) == 0 {
+		return false
+	}
+	callee := ast.SkipOuterExpressions(request.Expression(), ast.OEKAll)
+	return ast.IsIdentifier(callee) && callee.Text() == "fetch" &&
+		remoteAddress(tsx.Unreparse(tsx.Arguments(request)[0]), typeChecker, 0) && !inspectedBefore(body, access, typeChecker)
+}
+
+func inspectedBefore(body, access *ast.Node, typeChecker *checker.Checker) bool {
+	scope := tsx.FindAncestor(access, ast.IsFunctionLike)
+	if scope == nil {
+		scope = ast.GetSourceFileOfNode(access).AsNode()
+	}
+	symbol := typeChecker.GetSymbolAtLocation(body)
+	found := false
+	relmisc.WalkNodes(scope, func(node *ast.Node) bool {
+		isBody := func(read *ast.Node) bool {
+			return ast.IsIdentifier(read) && read.Text() == body.Text() && typeChecker.GetSymbolAtLocation(read) == symbol
+		}
+		switch {
+		case ast.IsCallExpression(node) && node.End() <= access.Pos():
+			// A validator or error check that takes the whole answer.
+			found = found || slices.ContainsFunc(tsx.Arguments(node), func(argument *ast.Node) bool {
+				return isBody(ast.SkipOuterExpressions(tsx.Unreparse(argument), ast.OEKAll))
+			})
+		case ast.IsIfStatement(node) && node.Pos() < access.Pos():
+			relmisc.WalkNodes(node.AsIfStatement().Expression, func(read *ast.Node) bool {
+				found = found || isBody(read)
+				return false
+			}, nil)
+		}
+		return false
+	}, nil)
+	return found
+}
+
 func riskyAccess(access *ast.Node, context *rule.Context) *riskyRead {
 	if access.QuestionDotToken() != nil || !mayBeRisky(access, context) {
 		return nil
@@ -540,10 +685,12 @@ func riskyAccess(access *ast.Node, context *rule.Context) *riskyRead {
 			}
 		}
 		if isUntypedReceiver(access, context.Checker) {
+			root := chainRoot(access)
 			return &riskyRead{
-				subject: receiver,
-				root:    chainRoot(access),
-				message: "`" + displayText(access) + "` reads two levels into " + string(origin.source) + " that has no declared type, so the compiler cannot warn when `" + displayText(receiver) + "` is missing." + boundaryAdvice,
+				subject:   receiver,
+				root:      root,
+				unchecked: origin.source == parsedJSON && readsRemoteAnswer(access, context.Checker),
+				message:   "`" + displayText(access) + "` reads two levels into " + string(origin.source) + " that has no declared type, so the compiler cannot warn when `" + displayText(receiver) + "` is missing." + boundaryAdvice,
 			}
 		}
 	}
@@ -611,6 +758,10 @@ func CheckBoundaryAccess(context *rule.Context, file string) []*rule.Finding {
 	if coreresource.IsIgnoredSource(context.FS(), context.File, file) || configFile.Test(file) {
 		return nil
 	}
+	// Only a fetched answer can be proven, so a default run skips files without one.
+	if context.Scan.ProofOnly("unguarded-boundary-access") && (!strings.Contains(context.Text, "fetch(") || !strings.Contains(context.Text, ".json()")) {
+		return nil
+	}
 	var findings []*rule.Finding
 	var verifiedManifest func(*ast.Node) bool
 	if strings.Contains(context.Text, "package.json") {
@@ -660,8 +811,12 @@ func CheckBoundaryAccess(context *rule.Context, file string) []*rule.Finding {
 				reason = toolingReason(context)
 			}
 		}
-		findings = append(findings, rule.NewFinding(file, line+1, character+1, "unguarded-boundary-access", risky.message).
-			SetIf(reason != "", "contextualReason", reason))
+		finding := rule.NewFinding(file, line+1, character+1, "unguarded-boundary-access", risky.message).
+			SetIf(reason != "", "contextualReason", reason)
+		if risky.unchecked && reason == "" {
+			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UncheckedAnswer)
+		}
+		findings = append(findings, finding)
 		return false
 	}, nil)
 	return findings

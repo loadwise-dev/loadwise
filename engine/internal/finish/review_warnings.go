@@ -3,9 +3,11 @@ package finish
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reviewcomment"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -21,6 +23,26 @@ func (d *Dismissals) CheckUnusedSource(file, contents string) {
 	}
 }
 
+// warnInvalidReviews is warnInvalidReview for several files. Few files hold a review comment, so the texts are searched
+// for one together before the files that do are parsed one by one.
+func (d *Dismissals) warnInvalidReviews(files []string) {
+	marked := make([]bool, len(files))
+	parallel.For(len(files), runtime.GOMAXPROCS(0), func(index int) {
+		// Nothing writes reviewChecked before every worker is done.
+		if d.reviewChecked[files[index]] || !d.env.holdsReviews(files[index]) {
+			return
+		}
+		contents, _ := d.env.Sources.Read(files[index])
+		marked[index] = strings.Contains(contents, reviewcomment.Marker)
+	})
+	for index, file := range files {
+		if marked[index] {
+			d.warnInvalidReview(file)
+		}
+		d.reviewChecked[file] = true
+	}
+}
+
 // warnInvalidReview runs under the scan's dismissal lock. Consult the syntax
 // tree before warning about apparent comments inside e.g. template literals.
 func (d *Dismissals) warnInvalidReview(file string) {
@@ -28,7 +50,7 @@ func (d *Dismissals) warnInvalidReview(file string) {
 		return
 	}
 	d.reviewChecked[file] = true
-	if _, isScript := d.env.reviewScriptKind(file); !isScript && !reviewcomment.IsMarkupFile(file) {
+	if !d.env.holdsReviews(file) {
 		return
 	}
 	contents, ok := d.env.Sources.Read(file)

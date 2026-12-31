@@ -26,6 +26,7 @@ func (owners runOwners) outside(excluded int, limit int) bool {
 // answer it exactly. Files are read in listing order, in batches that double in size: the first match is often near, and
 // a name no file holds needs every file, which the later batches read in parallel.
 type identifierSearch struct {
+	filter     *methodFilter
 	indexed    int   // files[:indexed] are read
 	unreadable []int // positions of the files among them that could not be read
 	batch      int   // files in the last batch
@@ -33,7 +34,51 @@ type identifierSearch struct {
 	scratch    [][searchShards][]string
 }
 
+// Only method names from long-parameter-list findings can be queried. Every
+// matching run contains a four-byte prefix of one such name. Hash collisions
+// keep extra runs, then the ordinary substring check decides the result.
+const prefixBytes = 4
+
+type methodFilter struct {
+	names map[string]bool
+	// window is the length of the shortest name. shifts says, for the last prefixBytes bytes of a window of the text, how
+	// far the window can move before the start of any name could line up with it; 0 is a window that may start a name.
+	window int
+	shifts [1 << 16]uint8
+}
+
+func methodPrefix(text string) uint16 {
+	prefix := uint32(text[0]) | uint32(text[1])<<8 | uint32(text[2])<<16 | uint32(text[3])<<24
+	const goldenRatio = 0x9e3779b1
+	return uint16((prefix * goldenRatio) >> 16)
+}
+
+func newMethodFilter(names []string) *methodFilter {
+	shortest := maxFilterWindow
+	for _, name := range names {
+		shortest = min(shortest, len(name))
+	}
+	if shortest < prefixBytes {
+		return nil
+	}
+	filter := &methodFilter{names: make(map[string]bool), window: shortest}
+	last := shortest - prefixBytes
+	for value := range filter.shifts {
+		filter.shifts[value] = uint8(last + 1)
+	}
+	for _, name := range names {
+		filter.names[name] = true
+		for start := 0; start <= last; start++ {
+			slot := &filter.shifts[methodPrefix(name[start:])]
+			*slot = min(*slot, uint8(last-start))
+		}
+	}
+	return filter
+}
+
 const (
+	// maxFilterWindow keeps every shift within a byte.
+	maxFilterWindow = 128
 	// searchShards is how many parts of the index are filled at once.
 	searchShards = 16
 	// largestSearchBatch bounds the source texts held at once.
@@ -57,6 +102,9 @@ func shardOf(run string) int { return int(maphash.String(runHash, run) % searchS
 // find is strings.Contains over every file but current, in listing order. failed is a file that could not be read
 // before any match. name must be made of identifier characters only. read is called from several goroutines.
 func (search *identifierSearch) find(files []applicationFile, current string, name string, read func(file applicationFile) (string, bool)) (used bool, failed bool) {
+	if search.filter != nil && !search.filter.names[name] {
+		*search = identifierSearch{}
+	}
 	excluded := slices.IndexFunc(files, func(entry applicationFile) bool { return entry.absolute == current })
 	for {
 		limit := len(files)
@@ -131,7 +179,7 @@ func (search *identifierSearch) addBatch(files []applicationFile, read func(file
 	parallelEach(search.batch, func(index int) {
 		text, ok := read(files[first+index])
 		if readable[index] = ok; ok {
-			collectRuns(text, &runs[index])
+			collectRuns(text, &runs[index], search.filter)
 		}
 	})
 	parallelEach(searchShards, func(shard int) {
@@ -154,15 +202,39 @@ func (search *identifierSearch) addBatch(files []applicationFile, read func(file
 	search.indexed += search.batch
 }
 
+// next is a position inside the first name that starts at or after offset, or an earlier one whose bytes only look like
+// it; len(text) when no name follows. A name lies within one run, so the run around the position holds the name.
+func (filter *methodFilter) next(text string, offset int) int {
+	last := filter.window - prefixBytes
+	for end := offset + last; end+prefixBytes <= len(text); {
+		shift := int(filter.shifts[methodPrefix(text[end:])])
+		if shift == 0 {
+			return end
+		}
+		end += shift
+	}
+	return len(text)
+}
+
 // A small cache filters common repeats without allocating a set for each file.
 // Hash collisions can pass repeats through, so add checks the file position too.
-func collectRuns(text string, runs *[searchShards][]string) {
+func collectRuns(text string, runs *[searchShards][]string, filter *methodFilter) {
 	var recent [recentRunSlots]string
 	for offset := 0; offset < len(text); offset++ {
+		if filter != nil {
+			if offset = filter.next(text, offset); offset == len(text) {
+				break
+			}
+		}
 		if !identifierBytes[text[offset]] {
 			continue
 		}
 		start := offset
+		if filter != nil {
+			for start > 0 && identifierBytes[text[start-1]] {
+				start--
+			}
+		}
 		for offset < len(text) && identifierBytes[text[offset]] {
 			offset++
 		}

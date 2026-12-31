@@ -17,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -26,8 +27,8 @@ import (
 // The checks are installed by this package's init.
 var SqlNamespace model.SecurityCheckModule
 
-const untracedReason = "No request value was traced into this SQL text; confirm every runtime part is a fixed or allowlisted fragment."
-const inlinedBindingsReason = "A Knex builder's `toQuery()` or `toString()` inlines its bound values into this SQL text and no request value was traced into them; confirm they are fixed, or pass `toSQL()`'s sql and bindings separately."
+const untracedReason = injection.UntracedTextReason
+const inlinedBindingsReason = "A Knex builder's `toQuery()` or `toString()` copies its raw fragments into this SQL text and no request value was traced into them; confirm they are fixed, or pass `toSQL()`'s sql and bindings separately."
 
 var prismaUnsafeMethods = stringSet([]string{"$queryRawUnsafe", "$executeRawUnsafe"})
 var typeormBuilderMethodNames = []string{
@@ -139,9 +140,10 @@ func isKnexInstance(receiver *ast.Node, context *model.SecurityRuleContext) bool
 	return bindingMatches(declared, "knex", "Knex") || isUntypedKnexMember(receiver, context)
 }
 
-// What a Knex builder expression is known to carry. `arguments` are the values its calls bind, which
-// `toQuery()` inlines. `fromKnex` records that some value reaching it started at Knex; `everyValueKnex`
-// that every value reaching it did, which is what makes its compiled `toSQL()` text trustworthy.
+// What a Knex builder expression is known to carry. `arguments` are the names and raw fragments its calls
+// write into the SQL text; the values they bind are escaped by Knex and left out. `fromKnex` records that
+// some value reaching it started at Knex; `everyValueKnex` that every value reaching it did, which is what
+// makes its compiled `toSQL()` text trustworthy.
 type knexBuilderEvidence struct {
 	arguments      []*ast.Node
 	fromKnex       bool
@@ -152,10 +154,10 @@ type knexBuilderEvidence struct {
 var knexEvidenceCache = rule.NewKey[map[*ast.Node]*knexBuilderEvidence]("injectionrequestforgery.knexEvidence")
 var knexMutationCache = rule.NewKey[map[*ast.Node][]*ast.Node]("injectionrequestforgery.knexMutation")
 
-// The arguments of every call chained onto a use of `declaration`, as in a standalone
+// Every call chained onto a use of `declaration`, as in a standalone
 // `query.where('id', id)`: Knex builders mutate in place, so such a call binds values without a
 // reassignment. A `clone()` starts a separate builder, so the calls after it are not collected.
-func knexMutationArguments(declaration *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
+func knexMutationCalls(declaration *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
 	cache := knexMutationCache.InProgram(context.Program, func() map[*ast.Node][]*ast.Node { return map[*ast.Node][]*ast.Node{} })
 	if cached, known := cache[declaration]; known {
 		return cached
@@ -170,7 +172,7 @@ func knexMutationArguments(declaration *ast.Node, context *model.SecurityRuleCon
 			if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != access || access.Name().Text() == "clone" {
 				return
 			}
-			collected = append(collected, tsx.Arguments(call)...)
+			collected = append(collected, call)
 			reference = call
 			access = tsx.Parent(call)
 		}
@@ -192,6 +194,42 @@ func knexMutationArguments(declaration *ast.Node, context *model.SecurityRuleCon
 	return collected
 }
 
+// knexVariableEvidence merges the values a local builder variable takes, and is nil when none is Knex-built.
+func knexVariableEvidence(declaration *ast.Node, values, collected []*ast.Node, context *model.SecurityRuleContext, resolving map[*ast.Node]bool) *knexBuilderEvidence {
+	resolving[declaration] = true
+	defer delete(resolving, declaration)
+	alternatives := make([]*knexBuilderEvidence, 0, len(values))
+	for _, value := range values {
+		alternatives = append(alternatives, computeKnexBuilderEvidence(value, context, resolving))
+	}
+	// A value the variable takes from elsewhere does not clear the bindings a Knex-built value carries.
+	built := []*knexBuilderEvidence{}
+	for _, evidence := range alternatives {
+		if evidence != nil {
+			built = append(built, evidence)
+		}
+	}
+	if !slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return evidence.fromKnex }) {
+		return nil
+	}
+	gathered := append([]*ast.Node{}, collected...)
+	for _, evidence := range built {
+		gathered = append(gathered, evidence.arguments...)
+	}
+	// Every call on a connection starts a separate query, so another query's text is not part of this one.
+	if slices.ContainsFunc(values, func(value *ast.Node) bool { return !isKnexConnection(value, context) }) {
+		for _, mutation := range knexMutationCalls(declaration, context) {
+			gathered = append(gathered, knexTextArguments(mutation, context, resolving)...)
+		}
+	}
+	everyBuiltKnex := !slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return !evidence.everyValueKnex })
+	return &knexBuilderEvidence{
+		arguments:      gathered,
+		fromKnex:       true,
+		everyValueKnex: len(built) == len(alternatives) && everyBuiltKnex,
+	}
+}
+
 // The builder a Knex chain (`db('t').where('id', id)`) builds, following a local builder variable
 // through its initializer, reassignments and in-place calls; nil when no value reaching it
 // starts at Knex. `resolving` holds the variables being resolved: a write such as
@@ -206,7 +244,9 @@ func computeKnexBuilderEvidence(expression *ast.Node, context *model.SecurityRul
 	isKnex := false
 	for ast.IsCallExpression(node) || ast.IsPropertyAccessExpression(node) {
 		if ast.IsCallExpression(node) {
-			collected = append(collected, tsx.Arguments(node)...)
+			if !isKnexConnection(node, context) {
+				collected = append(collected, knexTextArguments(node, context, resolving)...)
+			}
 			isKnex = isKnex || libraryModule(context.LibraryCall(node)) == "knex"
 		} else {
 			isKnex = isKnex || isKnexInstance(node, context)
@@ -230,31 +270,8 @@ func computeKnexBuilderEvidence(expression *ast.Node, context *model.SecurityRul
 		values, hasValues = injection.LocalValues(node, context.Checker)
 	}
 	if hasValues && declaration != nil && ast.IsVariableDeclaration(declaration) {
-		resolving[declaration] = true
-		alternatives := make([]*knexBuilderEvidence, 0, len(values))
-		for _, value := range values {
-			alternatives = append(alternatives, computeKnexBuilderEvidence(value, context, resolving))
-		}
-		delete(resolving, declaration)
-		// A value the variable takes from elsewhere does not clear the bindings a Knex-built value carries.
-		built := []*knexBuilderEvidence{}
-		for _, evidence := range alternatives {
-			if evidence != nil {
-				built = append(built, evidence)
-			}
-		}
-		if slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return evidence.fromKnex }) {
-			gathered := append([]*ast.Node{}, collected...)
-			for _, evidence := range built {
-				gathered = append(gathered, evidence.arguments...)
-			}
-			gathered = append(gathered, knexMutationArguments(declaration, context)...)
-			everyBuiltKnex := !slices.ContainsFunc(built, func(evidence *knexBuilderEvidence) bool { return !evidence.everyValueKnex })
-			return &knexBuilderEvidence{
-				arguments:      gathered,
-				fromKnex:       true,
-				everyValueKnex: len(built) == len(alternatives) && everyBuiltKnex,
-			}
+		if merged := knexVariableEvidence(declaration, values, collected, context, resolving); merged != nil {
+			return merged
 		}
 	}
 	if isKnex || isKnexInstance(node, context) || isAnnotatedKnexBuilder(node, context) {
@@ -458,28 +475,30 @@ func knexBuilder(expression *ast.Node, context *model.SecurityRuleContext) *knex
 	return result
 }
 
-// `builder.toQuery()` and `builder.toString()` inline the builder's bound values into SQL text, so a
-// request value bound with `where('id', value)` reaches the raw text unparameterized.
-// The values a Knex builder inlines here; ok is false (undefined) when the part is not `toQuery()` / `toString()`
-// on a Knex builder. An empty slice with ok true is the TypeScript's `[]`, which is truthy.
-func inlinedBuilderArguments(part *ast.Node, context *model.SecurityRuleContext) (arguments []*ast.Node, ok bool) {
+// `builder.toQuery()` and `builder.toString()` write the builder's query as SQL text, read directly or
+// through a const. Knex escapes the values it binds, but not the raw fragments the builder was given.
+// inlinedBuilder is nil when the part is not such a call on a Knex builder.
+func inlinedBuilder(part *ast.Node, context *model.SecurityRuleContext) *knexBuilderEvidence {
 	value := skipOuterExpressions(part)
+	if ast.IsIdentifier(value) {
+		initializer := sharedmisc.ConstInitializer(value, context.Checker)
+		if initializer == nil {
+			return nil
+		}
+		value = skipOuterExpressions(initializer)
+	}
 	if !ast.IsCallExpression(value) || len(tsx.Arguments(value)) > 0 {
-		return nil, false
+		return nil
 	}
 	method := injection.MethodName(value)
 	if method != "toQuery" && method != "toString" {
-		return nil, false
+		return nil
 	}
 	builder := injection.ReceiverOf(value)
 	if builder == nil {
-		return nil, false
+		return nil
 	}
-	evidence := knexBuilder(builder, context)
-	if evidence == nil {
-		return nil, false
-	}
-	return evidence.arguments, true
+	return knexBuilder(builder, context)
 }
 
 // `builder.toSQL()` on a Knex builder, the call that compiles it into placeholder text, read directly
@@ -534,9 +553,8 @@ func isCompiledBuilderSql(part *ast.Node, context *model.SecurityRuleContext) bo
 		compiledKnexBuilder(variable.Initializer(), context, 0)
 }
 
-func inlinedBindingTrace(part *ast.Node, context *model.SecurityRuleContext) *model.Trace {
-	arguments, _ := inlinedBuilderArguments(part, context)
-	for _, argument := range arguments {
+func builderTextTrace(builder *knexBuilderEvidence, context *model.SecurityRuleContext) *model.Trace {
+	for _, argument := range builder.arguments {
 		if ast.IsSpreadElement(argument) {
 			continue
 		}
@@ -549,13 +567,25 @@ func inlinedBindingTrace(part *ast.Node, context *model.SecurityRuleContext) *mo
 }
 
 func partTrace(part *ast.Node, context *model.SecurityRuleContext) *model.Trace {
+	builder := inlinedBuilder(part, context)
+	if builder != nil {
+		if trace := builderTextTrace(builder, context); trace != nil {
+			return trace
+		}
+		// Tracing the whole part would follow the values Knex escapes, which are safe unless the query stands
+		// inside a quoted string.
+		if isInsideQuotedText(part, context.Checker) {
+			if trace := chainArgumentTrace(part, context); trace != nil {
+				return trace
+			}
+		} else if builder.everyValueKnex {
+			return nil
+		}
+	}
 	if trace := context.Taint.Trace(part, model.SinkKindSQL, nil); trace != nil {
 		return trace
 	}
-	if trace := partialFillTrace(part, context); trace != nil {
-		return trace
-	}
-	return inlinedBindingTrace(part, context)
+	return partialFillTrace(part, context)
 }
 
 // dynamicTextResult is `{ trace, inlinesBindings? }`: trace is nil when no part reaches the request.
@@ -566,24 +596,24 @@ type dynamicTextResult struct {
 
 // dynamicText returns the result when the SQL text argument is dynamic (trace nil when no part reaches the
 // request), else nil. `inlinesBindings` marks untraced text that holds a Knex builder's
-// inlined values, which the reviewer should check rather than the literal fragments.
+// own names and fragments, which the reviewer should check rather than the literal fragments.
 func dynamicText(argument *ast.Node, call *ast.Node, context *model.SecurityRuleContext) *dynamicTextResult {
 	assembledParts, assembled := injection.UnresolvedParts(argument, call, placeholderContextOf(context), 0)
 	if !assembled {
-		if isCompiledBuilderSql(argument, context) {
+		if isCompiledBuilderSql(argument, context) || KnexFillsEveryValue(argument, call, context) {
 			return nil
 		}
 		if trace := partTrace(argument, context); trace != nil {
 			return &dynamicTextResult{trace: trace}
 		}
-		if _, inlines := inlinedBuilderArguments(argument, context); inlines {
+		if inlinedBuilder(argument, context) != nil {
 			return &dynamicTextResult{inlinesBindings: true}
 		}
 		return nil
 	}
 	parts := []*ast.Node{}
 	for _, part := range assembledParts {
-		if !isCompiledBuilderSql(part, context) {
+		if !isCompiledBuilderSql(part, context) && !KnexFillsEveryValue(part, call, context) {
 			parts = append(parts, part)
 		}
 	}
@@ -597,7 +627,7 @@ func dynamicText(argument *ast.Node, call *ast.Node, context *model.SecurityRule
 	}
 	inlinesBindings := false
 	for _, part := range parts {
-		if _, inlines := inlinedBuilderArguments(part, context); inlines {
+		if inlinedBuilder(part, context) != nil {
 			inlinesBindings = true
 			break
 		}

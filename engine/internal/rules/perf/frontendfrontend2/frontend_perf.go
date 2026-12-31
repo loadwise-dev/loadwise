@@ -52,12 +52,6 @@ func skipOuterExpressions(node *ast.Node) *ast.Node {
 	return callsyntax.SkipOuterExpressions(node)
 }
 
-// propertyNameIs is `propertyName(property) === name`.
-func propertyNameIs(property *ast.Node, name string) bool {
-	found, ok := perfanalysis.PropertyName(property)
-	return ok && found == name
-}
-
 // --- React
 // ---------------------------------------------------------------------------------------------------
 

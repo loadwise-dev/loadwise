@@ -1,6 +1,7 @@
 package architecturequalitydata
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -378,16 +379,13 @@ func AnalyzeFunctionsWithDeclarations(sourceFile *ast.SourceFile, relativePath s
 	// Operator chains can nest thousands deep, so plain descent uses an explicit stack in
 	// forEachChild order. Nested visits share the stack; each one drains only the entries above its
 	// own floor.
-	pendingNodes := []*ast.Node{}
-	pendingScopes := []*functionScope{}
-	pendingDepths := []int{}
-	pendingParents := []*ast.Node{}
-	pushPending := func(node *ast.Node, scope *functionScope, depth int, parent *ast.Node) {
-		pendingNodes = append(pendingNodes, node)
-		pendingScopes = append(pendingScopes, scope)
-		pendingDepths = append(pendingDepths, depth)
-		pendingParents = append(pendingParents, parent)
+	type pendingVisit struct {
+		node   *ast.Node
+		scope  *functionScope
+		depth  int
+		parent *ast.Node
 	}
+	pending := []pendingVisit{}
 
 	visitNestedStatement := func(node *ast.Node, nestedBody *ast.Node, scope *functionScope, depth int) {
 		scope.complexity++
@@ -404,7 +402,7 @@ func AnalyzeFunctionsWithDeclarations(sourceFile *ast.SourceFile, relativePath s
 			// An else-if is a sibling decision at the current depth. Let the
 			// enclosing walk drain it instead of growing the call stack.
 			if ast.IsIfStatement(node) && child == node.AsIfStatement().ElseStatement && ast.IsIfStatement(child) {
-				pushPending(child, scope, depth, node)
+				pending = append(pending, pendingVisit{child, scope, depth, node})
 				return
 			}
 			alternative := ast.IsIfStatement(node) && child == node.AsIfStatement().ElseStatement && !ast.IsIfStatement(child)
@@ -463,21 +461,14 @@ func AnalyzeFunctionsWithDeclarations(sourceFile *ast.SourceFile, relativePath s
 		return true
 	}
 
-	var children []*ast.Node
 	visit = func(root *ast.Node, rootScope *functionScope, rootDepth int, rootParent *ast.Node) {
-		floor := len(pendingNodes)
-		pushPending(root, rootScope, rootDepth, rootParent)
-		for len(pendingNodes) > floor {
-			top := len(pendingNodes) - 1
-			node := pendingNodes[top]
-			scope := pendingScopes[top]
-			depth := pendingDepths[top]
-			parent := pendingParents[top]
-			pendingNodes = pendingNodes[:top]
-			pendingScopes = pendingScopes[:top]
-			pendingDepths = pendingDepths[:top]
-			pendingParents = pendingParents[:top]
-			if !enter(node, scope, depth, parent) {
+		floor := len(pending)
+		pending = append(pending, pendingVisit{root, rootScope, rootDepth, rootParent})
+		for len(pending) > floor {
+			current := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			node, scope, depth := current.node, current.scope, current.depth
+			if !enter(node, scope, depth, current.parent) {
 				continue
 			}
 			var childScope *functionScope
@@ -488,17 +479,15 @@ func AnalyzeFunctionsWithDeclarations(sourceFile *ast.SourceFile, relativePath s
 			if childScope != nil {
 				childDepth = depth
 			}
-			// The TS shares one module-level buffer (bufferChildren); this one belongs to the call, so parallel
-			// programs never share it. It is filled and read without a nested visit in between.
-			children = children[:0]
-			tsx.ForEachChild(node, func(child *ast.Node) { children = append(children, child) })
-			for index := len(children) - 1; index >= 0; index-- {
-				child := children[index]
+			// The new entries are reversed, so the first child ends on top.
+			firstChild := len(pending)
+			tsx.ForEachChild(node, func(child *ast.Node) {
 				// Tokens have no children and enter ignores them, so skipping them keeps the walk cheap.
 				if child.Kind > ast.KindLastToken {
-					pushPending(child, childScope, childDepth, node)
+					pending = append(pending, pendingVisit{child, childScope, childDepth, node})
 				}
-			}
+			})
+			slices.Reverse(pending[firstChild:])
 		}
 	}
 

@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// The ownership checks of lib/shared/fix/history-store.ts: history another user could have written holds nothing
+// Ownership checks: history another user could have written holds nothing
 // back.
 
 // trustedHistoryFolders is storageAt's check of the state base, and privateEntry of the two Loadwise folders in it.

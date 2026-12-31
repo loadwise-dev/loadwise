@@ -101,14 +101,14 @@ func TestPlanFindingRequiresCandidateTable(t *testing.T) {
 func TestPlanFindingHypotheticalImpact(t *testing.T) {
 	input, _ := asRecord(parse(t, `{"subject":"This query","location":{"file":"queries.sql","line":3},
 		"candidate":{"table":{"schema":"public","name":"orders","rowEstimate":2400000},"columns":["customer_id"]},
-		"fix":"CREATE INDEX ...;","hypothetical":{"before":48210.5,"after":8.44,"used":true}}`))
+		"hypothetical":{"before":48210.5,"after":8.44,"used":true}}`))
 	finding, err := PlanFinding(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `{"file":"queries.sql","line":3,"ruleId":"db-missing-index","message":"This query plans a sequential scan of ` +
 		"`public.orders`" + ` (about 2,400,000 rows, estimated) filtering on ` + "`customer_id`" + `. With a hypothetical ` +
-		"`CREATE INDEX ...;`" + ` the planner switches to it (cost 48,211 -> 8, estimated by HypoPG). Add it.","suggestion":"CREATE INDEX ...;",` +
+		"`CREATE INDEX CONCURRENTLY \\\"orders_customer_id_idx\\\" ON \\\"public\\\".\\\"orders\\\" (\\\"customer_id\\\");`" + ` the planner switches to it (cost 48,211 -> 8, estimated by HypoPG). Add it.","suggestion":"CREATE INDEX CONCURRENTLY \"orders_customer_id_idx\" ON \"public\".\"orders\" (\"customer_id\");",` +
 		`"impact":{"kind":"estimated","before":48211,"after":8,"unit":"planner cost","method":"HypoPG hypothetical index, planner cost estimate"}}`
 	if got := findingsJSON(t, []*rule.Finding{finding}); got != "["+want+"]" {
 		t.Fatalf("got %s", got)

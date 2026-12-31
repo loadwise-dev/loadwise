@@ -408,10 +408,27 @@ func plainObjectRead(call, read *ast.Node, context *rule.Context) bool {
 		}
 	}
 	file := ast.GetSourceFileOfNode(read)
-	return !modelUsesVirtuals(callee, file, typeChecker) && !customConversion(file.AsNode())
+	return !modelUsesVirtuals(callee, file, context) && !inFile(context, customConversions, file, customConversion) &&
+		leanKeepsOutput(callee.Expression(), context)
 }
 
-func hasSchemaVirtuals(sourceFile *ast.SourceFile) bool {
+// The walks below cover a whole file and every read in it asks the same question.
+var (
+	schemaVirtualFiles = rule.NewKey[map[*ast.SourceFile]bool](unitID + ".schemaVirtuals")
+	customConversions  = rule.NewKey[map[*ast.SourceFile]bool](unitID + ".customConversion")
+)
+
+func inFile(context *rule.Context, key *rule.Key[map[*ast.SourceFile]bool], file *ast.SourceFile, holds func(*ast.Node) bool) bool {
+	known := key.InProgram(context.Program, func() map[*ast.SourceFile]bool { return map[*ast.SourceFile]bool{} })
+	answer, ok := known[file]
+	if !ok {
+		answer = holds(file.AsNode())
+		known[file] = answer
+	}
+	return answer
+}
+
+func hasSchemaVirtuals(root *ast.Node) bool {
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
 		if ast.IsCallExpression(node) {
@@ -428,11 +445,12 @@ func hasSchemaVirtuals(sourceFile *ast.SourceFile) bool {
 		}
 		return tsx.ForEachChildUntil(node, visit)
 	}
-	return visit(sourceFile.AsNode())
+	return visit(root)
 }
 
-func modelUsesVirtuals(callee *ast.Node, sourceFile *ast.SourceFile, typeChecker *checker.Checker) bool {
-	if hasSchemaVirtuals(sourceFile) {
+func modelUsesVirtuals(callee *ast.Node, sourceFile *ast.SourceFile, context *rule.Context) bool {
+	typeChecker := context.Checker
+	if inFile(context, schemaVirtualFiles, sourceFile, hasSchemaVirtuals) {
 		return true
 	}
 	checkedFiles := map[*ast.SourceFile]bool{sourceFile: true}
@@ -449,7 +467,7 @@ func modelUsesVirtuals(callee *ast.Node, sourceFile *ast.SourceFile, typeChecker
 		}
 		if !checkedFiles[file] {
 			checkedFiles[file] = true
-			if hasSchemaVirtuals(file) {
+			if inFile(context, schemaVirtualFiles, file, hasSchemaVirtuals) {
 				return true
 			}
 		}
@@ -627,7 +645,7 @@ func checkMongooseMissingLean(call *ast.Node, sourceFile *ast.SourceFile, contex
 			return
 		}
 	}
-	if modelUsesVirtuals(callee, sourceFile, typeChecker) {
+	if modelUsesVirtuals(callee, sourceFile, context) {
 		return
 	}
 	outer, hasLean := unwrapQueryChain(call, typeChecker, modelRead)

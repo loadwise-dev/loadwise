@@ -1,10 +1,10 @@
 package text
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // SecurityOutput is printSourceReport, the security checker's report: what it prints for result, and the signals

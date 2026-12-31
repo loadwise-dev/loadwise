@@ -2,19 +2,31 @@ id: php-eloquent-query-in-loop
 valid:
   - '<?php use App\Models\Order; foreach ($ids as $id) { Order::find($fixed); }'
   - '<?php use App\Models\Order; foreach ($ids as $id) { $load = fn () => Order::find($id); }'
+  - '<?php use Illuminate\Database\Eloquent\{Builder as Model}; class Order extends Model {} foreach ($ids as $id) { Order::find($id); }'
 invalid:
   - '<?php use App\Models\Order; foreach ($ids as $id) { Order::find($id); }'
+  - '<?php use Illuminate\Database\Eloquent\{Model as Base}; class Order extends Base {} foreach ($ids as $id) { Order::find($id); }'
 ---
 id: ruby-active-record-query-in-loop
 valid:
   - 'ids.each { |id| Order.find(fixed) }'
   - 'ids.each { |id| defer = -> { Order.find(id) } }'
+  - 'ids.each_with_index { |id, index| Order.find(index) }'
+  - 'names.inject(root) { |node, name| Order.find_by(parent: node, name: name) }'
+  - 'ids.reduce(first) { |previous, id| Order.find(previous) }'
+  - 'while id = following; following = Order.find(id).next_id; end'
 invalid:
   - 'ids.each { |id| Order.find(id) }'
+  - 'ids.each_with_object({}) { |id, found| found[id] = Order.find(id) }'
+  - 'ids.inject([]) { |found, id| found << Order.find(id) }'
+  - 'while id = ids.shift; Order.find(id); end'
 ---
 id: ruby-active-record-model-evidence
 valid:
   - 'class Order; end'
   - 'class Order < ApplicationRecord; def self.find(id); cached(id); end; end'
+  - 'class Order < ApplicationRecord; class << self; alias_method :find, :cached; end; end'
+  - 'class Order < ApplicationRecord; class << self; alias find cached; end; end'
 invalid:
   - 'class Order < ApplicationRecord; end'
+  - 'class Order < ApplicationRecord; class << self; alias_method :recent, :latest; end; end'

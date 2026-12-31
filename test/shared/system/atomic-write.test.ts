@@ -3,46 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { writeFileAtomic } from '../../../lib/shared/system/atomic-write.js';
-import { withFileClaim } from '../../../lib/shared/system/file-claim.js';
 import { tempDirectory } from '../temp-project.js';
-
-test('claiming a file in a missing directory preserves ENOENT', (context) => {
-  const directory = path.join(tempDirectory(context, 'loadwise-missing-claim-'), 'missing');
-  assert.throws(() => withFileClaim(directory, 'owner.lock', () => assert.fail()), { code: 'ENOENT' });
-});
-
-test('a failed claim write leaves no incomplete owner to block the next writer', (context) => {
-  const root = tempDirectory(context, 'loadwise-claim-write-');
-  const write = context.mock.method(fs, 'writeFileSync', () => {
-    throw new Error('claim failed');
-  });
-  assert.throws(() => withFileClaim(root, 'owner.lock', () => assert.fail()), /claim failed/);
-  write.mock.restore();
-  assert.equal(
-    withFileClaim(root, 'owner.lock', () => 'acquired'),
-    'acquired',
-  );
-  assert.deepEqual(fs.readdirSync(root), []);
-});
-
-test('release keeps a replacement claim that appeared while reading the owner', (context) => {
-  const root = tempDirectory(context, 'loadwise-claim-replaced-');
-  const claim = path.join(root, 'owner.lock');
-  const read = fs.readSync;
-  const intercept = context.mock.method(
-    fs,
-    'readSync',
-    (descriptor: number, buffer: Buffer, offset: number, length: number, position: number) => {
-      const count = read(descriptor, buffer, offset, length, position);
-      fs.renameSync(claim, path.join(root, 'moved'));
-      fs.writeFileSync(claim, 'other owner');
-      return count;
-    },
-  );
-  withFileClaim(root, 'owner.lock', () => undefined);
-  intercept.mock.restore();
-  assert.equal(fs.readFileSync(claim, 'utf8'), 'other owner');
-});
 
 test('a renamed temporary is neither published nor cleaned up through a replacement name', (context) => {
   const root = tempDirectory(context, 'loadwise-swapped-temp-');
@@ -85,6 +46,28 @@ test('new atomic writes never request group or other write access and respect th
   const creation = open.mock.calls.find(({ arguments: args }) => args[1] === 'wx');
   assert.equal(creation?.arguments[2], 0o644);
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o644 & ~process.umask());
+});
+
+test('an atomic write returns the file to its owner before setting its mode, and survives a refused change', (context) => {
+  const file = path.join(tempDirectory(context, 'loadwise-atomic-owner-'), 'config');
+  fs.writeFileSync(file, 'old');
+  const { uid, gid } = fs.statSync(file);
+  const calls: string[] = [];
+  const descriptorStats = fs.fstatSync;
+  context.mock.method(fs, 'fstatSync', (descriptor: number, options?: fs.StatOptions) => {
+    const stats = descriptorStats(descriptor, options);
+    // The temporary belongs to the user who writes, here another one than the file's owner.
+    if (typeof stats.uid === 'number') stats.uid++;
+    return stats;
+  });
+  context.mock.method(fs, 'fchownSync', (_descriptor: number, owner: number, group: number) => {
+    calls.push(`owner ${owner}:${group}`);
+    throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+  });
+  context.mock.method(fs, 'fchmodSync', () => calls.push('mode'));
+  writeFileAtomic(file, 'new');
+  assert.deepEqual(calls, [`owner ${uid}:${gid}`, 'mode']);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
 });
 
 test('a failed flush leaves the original file and removes the temporary', (context) => {

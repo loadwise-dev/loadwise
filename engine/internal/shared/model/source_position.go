@@ -1,4 +1,4 @@
-// Port of lib/performance/types/source-position.ts.
+// Source position types.
 package model
 
 // SourcePosition is a 1-based line and 1-based UTF-16 column in a source text.

@@ -1,6 +1,7 @@
 package finish
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,4 +131,18 @@ func TestMaintIDsMatchRecordings(t *testing.T) {
 		testEnv(call.Cwd).AssignMaintIDs(findings, root, lines)
 		sameJSON(t, "findings", findings, call.After[0])
 	})
+}
+
+func TestAFixSelectionKeyKeepsTheBaselineBaseID(t *testing.T) {
+	env := testEnv(`C:\repo`)
+	env.Sources = memorySources{`C:\repo\a.ts`: "first();\n"}
+	finding := func(members ...jsv.Member) []*jsv.Object {
+		base := []jsv.Member{{Key: "file", Value: "a.ts"}, {Key: "line", Value: 1.0}, {Key: "ruleId", Value: "one"}}
+		return []*jsv.Object{jsv.NewObject(append(base, members...)...)}
+	}
+	plain := env.FindingBaseIDs(finding(), env.Cwd, nil)
+	configured := env.FindingBaseIDs(finding(jsv.Member{Key: "fixSelectionKey", Value: "budget=100"}), env.Cwd, nil)
+	if !slices.Equal(plain, configured) {
+		t.Errorf("base ids %v and %v", plain, configured)
+	}
 }

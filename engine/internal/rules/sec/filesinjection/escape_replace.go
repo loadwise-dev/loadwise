@@ -409,7 +409,21 @@ func matchesBackslash(argument *ast.Node, context *model.SecurityRuleContext) bo
 	if ast.IsStringLiteralLike(pattern) {
 		return strings.ContainsRune(pattern.Text(), BACKSLASH)
 	}
-	return !ast.IsRegularExpressionLiteral(pattern) || strings.Contains(pattern.Text(), "\\\\")
+	if !ast.IsRegularExpressionLiteral(pattern) || strings.Contains(pattern.Text(), "\\\\") {
+		return true
+	}
+	source, flags := splitRegexLiteral(pattern.Text())
+	switch source {
+	case "\\x5c", "\\x5C", "\\u005c", "\\u005C":
+		return true
+	}
+	// Braced code points are escapes only in Unicode mode.
+	digits, braced := strings.CutPrefix(source, "\\u{")
+	if !braced || !strings.HasSuffix(digits, "}") || !strings.ContainsAny(flags, "uv") {
+		return false
+	}
+	value := strings.TrimLeft(strings.TrimSuffix(digits, "}"), "0")
+	return value == "5c" || value == "5C"
 }
 
 // `replace(/\\/g, ...)`, `replaceAll('\\', ...)` or `split('\\')`, whatever the receiver.

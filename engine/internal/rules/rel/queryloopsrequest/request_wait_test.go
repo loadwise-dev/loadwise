@@ -36,7 +36,7 @@ app.get("/", async (req: any, res: any) => {
 }
 
 func TestAwaitedRemoteRequestEvidenceRequiresServer(t *testing.T) {
-	const source = `export async function load() { return await fetch("https://api.example.org/data") }`
+	const source = `export async function load() { return (await fetch("https://api.example.org/data")).json() }`
 	for _, prefix := range []string{"", "'use client';", "import 'node:fs'; setGlobalDispatcher(dispatcher);"} {
 		if got := confirmedURLs(t, prefix+source); len(got) != 0 {
 			t.Errorf("unexpected confirmation with %q: %q", prefix, got)
@@ -70,6 +70,27 @@ export async function load() {
 	}
 }
 
+func TestDeadlineProofFollowsAwaitedPromises(t *testing.T) {
+	source := `import "server-only";
+export async function load() {
+  await fetch("https://api.example.org/chain").then(res => res.json()).catch(report);
+  await Promise.all([fetch("https://api.example.org/batch"), fetch("https://api.example.org/limited", {signal: AbortSignal.timeout(10)})]);
+  await Promise.allSettled([fetch("https://api.example.org/settled").finally(cleanup)]);
+  await Promise.race([fetch("https://api.example.org/raced"), limit()]);
+  fetch("https://api.example.org/background").then(report);
+  await Promise.all([], [fetch("https://api.example.org/ignored")]);
+}
+async function shadow(Promise: any) {
+  await Promise.all([fetch("https://api.example.org/shadowed")]);
+}`
+	want := []string{"https://api.example.org/chain", "https://api.example.org/batch", "https://api.example.org/settled"}
+	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
 func TestDeadlineProofRejectsUnrelatedCallsBeforeResolvingImports(t *testing.T) {
 	const source = `async function work() {
 		await read();
@@ -96,7 +117,14 @@ func confirmedURLs(t *testing.T, source string) []string {
 
 func confirmedURLsForMode(t *testing.T, source string, proofOnly bool) []string {
 	t.Helper()
-	project := testprogram.New(t, map[string]string{"package.json": `{"name":"app","private":true}`, "src/routes.ts": source})
+	return confirmedURLsWithFiles(t, source, proofOnly, nil)
+}
+
+func confirmedURLsWithFiles(t *testing.T, source string, proofOnly bool, extra map[string]string) []string {
+	t.Helper()
+	files := map[string]string{"package.json": `{"name":"app","private":true}`, "src/routes.ts": source}
+	maps.Copy(files, extra)
+	project := testprogram.New(t, files)
 	project.Engine.Scan.ProofOnlyRules = map[string]bool{httpTimeoutsRule: proofOnly}
 	project.Engine.FS = scannedFiles{project.FS, project.Engine.Scan}
 	file := project.File(t, "src/routes.ts")
@@ -211,6 +239,111 @@ app.get("/", async (req: any, res: any) => { await axios.get("https://example.co
 		files["src/setup.ts"] = setup
 		if got := heldCalls(t, source, files); !slices.Equal(got, want) {
 			t.Errorf("held calls beside %q = %q, want %q", setup, got, want)
+		}
+	}
+}
+
+func TestDeadlineProofCoversConfiguredAddressesInServerCode(t *testing.T) {
+	source := `import { readFile } from "node:fs";
+declare const config: { baseUrl: string }, webhook: { url: string }, path: string, region: string;
+export async function load(apiHost: string) {
+  await fetch(` + "`${config.baseUrl}/token`" + `);
+  await fetch(webhook.url);
+  await fetch(new URL(` + "`${apiHost}/fonts`" + `));
+  await fetch(` + "`https://accounts.example.${region}/info`" + `);
+  await fetch(` + "`${path}/local`" + `);
+  return fetch("https://api.example.org/returned").then((answer) => answer.json());
+}`
+	want := []string{"", "", "", "https://accounts.example.", "https://api.example.org/returned"}
+	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
+func TestDeadlineProofReadsPrivateVariablesAsServerCode(t *testing.T) {
+	const call = `export async function load() { await fetch("https://api.example.org/v", {headers: {key: process.env.%s}}) }`
+	for name, want := range map[string]int{"API_KEY": 1, "NEXT_PUBLIC_KEY": 0} {
+		if got := confirmedURLs(t, strings.Replace(call, "%s", name, 1)); len(got) != want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestDeadlineProofLeavesStreamedResponses(t *testing.T) {
+	source := `import "server-only";
+declare const agent: any;
+export async function one() { const { body } = await fetch("https://files.example.com/1"); return new Response(body) }
+export async function two() { return new Response((await fetch("https://files.example.com/2")).body) }
+export async function three() {
+  const stream = await fetch("https://files.example.com/3").then((answer) => answer.body);
+  return new Response(stream);
+}
+export async function four() { const [answer] = await Promise.all([fetch("https://files.example.com/4")]); return new Response(answer.body) }
+export async function five() { const all = await Promise.all([fetch("https://files.example.com/5")]); return new Response(all[0].body) }
+export async function six() {
+  const answer = await fetch("https://files.example.com/6").then((result) => { check(result); return result });
+  return new Response(answer.body);
+}
+export async function seven() { let answer; answer = await fetch("https://files.example.com/7"); return new Response(answer.body) }
+export async function eight() { return fetch("https://api.example.org/dispatched", {dispatcher: agent} as any) }
+export async function nine() { return await fetch("https://api.example.org/spread", {...{dispatcher: agent}}) }
+export async function read() {
+  const answer = await fetch("https://api.example.org/read");
+  const [other] = await Promise.all([fetch("https://api.example.org/listed")]);
+  await fetch("https://api.example.org/chained").then((result) => result.json());
+  return [await answer.json(), await other.json()];
+}`
+	want := []string{"https://api.example.org/read", "https://api.example.org/listed", "https://api.example.org/chained"}
+	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
+func TestDeadlineProofLeavesResponsesReturnedToACaller(t *testing.T) {
+	source := `import "server-only";
+import axios from "axios";
+export async function opened() { return fetch("https://files.example.com/opened") }
+export async function awaited() { return await fetch("https://files.example.com/awaited") }
+export const arrow = async () => await fetch("https://files.example.com/arrow");
+export async function stored() { const answer = await fetch("https://files.example.com/stored"); check(answer); return answer }
+export async function chained() { return fetch("https://files.example.com/chained").then((answer) => { check(answer); return answer }) }
+export async function parsed() { return (await fetch("https://api.example.org/parsed")).json() }
+export async function text() { const answer = await fetch("https://api.example.org/text"); return answer.text() }
+export async function buffered() { return axios.get("https://api.example.org/buffered") }
+export async function caller() { return new Response((await opened()).body) }`
+	want := []string{"https://api.example.org/parsed", "https://api.example.org/text", "https://api.example.org/buffered"}
+	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
+func TestDeadlineProofLeavesAxiosRequestsWithTheirOwnLimit(t *testing.T) {
+	source := `import "server-only";
+import axios from "axios";
+import instance from "./client";
+declare const agent: any, token: any;
+export async function load() {
+  await axios.get("https://api.example.org/agent", {httpsAgent: agent});
+  await axios.get("https://api.example.org/plainAgent", {httpAgent: agent});
+  await axios.get("https://api.example.org/token", {cancelToken: token});
+  await axios.post("https://api.example.org/signal", {}, {signal: token});
+  const options = {httpsAgent: agent};
+  await axios.get("https://api.example.org/const", options);
+  await instance.get("https://api.example.org/instance");
+  await fetch("https://api.example.org/upload", {method: "POST", body: agent, duplex: "half"} as any);
+  await axios.get("https://api.example.org/plain", {headers: {}});
+}`
+	client := `import base from "axios"; const instance = base.create({timeout: 5000}); export default instance;`
+	for _, proofOnly := range []bool{false, true} {
+		got := confirmedURLsWithFiles(t, source, proofOnly, map[string]string{"src/client.ts": client})
+		if want := []string{"https://api.example.org/plain"}; !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
 		}
 	}
 }

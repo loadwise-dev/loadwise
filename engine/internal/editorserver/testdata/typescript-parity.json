@@ -1,0 +1,1758 @@
+{
+ "rewrites": [
+  {
+   "lines": [
+    "return required.every((key) => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 36,
+   "saved": null,
+   "want": {
+    "language": "typescript",
+    "inline": "held.includes(key) → heldSet.has(key) with a Set built before the loop",
+    "note": "Build the set here when the lookup array is stable and repeated searches justify its construction cost. Keep any surrounding guards.",
+    "code": "{\n  const heldSet = new globalThis.Set(held);\n  return required.every((key) => heldSet.has(key));\n}"
+   }
+  },
+  {
+   "lines": [
+    "return !granted.every((key) => actorPermissions.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 48,
+   "saved": null,
+   "want": {
+    "language": "typescript",
+    "inline": "actorPermissions.includes(key) → actorPermissionsSet.has(key) with a Set built before the loop",
+    "note": "Build the set here when the lookup array is stable and repeated searches justify its construction cost. Keep any surrounding guards.",
+    "code": "{\n  const actorPermissionsSet = new globalThis.Set(actorPermissions);\n  return !granted.every((key) => actorPermissionsSet.has(key));\n}"
+   }
+  },
+  {
+   "lines": [
+    "  return selected.some(key => visible.includes(key));"
+   ],
+   "row": 0,
+   "language": "javascriptreact",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 38,
+   "saved": null,
+   "want": {
+    "language": "javascript",
+    "inline": "visible.includes(key) → visibleSet.has(key) with a Set built before the loop",
+    "note": "Build the set here when the lookup array is stable and repeated searches justify its construction cost. Keep any surrounding guards.",
+    "code": "{\n  const visibleSet = new globalThis.Set(visible);\n  return selected.some((key) => visibleSet.has(key));\n}"
+   }
+  },
+  {
+   "lines": [
+    "const escalates =",
+    "  permissions.includes(WILDCARD) ||",
+    "  !permissions.every((key) => actor.permissions.includes(key));"
+   ],
+   "row": 2,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 48,
+   "saved": null,
+   "want": {
+    "language": "typescript",
+    "inline": "actor.permissions.includes(key) → permissionsSet.has(key) with a Set built before the loop",
+    "note": "Build the set here when the lookup array is stable and repeated searches justify its construction cost. Keep any surrounding guards.",
+    "before": "const escalates =\n  permissions.includes(WILDCARD) ||\n  !permissions.every((key) => actor.permissions.includes(key));",
+    "code": "let escalates = permissions.includes(WILDCARD);\nif (!escalates && permissions.length > 0) {\n  const permissionsSet = new globalThis.Set(actor.permissions);\n  escalates = !permissions.every((key) => permissionsSet.has(key));\n}"
+   }
+  },
+  {
+   "lines": [
+    "const escalates =",
+    "  permissions.includes(WILDCARD) &&",
+    "  !permissions.every((key) => actor.permissions.includes(key));"
+   ],
+   "row": 2,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 48,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => held.includes(other));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 36,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => held.includes(key))"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 36,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => held.includes(key)) && later();"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 36,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => read().includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 38,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => key.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 35,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((key) => globalThis.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 42,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return heldSet.every((key) => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 35,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every((heldSet) => held.includes(heldSet));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 40,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "deep-nesting",
+   "message": "",
+   "character": 34,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 34,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "This array was copied from a Set and is searched repeatedly.",
+   "character": 34,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": true,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 34,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return required.every(key => held.includes(key));"
+   ],
+   "row": 0,
+   "language": "python",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "array-repeated-membership",
+   "message": "",
+   "character": 34,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOne({ where: { id, clientId } }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 24,
+   "saved": null,
+   "want": {
+    "before": "if (!(await this.orgs.findOne({ where: { id, clientId } }))) {",
+    "code": "if (!(await this.orgs.exists({ where: { id, clientId } }))) {",
+    "inline": "this.orgs.findOne(…) → this.orgs.exists(…)",
+    "note": "Keep the original filters and condition. The existence query returns a boolean and skips entity hydration. Check whether the entity has load hooks with side effects.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOne({ where: { id, clientId } }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 19,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOne({ where: { id, clientId } }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "orm-query-in-loop",
+   "message": "",
+   "character": 24,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOneBy({ id, clientId }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 24,
+   "saved": null,
+   "want": {
+    "before": "if (!(await this.orgs.findOneBy({ id, clientId }))) {",
+    "code": "if (!(await this.orgs.existsBy({ id, clientId }))) {",
+    "inline": "this.orgs.findOneBy(…) → this.orgs.existsBy(…)",
+    "note": "Keep the original filters and condition. The existence query returns a boolean and skips entity hydration. Check whether the entity has load hooks with side effects.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOneBy({ id, clientId }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 19,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "  if (!(await this.orgs.findOneBy({ id, clientId }))) {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "orm-query-in-loop",
+   "message": "",
+   "character": 24,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "    writeFileSync(join(dir, 'report.html'), html, 'utf8');"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.writeFileSync blocks",
+   "character": 4,
+   "saved": null,
+   "want": {
+    "code": "await writeFile(join(dir, 'report.html'), html, 'utf8');",
+    "inline": "writeFileSync(…) → await writeFile(…)",
+    "note": "Import writeFile from node:fs/promises at module scope, aliasing it if needed. This rewrite accepts a path or URL. For an existing numeric file descriptor, use the callback API. Keep the operation inside the original error handler.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "writeFileSync(join(dir, 'report.html'), html, 'utf8');"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const contents = fs.readFileSync('a)(b', 'utf8');"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 17,
+   "saved": null,
+   "want": {
+    "code": "const contents = await fs.promises.readFile('a)(b', 'utf8');",
+    "inline": "fs.readFileSync(…) → await fs.promises.readFile(…)",
+    "note": "This rewrite accepts a path or URL. For an existing numeric file descriptor, use the callback API. Keep the operation inside the original error handler.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "const value = fs.readFileSync(7);"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 14,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const value = fs.readFileSync(path).toString('utf8');"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 14,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "return fs.readFileSync(path) + other();"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 7,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (enabled) fs.readFileSync(path);"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "node-sync-fs-in-async",
+   "message": "fs.readFileSync blocks",
+   "character": 13,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "  await repo.findOne({",
+    "    where: { clientId, campaignId },",
+    "  })",
+    ") {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 13,
+   "saved": null,
+   "want": {
+    "before": "await repo.findOne({\n  where: { clientId, campaignId },\n})",
+    "code": "await repo.exists({\n  where: { clientId, campaignId },\n})",
+    "inline": "repo.findOne(…) → repo.exists(…)",
+    "note": "Keep the original filters and condition. The existence query returns a boolean and skips entity hydration. Check whether the entity has load hooks with side effects.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "  await repo.findOne({",
+    "    where: { clientId, campaignId },",
+    "  // remaining lines are outside the snippet",
+    ") {"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise perf",
+   "code": "typeorm-existence-materialization",
+   "message": "",
+   "character": 13,
+   "saved": null,
+   "want": {
+    "before": "repo.findOne(…)",
+    "code": "repo.exists(…)",
+    "inline": "repo.findOne(…) → repo.exists(…)",
+    "note": "Keep the original filters and condition. The existence query returns a boolean and skips entity hydration. Check whether the entity has load hooks with side effects.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "    if (ready) {",
+    "      if (eligible) act();",
+    "    }"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": {
+    "before": "if (ready) {\n  if (eligible) act();\n}",
+    "line": 1,
+    "code": "if (ready && eligible) act();",
+    "inline": "Combine the two guards.",
+    "note": "Short-circuit evaluation is preserved."
+   },
+   "want": {
+    "before": "if (ready) {\n  if (eligible) act();\n}",
+    "line": 1,
+    "code": "if (ready && eligible) act();",
+    "inline": "Combine the two guards.",
+    "note": "Short-circuit evaluation is preserved."
+   }
+  },
+  {
+   "lines": [
+    "    if (ready) {",
+    "      if (disabled) act();",
+    "    }"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": {
+    "before": "if (ready) {\n  if (eligible) act();\n}",
+    "line": 1,
+    "code": "if (ready && eligible) act();",
+    "inline": "Combine the two guards.",
+    "note": "Short-circuit evaluation is preserved."
+   },
+   "want": null
+  },
+  {
+   "lines": [
+    "    if (ready) {",
+    "      if (eligible) act();",
+    "    }"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": true,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": {
+    "before": "if (ready) {\n  if (eligible) act();\n}",
+    "line": 1,
+    "code": "if (ready && eligible) act();",
+    "inline": "Combine the two guards.",
+    "note": "Short-circuit evaluation is preserved."
+   },
+   "want": null
+  },
+  {
+   "lines": [
+    "    if (ready) {",
+    "      if (eligible) act();",
+    "    }"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": {
+    "before": "if (ready) {\n  if (eligible) act();\n}",
+    "line": 3,
+    "code": "if (ready && eligible) act();",
+    "inline": "Combine the two guards.",
+    "note": "Short-circuit evaluation is preserved."
+   },
+   "want": null
+  },
+  {
+   "lines": [
+    "  const post = await this.posts.findOne({ where: { externalPostId } });",
+    "  // Publication is terminal.",
+    "  if (post && post.status !== PostStatus.PUBLISHED) {",
+    "    if (status === 'published' || status === 'success') {",
+    "      post.status = PostStatus.PUBLISHED;",
+    "      if (!post.publishedAt) post.publishedAt = new Date();",
+    "    } else if (status === 'failed') {"
+   ],
+   "row": 5,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": null,
+   "want": {
+    "before": "if (!post.publishedAt) post.publishedAt = new Date();",
+    "code": "post.publishedAt ||= new Date();",
+    "inline": "if (!post.publishedAt) post.publishedAt = new Date(); → post.publishedAt ||= new Date();",
+    "note": "Logical OR assignment preserves the falsy check and evaluates the right-hand side only when needed.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "    if (ready()) {",
+    "      if (!closed()) {",
+    "        save();",
+    "      }",
+    "    }"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 6,
+   "saved": null,
+   "want": {
+    "before": "if (ready()) {\n  if (!closed()) {\n    save();\n  }\n}",
+    "code": "if (ready() && !closed()) {\n  save();\n}",
+    "inline": "if (ready()) { if (!closed()) { … } } → if (ready() && !closed()) { … }",
+    "note": "Both conditions must pass before this statement runs. The combined guard tests them in the same order.",
+    "language": "typescript"
+   }
+  },
+  {
+   "lines": [
+    "if (!post.time) post.time = clock();"
+   ],
+   "row": 0,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "let post = first;",
+    "if (!post.time) post.time = clock();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const post = first;",
+    "{ let post = other;",
+    "if (!post.time) post.time = clock();"
+   ],
+   "row": 2,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const post = first;",
+    "if (!post.time) post.time = clock();",
+    "else log();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const post = first;",
+    "if (!post.time) post.time = clock(); audit();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "const post = first;",
+    "if (!post.time) post.time = clock(), audit();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 0,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "  }",
+    "} else other();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "  }",
+    "}",
+    "else other();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "  }",
+    "}",
+    "/* gap */ else other();"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "    more();",
+    "  }",
+    "}"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "  }",
+    "}"
+   ],
+   "row": 1,
+   "language": "typescript",
+   "dirty": true,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  },
+  {
+   "lines": [
+    "if (ready) {",
+    "  if (allowed) {",
+    "    work();",
+    "  }",
+    "}"
+   ],
+   "row": 1,
+   "language": "python",
+   "dirty": false,
+   "source": "loadwise maint",
+   "code": "deep-control-flow",
+   "message": "",
+   "character": 2,
+   "saved": null,
+   "want": null
+  }
+ ],
+ "advice": [
+  {
+   "text": "The lookup repeats.\nBatch it.\nKeep the order.",
+   "want": {
+    "reason": "The lookup repeats.",
+    "steps": [
+     "Batch it.",
+     "Keep the order."
+    ]
+   },
+   "shown": "The lookup repeats.  ① Batch it.  ② Keep the order."
+  },
+  {
+   "text": "Import individual functions (e.g. `import debounce from 'lodash/debounce'`) or use `lodash-es`.",
+   "want": {
+    "reason": "Import individual functions (e.g. `import debounce from 'lodash/debounce'`) or use `lodash-es`.",
+    "steps": []
+   },
+   "shown": "Import individual functions (e.g. `import debounce from 'lodash/debounce'`) or use `lodash-es`."
+  },
+  {
+   "text": "Running work directly inside a handler risks timeouts. Offload it to a background job queue (e.g. BullMQ) or a worker thread.",
+   "want": {
+    "reason": "Running work directly inside a handler risks timeouts.",
+    "steps": [
+     "Offload it to a background job queue (e.g. BullMQ) or a worker thread."
+    ]
+   },
+   "shown": "Running work directly inside a handler risks timeouts.  ① Offload it to a background job queue (e.g. BullMQ) or a worker thread."
+  },
+  {
+   "text": "Use `ready ? 'a' : 'b'` once. Then drop the helper.",
+   "want": {
+    "reason": "Use `ready ? 'a' : 'b'` once.",
+    "steps": [
+     "Then drop the helper."
+    ]
+   },
+   "shown": "Use `ready ? 'a' : 'b'` once.  ① Then drop the helper."
+  },
+  {
+   "text": "See i.e. `x` for details.",
+   "want": {
+    "reason": "See i.e. `x` for details.",
+    "steps": []
+   },
+   "shown": "See i.e. `x` for details."
+  },
+  {
+   "text": "",
+   "want": {
+    "reason": "",
+    "steps": []
+   },
+   "shown": ""
+  }
+ ],
+ "words": [
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 0,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 1,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 2,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 3,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 4,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 5,
+   "want": [
+    0,
+    5
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 6,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 7,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 8,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 9,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 10,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 11,
+   "want": [
+    6,
+    11
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 12,
+   "want": null
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 13,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 14,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 15,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 16,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 17,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 18,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 19,
+   "want": [
+    13,
+    19
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 20,
+   "want": [
+    20,
+    21
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 21,
+   "want": [
+    20,
+    21
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 22,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 23,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 24,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 25,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 26,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 27,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 28,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 29,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 30,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 31,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 32,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 33,
+   "want": [
+    22,
+    33
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 34,
+   "want": null
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 35,
+   "want": [
+    35,
+    37
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 36,
+   "want": [
+    35,
+    37
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 37,
+   "want": [
+    35,
+    37
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 38,
+   "want": null
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 39,
+   "want": [
+    39,
+    42
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 40,
+   "want": [
+    39,
+    42
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 41,
+   "want": [
+    39,
+    42
+   ]
+  },
+  {
+   "text": "count.total+=12.5e3 — naïve_value $id #tag",
+   "character": 42,
+   "want": [
+    39,
+    42
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 0,
+   "want": [
+    0,
+    4
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 1,
+   "want": [
+    0,
+    4
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 2,
+   "want": [
+    0,
+    4
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 3,
+   "want": [
+    0,
+    4
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 4,
+   "want": [
+    0,
+    4
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 5,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 6,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 7,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 8,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 9,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 10,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 11,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 12,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 13,
+   "want": [
+    5,
+    13
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 14,
+   "want": null
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 15,
+   "want": [
+    15,
+    16
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 16,
+   "want": [
+    15,
+    16
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 17,
+   "want": [
+    17,
+    18
+   ]
+  },
+  {
+   "text": "𝒳𝒴=abc😀def; a-b",
+   "character": 18,
+   "want": [
+    17,
+    18
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 0,
+   "want": [
+    0,
+    1
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 1,
+   "want": [
+    0,
+    1
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 2,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 3,
+   "want": [
+    3,
+    4
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 4,
+   "want": [
+    3,
+    4
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 5,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 6,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 7,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 8,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 9,
+   "want": [
+    9,
+    10
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 10,
+   "want": [
+    9,
+    10
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 11,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 12,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 13,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 14,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 15,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 16,
+   "want": [
+    16,
+    17
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 17,
+   "want": [
+    16,
+    17
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 18,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 19,
+   "want": null
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 20,
+   "want": [
+    20,
+    21
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 21,
+   "want": [
+    20,
+    21
+   ]
+  },
+  {
+   "text": "x?.y ?? -1,000 `q` \"r\"",
+   "character": 22,
+   "want": null
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 0,
+   "want": [
+    0,
+    3
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 1,
+   "want": [
+    0,
+    3
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 2,
+   "want": [
+    0,
+    3
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 3,
+   "want": [
+    0,
+    3
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 4,
+   "want": [
+    4,
+    5
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 5,
+   "want": [
+    4,
+    5
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 6,
+   "want": null
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 7,
+   "want": [
+    7,
+    10
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 8,
+   "want": [
+    7,
+    10
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 9,
+   "want": [
+    7,
+    10
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 10,
+   "want": [
+    7,
+    10
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 11,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 12,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 13,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "can't  日本語 _a1",
+   "character": 14,
+   "want": [
+    11,
+    14
+   ]
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 0,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 1,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 2,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 3,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 4,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 5,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 6,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 7,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 8,
+   "want": null
+  },
+  {
+   "text": "\t{}()[]<>",
+   "character": 9,
+   "want": null
+  }
+ ]
+}

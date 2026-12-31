@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sql"
 )
@@ -32,9 +33,13 @@ type sqlServerName struct {
 }
 
 type sqlServerMark struct {
-	offset int
-	name   string
+	offset   int
+	name     string
+	progress sqlServerProgress
 }
+
+// sqlServerProgress is the number of findings and of flow statements up to a control statement.
+type sqlServerProgress struct{ findings, flow int }
 
 type sqlServerBranch struct {
 	id              int
@@ -53,6 +58,7 @@ type sqlServerCreation struct {
 	savepoints      []sqlServerMark
 	branches        []sqlServerBranch
 	branchNumber    int
+	progress        sqlServerProgress
 }
 
 func collationKey(name string) string {
@@ -158,7 +164,7 @@ func (c *sqlServerCreation) control(event sql.SQLServerControl) {
 		c.databaseContext++
 	case "begin":
 		if c.transaction == nil {
-			c.transaction = &sqlServerMark{offset: len(c.creations), name: event.Name}
+			c.transaction = &sqlServerMark{offset: len(c.creations), name: event.Name, progress: c.progress}
 		}
 		c.depth++
 	case "commit":
@@ -170,13 +176,33 @@ func (c *sqlServerCreation) control(event sql.SQLServerControl) {
 		}
 	case "save":
 		if c.transaction != nil && event.Name != "" {
-			c.savepoints = append(c.savepoints, sqlServerMark{name: event.Name, offset: len(c.creations)})
+			c.savepoints = append(c.savepoints, sqlServerMark{name: event.Name, offset: len(c.creations), progress: c.progress})
 		}
 	case "rollback":
 		c.rollback(event.Name)
 	case "unknown-rollback":
 		c.rollback("")
 	}
+}
+
+// undoneSince is the number of findings before the transaction or savepoint that a ROLLBACK returns to; ok only when it
+// surely runs, on a transaction that is surely still open.
+func (c *sqlServerCreation) undoneSince(event sql.SQLServerControl) (findings int, ok bool) {
+	if event.Action != "rollback" || c.transaction == nil {
+		return 0, false
+	}
+	mark := *c.transaction
+	if event.Name != "" && event.Name != mark.name {
+		index := len(c.savepoints) - 1
+		for index >= 0 && c.savepoints[index].name != event.Name {
+			index--
+		}
+		if index < 0 {
+			return 0, false
+		}
+		mark = c.savepoints[index]
+	}
+	return mark.progress.findings, mark.progress.flow == c.progress.flow
 }
 
 func (c *sqlServerCreation) rollback(name string) {
@@ -222,23 +248,131 @@ func (c *sqlServerCreation) finishTransaction() {
 	c.depth = 0
 }
 
+// swappedTables maps a table name to the position of the last sp_rename that gives it to a table created in the unit.
+func swappedTables(operations []*migrationOperation) map[string]int {
+	names := &sqlServerCreation{}
+	replacements := map[string]bool{}
+	swapped := map[string]int{}
+	for position, operation := range operations {
+		if operation.Builder || !operation.Table.truthy() {
+			continue
+		}
+		table := collationKey(names.identity(operation.Table.value).table)
+		switch {
+		case operation.Kind == "create-table":
+			replacements[table] = true
+		case operation.Kind == "rename-table" && replacements[table]:
+			swapped[collationKey(operation.NewName.value)] = position
+		}
+	}
+	return swapped
+}
+
+const swappedTableReason = "This drop is part of a table rebuild: a table created in this migration takes over the name. Columns left out of the copy are discarded."
+
+func displaySqlServerTable(operation *migrationOperation) string {
+	var names []string
+	_ = json.Unmarshal([]byte(operation.Table.value), &names)
+	return strings.Join(names, ".")
+}
+
+var sqlServerPartitions = jsre.MustCompile(`\bWITH\s*\(\s*PARTITIONS\b`, "i")
+
+func sqlServerTruncation(operation *migrationOperation, uncertainty string) *rule.Finding {
+	rows := "all rows from"
+	if sqlServerPartitions.Test(operation.SQL.value) {
+		rows = "all rows in the listed partitions of"
+	}
+	finding := ddlWarning(operation, "migration-breaking-drop",
+		"TRUNCATE TABLE removes "+rows+" `"+displaySqlServerTable(operation)+"`. SQL Server can roll it back only until its transaction commits.",
+		"Verify that these rows are disposable before truncating.")
+	if uncertainty != "" {
+		finding.Set("contextualReason", uncertainty)
+	}
+	return finding
+}
+
+func sqlServerDrop(operation *migrationOperation, uncertainty string) *rule.Finding {
+	table := displaySqlServerTable(operation)
+	label, subject := "DROP TABLE "+table, table
+	if operation.Kind == "drop-column" {
+		label, subject = "DROP COLUMN "+operation.ColumnName.value, table+"."+operation.ColumnName.value
+	}
+	finding := droppedInUse(operation, label, "`"+subject+"`")
+	if uncertainty != "" {
+		finding.Set("contextualReason", uncertainty)
+	}
+	return finding
+}
+
 func checkSqlServerUnit(unit *unit) []*rule.Finding {
 	created := &sqlServerCreation{byTable: map[string][]sqlServerName{}}
+	// A table created under an IF is new only to the statements on the same path.
+	branchCreated := &sqlServerCreation{}
+	branch := 0
+	swapped := swappedTables(unit.operations)
+	// Running app versions do not know a name that this unit gave to a table.
+	renamedInto := map[string]bool{}
 	findings := []*rule.Finding{}
-	for _, operation := range unit.operations {
+	for position, operation := range unit.operations {
 		if operation.SqlServerControl != nil {
+			created.progress = sqlServerProgress{findings: len(findings), flow: operation.sqlServerFlow}
+			if start, undone := created.undoneSince(*operation.SqlServerControl); undone && unit.isScript() {
+				findings = append(findings[:start], slices.DeleteFunc(findings[start:], func(finding *rule.Finding) bool {
+					return finding.RuleID() == "migration-breaking-drop"
+				})...)
+			}
 			created.control(*operation.SqlServerControl)
 			continue
 		}
-		if operation.Builder || (operation.Kind != "create-table" && operation.Kind != "create-index") || !operation.Table.truthy() {
+		if operation.Builder || operation.Kind == "drop-database" {
+			if finding := breakingDrop(operation, unit, nil); finding != nil {
+				findings = append(findings, finding)
+			}
 			continue
 		}
+		if operation.Kind == "rename-table" {
+			renamedInto[collationKey(operation.NewName.value)] = true
+			continue
+		}
+		isDrop := operation.Kind == "drop-table" || operation.Kind == "drop-column"
+		if (!isDrop && operation.Kind != "truncate" && operation.Kind != "create-table" && operation.Kind != "create-index") || !operation.Table.truthy() {
+			continue
+		}
+		if operation.sqlServerBranch != branch || branchCreated.byTable == nil {
+			branch = operation.sqlServerBranch
+			branchCreated = &sqlServerCreation{
+				byTable: map[string][]sqlServerName{}, database: created.database, databaseContext: created.databaseContext,
+			}
+		}
 		if operation.Kind == "create-table" {
-			created.add(operation.Table.value)
+			if branch != 0 {
+				branchCreated.add(operation.Table.value)
+			} else {
+				created.add(operation.Table.value)
+			}
 			continue
 		}
 		same, uncertainty := created.match(operation.Table.value)
+		if !same && branch != 0 {
+			same, _ = branchCreated.match(operation.Table.value)
+		}
 		if same || operation.Online {
+			continue
+		}
+		if operation.Kind == "truncate" {
+			findings = append(findings, sqlServerTruncation(operation, uncertainty))
+			continue
+		}
+		if isDrop {
+			name := collationKey(created.identity(operation.Table.value).table)
+			if renamedInto[name] {
+				continue
+			}
+			if later, ok := swapped[name]; ok && operation.Kind == "drop-table" && later > position {
+				uncertainty = swappedTableReason
+			}
+			findings = append(findings, sqlServerDrop(operation, uncertainty))
 			continue
 		}
 		finding := createFinding(operation, "migration-sqlserver-offline-index", findingText{

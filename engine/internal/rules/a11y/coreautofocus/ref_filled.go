@@ -12,11 +12,18 @@ import (
 // Effects that run after the nodes of a render are in the page.
 var fillingEffects = []string{"useEffect", "useLayoutEffect"}
 
+type mentionKey struct{ text string }
+
+// mentions searches the document once, because each button without a name asks.
+func mentions(document *template.MarkupDocument, text string) bool {
+	return document.Memo(mentionKey{text}, func() any { return strings.Contains(document.Text, text) }).(bool)
+}
+
 // hasFilledRef is true for an empty JSX button into which an effect of its component writes text or a label, each time
 // the button is shown.
 func hasFilledRef(element *template.MarkupElement, context *RuleContext) bool {
 	document := context.Document
-	if len(element.Children) > 0 || !isScriptFile(document.File) || !strings.Contains(document.Text, "ref={") {
+	if len(element.Children) > 0 || !isScriptFile(document.File) || !mentions(document, "ref={") {
 		return false
 	}
 	code := codeOf(context)

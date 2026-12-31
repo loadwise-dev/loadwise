@@ -1,0 +1,1 @@
+Usage: loadwise agent prompt [--pr] [--changed-since git-ref] [--checkers perf,rel] [--report-fp]

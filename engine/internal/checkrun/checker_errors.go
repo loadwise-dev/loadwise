@@ -3,22 +3,23 @@ package checkrun
 // Failures a Node checker reports: an expected error by its message alone, any other with a line about crash reports.
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts.
+// expectedErrorMessage is EXPECTED_CLI_ERROR_RE of lib/shared/system/sentry.ts, with what is wrong in a compiler config.
 var expectedErrorMessage = regexp.MustCompile(`^(?:Usage:|Unknown (?:option|.*rule|--)|Choose (?:either |one of )|Option '[^']+' argument|` +
 	`Pass one checker name|Expected (?:an existing|a project directory|a project-relative path|a nonempty)|` +
 	`--[a-z][a-z-]* (?:must be|is only valid|cannot be combined|supports|accepts|is read-only|apply to)|Invalid |` +
 	`Cannot (?:combine|load) |Cannot find (?:tsconfig|jsconfig|config|project|file|directory)\b|` +
 	`No (?:tsconfig|inputs were found|supported source files|package-lock\.json|such project directory:)|` +
-	`(?:.*\.json\(\d+,\d+\) )?The 'files' list in config file '.*' is empty\.|` +
+	`(?:.*\.json\(\d+,\d+\) )?(?:The 'files' list in config file '.*' is empty\.|` +
+	`Compiler option '[^']+' requires a value of type |The root value of a '[^']+' file must be an object\.)|` +
 	`Baseline not found:|ENOENT:|error TS\d+:|Option '[^']+' must be|Unsupported |.* must be an array\.|` +
 	`check never changes (?:source )?files\.|--uncommitted requires a Git repository|` +
 	`fix accepts at most one project directory\.|Project directory ".*" (?:does not exist|is not a directory)\.|` +
@@ -59,11 +60,14 @@ func ReportsCrashes(argv []string, getenv func(string) string) bool {
 	return reportsCrashes(argv, getenv)
 }
 
-// reportsCrashes is crashReportingRequested of bin/loadwise.ts.
+// reportsCrashes is crashReportsWanted of lib/shared/system/launcher-request.ts: the option comes first, then an explicit
+// choice, then a custom destination. The launcher passes its answer on as LOADWISE_CRASH_REPORTS=1.
 func reportsCrashes(argv []string, getenv func(string) string) bool {
 	enabled := getenv("LOADWISE_CRASH_REPORTS")
-	return enabled == "1" || enabled == "true" || getenv("LOADWISE_SENTRY_DSN") != "" ||
-		lwconfig.CrashFlag(argv)
+	if lwconfig.CrashFlag(argv) || enabled == "1" || enabled == "true" {
+		return true
+	}
+	return enabled != "0" && enabled != "false" && getenv("LOADWISE_SENTRY_DSN") != ""
 }
 
 // failedRun is the run of a checker that printed only why it could not scan.

@@ -1,12 +1,18 @@
 package indexrules
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
 // jsUndefinedText is how a TypeScript template literal spells an undefined value.
@@ -121,6 +127,40 @@ func patternSubject(condition model.QueryCondition, orm model.SchemaOrm) string 
 	return "`" + operatorText + "` with a leading `" + leading + "`"
 }
 
+// proveDefeatedIndex confirms a filter on a column the schema indexes: its author expected an indexed lookup, so
+// this is not a guess about an unindexed column of a table that may stay small.
+func proveDefeatedIndex(details *rule.Object, info *perfmisc.TableInfo, condition model.QueryCondition, ruleID string, context *rule.Context) {
+	if info.Dialect != "postgres" || info.Table.Modelless || schema.Coverage(info.Table, condition.Column) != schema.IndexCoverageLeading ||
+		requestnode.IsToolingSource(context, ast.GetSourceFileOfNode(condition.Node)) ||
+		hasCaseBlindAccess(info, condition) {
+		return
+	}
+	details.Set("confidence", "confirmed").Set("confidenceReason", evidence.ShownWhenConfirmed[ruleID])
+}
+
+// hasCaseBlindAccess reports a citext column, or an index over an expression or part of the column, which may already
+// serve the match in a way the declared index does not show.
+func hasCaseBlindAccess(info *perfmisc.TableInfo, condition model.QueryCondition) bool {
+	if column, _ := info.Table.Columns.Get(condition.Column); column != nil &&
+		(strings.EqualFold(column.NativeType, "citext") || strings.EqualFold(column.Type, "citext")) {
+		return true
+	}
+	// Only expression keys count: a partial or other plain-column index cannot serve a case-blind or wildcard match.
+	for _, name := range perfmisc.LowerNames(info.Table, condition.Column).Values() {
+		if info.Migration != nil && info.Migration.ExpressionColumns.Has(name) {
+			return true
+		}
+		if slices.ContainsFunc(info.Table.Indexes, func(index model.SchemaIndex) bool {
+			return slices.ContainsFunc(index.Keys, func(key model.SchemaIndexKey) bool {
+				return strings.Contains(strings.ToLower(key.Expression), name)
+			})
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 func ReportPattern(site *model.QuerySite, info *perfmisc.TableInfo, condition model.QueryCondition, context *rule.Context) {
 	table := info.Table
 	label := "`" + table.Name + "." + condition.Column + "`"
@@ -149,6 +189,7 @@ func ReportPattern(site *model.QuerySite, info *perfmisc.TableInfo, condition mo
 	contextualReason, _ := perfmisc.ContextFor(context.FS(), info, condition.Node)
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion)
 	setRelated(context.Scan.CurrentDirectory, details, table)
+	proveDefeatedIndex(details, info, condition, "index-unusable-pattern", context)
 	context.Report(condition.Node, "index-unusable-pattern", message, contextualReason, details)
 }
 
@@ -250,5 +291,6 @@ func ReportExpression(site *model.QuerySite, info *perfmisc.TableInfo, condition
 	contextualReason, _ := perfmisc.ContextFor(context.FS(), info, condition.Node)
 	details := rule.NewObject().SetIf(suggestion != "", "suggestion", suggestion)
 	setRelated(context.Scan.CurrentDirectory, details, table)
+	proveDefeatedIndex(details, info, condition, "index-unusable-expression", context)
 	context.Report(condition.Node, "index-unusable-expression", message+perfmisc.SizeCaveat(info), contextualReason, details)
 }

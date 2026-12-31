@@ -80,7 +80,7 @@ func TestFrameworkConventionFilesNeedTheFrameworkAsADependency(t *testing.T) {
 		{"nuxt", "composables/use-user.ts"}, {"nuxt", "utils/user.ts"}, {"nuxt", "app/utils/user.ts"},
 		{"nuxt", "plugins/analytics.ts"}, {"nuxt", "layouts/default.ts"}, {"nuxt", "middleware/auth.ts"},
 		{"nuxt", "server/api/users.ts"}, {"nuxt", "server/middleware/log.ts"}, {"nuxt", "server/plugins/cache.ts"},
-		{"@sveltejs/kit", "src/hooks.server.ts"}, {"@sveltejs/kit", "src/hooks.client.ts"}, {"@sveltejs/kit", "src/hooks.ts"},
+		{"@sveltejs/kit", "src/hooks.server.ts"}, {"@sveltejs/kit", "src/hooks.client.ts"}, {"@sveltejs/kit", "src/hooks.ts"}, {"@sveltejs/kit", "src/env.ts"},
 		{"@sveltejs/kit", "src/params.ts"}, {"@sveltejs/kit", "src/params/id.js"}, {"astro", "src/content/config.ts"},
 		{"astro", "src/content.config.ts"}, {"astro", "src/middleware.ts"}, {"astro", "src/middleware.js"},
 		{"astro", "src/middleware/index.ts"}, {"config", "config/test.cjs"}, {"config", "config/staging.eu.ts"},

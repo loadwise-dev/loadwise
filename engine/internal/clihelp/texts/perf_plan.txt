@@ -1,0 +1,2 @@
+Usage: loadwise perf plan <explain.json> [--json]
+Inspect an executed query plan.

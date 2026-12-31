@@ -319,7 +319,7 @@ test('main skips missing repos and wrong-commit checkouts in json mode', async (
   };
   try {
     const code = await main(['--corpus', tmpDir, '--repos', 'cal.com', '--json']);
-    assert.equal(code, 0);
+    assert.equal(code, 1);
     const parsed = JSON.parse(captured);
     assert.deepEqual(parsed.scanned, []);
     assert.match(parsed.skipped[0] ?? '', /cal\.com: HEAD unavailable differs from pin/);
@@ -342,7 +342,7 @@ test('empty corpus input preserves scores and cannot pass an explicit precision 
   const args = ['--from', reports, '--json'];
   const output = context.mock.method(console, 'log', () => {});
   const errors = context.mock.method(console, 'error', () => {});
-  assert.equal(await main(args), 0);
+  assert.equal(await main(args), 1);
   assert.equal(await main([...args, '--min-precision', '0']), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.deepEqual(report.scanned, []);
@@ -582,7 +582,7 @@ test('corpus scans with unknown coverage are excluded from precision and recall'
   const output = context.mock.method(console, 'log', () => {});
   const errors = context.mock.method(console, 'error', () => {});
   assert.equal(await main(['--from', reports, '--repos', repo, '--json']), 1);
-  assert.equal(await main(['--from', reports, '--repos', repo, '--json', '--allow-partial']), 0);
+  assert.equal(await main(['--from', reports, '--repos', repo, '--json', '--allow-partial']), 1);
   const report = JSON.parse(output.mock.calls.at(-1)?.arguments[0]);
   assert.deepEqual(report.scanned, []);
   assert.ok(report.skipped.some((entry: string) => /cal\.com\.maint: incomplete scan \(1 skipped file\)/.test(entry)));
@@ -1052,7 +1052,7 @@ test('a fresh corpus validation exits nonzero when an attempted checker fails', 
   const options = ['--corpus', corpus, '--loadwise', corpus, '--repos', repo, '--json'];
   assert.equal(await main(options), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
-  assert.equal(await main([...options, '--allow-partial']), 0);
+  assert.equal(await main([...options, '--allow-partial']), 1);
   assert.equal(await main([...options, '--strict']), 1);
   assert.match(JSON.parse(output.mock.calls.at(-1)?.arguments[0]).skipped[0], /exited with code 3/);
   const untracked = path.join(checkout, 'extra.ts');

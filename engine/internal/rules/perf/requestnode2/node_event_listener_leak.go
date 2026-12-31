@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestframework"
@@ -32,21 +33,54 @@ func isEventRemoveMethod(method string) bool {
 	return method == "off" || method == "removeListener" || method == "removeEventListener" || method == "removeAllListeners"
 }
 
-func hasListenerCleanup(scope, registration *ast.Node, typeChecker *checker.Checker) bool {
-	return requestsql.ContainsMatchingNode(scope, func(node *ast.Node) bool {
+// listenerRemovals holds the calls that remove listeners: those anywhere in a scope, and those in the unmount hooks of a
+// component. A scope with many registrations reads them once.
+type listenerRemovals struct {
+	inScope   map[*ast.Node][]*ast.Node
+	inUnmount map[*ast.Node][]*ast.Node
+	// returnsValue tells whether a hook returns anything, which a cleanup needs.
+	returnsValue map[*ast.Node]bool
+}
+
+var listenerRemovalsKey = rule.NewKey[*listenerRemovals]("requestnode2.listener-removals")
+
+func listenerRemovalsOf(typeChecker *checker.Checker) *listenerRemovals {
+	return listenerRemovalsKey.InChecker(typeChecker, func() *listenerRemovals {
+		return &listenerRemovals{inScope: map[*ast.Node][]*ast.Node{}, inUnmount: map[*ast.Node][]*ast.Node{}, returnsValue: map[*ast.Node]bool{}}
+	})
+}
+
+func removalCalls(scope *ast.Node) []*ast.Node {
+	var calls []*ast.Node
+	tsx.ForEachDescendant(scope, func(node *ast.Node) {
 		if !ast.IsCallExpression(node) {
-			return false
+			return
 		}
-		callee := tsx.Unreparse(node.Expression())
+		callee := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+		if ast.IsPropertyAccessExpression(callee) && isEventRemoveMethod(callee.Name().Text()) {
+			calls = append(calls, node)
+		}
+	})
+	return calls
+}
+
+func hasListenerCleanup(scope, registration *ast.Node, typeChecker *checker.Checker) bool {
+	removals := listenerRemovalsOf(typeChecker).inScope
+	calls, known := removals[scope]
+	if !known {
+		calls = removalCalls(scope)
+		removals[scope] = calls
+	}
+	return slices.ContainsFunc(calls, func(call *ast.Node) bool {
+		callee := tsx.Unreparse(call.Expression())
 		if !ast.IsPropertyAccessExpression(callee) {
 			return false
 		}
-		method := callee.Name().Text()
-		if method == "removeAllListeners" {
-			return removesAllListeners(node, registration, typeChecker)
+		if callee.Name().Text() == "removeAllListeners" {
+			return removesAllListeners(call, registration, typeChecker)
 		}
-		return isEventRemoveMethod(method) && matchesCleanupTarget(node, registration, scope, typeChecker)
-	}, false)
+		return matchesCleanupTarget(call, registration, scope, typeChecker)
+	})
 }
 
 func listenerText(node *ast.Node) string {
@@ -214,20 +248,31 @@ func isBindCall(expression *ast.Node) bool {
 }
 
 func hasUnmountCleanup(enclosingFn, registration, hook *ast.Node, typeChecker *checker.Checker) bool {
-	return requestsql.ContainsMatchingNode(enclosingFn, func(node *ast.Node) bool {
-		if !ast.IsCallExpression(node) {
-			return false
+	removals := listenerRemovalsOf(typeChecker).inUnmount
+	calls, known := removals[enclosingFn]
+	if !known {
+		calls = unmountRemovals(enclosingFn, typeChecker)
+		removals[enclosingFn] = calls
+	}
+	return slices.ContainsFunc(calls, func(call *ast.Node) bool {
+		return matchesCleanupTarget(call, registration, hook, typeChecker)
+	})
+}
+
+// unmountRemovals lists the removals in the unmount hooks that a component function calls itself.
+func unmountRemovals(component *ast.Node, typeChecker *checker.Checker) []*ast.Node {
+	var calls []*ast.Node
+	collections.WalkSkippingFunctions(component, func(node *ast.Node) {
+		if !ast.IsCallExpression(node) || len(tsx.Arguments(node)) == 0 {
+			return
 		}
 		callee := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
 		isUnmountHook := ast.IsIdentifier(callee) && (callee.Text() == "onBeforeUnmount" || callee.Text() == "onUnmounted") || frontendlifecycle.IsFrameworkUnmountHook(node, typeChecker)
-		if !isUnmountHook {
-			return false
+		if isUnmountHook {
+			calls = append(calls, removalCalls(tsx.Unreparse(tsx.Arguments(node)[0]))...)
 		}
-		arguments := tsx.Arguments(node)
-		return len(arguments) > 0 && requestsql.ContainsMatchingNode(tsx.Unreparse(arguments[0]), func(inner *ast.Node) bool {
-			return ast.IsCallExpression(inner) && matchesCleanupTarget(inner, registration, hook, typeChecker)
-		}, false)
-	}, true)
+	})
+	return calls
 }
 
 func isLiteralList(node *ast.Node) bool {
@@ -619,13 +664,8 @@ func isRequestScopedEmitter(site listenerSite, typeChecker *checker.Checker) boo
 
 // useEffect(() => { ... }, []) with no cleanup of any kind: the callback runs once when the component mounts.
 // A cleanup that fails to remove this listener is a different bug and stays firm.
-func runsOncePerMount(hook *ast.Node) bool {
+func runsOncePerMount(hook *ast.Node, typeChecker *checker.Checker) bool {
 	effect := tsx.Parent(hook)
-	if requestsql.ContainsMatchingNode(hook, func(node *ast.Node) bool {
-		return ast.IsReturnStatement(node) && node.Expression() != nil
-	}, true) {
-		return false
-	}
 	if !ast.IsCallExpression(effect) {
 		return false
 	}
@@ -641,7 +681,20 @@ func runsOncePerMount(hook *ast.Node) bool {
 		name = callee.Text()
 	}
 	dependencies := ast.SkipOuterExpressions(arguments[1], ast.OEKAll)
-	return (name == "useEffect" || name == "useLayoutEffect") && ast.IsArrayLiteralExpression(dependencies) && len(dependencies.Elements()) == 0
+	return (name == "useEffect" || name == "useLayoutEffect") && ast.IsArrayLiteralExpression(dependencies) && len(dependencies.Elements()) == 0 &&
+		!returnsValue(hook, typeChecker)
+}
+
+func returnsValue(hook *ast.Node, typeChecker *checker.Checker) bool {
+	hooks := listenerRemovalsOf(typeChecker).returnsValue
+	returns, known := hooks[hook]
+	if !known {
+		returns = requestsql.ContainsMatchingNode(hook, func(node *ast.Node) bool {
+			return ast.IsReturnStatement(node) && node.Expression() != nil
+		}, true)
+		hooks[hook] = returns
+	}
+	return returns
 }
 
 type listenerSite struct {
@@ -750,7 +803,7 @@ func hookReviewReason(site listenerSite, hook *ast.Node, typeChecker *checker.Ch
 	if site.loop == nil && site.callee.Name().Text() == "addEventListener" && requestframework.RemovesVueRefListener(site.call, hook, typeChecker) {
 		return "The unmount hook removes the listener through the same ref. Check that it still points at the mounted target."
 	}
-	if runsOncePerMount(hook) {
+	if runsOncePerMount(hook, typeChecker) {
 		return "This effect has an empty dependency array, so it registers once per mount. It only accumulates if the component is remounted; verify that it stays mounted."
 	}
 	return ""
@@ -775,14 +828,23 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 	if (method != "on" && method != "addListener" && method != "addEventListener") || len(tsx.Arguments(call)) == 0 {
 		return
 	}
+	onlyProof := context.Scan.ProofOnly("node-event-listener-leak")
+	hook := requestframework.EnclosingHookCallback(call, context.Checker)
+	if onlyProof && hook == nil {
+		return
+	}
 	site := listenerSite{
 		call:    call,
 		callee:  callee,
-		hook:    requestframework.EnclosingHookCallback(call, context.Checker),
+		hook:    hook,
 		loop:    repeatingLoop(call, context.Checker),
 		handler: requestsources.EnclosingRequestHandler(call),
 	}
 	if site.hook == nil && site.loop == nil && site.handler == nil {
+		return
+	}
+	proven := provesUnreleasedListener(site, context.Checker)
+	if onlyProof && !proven {
 		return
 	}
 	if method == "addEventListener" && hasOnceOrSignalOption(call, context.Checker) {
@@ -791,7 +853,14 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 	if isSelfContainedTarget(site, context.Checker) || hasRegistrationCleanup(site, context.Checker) {
 		return
 	}
+	var reason string
+	var details *rule.Object
+	if proven {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.UnreleasedListener)
+	} else {
+		reason = leakReviewReason(site, context.Checker)
+	}
 	context.Report(call, "node-event-listener-leak",
 		"Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
-		leakReviewReason(site, context.Checker), nil)
+		reason, details)
 }

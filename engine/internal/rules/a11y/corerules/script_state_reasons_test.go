@@ -107,7 +107,7 @@ func TestImageInsideNamedButton(t *testing.T) {
 		{"button with a label", `<button aria-label="Back"><svg role="img"></svg></button>`, true},
 		{"button without one", `<button><svg role="img"></svg></button>`, false},
 		{"empty label", `<button aria-label=" "><svg role="img"></svg></button>`, false},
-		{"link with a label", `<a href="/" aria-label="Back"><svg role="img"></svg></a>`, false},
+		{"link with a label", `<a href="/" aria-label="Back"><svg role="img"></svg></a>`, true},
 	} {
 		explainedState(t, sample.name, "a11y-svg-image-missing-name", "/app/page.html", template.DialectHTML,
 			map[string]string{"/app/page.html": sample.markup}, sample.explained)

@@ -91,6 +91,52 @@ func TestKeptCodeInOpenedFixtures(t *testing.T) {
 	}
 }
 
+func TestSampleFilesWhoseNameTheTestBesideThemPutsTogether(t *testing.T) {
+	const opening = "for (const name of ['aliases', \"empty\"]) { await fixture(`${name}.input.ts`); }"
+	sample := keptSample{texts: map[string]string{
+		"src/rename/aliases.input.ts": "", "src/rename/empty.input.ts": "", "src/rename/forgotten.input.ts": "", "src/rename/aliases.ts": "",
+		"src/other/aliases.input.ts": "", "src/tool/aliases.input.ts": "",
+		"src/rename/index.spec.ts": opening, "src/tool/run.ts": opening,
+	}}
+	for file, want := range map[string]bool{
+		"src/rename/aliases.input.ts": true, "src/rename/empty.input.ts": true, "src/rename/forgotten.input.ts": false,
+		"src/rename/aliases.ts": false, "src/other/aliases.input.ts": false, "src/tool/aliases.input.ts": false,
+	} {
+		if got := sample.hidden("unreferenced-file", file, ""); got != want {
+			t.Errorf("%s: hidden = %v", file, got)
+		}
+	}
+}
+
+func TestDefinitionsThatAToolFindsByScanning(t *testing.T) {
+	const field = "import {\n  defineField,\n  FieldType,\n} from 'app-kit/define';\n\nexport default defineField({ type: FieldType.TEXT });\n"
+	component := func(name string) string {
+		return "import { defineComponent } from 'vue';\nexport default defineComponent({ name: '" + name + "' });\n"
+	}
+	texts := map[string]string{
+		"package.json": "{}", "apps/one/package.json": "{}", "apps/two/package.json": "{}",
+		"apps/one/src/name.ts": field, "apps/one/src/price.ts": field, "apps/two/src/alone.ts": field,
+		"apps/one/src/card.ts": component("card"), "apps/one/src/list.ts": component("list"),
+		"apps/one/src/local.ts": "import { defineField } from './define';\nexport default defineField({});\n",
+		"apps/one/src/plain.ts": "import { defineField } from 'app-kit/define';\nexport const field = defineField({});\n",
+	}
+	want := map[string]bool{"apps/one/src/name.ts": true, "apps/one/src/price.ts": true}
+	onDisk, inventory, findings := map[string]string{}, []string{}, []*rule.Finding{}
+	for file, text := range texts {
+		onDisk["/repo/"+file] = text
+		inventory = append(inventory, file)
+		if text != "{}" {
+			findings = append(findings, rule.NewFinding(file, 1, 1, "unreferenced-file", "message"))
+		}
+	}
+	explainScannedDefinitions(scannedProject{root: "/repo", fileSystem: vfstest.FromMap(onDisk, true), configs: &configCache{}}, inventory, findings)
+	for _, finding := range findings {
+		if got := finding.String("contextualReason") != ""; got != want[finding.File()] {
+			t.Errorf("%s: hidden = %v", finding.File(), got)
+		}
+	}
+}
+
 func TestKeptCodeInFixturesOfAnotherPackage(t *testing.T) {
 	sample := keptSample{texts: map[string]string{
 		"package.json":                         "{}",

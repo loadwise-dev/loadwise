@@ -6,7 +6,9 @@
 package maint
 
 import (
+	"cmp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -82,21 +84,34 @@ type run struct {
 	probes vfs.FS
 	// reportedUnusedImports is load.reportedUnusedImports: nil when no selection is set.
 	reportedUnusedImports map[string]bool
-	files                 sync.Map // file name -> *fileState
-	project               projectState
-	// createdModules is load.createdModules: the modules fixes of this run create, in the order they were built.
-	createdModules      []string
-	createdModulesMutex sync.Mutex
+	files                 *sync.Map // file name -> *fileState
+	project               *projectState
+	// createdModules is load.createdModules: the modules fixes of this run create, in the order of their findings.
+	createdModules []string
+	// claimFolders are the folders whose created modules this attempt asked for (attempt).
+	claimFolders []string
+	// earlyBuilds waits for the fixes startBuilds began, by the finding each was built for.
+	earlyBuilds func() map[*jsv.Object]*fixBuild
+	// limited are the files with more findings than one run builds fixes for, in the order of their findings.
+	limited *jskit.Set[string]
 }
 
-func (r *run) claimedModules() []string {
-	r.createdModulesMutex.Lock()
-	defer r.createdModulesMutex.Unlock()
-	return append([]string(nil), r.createdModules...)
+// claimedIn are the names of the modules created so far directly in the folder.
+func (r *run) claimedIn(folder string) []string {
+	r.claimFolders = append(r.claimFolders, folder)
+	return claimedModuleNames(folder, r.createdModules)
+}
+
+// attempt is the run for building one finding beside others: it shares the files and the project's answers, which are
+// safe to use together, and keeps what it asked about created modules to itself.
+func (r *run) attempt() *run {
+	alone := *r
+	alone.claimFolders = nil
+	return &alone
 }
 
 // Fixes of these rules can create a module, and duplicate-implementation names a new one after those created before:
-// their findings are built in the JavaScript order, before all others.
+// what they create is settled in the JavaScript order.
 var moduleCreatingRules = map[string]bool{"duplicate-implementation": true, "large-module": true}
 
 // Builders returns the ported builders, keyed by rule, for findings built without a scan's options.
@@ -110,7 +125,9 @@ func AllJavaScriptRules() []string {
 }
 
 func newRun(load sitefix.Loader, options Options) *run {
-	r := &run{load: load, options: options, comments: sitefix.NewComments()}
+	r := &run{load: load, options: options, comments: sitefix.NewComments(), files: &sync.Map{}, project: &projectState{},
+		limited:     jskit.NewSet[string](),
+		earlyBuilds: func() map[*jsv.Object]*fixBuild { return nil }}
 	if options.FS != nil {
 		scan := &rule.Scan{CurrentDirectory: system.CurrentDirectory(options.FS), SharesDiskAnswers: true}
 		r.probes = probeFS{FS: options.FS, scan: scan}
@@ -144,114 +161,207 @@ func (r *run) paths() nodepath.Flavor {
 // Attach is attachSiteFixes for the ported rules: it sets `fix` on each finding a ported builder can fix and leaves
 // every other finding as it is, then drops why-comments that conflict with another fix's change. A caller that also
 // runs the JavaScript builders for the remaining rules should use AttachPorted and drop conflicting comments once
-// over the combined result.
-func Attach(findings []*jsv.Object, load sitefix.Loader, options Options) {
-	r := AttachPorted(findings, load, options)
-	r.DropConflicting(findings)
+// over the combined result. It returns what it has to say on stderr, as AttachSource does.
+func Attach(findings []*jsv.Object, load sitefix.Loader, options Options) string {
+	return Prepare(findings, load, options).Attach(findings)
+}
+
+// Prepared is an Attach whose work runs while the caller settles which findings to report.
+type Prepared struct{ run *run }
+
+// Prepare starts building the fixes of the findings. It reads the findings before it returns, so the caller may change
+// them and attach the fixes of fewer.
+func Prepare(findings []*jsv.Object, load sitefix.Loader, options Options) Prepared {
+	r := newRun(load, options)
+	r.startMethodSearch(findings)
+	r.startBuilds(findings)
+	return Prepared{run: r}
+}
+
+// Attach is the package's Attach for the findings to report.
+func (prepared Prepared) Attach(findings []*jsv.Object) string {
+	prepared.run.attach(findings).DropConflicting(findings)
+	var stderr strings.Builder
+	for _, file := range prepared.run.limited.Values() {
+		stderr.WriteString(sitefix.LimitNote(file))
+	}
+	return stderr.String()
 }
 
 // AttachPorted builds the ported fixes and returns the comment anchors the fixes remembered, for
 // dropConflictingComments.
 func AttachPorted(findings []*jsv.Object, load sitefix.Loader, options Options) *sitefix.Comments {
-	r := newRun(load, options)
+	return Prepare(findings, load, options).run.attach(findings)
+}
+
+func (r *run) attach(findings []*jsv.Object) *sitefix.Comments {
 	r.selectImports(findings)
 	builders := r.registry()
-	ordered := append([]*jsv.Object(nil), findings...)
-	jskit.SortStable(ordered, func(left, right *jsv.Object) int { return relatedCount(right) - relatedCount(left) })
-
-	// The ordering only matters for builders that create or claim module names, which run first; every other builder
-	// is independent of the others, so findings group by file and the files build concurrently.
-	var groups [][]*jsv.Object
-	byFile := map[string]int{}
-	r.preloadModuleFiles(ordered, builders)
-	for _, finding := range ordered {
-		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil || !moduleCreatingRules[finding.Str("ruleId")] {
+	early := r.earlyBuilds()
+	// The ordering only matters for builders that create or claim module names. Those findings are built as if they were
+	// the only one, then settled in order. Every other builder is independent of the others.
+	var builds, missing []*fixBuild
+	attempts := map[string]int{}
+	for _, finding := range mostRelatedFirst(findings) {
+		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil {
 			continue
 		}
-		if fix := r.safeBuildFix(finding, builders); fix != nil {
-			finding.Set("fix", fix)
+		build := &fixBuild{finding: finding, createsModule: moduleCreatingRules[finding.Str("ruleId")]}
+		if !build.createsModule {
+			file, ok := finding.Get("file").(string)
+			if !ok {
+				continue
+			}
+			if attempts[file] == sitefix.MaxFixesPerFile {
+				r.limited.Add(file)
+				continue
+			}
+			attempts[file]++
 		}
+		// Whether a finding is contextual is the one thing builders read that is settled after Prepare.
+		if known := early[finding]; known != nil && isContextual(known.finding) == isContextual(finding) {
+			build.fix, build.claimFolders = known.fix, known.claimFolders
+		} else {
+			missing = append(missing, build)
+		}
+		builds = append(builds, build)
 	}
-	for _, finding := range ordered {
-		if jsv.Truthy(finding.Get("fix")) || builders[finding.Str("ruleId")] == nil || moduleCreatingRules[finding.Str("ruleId")] {
+	r.buildFixes(missing, builders)
+	for _, build := range builds {
+		// A module an earlier fix creates in a folder this one looked at can change the name it chose.
+		if slices.ContainsFunc(build.claimFolders, func(folder string) bool {
+			return len(claimedModuleNames(folder, r.createdModules)) > 0
+		}) {
+			r.buildModuleFix(build)
+		}
+		if build.fix == nil {
 			continue
 		}
-		file, ok := finding.Get("file").(string)
-		if !ok {
-			continue
-		}
-		index, seen := byFile[file]
-		if !seen {
-			index = len(groups)
-			byFile[file] = index
-			groups = append(groups, nil)
-		}
-		if len(groups[index]) < sitefix.MaxFixesPerFile {
-			groups[index] = append(groups[index], finding)
+		build.finding.Set("fix", build.fix)
+		if build.createsModule {
+			r.createdModules = append(r.createdModules, createdFiles(build.fix)...)
 		}
 	}
-	if len(groups) > 1 {
-		weights := make([]int64, len(groups))
-		parallelEach(len(groups), func(i int) { weights[i] = r.groupWeight(groups[i]) })
-		order := make([]int, len(groups))
-		for i := range order {
-			order[i] = i
-		}
-		jskit.SortStable(order, func(left, right int) int {
-			if weights[left] == weights[right] {
-				return 0
-			}
-			if weights[left] > weights[right] {
-				return -1
-			}
-			return 1
-		})
-		sorted := make([][]*jsv.Object, len(groups))
-		for i, idx := range order {
-			sorted[i] = groups[idx]
-		}
-		groups = sorted
+	// Nothing of this call reads the project after it returned.
+	if searched := r.project.parameters.searched; searched != nil {
+		<-searched
 	}
-	parallelEach(len(groups), func(index int) {
-		for _, finding := range groups[index] {
-			if fix := r.safeBuildFix(finding, builders); fix != nil {
-				finding.Set("fix", fix)
-			}
-		}
-	})
 	return r.comments
 }
 
-// preloadModuleFiles loads and parses the files of the module-creating findings concurrently. Those findings build one
-// after another, so without this each waits for its own file to be read and parsed; a load is cached per name, so the
-// builders see the same files either way.
-func (r *run) preloadModuleFiles(ordered []*jsv.Object, builders sitefix.Registry) {
-	var names []string
-	seen := map[string]bool{}
-	for _, finding := range ordered {
-		ruleID := finding.Str("ruleId")
-		if jsv.Truthy(finding.Get("fix")) || builders[ruleID] == nil || !moduleCreatingRules[ruleID] {
-			continue
-		}
-		if name, ok := finding.Get("file").(string); ok && !seen[name] {
-			seen[name] = true
-			names = append(names, name)
-		}
-	}
-	parallelEach(len(names), func(i int) { r.load.Load(names[i]) })
+// fixBuild is a finding with the fix built for it. A finding of moduleCreatingRules also has the folders whose created
+// modules its builder asked for.
+type fixBuild struct {
+	finding       *jsv.Object
+	createsModule bool
+	fix           *jsv.Object
+	claimFolders  []string
 }
 
-// groupWeight is the number of findings times the file size, so the largest files start first.
-func (r *run) groupWeight(group []*jsv.Object) int64 {
-	weight := int64(len(group))
-	if r.options.FS == nil || r.options.Project == nil || len(group) == 0 {
+func isContextual(finding *jsv.Object) bool { return jsv.Truthy(finding.Get("contextualReason")) }
+
+func mostRelatedFirst(findings []*jsv.Object) []*jsv.Object {
+	ordered := slices.Clone(findings)
+	jskit.SortStable(ordered, func(left, right *jsv.Object) int { return relatedCount(right) - relatedCount(left) })
+	return ordered
+}
+
+// startBuilds builds the fixes of the findings beside the caller, from copies, because the caller goes on adding to the
+// findings. A selection of imports names them by ids the findings do not have yet, so those runs build in attach.
+func (r *run) startBuilds(findings []*jsv.Object) {
+	if r.options.ImportSelection != nil || r.options.ImportSelectionAll {
+		return
+	}
+	builders := r.registry()
+	early := map[*jsv.Object]*fixBuild{}
+	var builds []*fixBuild
+	attempts := map[string]int{}
+	for _, finding := range mostRelatedFirst(findings) {
+		ruleID, file := finding.Str("ruleId"), finding.Str("file")
+		if jsv.Truthy(finding.Get("fix")) || builders[ruleID] == nil || attempts[file] == sitefix.MaxFixesPerFile {
+			continue
+		}
+		attempts[file]++
+		build := &fixBuild{finding: finding.Clone(), createsModule: moduleCreatingRules[ruleID]}
+		early[finding] = build
+		builds = append(builds, build)
+	}
+	building := &parallel.Group{}
+	r.earlyBuilds = func() map[*jsv.Object]*fixBuild {
+		building.Wait()
+		return early
+	}
+	building.Go(func() { r.buildFixes(builds, builders) })
+}
+
+// buildFixes builds the fixes concurrently. The findings of a file are one group, because its builders share what they
+// keep about the file; the module builders keep nothing there but what is read once, so they run beside the group.
+func (r *run) buildFixes(builds []*fixBuild, builders sitefix.Registry) {
+	var modules []*fixBuild
+	var groups []*fileBuilds
+	byFile := map[string]*fileBuilds{}
+	for _, build := range builds {
+		if build.createsModule {
+			modules = append(modules, build)
+			continue
+		}
+		file := build.finding.Str("file")
+		group := byFile[file]
+		if group == nil {
+			group = &fileBuilds{file: file}
+			byFile[file] = group
+			groups = append(groups, group)
+		}
+		group.builds = append(group.builds, build)
+	}
+	if len(groups) > 1 {
+		// The largest files start first.
+		parallelEach(len(groups), func(index int) { groups[index].weight = r.groupWeight(groups[index]) })
+		slices.SortStableFunc(groups, func(left, right *fileBuilds) int { return cmp.Compare(right.weight, left.weight) })
+	}
+	parallelEach(len(groups)+len(modules), func(index int) {
+		if index >= len(groups) {
+			r.buildModuleFix(modules[index-len(groups)])
+			return
+		}
+		for _, build := range groups[index].builds {
+			build.fix = r.safeBuildFix(build.finding, builders)
+		}
+	})
+}
+
+// fileBuilds are the fixes to build for one file's findings.
+type fileBuilds struct {
+	file   string
+	builds []*fixBuild
+	weight int64
+}
+
+func (r *run) buildModuleFix(build *fixBuild) {
+	alone := r.attempt()
+	build.fix = alone.safeBuildFix(build.finding, alone.registry())
+	build.claimFolders = alone.claimFolders
+}
+
+// createdFiles are the modules a fix creates.
+func createdFiles(fix *jsv.Object) []string {
+	var files []string
+	changes, _ := fix.Array("changes")
+	for _, item := range changes {
+		if change, ok := item.(*jsv.Object); ok && change.Get("create") == true {
+			files = append(files, change.Str("file"))
+		}
+	}
+	return files
+}
+
+// groupWeight is the number of findings times the file size.
+func (r *run) groupWeight(group *fileBuilds) int64 {
+	weight := int64(len(group.builds))
+	if r.options.FS == nil || r.options.Project == nil {
 		return weight
 	}
-	file, ok := group[0].Get("file").(string)
-	if !ok {
-		return weight
-	}
-	fullPath := r.paths().Resolve(r.options.Project.Root(), r.options.Project.Root(), file)
+	fullPath := r.paths().Resolve(r.options.Project.Root(), r.options.Project.Root(), group.file)
 	normalized := r.paths().ToPosix(fullPath)
 	if tspath.IsRootedDiskPath(normalized) {
 		if info := r.options.FS.Stat(normalized); info != nil && info.Size() > 0 {
@@ -363,11 +473,6 @@ func (r *run) buildFix(finding *jsv.Object, builders sitefix.Registry) *jsv.Obje
 	fix := sitefix.NewFix(changes, result)
 	if commentRow >= 0 {
 		r.comments.Remember(fix, name, commentRow)
-	}
-	if result.CreatedModule != nil {
-		r.createdModulesMutex.Lock()
-		r.createdModules = append(r.createdModules, result.CreatedModule.File)
-		r.createdModulesMutex.Unlock()
 	}
 	sitefix.ApplySafetyTier(ruleID, fix)
 	return fix

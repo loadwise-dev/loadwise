@@ -295,7 +295,7 @@ func TestUnquoteGitPathRejectsOutOfRangeOctal(t *testing.T) {
 			t.Errorf("UnquoteGitPath(%q) = %q, want original name", name, got)
 		}
 	}
-	if got := UnquoteGitPath(`"\303\251\377.ts"`); got != "é�.ts" {
+	if got := UnquoteGitPath(`"\303\251.ts"`); got != "é.ts" {
 		t.Errorf("valid octal bytes decoded as %q", got)
 	}
 }

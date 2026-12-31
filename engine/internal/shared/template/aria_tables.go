@@ -128,6 +128,8 @@ var ariaRoleNames = []string{
 	"scrollbar",
 	"search",
 	"searchbox",
+	"sectionfooter",
+	"sectionheader",
 	"separator",
 	"slider",
 	"spinbutton",

@@ -14,7 +14,7 @@ A `process.on('uncaughtException', handler)` whose handler neither exits, rethro
 
 Check which function a timer actually runs. In `setTimeout(record, 100, () => process.exit(1))`, the timer passes the exit function to `record` as data. A throw inside a Promise executor also rejects that promise without rethrowing from the handler.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The uncaughtException handler at most logs, so the process keeps running in a state the failed code may have left broken. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

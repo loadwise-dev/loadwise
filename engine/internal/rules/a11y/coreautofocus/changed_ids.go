@@ -1,8 +1,9 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"sort"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // IdsChanged collects the ids of the elements a script looks up and then changes, at the lookup itself or through the

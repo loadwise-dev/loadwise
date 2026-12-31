@@ -1,7 +1,9 @@
 package securitybindings
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -194,6 +196,20 @@ function run() {
 	}
 	if got := scopeKind("global"); got != ast.KindUnknown {
 		t.Errorf("global: got %v, want no scope", got)
+	}
+}
+
+func TestLexicalLookupsInALongFunctionDoNotStall(t *testing.T) {
+	const statements = 9000
+	file := parse(t, "function save(input) {\n"+strings.Repeat("  send(input.name, `${input.id}`);\n", statements)+"}\n")
+	started := time.Now()
+	for _, called := range identifiersNamed(file, "send") {
+		if found := FindLexicalDeclaration(called); found != nil {
+			t.Fatalf("an undeclared name resolved to %+v", found)
+		}
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Errorf("%d lookups took %s", statements, elapsed)
 	}
 }
 

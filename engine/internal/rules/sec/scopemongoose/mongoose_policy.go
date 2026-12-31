@@ -96,8 +96,8 @@ func modelTarget(fileSystem vfs.FS, receiver *ast.Node, typeChecker *checker.Che
 	if declaration == nil {
 		return nil
 	}
-	if ast.IsVariableDeclaration(declaration) {
-		return compiledModel(fileSystem, tsx.Unreparse(declaration.Initializer()), typeChecker)
+	if value := declaredValue(declaration, typeChecker); value != nil {
+		return compiledModel(fileSystem, value, typeChecker)
 	}
 	if ast.IsParameterDeclaration(declaration) || ast.IsPropertyDeclaration(declaration) {
 		if injected := injectedModel(declaration); injected != "" {

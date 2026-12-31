@@ -1,9 +1,10 @@
 package scopemongoose
 
 import (
-	"regexp"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
@@ -198,28 +199,41 @@ func hasGlobalPlugin(context *model.SecurityRuleContext) bool {
 	return hasPlugin
 }
 
-// hookEvents returns the event names of a hook registration; false when the TypeScript returns undefined.
-func hookEvents(argument *ast.Node) ([]string, bool) {
+// hookCovers reports whether a hook registered for `argument` (a name, a pattern or a list of them) runs for the
+// operation; known is false when some event cannot be read.
+func hookCovers(argument *ast.Node, operation string) (covers bool, known bool) {
 	if argument == nil {
-		return nil, false
+		return false, false
 	}
 	value := ast.SkipOuterExpressions(argument, ast.OEKAll)
-	var events []string
+	events := []*ast.Node{value}
 	if ast.IsArrayLiteralExpression(value) {
-		for _, element := range value.Elements() {
-			event, found := stringValue(element)
-			if !found {
-				return nil, false
-			}
-			events = append(events, event)
+		events = value.Elements()
+	}
+	for _, event := range events {
+		matches, readable := eventMatches(ast.SkipOuterExpressions(event, ast.OEKAll), operation)
+		if !readable {
+			return false, false
 		}
-		return events, true
+		covers = covers || matches
 	}
-	event, found := stringValue(value)
-	if !found {
-		return nil, false
+	return covers, true
+}
+
+func eventMatches(event *ast.Node, operation string) (matches bool, readable bool) {
+	if !ast.IsRegularExpressionLiteral(event) {
+		name, found := stringValue(event)
+		return name == operation, found
 	}
-	return []string{event}, true
+	literal := event.Text()
+	end := strings.LastIndex(literal, "/")
+	// Mongoose tests each operation name on its own, so a remembered position (`g`, `y`) does not apply.
+	flags := strings.NewReplacer("g", "", "y", "").Replace(literal[end+1:])
+	pattern, err := jsre.Compile(literal[1:end], flags)
+	if err != nil {
+		return false, false
+	}
+	return pattern.Test(operation), true
 }
 
 // scalarPathName is /^[a-zA-Z_][a-zA-Z0-9_]*$/ (explicit classes, no \w or \s, so Go's regexp matches the same text).
@@ -289,6 +303,25 @@ type localModelSchemaInfo struct {
 	source      *ast.SourceFile
 }
 
+// isCommonJsExport reports whether the statement is `module.exports… = value` or `exports.name = value`.
+func isCommonJsExport(statement *ast.Node) bool {
+	if !ast.IsExpressionStatement(statement) || !ast.IsBinaryExpression(statement.Expression()) {
+		return false
+	}
+	assignment := statement.Expression().AsBinaryExpression()
+	if assignment.OperatorToken.Kind != ast.KindEqualsToken {
+		return false
+	}
+	target := assignment.Left
+	for ast.IsPropertyAccessExpression(target) {
+		if ast.IsIdentifier(target.Expression()) && target.Expression().Text() == "module" && target.Name().Text() == "exports" {
+			return true
+		}
+		target = target.Expression()
+	}
+	return ast.IsIdentifier(target) && target.Text() == "exports" && target != assignment.Left
+}
+
 func localModelSchema(compilation *ast.Node, typeChecker *checker.Checker) *localModelSchemaInfo {
 	schema := plain(argumentAt(tsx.Arguments(compilation), 1))
 	if schema == nil || !ast.IsIdentifier(schema) {
@@ -296,7 +329,9 @@ func localModelSchema(compilation *ast.Node, typeChecker *checker.Checker) *loca
 	}
 	declaration := secmisc.ResolvedDeclaration(schema, typeChecker)
 	source := ast.GetSourceFileOfNode(compilation)
-	statement := tsx.FindAncestor(compilation, ast.IsVariableStatement)
+	statement := tsx.FindAncestor(compilation, func(node *ast.Node) bool {
+		return ast.IsVariableStatement(node) || ast.IsExportAssignment(node) || isCommonJsExport(node)
+	})
 	var block *ast.Node
 	if statement != nil {
 		block = tsx.Parent(statement)
@@ -305,7 +340,7 @@ func localModelSchema(compilation *ast.Node, typeChecker *checker.Checker) *loca
 		!ast.IsVariableDeclaration(declaration) ||
 		ast.GetSourceFileOfNode(declaration) != source ||
 		statement == nil ||
-		!coresyntaxast.HasBitFlag(statement.AsVariableStatement().DeclarationList.Flags, ast.NodeFlagsConst) ||
+		(ast.IsVariableStatement(statement) && !coresyntaxast.HasBitFlag(statement.AsVariableStatement().DeclarationList.Flags, ast.NodeFlagsConst)) ||
 		block == nil ||
 		(!ast.IsSourceFile(block) && !ast.IsBlock(block)) {
 		return nil
@@ -369,11 +404,11 @@ func queryHookOptions(expression *ast.Node) queryHookOptionsResult {
 
 func preHookRegistration(call *ast.Node, operation string, direct bool) schemaCallResult {
 	arguments := tsx.Arguments(call)
-	events, found := hookEvents(argumentAt(arguments, 0))
-	if !found {
+	covers, known := hookCovers(argumentAt(arguments, 0), operation)
+	if !known {
 		return schemaCallResult{kind: schemaCallOpaque}
 	}
-	if !someOf(events, func(event string) bool { return event == operation }) {
+	if !covers {
 		return schemaCallResult{}
 	}
 	optionsOrCallback := argumentAt(arguments, 1)

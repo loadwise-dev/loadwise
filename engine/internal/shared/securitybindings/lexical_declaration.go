@@ -2,6 +2,8 @@
 package securitybindings
 
 import (
+	"strings"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -82,7 +84,11 @@ func hoistedVarNames(root *ast.Node) map[string]bool {
 	return names
 }
 
+// A lookup asks every scope around an identifier, so the text is searched for the keyword before the scope is walked.
 func declaresHoistedVar(root *ast.Node, target string) bool {
+	if file := ast.GetSourceFileOfNode(root); file != nil && !strings.Contains(file.Text()[root.Pos():root.End()], "var") {
+		return false
+	}
 	return hoistedVarNames(root)[target]
 }
 

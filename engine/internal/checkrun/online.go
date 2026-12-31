@@ -1,18 +1,16 @@
 package checkrun
 
-// --online: the lockfile and OSV code stays in TypeScript (lib/security/deps), run by a small Node helper beside the
-// scan. Its report joins the security report before ids, filters, baseline and exit code.
+// --online: internal/depscan looks the lockfile up beside the scan. Its report joins the security report before ids,
+// filters, baseline and exit code.
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"os/exec"
+	"os"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/depscan"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
@@ -24,31 +22,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
-// dependencyHelperVariable holds the launcher's command for lib/security/deps/report-helper.js, as a JSON array.
-const dependencyHelperVariable = "LOADWISE_DEPENDENCY_HELPER"
-
-// Match the launcher's per-stream child output limit.
-const dependencyOutputLimit = 64 << 20
-
-// Keep draining after the limit so the helper cannot block on a full pipe.
-type dependencyOutput struct {
-	content  strings.Builder
-	limit    int
-	overflow bool
-}
-
-func (output *dependencyOutput) Write(chunk []byte) (int, error) {
-	room := output.limit - output.content.Len()
-	if len(chunk) > room {
-		output.overflow = true
-	}
-	output.content.Write(chunk[:min(len(chunk), room)])
-	return len(chunk), nil
-}
-
-// dependencyScan is what the helper answered for a folder.
+// dependencyScan is what the lookup of a folder answered.
 type dependencyScan struct {
-	// report is scanDependencies' result; nil when the lookup failed with failure.
+	// report is depscan.Scan's result; nil when the lookup failed with failure.
 	report  *jsv.Object
 	failure string
 	// expected says the Node CLI prints failure without its unexpected-error hint.
@@ -76,37 +52,27 @@ func (c *Context) dependencyLookupOf(directory string) dependencyLookup {
 	return start.(func() dependencyLookup)()
 }
 
+// dependencyOptions reads the machine's settings as the check does.
+func (c *Context) dependencyOptions() depscan.Options {
+	options := depscan.Options{Getenv: c.Getenv}
+	if c.Options.Getenv != nil {
+		options.LookupEnv = func(name string) (string, bool) {
+			value := c.Getenv(name)
+			return value, value != ""
+		}
+	}
+	return options
+}
+
 func (c *Context) startDependencyLookup(directory string) dependencyLookup {
-	// A lookup that cannot run fails the security checker, as a lookup that throws does.
-	failed := func(err error) dependencyLookup {
-		scan := c.failedLookup(err, "")
-		return func() (*dependencyScan, error) { return scan, nil }
-	}
-	var command []string
-	if err := json.Unmarshal([]byte(c.Getenv(dependencyHelperVariable)), &command); err != nil || len(command) == 0 {
-		return failed(errors.New("the launcher named no lookup command in " + dependencyHelperVariable))
-	}
-	// The helper asks the network, so this check's result is never stored for replay (internal/replay).
-	observed.Taint("the dependency helper ran")
 	ctx := c.lookupContext
 	if ctx == nil {
 		// Standalone checkers have no shared check deadline.
 		ctx = context.Background()
 	}
-	helper := exec.CommandContext(ctx, command[0], append(command[1:], directory)...)
-	// A descendant may keep the output pipes open after the helper exits.
-	helper.WaitDelay = time.Second
-	helper.Dir = c.Options.Cwd
-	system.HideWindow(helper)
-	stdout := dependencyOutput{limit: dependencyOutputLimit}
-	stderr := dependencyOutput{limit: dependencyOutputLimit}
-	helper.Stdout, helper.Stderr = &stdout, &stderr
-	// The helper exits when this pipe closes, which the system does however this process ends.
-	if _, err := helper.StdinPipe(); err != nil {
-		return failed(err)
-	}
-	if err := helper.Start(); err != nil {
-		return failed(err)
+	if err := ctx.Err(); err != nil {
+		scan := c.failedLookup(err, "")
+		return func() (*dependencyScan, error) { return scan, nil }
 	}
 	var (
 		scan *dependencyScan
@@ -114,18 +80,21 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	)
 	go func() {
 		defer close(done)
-		err := helper.Wait()
-		if stdout.overflow || stderr.overflow {
-			err = errors.New("the helper exceeded its output limit")
-		}
-		if err == nil {
-			scan, err = parseDependencyScan(stdout.content.String())
-		}
-		if err != nil {
-			scan = c.failedLookup(err, stderr.content.String())
+		var report *jsv.Object
+		var printed string
+		var failure error
+		if err := c.guard(func() error {
+			report, printed, failure = depscan.Scan(ctx, c.dependencyOptions(), directory)
+			return nil
+		}); err != nil {
+			scan = c.failedLookup(err, printed)
 			return
 		}
-		scan.notes = stderr.content.String()
+		scan = &dependencyScan{report: report, notes: printed}
+		if failure != nil {
+			scan.failure = text.TerminalSafe(failure.Error())
+			scan.expected = isExpectedCheckerError(failure.Error())
+		}
 		c.reportLookupCrash(scan)
 	}()
 	return func() (*dependencyScan, error) {
@@ -134,7 +103,7 @@ func (c *Context) startDependencyLookup(directory string) dependencyLookup {
 	}
 }
 
-// failedLookup is a lookup whose helper gave no answer.
+// failedLookup is a lookup that gave no answer.
 func (c *Context) failedLookup(err error, notes string) *dependencyScan {
 	scan := &dependencyScan{failure: text.TerminalSafe("The dependency lookup did not finish: " + err.Error()), notes: notes}
 	c.reportLookupCrash(scan)
@@ -147,18 +116,6 @@ func (c *Context) reportLookupCrash(scan *dependencyScan) {
 		c.crashed.Store(true)
 		scan.expected = true
 	}
-}
-
-func parseDependencyScan(stdout string) (*dependencyScan, error) {
-	parsed, err := jsv.Parse(stdout)
-	answer, isObject := parsed.(*jsv.Object)
-	if err != nil || !isObject {
-		return nil, errors.New("its answer does not parse")
-	}
-	if report, ok := answer.Get("report").(*jsv.Object); ok {
-		return &dependencyScan{report: report}, nil
-	}
-	return &dependencyScan{failure: answer.Str("error"), expected: answer.Get("expected") == true}, nil
 }
 
 // onlineSecurity says the security checker looks dependencies up, so it reports even without a changed source file.
@@ -243,7 +200,7 @@ func isDependencyChild(argv []string) bool {
 	return len(argv) > 3 && argv[0] == "sec" && argv[1] == "deps"
 }
 
-// dependencyRuns is main of lib/security/deps/cli.ts for that child.
+// dependencyRuns is the dependency scan for that child.
 func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, error) {
 	directory := c.Env.Resolve(child.Argv[3])
 	values, err := parseSourceArgv(append([]string{"sec"}, child.Argv[4:]...))
@@ -266,7 +223,7 @@ func (c *Context) dependencyRuns(child *plan.Child) (map[string]*text.ChildRun, 
 	if scan.failed() {
 		return map[string]*text.ChildRun{"sec": {Code: invalidInputExitCode, Stderr: stderr + scan.failureLines()}}, nil
 	}
-	outcome := c.finishDependencies(scan.report, settings, directory, values)
+	outcome := c.finishDependencies(scan.report, settings, directory, values, false)
 	if outcome.Failure != nil {
 		message, err := baselineMessage(outcome.Failure)
 		if err != nil {
@@ -301,18 +258,25 @@ func (c *Context) dependencySettings(directory string, values sourceValues) (*lw
 	return lwconfig.LoadWith(lwconfig.LoadOptions{Directory: directory, Ignore: values.ignore, Getenv: c.Getenv})
 }
 
-// finishDependencies is printResult of source-report.ts with the values `sec deps` gives it: no project, so ids are
-// relative to the folder check runs in, and a lockfile scan never proves a baseline entry stale.
-func (c *Context) finishDependencies(report *jsv.Object, loaded *lwconfig.Settings, directory string, values sourceValues) finish.Outcome {
+// finishDependencies is printResult of source-report.ts. `loadwise sec deps` names the folder as the project its ids
+// are relative to; the dependency child of a check does not. A lockfile scan never proves a baseline entry stale.
+func (c *Context) finishDependencies(report *jsv.Object, loaded *lwconfig.Settings, directory string, values sourceValues,
+	ownProject bool) finish.Outcome {
 	settings := finish.NewSettings(c.Env, c.settingsInput(loaded, values.ignore))
 	format := "text"
 	if values.json {
 		format = "json"
 	}
 	includeContextual := values.includeContext
+	idRoot, project := c.Env.FindProjectRoot(c.Env.Cwd), ""
+	if ownProject {
+		idRoot, project = c.Env.FindProjectRoot(directory), directory
+	}
 	return c.finishSecurity(finish.SourceRun{
 		Pillar:            reportNames["sec"],
 		Result:            report,
+		Project:           project,
+		HasProject:        ownProject,
 		Settings:          settings,
 		Ignore:            values.ignore,
 		IncludeContextual: &includeContextual,
@@ -330,11 +294,134 @@ func (c *Context) finishDependencies(report *jsv.Object, loaded *lwconfig.Settin
 			checker:        "sec",
 			pillar:         reportNames["sec"],
 			projectRoot:    directory,
-			idRoot:         c.Env.FindProjectRoot(c.Env.Cwd),
+			idRoot:         idRoot,
 			absoluteFileOf: func(file string) string { return c.Env.Resolve(file) },
 			ignoredRules:   values.ignore,
 			minImpact:      values.minImpact,
 			partial:        true,
+			dependencies:   true,
 		}),
 	})
+}
+
+var dependencyOptionNames = []lwconfig.Option{
+	{Name: "help", Type: "boolean", Short: "h"},
+	{Name: "online", Type: "boolean"},
+	{Name: "format", Type: "string"},
+	{Name: "json", Type: "boolean"},
+	{Name: "include-contextual", Type: "boolean"},
+	{Name: "ignore", Type: "string", Multiple: true},
+	{Name: "fail-on", Type: "string"},
+	{Name: "loadwise-config", Type: "string"},
+	{Name: "min-impact", Type: "string"},
+}
+
+const dependencyUsage = `Usage:
+  loadwise sec deps --online [directory] [--format text|json] [--json] [--all-findings] [--ignore rule-id] [--fail-on all|contract] [--min-impact low|medium|high|critical] [--baseline [file] | --write-baseline [file]]
+
+Looks for npm-shrinkwrap.json, package-lock.json, pnpm-lock.yaml or yarn.lock at or above the directory (default: the current folder). If none exists, it uses the nearest deno.lock, bun.lock or Cargo.lock.
+--online is required: it sends package names, ecosystems and versions to the OSV vulnerability database (api.osv.dev, which includes the GitHub Advisory Database). Answers are cached for 24 hours in the loadwise folder of the OS cache directory.
+Development-only dependencies are contextual and reported with --all-findings (alias --include-contextual).
+If all identities are skipped, the scan exits 2 and keeps its report. Baseline writes also require checking every identity in the selected inventory.
+Exit codes: 0 passed, 1 findings, 2 invalid input, network failure or incomplete inventory coverage.
+`
+
+// RunDependencies runs `loadwise sec deps <Argv>`. An error is what the command throws; the result then holds what it
+// printed before.
+func RunDependencies(options Options) (*Result, error) {
+	getenv := options.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	result := &Result{}
+	argv, err := lwconfig.Preprocess(options.Argv, getenv)
+	if err != nil {
+		return result, err
+	}
+	rest, baseline, err := lwconfig.ExtractBaselineFlags(argv)
+	if err != nil {
+		return result, err
+	}
+	parsed, err := lwconfig.ParseArgs(rest, dependencyOptionNames)
+	if err != nil {
+		if strings.HasPrefix(err.Error(), "Unknown option '--") {
+			err = lwconfig.NameUnknownOption(err, "sec deps", dependencyUsage)
+		}
+		return result, err
+	}
+	if len(parsed.Positionals) > 1 {
+		return result, lwconfig.NewError("sec deps accepts at most one directory.")
+	}
+	values := sourceValues{failOn: "all", json: parsed.Booleans["json"], includeContext: parsed.Booleans["include-contextual"],
+		ignore: parsed.Multiples["ignore"], minImpact: parsed.Strings["min-impact"], loadwiseConfig: parsed.Strings["loadwise-config"]}
+	if format, given := parsed.Strings["format"]; given {
+		if format != "text" && format != "json" {
+			return result, lwconfig.NewError("--format must be text or json.")
+		}
+		values.json = values.json || format == "json"
+	}
+	if failOn, given := parsed.Strings["fail-on"]; given {
+		values.failOn = failOn
+	}
+	if values.failOn != "all" && values.failOn != "contract" {
+		return result, lwconfig.NewError("--fail-on must be all or contract.")
+	}
+	setup := newScanContext(options, getenv)
+	c := setup.context
+	positional := "."
+	if len(parsed.Positionals) == 1 {
+		positional = parsed.Positionals[0]
+	}
+	directory := c.Env.Resolve(positional)
+	if info, err := observed.Stat(directory); err != nil || !info.IsDir() {
+		return result, lwconfig.NewError("Expected a project directory.")
+	}
+	if parsed.Booleans["help"] {
+		result.Stdout = dependencyUsage
+		return result, nil
+	}
+	if !parsed.Booleans["online"] {
+		result.Stderr = secfiles.OfflineNote + "\n"
+		return result, nil
+	}
+	if level, given := parsed.Strings["min-impact"]; given && !slices.Contains([]string{"low", "medium", "high", "critical"}, level) {
+		return result, lwconfig.NewError("--min-impact must be one of low, medium, high, critical.")
+	}
+	var explicit *string
+	if config, given := parsed.Strings["loadwise-config"]; given {
+		explicit = &config
+	}
+	settings, err := lwconfig.LoadWith(lwconfig.LoadOptions{Directory: directory, Explicit: explicit, Ignore: values.ignore,
+		Cwd: options.Cwd, Getenv: getenv})
+	if err != nil {
+		return result, err
+	}
+	for _, note := range settings.Notes {
+		result.Stderr += note + "\n"
+	}
+	report, printed, err := depscan.Scan(context.Background(), c.dependencyOptions(), directory)
+	result.Stderr += printed
+	if err != nil {
+		return result, err
+	}
+	if baseline.Baseline != nil && baseline.WriteBaseline != nil {
+		return result, lwconfig.NewError("Choose either --baseline or --write-baseline.")
+	}
+	format := "text"
+	if values.json {
+		format = "json"
+	}
+	c.check = &lwconfig.CheckOptions{Cwd: options.Cwd, Directory: directory, Format: format, Baseline: baseline, Settings: settings}
+	c.Plan = &plan.Plan{Check: c.check}
+	outcome := c.finishDependencies(report, settings, directory, values, true)
+	if outcome.Failure != nil {
+		message, err := baselineMessage(outcome.Failure)
+		if err != nil {
+			return result, err
+		}
+		result.Stderr += outcome.Stderr
+		return result, lwconfig.NewError(message)
+	}
+	result.Stdout, result.Stderr, result.Code = outcome.Stdout, result.Stderr+outcome.Stderr, outcome.Code
+	return result, nil
 }

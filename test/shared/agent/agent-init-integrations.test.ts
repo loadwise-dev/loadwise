@@ -789,3 +789,17 @@ test('agent init keeps the CRLF endings of an existing JSON settings file', (con
   assert.doesNotMatch(written, /(?<!\r)\n/);
   assert.ok(JSON.parse(written).mcpServers.loadwise);
 });
+
+test('a settings file that is not UTF-8 is skipped byte for byte', (context) => {
+  const project = installedProject(context, { folders: ['.claude', '.codex'] });
+  const settings = Buffer.from('{"note":"café"}', 'latin1');
+  const toml = Buffer.from('# café\n', 'latin1');
+  fs.writeFileSync(path.join(project.root, '.claude/settings.json'), settings);
+  fs.writeFileSync(path.join(project.root, '.codex/config.toml'), toml);
+  const result = init(project);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /settings\.json: it is not UTF-8 text/);
+  assert.match(result.stderr, /config\.toml: it is not UTF-8 text/);
+  assert.deepEqual(fs.readFileSync(path.join(project.root, '.claude/settings.json')), settings);
+  assert.deepEqual(fs.readFileSync(path.join(project.root, '.codex/config.toml')), toml);
+});

@@ -88,7 +88,7 @@ func (r *run) shareSiblingHelper(sites []*duplicateSite, typeChecker *checker.Ch
 		sources[index] = site.source
 	}
 	header, headerOK := sharedLicense(sources)
-	occupiedNames := append(append([]string(nil), neighbors...), claimedModuleNames(normalizeSlashes(folder), r.claimedModules())...)
+	occupiedNames := append(append([]string(nil), neighbors...), r.claimedIn(normalizeSlashes(folder))...)
 	if !headerOK || occupiedModuleName(stem, occupiedNames) != "" {
 		return nil
 	}

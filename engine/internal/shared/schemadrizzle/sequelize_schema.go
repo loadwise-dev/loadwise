@@ -252,9 +252,35 @@ func addColumnUnique(groups *indexGroups, column *model.SchemaColumn, option *as
 	index.Keys = append(index.Keys, model.SchemaIndexKey{Column: column.Name})
 }
 
+// indexesOption is the value of the `indexes` option, through spreads of constant objects. unreadable is true for
+// options held in a variable or merged from another spread, which can declare indexes this reader cannot see.
+func indexesOption(argument *ast.Node, typeChecker *checker.Checker) (indexes *ast.Node, unreadable bool) {
+	if argument == nil {
+		return nil, false
+	}
+	options := argumentObject(argument)
+	if options == nil {
+		return nil, true
+	}
+	property, unknown := coresyntaxast.EffectiveProperty(options, "indexes", &coresyntaxast.EffectivePropertyOptions{
+		ResolveSpread: func(spread *ast.Node) *ast.Node {
+			return sharedmisc.ConstInitializer(spread, typeChecker)
+		},
+	}, 0)
+	if property == nil {
+		return nil, unknown
+	}
+	if !ast.IsPropertyAssignment(property) {
+		return nil, true
+	}
+	value := callsyntax.SkipOuterExpressions(property.Initializer())
+	return value, !ast.IsArrayLiteralExpression(value)
+}
+
 // applyOptions reads the model options shared by @Table({...}), Model.init(attrs, {...}) and
-// sequelize.define(name, attrs, {...}).
-func applyOptions(table *model.SchemaTable, options *ast.Node, modelName string) {
+// sequelize.define(name, attrs, {...}). argument is nil when the call passes none.
+func applyOptions(table *model.SchemaTable, argument *ast.Node, modelName string, typeChecker *checker.Checker) {
+	options := argumentObject(argument)
 	explicit, hasExplicit := perfanalysis.StringValue(perfanalysis.ObjectProperty(options, "tableName"))
 	frozen := isTrue(perfanalysis.ObjectProperty(options, "freezeTableName"))
 	if hasExplicit {
@@ -277,12 +303,12 @@ func applyOptions(table *model.SchemaTable, options *ast.Node, modelName string)
 		extraColumns = append(extraColumns, "deletedAt")
 	}
 	table.ImplicitColumns = extraColumns
-	indexes := perfanalysis.ObjectProperty(options, "indexes")
-	if indexes == nil {
+	indexes, unreadable := indexesOption(argument, typeChecker)
+	if unreadable {
+		table.Complete = boolPointer(false)
 		return
 	}
-	if !ast.IsArrayLiteralExpression(indexes) {
-		table.Complete = boolPointer(false)
+	if indexes == nil {
 		return
 	}
 	for _, entry := range indexes.Elements() {
@@ -404,6 +430,12 @@ func decoratorIndex(groups *indexGroups, decorator *model.DecoratorCall, column 
 	index.Keys = append(index.Keys, model.SchemaIndexKey{Column: column})
 }
 
+// hidesColumnOptions: `@Column(options)` can declare a unique constraint; `@Column(DataType.STRING)` and
+// `@Column(STRING)` only name the type.
+func hidesColumnOptions(argument *ast.Node, typeChecker *checker.Checker) bool {
+	return argument != nil && ast.IsIdentifier(argument) && !declaredInPackage(argument, typeChecker, sequelizePackages)
+}
+
 func readDecoratedProperty(table *model.SchemaTable, member *ast.Node, groups *indexGroups, typeChecker *checker.Checker) {
 	if !ast.IsPropertyDeclaration(member) || member.Name() == nil || !ast.IsIdentifier(member.Name()) {
 		return
@@ -446,7 +478,11 @@ func readDecoratedProperty(table *model.SchemaTable, member *ast.Node, groups *i
 	if hasPrimaryDecorator || isTrue(perfanalysis.ObjectProperty(options, "primaryKey")) {
 		table.Indexes = append(table.Indexes, schema.CreateIndex(schema.IndexInit{Keys: []model.SchemaIndexKey{{Column: name}}, Unique: true, Primary: true, Line: line}))
 	}
-	addColumnUnique(groups, column, perfanalysis.ObjectProperty(options, "unique"))
+	if hidesColumnOptions(options, typeChecker) {
+		table.Complete = boolPointer(false)
+	} else {
+		readUniqueOption(table, groups, column, argumentObject(options))
+	}
 	for _, decorator := range decorators {
 		if decorator.Name == "Index" || decorator.Name == "Unique" {
 			decoratorIndex(groups, decorator, name, decorator.Name == "Unique", line)
@@ -481,15 +517,7 @@ func tableDecorator(declaration *ast.Node, typeChecker *checker.Checker) *model.
 
 func decoratedTable(declaration *ast.Node, className *ast.Node, decorator *model.DecoratorCall, typeChecker *checker.Checker) *model.SchemaTable {
 	table := newTable(className, className.Text())
-	var options *ast.Node
-	if first := argumentAt(decorator.Args, 0); first != nil {
-		options = callsyntax.SkipOuterExpressions(first)
-	}
-	if options != nil && ast.IsObjectLiteralExpression(options) {
-		applyOptions(table, options, className.Text())
-	} else {
-		applyOptions(table, nil, className.Text())
-	}
+	applyOptions(table, argumentAt(decorator.Args, 0), className.Text(), typeChecker)
 	groups := newIndexGroups()
 	for _, member := range declaration.Members() {
 		readDecoratedProperty(table, member, groups, typeChecker)
@@ -669,11 +697,11 @@ func initializedTable(declaration *ast.Node, className *ast.Node, typeChecker *c
 	}
 	table := newTable(className, tableName)
 	readAttributes(table, argumentObject(argumentAt(arguments, 0)))
-	applyOptions(table, options, table.Name)
+	applyOptions(table, argumentAt(arguments, 1), table.Name, typeChecker)
 	return finishTable(table)
 }
 
-func definedTable(call *ast.Node) *model.SchemaTable {
+func definedTable(call *ast.Node, typeChecker *checker.Checker) *model.SchemaTable {
 	arguments := tsx.Arguments(call)
 	modelName, _ := perfanalysis.StringValue(argumentAt(arguments, 0))
 	if modelName == "" {
@@ -681,7 +709,7 @@ func definedTable(call *ast.Node) *model.SchemaTable {
 	}
 	table := newTable(call, modelName)
 	readAttributes(table, argumentObject(argumentAt(arguments, 1)))
-	applyOptions(table, argumentObject(argumentAt(arguments, 2)), modelName)
+	applyOptions(table, argumentAt(arguments, 2), modelName, typeChecker)
 	return finishTable(table)
 }
 
@@ -696,7 +724,7 @@ func buildTableSequelize(declaration *ast.Node, typeChecker *checker.Checker) *m
 	if ast.IsCallExpression(declaration) {
 		if name, ok := perfanalysis.CalleeName(declaration); ok && name == "define" &&
 			declaredInPackage(declaration.Expression(), typeChecker, sequelizePackages) {
-			return definedTable(declaration)
+			return definedTable(declaration, typeChecker)
 		}
 	}
 	return nil

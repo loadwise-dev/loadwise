@@ -8,7 +8,7 @@ import { packagePath } from '../../lib/shared/package-root.js';
 import { parsePage } from '../../scripts/rule-docs.js';
 import { tempDirectory } from './temp-project.js';
 
-const registry = 'lib/shared/rules/maintainability/rule-ids.ts';
+const registry = 'engine/internal/ruledata/rules/maintainability.json';
 const schema = 'schema/loadwise.config.schema.json';
 const ruleId = 'array-iteration-example';
 const description = 'Use Set<T> for {curly} inputs.';
@@ -57,27 +57,26 @@ test('scaffolding writes a canonical maintainability page, positive/control test
   assert.match(starter, /test\.todo.*positive/);
   assert.match(starter, /test\.todo.*control/);
   const updated = fs.readFileSync(path.join(root, registry), 'utf8');
-  assert.match(updated, /'array-iteration-example',\s*'data-access-boundary'/);
-  assert.match(updated, /'array-iteration-example': 'medium',\s*'data-access-boundary'/);
+  assert.match(updated, /"array-iteration-example",\s*"data-access-boundary"/);
+  assert.match(updated, /"array-iteration-example": "medium",\s*"data-access-boundary"/);
   const schemaText = fs.readFileSync(path.join(root, schema), 'utf8');
   assert.equal([...schemaText.matchAll(/"array-iteration-example"/g)].length, 2);
 });
 
-test('appending to a registry without trailing commas keeps its comments and separates the new entries', (context) => {
+test('appending after the last entry keeps the file line endings', (context) => {
   const root = fixture(context);
   const filename = path.join(root, registry);
-  const tables = [
-    "const knownRules = new Set([\n  'old-rule' // list\n]);",
-    "const impactByRule = {\n  'old-rule': 'low' // level\n};",
-    "const descriptionByRule = {\n  'old-rule': 'Original.' // text\n};",
-  ];
-  fs.writeFileSync(filename, tables.join('\n').replaceAll('\n', '\r\n'));
+  const tables = {
+    knownRules: ['old-rule'],
+    impactByRule: { 'old-rule': 'low' },
+    descriptionByRule: { 'old-rule': 'Original.' },
+  };
+  fs.writeFileSync(filename, JSON.stringify(tables, null, 2).replaceAll('\n', '\r\n'));
   const result = scaffold(root, 'second-rule');
   assert.equal(result.status, 0, result.stderr);
   const updated = fs.readFileSync(filename, 'utf8');
-  for (const comment of ['list', 'level', 'text']) {
-    assert.ok(updated.includes(', // ' + comment + "\r\n  'second-rule'"), updated);
-  }
+  assert.deepEqual(Object.keys(JSON.parse(updated).impactByRule), ['old-rule', 'second-rule']);
+  assert.doesNotMatch(updated, /(?<!\r)\n/);
 });
 
 test('scaffolding refuses duplicate IDs, invalid names, and existing destinations before editing metadata', (context) => {

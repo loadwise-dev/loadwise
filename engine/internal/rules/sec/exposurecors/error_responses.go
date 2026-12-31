@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -480,18 +481,17 @@ func enclosingConditions(node *ast.Node, name string) []*ast.Node {
 	})
 }
 
-var errorNameMetacharacters = jsre.MustCompile(`[.*+?^${}()|[\]\\]`, "g")
-
 // The error is mapped: a branch for a non-driver class (err instanceof ValidationError) or a known code.
 func isHandledBranch(use *ast.Node, name string) bool {
+	var fieldTest *jsre.Regexp
 	return slices.ContainsFunc(enclosingConditions(use, name), func(condition *ast.Node) bool {
 		if errorClass := testedClass(condition, name); errorClass != nil {
 			return !isDriverErrorClass(errorClass) && nodeText(unwrap(errorClass)) != "Error"
 		}
-		escaped := errorNameMetacharacters.Replace(name, func(match *jsre.Match) string {
-			return `\` + match.Groups[0]
-		})
-		return jsre.MustCompile(`(?<![\w$])`+escaped+`\.(?:code|name)\b`, "").Test(nodeText(condition))
+		if fieldTest == nil {
+			fieldTest = jsre.MustCompile(`(?<![\w$])`+system.EscapeRegExp(name)+`\.(?:code|name)\b`, "")
+		}
+		return fieldTest.Test(nodeText(condition))
 	})
 }
 
@@ -657,9 +657,10 @@ func filterClassNames(source *ast.SourceFile) []string {
 
 // Registered app-wide: app.useGlobalFilters(new Filter(...)) or { provide: APP_FILTER, useClass: Filter }.
 func registeredGlobally(text, name string) bool {
-	escaped := errorNameMetacharacters.Replace(name, func(match *jsre.Match) string {
-		return `\` + match.Groups[0]
-	})
+	if !strings.Contains(text, name) {
+		return false
+	}
+	escaped := system.EscapeRegExp(name)
 	return jsre.MustCompile(`useGlobalFilters\([^;]*new\s+`+escaped+`(?![\w$])`, "").Test(text) ||
 		jsre.MustCompile(`APP_FILTER[^}]*useClass:\s*`+escaped+`(?![\w$])`, "").Test(text)
 }

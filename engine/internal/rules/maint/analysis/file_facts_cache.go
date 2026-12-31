@@ -91,13 +91,8 @@ func FactsKey(environment string, text string, disk model.DiskFacts, options mod
 	return sha256Hex(environment, strconv.Itoa(disk.Size), strconv.FormatBool(disk.UTF16), policy, text)
 }
 
-// OpenFactsCache returns nil (undefined in TypeScript) when the cache is off (LOADWISE_NO_CACHE=1), when its folder is
-// not trusted, or when loadwise has no compiled sources to fingerprint.
-//
-// TODO(F-scan-program): the store is Node's v8-serialized file under trustedCacheDirectory, read through
-// unwatchedFileSystem (both stay in Node), fingerprinted by the compiled sources of the Node tool. The Go engine
-// has no way to read or write it, so it always reports the cache as off; the findings are the same with the cache
-// off. Node keeps the cache and passes CachedFacts to the Go side if it wants the speed-up.
+// OpenFactsCache returns nil, which means the cache is off: the findings are the same without it.
+// TODO: the engine has no store of per-file facts across runs, so every run analyzes every file again.
 func OpenFactsCache(fileSystem vfs.FS, root string, inventory []string) FactsCache {
 	return nil
 }

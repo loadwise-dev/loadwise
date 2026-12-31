@@ -27,6 +27,7 @@ test('palette commands start a trusted workspace client and invoke the existing 
   const callbacks = new Map();
   const requests = [];
   const messages = [];
+  const notifications = [];
   const disposable = { dispose() {} };
   const workspace = {
     workspaceFolders: [{ uri: { scheme: 'file' } }],
@@ -71,6 +72,9 @@ test('palette commands start a trusted workspace client and invoke the existing 
         async start() {}
         async stop() {}
         onNotification() {}
+        async sendNotification(method) {
+          notifications.push(method);
+        }
         async sendRequest(method, params) {
           requests.push([method, params]);
           if (method === 'loadwise/recommendations') return [];
@@ -97,6 +101,8 @@ test('palette commands start a trusted workspace client and invoke the existing 
   workspace.isTrusted = true;
   await callbacks.get(commands[0])();
   await callbacks.get(commands[1])();
+  // Only a rescan has the server read the settings, and so choose the project CLI, again.
+  assert.deepEqual(notifications, ['workspace/didChangeConfiguration']);
   assert.deepEqual(requests, [
     ['workspace/executeCommand', { command: 'loadwise.scan' }],
     ['workspace/executeCommand', { command: 'loadwise.showDismissed' }],

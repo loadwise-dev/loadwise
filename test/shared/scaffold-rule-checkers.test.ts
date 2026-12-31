@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test, { mock } from 'node:test';
 import type { TestContext } from 'node:test';
-import ts from 'typescript';
 import { packagePath } from '../../lib/shared/package-root.js';
+import { isRecord } from '../../lib/shared/system/is-record.js';
 import { parsePage } from '../../scripts/rule-docs.js';
 import { main as scaffoldMain } from '../../scripts/scaffold-rule.js';
 import { checkerPlans, scaffoldCheckers } from '../../scripts/scaffold-rule-checkers.js';
@@ -72,23 +72,11 @@ function extraArgumentsFor(checker: ScaffoldChecker): string[] {
   return checker === 'sec' ? securityCweArguments : [];
 }
 
-function keysOf(file: string, listName: string): string[] {
-  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
-  for (const statement of source.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (!ts.isIdentifier(declaration.name) || declaration.name.text !== listName) continue;
-      let list = declaration.initializer;
-      if (list && ts.isNewExpression(list)) list = list.arguments?.[0];
-      if (list && ts.isArrayLiteralExpression(list))
-        return list.elements.filter(ts.isStringLiteral).map((item) => item.text);
-      if (list && ts.isObjectLiteralExpression(list))
-        return list.properties.flatMap((item) =>
-          ts.isPropertyAssignment(item) && ts.isStringLiteral(item.name) ? [item.name.text] : [],
-        );
-    }
-  }
-  throw new Error('No list ' + listName + ' in ' + file);
+function keysOf(file: string, listPath: string): string[] {
+  let value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const key of listPath.split('.')) value = isRecord(value) ? value[key] : undefined;
+  assert.ok(typeof value === 'object' && value !== null, `${file}: no list named ${listPath}`);
+  return Array.isArray(value) ? value.map(String) : Object.keys(value);
 }
 
 function snapshot(root: string, relatives: readonly string[]): string[] {
@@ -144,20 +132,22 @@ for (const checker of scaffoldCheckers) {
   });
 }
 
+function dataOf(root: string, checker: string) {
+  return JSON.parse(fs.readFileSync(path.join(root, 'engine/internal/ruledata/rules/' + checker + '.json'), 'utf8'));
+}
+
 test('scaffolding an accessibility rule adds an empty WCAG criteria entry and names it as a manual step', (context) => {
   const root = fixture(context, 'a11y');
   const created = scaffold(root, 'a11y', []);
   assert.equal(created.status, 0, created.stderr);
-  const text = fs.readFileSync(path.join(root, 'lib/shared/rules/accessibility/wcag-criteria.ts'), 'utf8');
-  assert.match(text, /'scaffold-sample-rule': \[\],/);
+  assert.deepEqual(dataOf(root, 'accessibility').wcagCriteriaByRule[ruleId], []);
   assert.match(created.stdout, /WCAG success criteria/);
 });
 
 test('scaffolding writes the CWE entry zero-padded and sorted', (context) => {
   const root = fixture(context, 'sec');
   assert.equal(scaffold(root, 'sec', securityCweArguments).status, 0);
-  const text = fs.readFileSync(path.join(root, 'lib/shared/formats/security-cwe.ts'), 'utf8');
-  assert.match(text, /'scaffold-sample-rule': \['079', '1004'\],/);
+  assert.deepEqual(dataOf(root, 'security').cweByRule[ruleId], ['079', '1004']);
 });
 
 test('scaffolding refuses bad CWE values, a missing CWE, and a CWE for another checker', (context) => {
@@ -183,9 +173,9 @@ test('scaffolding refuses an id that already exists in another checker and non-k
 
 test('standalone ID collisions are checked in the target registry, independent of the host package', (context) => {
   const root = fixture(context, 'maint');
-  const registry = path.join(root, 'lib/shared/rules/performance/rule-ids.ts');
+  const registry = path.join(root, 'engine/internal/ruledata/rules/performance.json');
   fs.mkdirSync(path.dirname(registry), { recursive: true });
-  fs.writeFileSync(registry, "const impactByRule = { 'target-only-rule': 'low' };");
+  fs.writeFileSync(registry, '{ "impactByRule": { "target-only-rule": "low" } }');
   const collision = scaffold(root, 'maint', [], 'target-only-rule');
   assert.equal(collision.status, 2);
   assert.match(collision.stderr, /Rule ID already exists: target-only-rule/);
@@ -195,7 +185,7 @@ test('standalone ID collisions are checked in the target registry, independent o
 
 test('scaffolding writes nothing when a registry list cannot be found', (context) => {
   const root = fixture(context, 'sec');
-  const descriptions = path.join(root, 'lib/shared/rules/security/rule-descriptions.ts');
+  const descriptions = path.join(root, 'engine/internal/ruledata/rules/security.json');
   fs.writeFileSync(descriptions, fs.readFileSync(descriptions, 'utf8').replace('descriptionByRule', 'renamedTable'));
   const edited = [...registryFilesOf('sec'), schema];
   const before = snapshot(root, edited);

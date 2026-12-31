@@ -1,4 +1,4 @@
-// Port of lib/security/deps/rule-ids.ts.
+// Rule ids of the dependency scan and what each needs.
 package secmisc
 
 // RuleNeeds is one entry of a rule id -> { needs } table: the weakest recognition the rule accepts ('syntax', 'import'

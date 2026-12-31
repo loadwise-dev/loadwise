@@ -1,13 +1,13 @@
 package checkrun
 
-// --confidence: explainFinding of lib/shared/reporting/confidence.ts, which check applies to the reports it parses.
+// --confidence: why each finding of the parsed reports is confirmed or contextual.
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // countedRules report a measurement against a limit, so the fact itself is certain.

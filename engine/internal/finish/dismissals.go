@@ -31,16 +31,27 @@ func (d *Dismissals) Apply(findings []*jsv.Object, base string) {
 		sites    []*jsv.Object
 	}
 	byFile := map[string]*fileFindings{}
+	absolutes := map[string]string{}
+	var files, directories []string
+	for _, finding := range findings {
+		file := finding.Str("file")
+		if _, seen := absolutes[file]; file == "" || seen {
+			continue
+		}
+		absolute := d.env.Resolve(base, file)
+		absolutes[file] = absolute
+		files, directories = append(files, absolute), append(directories, d.env.Path.Dirname(absolute))
+	}
+	d.loadDirectories(directories)
+	if !d.Editor && d.env.Sources != nil {
+		d.warnInvalidReviews(files)
+	}
 	for _, finding := range findings {
 		file := finding.Str("file")
 		if file == "" {
 			continue
 		}
-		absolute := d.env.Resolve(base, file)
-		d.loadDirectory(d.env.Path.Dirname(absolute))
-		if !d.Editor && d.env.Sources != nil {
-			d.warnInvalidReview(absolute)
-		}
+		absolute := absolutes[file]
 		rule := finding.Str("ruleId")
 		if reviewProtectedRules[rule] || reportcontext.ReviewProtected(rule) {
 			continue

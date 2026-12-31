@@ -8,17 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 )
 
-// This file is retryCompatibility of lib/shared/analysis/polyglot-compatibility.ts: a file a bundled parser rejects is
-// rescanned from stdin with same-length rewrites that give the tree the shape a newer language version gives it.
+// retryCompatibility: a file a bundled parser rejects is rescanned from stdin with same-length rewrites that give the
+// tree the shape a newer language version gives it.
 
 const (
 	maxComponentSourceBytes    = 1 << 20

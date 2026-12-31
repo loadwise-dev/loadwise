@@ -251,21 +251,33 @@ func streamValue(expression *ast.Node) *ast.Node {
 	return current
 }
 
-func sameStream(left *ast.Node, right *ast.Node, typeChecker *checker.Checker) bool {
-	if left == right {
-		return true
+// streamKey is equal for two expressions that read the same stream: `this.output` twice, or one variable twice.
+type streamKey struct {
+	members string
+	root    string
+	symbol  *ast.Symbol
+	// other is a root that is no name, such as the call in `open().on("error", stop).pipe(output)`.
+	other *ast.Node
+}
+
+func streamKeyOf(stream *ast.Node, typeChecker *checker.Checker) streamKey {
+	key := streamKey{}
+	for {
+		if access, ok := coresyntaxast.MemberAccess(stream); ok {
+			key.members += "\x00" + access.Name
+			stream = sharedmisc.UnwrapExpression(access.Receiver)
+			continue
+		}
+		switch {
+		case ast.IsIdentifier(stream):
+			key.root, key.symbol = stream.Text(), typeChecker.GetSymbolAtLocation(stream)
+		case stream.Kind == ast.KindThisKeyword:
+			key.root = "this"
+		default:
+			key.other = stream
+		}
+		return key
 	}
-	if ast.IsIdentifier(left) && ast.IsIdentifier(right) {
-		return left.Text() == right.Text() && typeChecker.GetSymbolAtLocation(left) == typeChecker.GetSymbolAtLocation(right)
-	}
-	if left.Kind == ast.KindThisKeyword {
-		return right.Kind == ast.KindThisKeyword
-	}
-	first, hasFirst := coresyntaxast.MemberAccess(left)
-	second, hasSecond := coresyntaxast.MemberAccess(right)
-	return hasFirst && hasSecond &&
-		first.Name == second.Name &&
-		sameStream(sharedmisc.UnwrapExpression(first.Receiver), sharedmisc.UnwrapExpression(second.Receiver), typeChecker)
 }
 
 func isErrorListener(call *ast.Node) bool {
@@ -280,24 +292,20 @@ func isErrorListener(call *ast.Node) bool {
 	return ast.IsStringLiteralLike(event) && event.Text() == "error"
 }
 
-// unheardStreams lists the streams of a pipe chain that nothing listens to for errors, in chain order.
-func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) []*ast.Node {
-	unhandled := jskit.NewSet(streams...)
-	var alias *ast.Node
-	if parent := tsx.Parent(sharedmisc.OutermostExpression(call)); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
-		alias = parent.Name()
+var handledStreamsKey = rule.NewKey[map[*ast.Node]map[streamKey]bool](unitID + ".handledStreams")
+
+// handledStreams holds the streams that the calls of a function body listen to for errors, apart from the calls in the
+// functions inside it. Every pipe of the body asks for the same set, so it is collected once.
+func handledStreams(body *ast.Node, typeChecker *checker.Checker) map[streamKey]bool {
+	bodies := handledStreamsKey.InChecker(typeChecker, func() map[*ast.Node]map[streamKey]bool {
+		return map[*ast.Node]map[streamKey]bool{}
+	})
+	if known := bodies[body]; known != nil {
+		return known
 	}
-	handled := func(expression *ast.Node) {
-		receiver := streamValue(expression)
-		if alias != nil && sameStream(alias, receiver, typeChecker) {
-			unhandled.Delete(streams[len(streams)-1])
-		}
-		for _, stream := range unhandled.Values() {
-			if sameStream(stream, receiver, typeChecker) {
-				unhandled.Delete(stream)
-			}
-		}
-	}
+	streams := map[streamKey]bool{}
+	bodies[body] = streams
+	handled := func(expression *ast.Node) { streams[streamKeyOf(streamValue(expression), typeChecker)] = true }
 	checkHandler := func(node *ast.Node) {
 		helper, _ := coresyntaxast.CalleeName(node, nil)
 		arguments := tsx.Arguments(node)
@@ -335,7 +343,7 @@ func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Ch
 	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if unhandled.Len() == 0 || ast.IsFunctionLike(node) && !isPromiseExecutor(node) {
+		if ast.IsFunctionLike(node) && !isPromiseExecutor(node) {
 			return
 		}
 		if ast.IsCallExpression(node) {
@@ -343,18 +351,38 @@ func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Ch
 		}
 		tsx.ForEachChild(node, visit)
 	}
-	visit(perfmisc.FunctionBody(call))
-	// The pipe may run in a callback of the function that opened the streams and put the listeners on them. A stream
-	// reached through this can be another object there.
-	for owner := coresyntaxast.EnclosingFunction(call); owner != nil && unhandled.Len() > 0; owner = coresyntaxast.EnclosingFunction(owner) {
-		for _, stream := range unhandled.Values() {
-			if readsThis(stream) {
-				return unhandled.Values()
+	visit(body)
+	return streams
+}
+
+// unheardStreams lists the streams of a pipe chain that nothing listens to for errors, in chain order.
+func unheardStreams(call *ast.Node, streams []*ast.Node, typeChecker *checker.Checker) []*ast.Node {
+	var alias *ast.Node
+	if parent := tsx.Parent(sharedmisc.OutermostExpression(call)); ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
+		alias = parent.Name()
+	}
+	last := streams[len(streams)-1]
+	withoutHandled := func(streams []*ast.Node, body *ast.Node) []*ast.Node {
+		handled := handledStreams(body, typeChecker)
+		aliasHandled := alias != nil && handled[streamKeyOf(alias, typeChecker)]
+		var unheard []*ast.Node
+		for _, stream := range streams {
+			if !handled[streamKeyOf(stream, typeChecker)] && (stream != last || !aliasHandled) {
+				unheard = append(unheard, stream)
 			}
 		}
-		visit(perfmisc.FunctionBody(owner))
+		return unheard
 	}
-	return unhandled.Values()
+	unheard := withoutHandled(streams, perfmisc.FunctionBody(call))
+	// The pipe may run in a callback of the function that opened the streams and put the listeners on them. A stream
+	// reached through this can be another object there.
+	for owner := coresyntaxast.EnclosingFunction(call); owner != nil && len(unheard) > 0; owner = coresyntaxast.EnclosingFunction(owner) {
+		if slices.ContainsFunc(unheard, readsThis) {
+			return unheard
+		}
+		unheard = withoutHandled(unheard, perfmisc.FunctionBody(owner))
+	}
+	return unheard
 }
 
 // completionReason returns "" where the TS returns undefined.
@@ -728,10 +756,16 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	if isInsideTry(node) || requestnode.IsTestSource(context.FS(), context.File.FileName()) {
 		return
 	}
+	// A default scan shows only the proven crash, so it skips the input tracing for every other parse.
+	crash := socketParseCrash(node, context)
+	if crash == nil && context.Scan.ProofOnly(parseRule) {
+		return
+	}
 	lookups := jsonLookups.InProgram(context.Program, func() jsonParseLookups { return newJSONParseLookups(context.Checker) })
 	kind := lookups.outsideInput(tsx.Unreparse(arguments[0]), context.Checker, 0, false)
-	if kind == "" || isGuardedByEveryCaller(node, context.Checker) ||
-		(kind == perfmisc.OutsideInputCall && isSWRFetcher(coresyntaxast.EnclosingFunction(node), context.Checker)) {
+	// A proven socket message is outside input even where the input tracing does not follow it.
+	if crash == nil && (kind == "" || isGuardedByEveryCaller(node, context.Checker) ||
+		(kind == perfmisc.OutsideInputCall && isSWRFetcher(coresyntaxast.EnclosingFunction(node), context.Checker))) {
 		return
 	}
 	reason := parseContext(node, kind, context, lookups.jsonParseContext)
@@ -744,6 +778,9 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	var details *rule.Object
 	if confirmed {
 		details = requestParseConfidence()
+	}
+	if crash != nil {
+		reason, details = "", crash
 	}
 	context.Report(node, parseRule, parseMessage, reason, details)
 }

@@ -1,10 +1,10 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -48,6 +48,10 @@ func readsItsElement(element *template.MarkupElement, handler string, context *R
 	})
 }
 
+type zeroArgCallbackKey struct{ name string }
+
+type sourceWithoutCommentsKey struct{}
+
 // isZeroArgCallback reports a TypeScript property or parameter signature declaring name as a zero-parameter function,
 // which cannot receive or inspect the click event or clicked element.
 func isZeroArgCallback(context *RuleContext, name string) bool {
@@ -55,14 +59,19 @@ func isZeroArgCallback(context *RuleContext, name string) bool {
 	if !identifier.MatchString(name) || (!strings.HasSuffix(file, ".ts") && !strings.HasSuffix(file, ".tsx")) {
 		return false
 	}
-	source := comment.ReplaceAllString(context.Document.Text, "")
-	quoted := regexp.QuoteMeta(name)
-	zeroArg := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*\(\s*\)\s*=>\s*[^\s{]`)
-	if !zeroArg.MatchString(source) {
-		return false
-	}
-	conflicting := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*(?:\(\s*[^)\s]|\w*(?:Event|Handler)\w*\b|Function\b)`)
-	return !conflicting.MatchString(source)
+	// Many controls share a few handlers, and each search reads the whole file.
+	return context.Document.Memo(zeroArgCallbackKey{name}, func() any {
+		source := context.Document.Memo(sourceWithoutCommentsKey{}, func() any {
+			return comment.ReplaceAllString(context.Document.Text, "")
+		}).(string)
+		quoted := regexp.QuoteMeta(name)
+		zeroArg := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*\(\s*\)\s*=>\s*[^\s{]`)
+		if !zeroArg.MatchString(source) {
+			return false
+		}
+		conflicting := regexp.MustCompile(`\b` + quoted + `\??\s*:\s*(?:\(\s*[^)\s]|\w*(?:Event|Handler)\w*\b|Function\b)`)
+		return !conflicting.MatchString(source)
+	}).(bool)
 }
 
 type clickedButtonsKey struct{ around *template.MarkupElement }

@@ -40,7 +40,8 @@ async function configuration(params, token, next) {
           ? `Using the project CLI ${cli} for ${folder.uri.fsPath}.`
           : `Using the bundled checkers for ${folder.uri.fsPath}.`,
       );
-      return cli ? { ...current, cli } : current;
+      // The flag lets the server fall back to its own CLI when this one is removed. A path the user set never has it.
+      return cli ? { ...current, cli, cliFromProject: true } : current;
     }),
   );
 }
@@ -212,19 +213,23 @@ export function activate(context) {
     startFailed = false;
     retryStart();
   };
-  const runServerCommand = (command) => async () => {
-    try {
-      await start();
-      if (!client) {
-        void vscode.window.showInformationMessage('Open a trusted local workspace to use Loadwise commands.');
-        return;
+  const runServerCommand =
+    (command, { rereadSettings = false } = {}) =>
+    async () => {
+      try {
+        await start();
+        if (!client) {
+          void vscode.window.showInformationMessage('Open a trusted local workspace to use Loadwise commands.');
+          return;
+        }
+        // The project CLI is chosen when the server reads the settings, so one installed or removed since then needs this.
+        if (rereadSettings) await client.sendNotification('workspace/didChangeConfiguration', { settings: null });
+        await client.sendRequest('workspace/executeCommand', { command });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        void vscode.window.showErrorMessage('Loadwise: ' + message);
       }
-      await client.sendRequest('workspace/executeCommand', { command });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      void vscode.window.showErrorMessage('Loadwise: ' + message);
-    }
-  };
+    };
   context.subscriptions.push(
     { dispose: stopDiscovery },
     creationWatcher.onDidCreate(retryOnInput),
@@ -248,7 +253,10 @@ export function activate(context) {
         retryAfterChange();
       }
     }),
-    vscode.commands.registerCommand('loadwise.rescanWorkspace', runServerCommand('loadwise.scan')),
+    vscode.commands.registerCommand(
+      'loadwise.rescanWorkspace',
+      runServerCommand('loadwise.scan', { rereadSettings: true }),
+    ),
     vscode.commands.registerCommand('loadwise.manageDismissed', runServerCommand('loadwise.showDismissed')),
   );
   // Swallow the initial rejection so the host records a successful activation and still calls deactivate().

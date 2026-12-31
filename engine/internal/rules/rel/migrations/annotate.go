@@ -112,8 +112,14 @@ func lastSavepoint[T any](savepoints []T, name text, nameOf func(T) text) int {
 	return -1
 }
 
-func applySqliteSavepoint(dialect string, operation *migrationOperation, state *tableTracking, savepoints *[]sqliteSavepoint) *tableTracking {
-	if dialect != "sqlite" {
+// hasTransactionalDDL: a rollback also undoes the tables created since. MySQL commits at every DDL statement, and the SQL
+// Server rules track creation themselves.
+func hasTransactionalDDL(dialect string) bool {
+	return dialect == "sqlite" || dialect == "postgres"
+}
+
+func applySavepoint(dialect string, operation *migrationOperation, state *tableTracking, savepoints *[]sqliteSavepoint) *tableTracking {
+	if !hasTransactionalDDL(dialect) {
 		return state
 	}
 	if operation.Kind == "transaction-end" {
@@ -143,7 +149,7 @@ func applySqliteSavepoint(dialect string, operation *migrationOperation, state *
 			return state
 		}
 	}
-	if operation.Kind == "unparsed" {
+	if dialect == "sqlite" && operation.Kind == "unparsed" {
 		forgetSqliteTableTracking(state)
 		*savepoints = (*savepoints)[:0]
 	}
@@ -180,9 +186,14 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 	tracking := newTableTracking()
 	emptiedTables := keySet{}
 	renamedIntoTables := keySet{}
-	var sqliteStart *struct {
+	// transactionStart is what a ROLLBACK restores.
+	type unitTables struct {
 		tables  *tableTracking
 		renamed keySet
+	}
+	var transactionStart *unitTables
+	if inTransaction && hasTransactionalDDL(dialect) {
+		transactionStart = &unitTables{tables: newTableTracking(), renamed: keySet{}}
 	}
 	var savepoints []emptiedSavepoint
 	var truncates pendingTruncates
@@ -190,13 +201,10 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 	var sqliteSavepoints []sqliteSavepoint
 	explicitTransaction := false
 	for _, operation := range operations {
-		tracking = applySqliteSavepoint(dialect, operation, tracking, &sqliteSavepoints)
+		tracking = applySavepoint(dialect, operation, tracking, &sqliteSavepoints)
 		if operation.Kind == "transaction-begin" {
-			if dialect == "sqlite" && !explicitTransaction {
-				sqliteStart = &struct {
-					tables  *tableTracking
-					renamed keySet
-				}{tables: tracking.snapshot(), renamed: renamedIntoTables.clone()}
+			if hasTransactionalDDL(dialect) && !explicitTransaction && transactionStart == nil {
+				transactionStart = &unitTables{tables: tracking.snapshot(), renamed: renamedIntoTables.clone()}
 			}
 			explicitTransaction = true
 		} else if operation.Kind == "transaction-end" {
@@ -207,12 +215,16 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 				truncates.rollbackTo(0)
 			}
 			truncates = truncates[:0]
-			if operation.TransactionRollback && sqliteStart != nil {
-				tracking = sqliteStart.tables
-				renamedIntoTables = sqliteStart.renamed
+			if operation.TransactionRollback && transactionStart != nil {
+				tracking = transactionStart.tables
+				renamedIntoTables = transactionStart.renamed
 			}
-			sqliteStart = nil
+			transactionStart = nil
 			explicitTransaction = operation.TransactionChain
+			// AND CHAIN opens the next transaction at once, so its own ROLLBACK returns to here.
+			if explicitTransaction && hasTransactionalDDL(dialect) {
+				transactionStart = &unitTables{tables: tracking.snapshot(), renamed: renamedIntoTables.clone()}
+			}
 			clear(emptiedTables)
 			savepoints = savepoints[:0]
 		}
@@ -226,7 +238,11 @@ func annotateUnit(operations []*migrationOperation, inTransaction bool, dialect 
 		key := tableKey(operation.Table, dialect, schema)
 		renamedKey := nullValue
 		if operation.Kind == "rename-table" {
-			renamedKey = tableKey(operation.NewName, dialect, schema)
+			renamedSchema := schema
+			if operation.mysqlNewSchema.isString() {
+				renamedSchema = operation.mysqlNewSchema
+			}
+			renamedKey = tableKey(operation.NewName, dialect, renamedSchema)
 		}
 		annotateSqliteTableKeys(operation, dialect, operationTable{key, schema, renamedKey}, tracking)
 		if operation.Kind == "create-table" && key.truthy() && !operation.CreateIfAbsent && !tracking.droppedExistingTables[key] {

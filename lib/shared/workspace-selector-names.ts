@@ -47,4 +47,4 @@ function unmatchedWorkspaceMessage(selector: string, workspaces: readonly NamedW
   return `${base} Available: ${available}.${didYouMean(selector, names)}`;
 }
 
-export { unmatchedWorkspaceMessage, workspaceLookup, workspaceNameLookup };
+export { unmatchedWorkspaceMessage, workspaceNameLookup };

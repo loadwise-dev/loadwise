@@ -25,7 +25,7 @@ Redis findings need the same key expression on both calls and a fixed marker val
 
 Not covered: Drizzle (see `drizzle-write-preflight`), node-postgres, postgres.js and mysql2 raw SQL (the key would have to be parsed out of the query text), and better-sqlite3 (synchronous, so a read and a write cannot interleave in one process).
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The Prisma schema declares no unique constraint on the looked-up fields, so two concurrent calls can both insert. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

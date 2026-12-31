@@ -22,9 +22,21 @@ rule:
                 field: body
                 has:
                   stopBy: end
-                  kind: assignment
-                  has: { field: left, pattern: $ACC }
-                  not: { pattern: '$ACC = $ACC + [$VALUE]' }
+                  # The prefix does not keep growing once the loop rebinds or empties the list.
+                  any:
+                    - kind: assignment
+                      has: { field: left, pattern: $ACC }
+                      not: { pattern: '$ACC = $ACC + [$VALUE]' }
+                    - any: [{ kind: assignment }, { kind: for_statement }]
+                      has:
+                        field: left
+                        any: [{ kind: pattern_list }, { kind: tuple_pattern }, { kind: list_pattern }]
+                        has: { stopBy: end, kind: identifier, pattern: $ACC }
+                    - kind: for_statement
+                      has: { field: left, pattern: $ACC }
+                    - pattern: $ACC.clear()
+                    - kind: delete_statement
+                      has: { stopBy: end, kind: identifier, pattern: $ACC }
           - follows:
               pattern:
                 context: $ACC = []
@@ -302,27 +314,33 @@ rule:
                         stopBy: { kind: function_definition }
                         has:
                           field: parameters
-                          has: { kind: identifier, pattern: session }
+                          has:
+                            any:
+                              - kind: identifier
+                                pattern: session
+                              - kind: default_parameter
+                                has: { field: name, pattern: session }
                 - inside:
                     kind: function_definition
                     stopBy: { kind: function_definition }
                     has:
                       field: parameters
                       has:
-                        kind: typed_parameter
+                        any: [{ kind: typed_parameter }, { kind: typed_default_parameter }]
                         all:
                           - has: { kind: identifier, pattern: $RECEIVER }
+                          # Quoted and optional annotations name the same type.
                           - has:
                               {
                                 field: type,
-                                regex: '^((sqlalchemy(\.ext\.asyncio|\.orm)?|sqlite3|psycopg2?)\.)?(AsyncSession|Session|Cursor|Connection)$',
+                                regex: '^["'']?((typing\.)?Optional\[)?((sqlalchemy(\.ext\.asyncio|\.orm)?|sqlmodel|sqlite3|psycopg2?)\.)?(AsyncSession|Session|Cursor|Connection)\]?(\s*\|\s*None)?["'']?$',
                               }
                 - inside:
                     kind: module
                     stopBy: end
                     has:
                       any: [{ kind: import_statement }, { kind: import_from_statement }]
-                      regex: '^(from|import)\s+(sqlalchemy|sqlite3|psycopg2?|pymysql|mysql\.connector|asyncpg|django\.db)\b'
+                      regex: '^(from|import)\s+(sqlalchemy|flask_sqlalchemy|sqlmodel|sqlite3|aiosqlite|psycopg2?|pymysql|MySQLdb|mysql\.connector|asyncpg|pyodbc|oracledb|cx_Oracle|django\.db)\b'
                 - has:
                     field: arguments
                     has: { kind: string, nthChild: 1, regex: '(?i)^[fr]*["'']+\s*(select|insert|update|delete|with)\b' }

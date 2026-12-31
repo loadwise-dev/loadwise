@@ -230,7 +230,7 @@ func trustBoundaryCheckCall(call *ast.Node, context *model.SecurityRuleContext) 
 	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "assign" {
 		return
 	}
-	if nodeText(callee.Expression()) != "Object" {
+	if !isGlobalObject(tsx.Unreparse(callee.Expression()), context.Checker) {
 		return
 	}
 	arguments := tsx.Arguments(call)

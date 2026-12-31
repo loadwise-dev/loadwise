@@ -1,4 +1,4 @@
-// Port of lib/performance/types/db-model.ts.
+// Database schema and index types.
 package model
 
 // IndexDirection is the sort direction of an index key.

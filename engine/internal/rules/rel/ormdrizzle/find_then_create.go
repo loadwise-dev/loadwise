@@ -284,33 +284,29 @@ func lookupsIn(owner *ast.Node, context *rule.Context) []*lookupSite {
 	return lookups
 }
 
-func boundNames(call *ast.Node) map[string]bool {
+// missKey is what a condition can read to learn whether a lookup found something: the variable that holds its result,
+// or the call itself.
+type missKey struct {
+	name string
+	call *ast.Node
+}
+
+func missKeyOf(call *ast.Node) missKey {
 	awaited := queryloopsquery.AwaitedResult(call)
 	if awaited == nil {
 		awaited = call
 	}
 	parent := tsx.Parent(sharedmisc.OutermostExpression(awaited))
 	if ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
-		return map[string]bool{parent.Name().Text(): true}
+		return missKey{name: parent.Name().Text()}
 	}
-	return map[string]bool{}
+	return missKey{call: call}
 }
 
-func mentions(root *ast.Node, names map[string]bool, call *ast.Node) bool {
-	found := false
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if found {
-			return
-		}
-		if node == call || (ast.IsIdentifier(node) && names[node.Text()]) {
-			found = true
-		} else {
-			tsx.ForEachChild(node, visit)
-		}
-	}
-	visit(root)
-	return found
+// matches is true for the variable or the call in its condition. A lookup kept in a variable is matched by name only:
+// its call sits in the declaration, never where a condition reads it.
+func (key missKey) matches(expression *ast.Node) bool {
+	return expression == key.call || (key.name != "" && ast.IsIdentifier(expression) && expression.Text() == key.name)
 }
 
 func exitsEarly(statement *ast.Node) bool {
@@ -340,16 +336,16 @@ func triOf(value bool) triState {
 
 // valueOnMiss is the value a condition has when the lookup found nothing: `found` and `await lookup()` are false,
 // `!found` and `found === null` are true, `&&` / `||` combine their sides, and anything else is unknown (undefined).
-func valueOnMiss(condition *ast.Node, names map[string]bool, call *ast.Node) triState {
+func valueOnMiss(condition *ast.Node, key missKey) triState {
 	expression := skipOuterExpressions(condition)
-	if expression == call || (ast.IsIdentifier(expression) && names[expression.Text()]) {
+	if key.matches(expression) {
 		return triFalse
 	}
 	if ast.IsAwaitExpression(expression) {
-		return valueOnMiss(expression.Expression(), names, call)
+		return valueOnMiss(expression.Expression(), key)
 	}
 	if ast.IsPrefixUnaryExpression(expression) && expression.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
-		inner := valueOnMiss(expression.AsPrefixUnaryExpression().Operand, names, call)
+		inner := valueOnMiss(expression.AsPrefixUnaryExpression().Operand, key)
 		switch inner {
 		case triUnknown:
 			return triUnknown
@@ -365,7 +361,7 @@ func valueOnMiss(condition *ast.Node, names map[string]bool, call *ast.Node) tri
 	binary := expression.AsBinaryExpression()
 	operator := binary.OperatorToken.Kind
 	if operator == ast.KindAmpersandAmpersandToken || operator == ast.KindBarBarToken {
-		sides := [2]triState{valueOnMiss(binary.Left, names, call), valueOnMiss(binary.Right, names, call)}
+		sides := [2]triState{valueOnMiss(binary.Left, key), valueOnMiss(binary.Right, key)}
 		// A false side settles `&&` and a true side settles `||`.
 		decisive := triOf(operator == ast.KindBarBarToken)
 		if sides[0] == decisive || sides[1] == decisive {
@@ -386,42 +382,108 @@ func valueOnMiss(condition *ast.Node, names map[string]bool, call *ast.Node) tri
 	} else if isNothing(left) {
 		tested = right
 	}
-	if tested == nil || valueOnMiss(tested, names, call) != triFalse || !(isEquality || isInequality) {
+	if tested == nil || valueOnMiss(tested, key) != triFalse || !(isEquality || isInequality) {
 		return triUnknown
 	}
 	return triOf(isEquality)
 }
 
-// dependsOnLookup: the creation runs when the lookup found nothing: it sits in the branch of an `if` on the result that a
-// miss takes, or follows an `if` that returns or throws but is false on a miss.
-func dependsOnLookup(lookup *lookupSite, creation *creationSite, owner *ast.Node) bool {
-	names := boundNames(lookup.call)
-	within := func(node *ast.Node) bool {
-		return node != nil && node.Pos() <= creation.node.Pos() && creation.node.End() <= node.End()
+// missKeysIn lists what valueOnMiss can match in a condition.
+func missKeysIn(condition *ast.Node) []missKey {
+	var keys []missKey
+	var visit func(condition *ast.Node)
+	visit = func(condition *ast.Node) {
+		expression := skipOuterExpressions(condition)
+		switch {
+		case ast.IsIdentifier(expression):
+			keys = append(keys, missKey{name: expression.Text()})
+		case ast.IsCallExpression(expression):
+			keys = append(keys, missKey{call: expression})
+		case ast.IsAwaitExpression(expression):
+			visit(expression.Expression())
+		case ast.IsPrefixUnaryExpression(expression):
+			visit(expression.AsPrefixUnaryExpression().Operand)
+		case ast.IsBinaryExpression(expression):
+			visit(expression.AsBinaryExpression().Left)
+			visit(expression.AsBinaryExpression().Right)
+		}
 	}
-	gated := false
+	visit(condition)
+	return keys
+}
+
+// missGates are the `if` statements of a function that decide on a lookup's result, so that every lookup and creation
+// pair of a long function reads them instead of walking it.
+type missGates struct {
+	// branches holds the known values of each condition on a miss.
+	branches map[*ast.Node]map[missKey]triState
+	// guards holds, by the node an `if` stands in, the end of the first one that leaves unless the lookup missed.
+	guards map[*ast.Node]map[missKey]int
+}
+
+var missGatesByFunction = rule.NewKey[map[*ast.Node]*missGates]("R-rel-orm-drizzle.missGates")
+
+func missGatesIn(owner *ast.Node, context *rule.Context) *missGates {
+	byFunction := missGatesByFunction.InProgram(context.Program, func() map[*ast.Node]*missGates { return map[*ast.Node]*missGates{} })
+	if known := byFunction[owner]; known != nil {
+		return known
+	}
+	gates := &missGates{branches: map[*ast.Node]map[missKey]triState{}, guards: map[*ast.Node]map[missKey]int{}}
+	addIf := func(node *ast.Node) {
+		ifStatement := node.AsIfStatement()
+		leaves := ifStatement.ElseStatement == nil && exitsEarly(ifStatement.ThenStatement)
+		values := map[missKey]triState{}
+		for _, key := range missKeysIn(node.Expression()) {
+			if _, known := values[key]; known {
+				continue
+			}
+			values[key] = valueOnMiss(node.Expression(), key)
+			if !leaves || values[key] != triFalse {
+				continue
+			}
+			parent := tsx.Parent(node)
+			if gates.guards[parent] == nil {
+				gates.guards[parent] = map[missKey]int{}
+			}
+			if _, earlier := gates.guards[parent][key]; !earlier {
+				gates.guards[parent][key] = node.End()
+			}
+		}
+		gates.branches[node] = values
+	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
-		if gated || (node != owner && ast.IsFunctionLike(node)) {
+		if node != owner && ast.IsFunctionLike(node) {
 			return
 		}
-		if ast.IsIfStatement(node) && mentions(node.Expression(), names, lookup.call) {
-			ifStatement := node.AsIfStatement()
-			// An unknown value proves nothing, so the creation must be reached whenever the lookup misses.
-			onMiss := valueOnMiss(node.Expression(), names, lookup.call)
-			whenTrue := within(ifStatement.ThenStatement) && onMiss == triTrue
-			whenFalse := within(ifStatement.ElseStatement) && onMiss == triFalse
-			guardsRest := ifStatement.ElseStatement == nil &&
-				within(tsx.Parent(node)) &&
-				node.End() <= creation.node.Pos() &&
-				exitsEarly(ifStatement.ThenStatement) &&
-				onMiss == triFalse
-			gated = whenTrue || whenFalse || guardsRest
+		if ast.IsIfStatement(node) {
+			addIf(node)
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(owner.Body())
-	return gated
+	byFunction[owner] = gates
+	return gates
+}
+
+// dependsOnLookup: the creation runs when the lookup found nothing: it sits in the branch of an `if` on the result that a
+// miss takes, or follows an `if` that returns or throws but is false on a miss. An unknown value proves nothing, so the
+// creation must be reached whenever the lookup misses.
+func dependsOnLookup(key missKey, creation *creationSite, owner *ast.Node, gates *missGates) bool {
+	for child, node := creation.node, tsx.Parent(creation.node); node != nil && child != owner; child, node = node, tsx.Parent(node) {
+		if end, guarded := gates.guards[node][key]; guarded && end <= creation.node.Pos() {
+			return true
+		}
+		values, decides := gates.branches[node]
+		if !decides {
+			continue
+		}
+		ifStatement := node.AsIfStatement()
+		if child == ifStatement.ThenStatement && values[key] == triTrue || child == ifStatement.ElseStatement && values[key] == triFalse {
+			return true
+		}
+	}
+	return false
 }
 
 func outermostFunction(node *ast.Node) *ast.Node {
@@ -674,6 +736,10 @@ func keyLabel(fieldNames []string) string {
 }
 
 func Check(call *ast.Node, context *rule.Context) {
+	proofOnly := context.Scan.ProofOnly(findThenCreateRuleID)
+	if proofOnly && !mayProveRace(call) {
+		return
+	}
 	creation := creationOf(call, context)
 	if creation == nil {
 		return
@@ -682,6 +748,8 @@ func Check(call *ast.Node, context *rule.Context) {
 	if !coresyntaxast.IsFunctionWithBody(owner) || isProtected(call, context) {
 		return
 	}
+	gates := missGatesIn(owner, context)
+	dependsOn := map[missKey]bool{}
 	var lookup *lookupSite
 	for _, candidate := range lookupsIn(owner, context) {
 		if candidate.model != creation.model || candidate.call.End() > call.Pos() {
@@ -693,7 +761,16 @@ func Check(call *ast.Node, context *rule.Context) {
 				agrees = false
 			}
 		})
-		if agrees && dependsOnLookup(candidate, creation, owner) {
+		if !agrees {
+			continue
+		}
+		key := missKeyOf(candidate.call)
+		depends, known := dependsOn[key]
+		if !known {
+			depends = dependsOnLookup(key, creation, owner, gates)
+			dependsOn[key] = depends
+		}
+		if depends {
 			lookup = candidate
 			break
 		}
@@ -702,6 +779,9 @@ func Check(call *ast.Node, context *rule.Context) {
 		return
 	}
 	if creation.library == libraryRedis {
+		if proofOnly {
+			return
+		}
 		reportRedis(lookup, creation, context)
 		return
 	}
@@ -712,6 +792,10 @@ func Check(call *ast.Node, context *rule.Context) {
 	}
 	verdict := uniquenessVerdictOf(table, fieldNames, context)
 	if verdict.enforced {
+		return
+	}
+	proof := provenRace(lookup, creation, verdict, context)
+	if proofOnly && proof == nil {
 		return
 	}
 	reason := verdict.reason
@@ -725,7 +809,7 @@ func Check(call *ast.Node, context *rule.Context) {
 			fixAdvice(creation.library, keyLabel(fieldNames))+
 			"Skip it only when a serializable transaction or a lock already guards the pair.",
 		reason,
-		nil,
+		proof,
 	)
 }
 

@@ -96,7 +96,7 @@ func runCheckArguments(argv []string) {
 			appendTimings(file, string(work))
 		}
 	}
-	os.Exit(result.Code)
+	exit(result.Code)
 }
 
 // failUnexpectedly prints a failure Loadwise does not expect, asks the launcher to report it when argv opted in, and

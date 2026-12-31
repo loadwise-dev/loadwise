@@ -5,9 +5,7 @@ import fs from 'node:fs';
 import { SourceMap } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import { parseArgs } from 'node:util';
 import { checkCrashFlag } from '../../lib/shared/check-options.js';
-import { sourceCheckOptions, validateWatchOptions } from '../../lib/shared/source-options.js';
 import { packageRoot } from '../../lib/shared/package-root.js';
 import { tempDirectory } from './temp-project.js';
 import {
@@ -139,7 +137,7 @@ test('release maps resolve the shipped JavaScript coordinates to the original Lo
   assert.equal(rawMap.sourceRoot + rawMap.sources[0], 'app:///' + modulePath + '.ts');
   const original = fs.readFileSync(source, 'utf8');
   assert.deepEqual(rawMap.sourcesContent, [original]);
-  const token = 'v8.getHeapStatistics()';
+  const token = 'heapFlags(execArgv)';
   const position = (text: string) => {
     const lines = text.split(/\r?\n/);
     const index = lines.findIndex((line) => line.includes(token));
@@ -183,6 +181,17 @@ test('resolveCrashReportTarget stays off by default and enables bundled target o
     env: { LOADWISE_SENTRY_DSN: 'https://custom@o1.ingest.sentry.io/99' },
   });
   assert.equal(custom?.envelopeUrl, 'https://o1.ingest.sentry.io/api/99/envelope/');
+});
+
+test('an explicit off wins over a custom destination, and the flag of one run wins over both', () => {
+  const LOADWISE_SENTRY_DSN = 'https://custom@o1.ingest.sentry.io/99';
+  for (const LOADWISE_CRASH_REPORTS of ['0', 'false']) {
+    const env = { LOADWISE_SENTRY_DSN, LOADWISE_CRASH_REPORTS };
+    assert.equal(resolveCrashReportTarget({ env }), null);
+    assert.match(resolveCrashReportTarget({ env, flagEnabled: true })?.envelopeUrl ?? '', /\/99\/envelope\/$/);
+  }
+  for (const LOADWISE_CRASH_REPORTS of ['', undefined, '1'])
+    assert.ok(resolveCrashReportTarget({ env: { LOADWISE_SENTRY_DSN, LOADWISE_CRASH_REPORTS } }));
 });
 
 test('crash reporting treats its opt-in as a global prefix and preserves subcommand arguments', () => {
@@ -291,17 +300,21 @@ test('a missing project directory is an expected usage error, not a crash to rep
   assert.equal(isExpectedCliError(new Error('No such project directory: ./missing')), true);
 });
 
-test('source option validation throws CliUsageError that isExpectedCliError classifies as expected', async () => {
-  const { CliUsageError, isExpectedCliError } = await import('../../lib/shared/system/sentry.js');
-  for (const args of [
-    ['--watch', '--only', ','],
-    ['--engine', 'js'],
-  ]) {
-    const { values, positionals } = parseArgs({ args, options: sourceCheckOptions, allowPositionals: true });
-    assert.throws(
-      () => validateWatchOptions(values, positionals, {}),
-      (error) => error instanceof CliUsageError && isExpectedCliError(error),
-    );
+test('an invalid watch option is a usage error, not a crash to report', () => {
+  const binEntry = path.join(packageRoot, 'dist', 'bin', 'loadwise.js');
+  for (const [args, message] of [
+    [['--watch', '--only', ','], /--only needs at least one name/],
+    [['--engine', 'js'], /The TypeScript engine was removed/],
+  ] as const) {
+    const run = spawnSync(process.execPath, [binEntry, 'check', ...args], {
+      cwd: packageRoot,
+      encoding: 'utf8',
+      timeout: 30_000,
+      windowsHide: true,
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, message);
+    assert.doesNotMatch(run.stderr, /Unexpected Loadwise error/);
   }
 });
 

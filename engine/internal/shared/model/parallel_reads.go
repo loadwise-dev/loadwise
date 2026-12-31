@@ -1,4 +1,4 @@
-// Port of lib/performance/types/parallel-reads.ts.
+// Types of the `parallelReads` policy.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

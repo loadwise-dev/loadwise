@@ -1,9 +1,9 @@
 package corerules
 
 import (
-	"regexp"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
@@ -131,15 +131,30 @@ func markCopiedPage(context *RuleContext, result *rule.Finding) {
 	}
 }
 
-// projectRoot is the scanned folder, or the repository of a file system that belongs to no scan; "" when neither shows.
+type projectRootKey struct{}
+
+// projectRoot is the repository of the checked folder, or the checked folder itself outside a repository, so the folder
+// the command was started in decides nothing. A page elsewhere has its own repository, "" when it is in none.
 func projectRoot(context *RuleContext) string {
-	if directory := system.CurrentDirectory(context.FileSystem); directory != "" {
-		return strings.TrimSuffix(tspath.NormalizePath(directory), "/")
-	}
-	if repository := coreproject.RepositoryRoot(context.FileSystem, tspath.GetDirectoryPath(tspath.NormalizePath(context.Document.File)), nil); repository != nil {
-		return *repository
-	}
-	return ""
+	return context.Document.Memo(projectRootKey{}, func() any {
+		folder := tspath.GetDirectoryPath(system.AbsolutePath(context.FileSystem, context.Document.File))
+		if !tspath.IsRootedDiskPath(folder) {
+			return ""
+		}
+		if checked := strings.TrimSuffix(tspath.NormalizePath(system.CheckedDirectory(context.FileSystem)), "/"); checked != "" {
+			root := checked
+			if repository := coreproject.RepositoryRoot(context.FileSystem, checked, nil); repository != nil {
+				root = *repository
+			}
+			if folder == root || strings.HasPrefix(folder, root+"/") {
+				return root
+			}
+		}
+		if repository := coreproject.RepositoryRoot(context.FileSystem, folder, nil); repository != nil {
+			return *repository
+		}
+		return ""
+	}).(string)
 }
 
 // inPublisherFolder looks for the publisher's licence in the folders between the page and the project root. The root

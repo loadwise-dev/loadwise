@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -209,10 +210,48 @@ func reflectedXssCheckAssignment(node *ast.Node, context *model.SecurityRuleCont
 	if binary.OperatorToken.Kind != ast.KindEqualsToken {
 		return
 	}
-	target := unwrap(binary.Left)
-	if ast.IsPropertyAccessExpression(target) && target.Name().Text() == "body" {
-		if root, ok := secexposure.ChainRootName(target); ok && root == "ctx" {
-			CheckBody(tsx.Unreparse(binary.Right), context, nil, true)
+	if isKoaResponseBody(unwrap(binary.Left), context.Checker) {
+		CheckBody(tsx.Unreparse(binary.Right), context, nil, true)
+	}
+}
+
+// isKoaResponseBody: `ctx.body` or `ctx.response.body`, unless ctx is proven to be something other than a Koa context.
+func isKoaResponseBody(target *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsPropertyAccessExpression(target) || target.Name().Text() != "body" {
+		return false
+	}
+	receiver := unwrap(target.Expression())
+	if ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "response" {
+		receiver = unwrap(receiver.Expression())
+	}
+	return ast.IsIdentifier(receiver) && receiver.Text() == "ctx" && mayHoldKoaContext(receiver, typeChecker)
+}
+
+// mayHoldKoaContext follows aliases (`const ctx = context`) to a parameter or an initializer. Only a local object
+// literal or the request model of another framework rules the context out: controllers read it from `this`
+// (`const { ctx } = this`) and helpers receive it from a caller, so nothing at the declaration identifies it.
+func mayHoldKoaContext(reference *ast.Node, typeChecker *checker.Checker) bool {
+	seen := map[*ast.Node]bool{}
+	for value := reference; ; {
+		if ast.IsObjectLiteralExpression(value) {
+			return false
 		}
+		if !ast.IsIdentifier(value) {
+			return true
+		}
+		symbol := typeChecker.GetSymbolAtLocation(value)
+		if symbol == nil || symbol.ValueDeclaration == nil || seen[symbol.ValueDeclaration] {
+			return true
+		}
+		declaration := symbol.ValueDeclaration
+		seen[declaration] = true
+		if ast.IsParameterDeclaration(declaration) {
+			source, decided := taintpath.ParameterSource(declaration, typeChecker, model.SinkKindHTML)
+			return !decided || source != nil && source.Container == taintpath.KoaContext()
+		}
+		if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
+			return true
+		}
+		value = unwrap(declaration.Initializer())
 	}
 }

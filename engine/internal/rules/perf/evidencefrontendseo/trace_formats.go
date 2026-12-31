@@ -1,4 +1,4 @@
-// Port of lib/performance/evidence/trace-formats.ts.
+// Trace formats accepted as evidence: recognizes and reads the exported trace shapes.
 package evidencefrontendseo
 
 import (

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -25,6 +26,7 @@ func TestFrontendImportedModules(t *testing.T) {
         const runtime = import("solid-js");
     `)
 	want := []string{"react-dom", "preact/jsx-runtime", "vue"}
+	context := &rule.Context{File: file}
 	if got := importedModules(file).Values(); !slices.Equal(got, want) {
 		t.Fatalf("import order and duplicates: got %q, want %q", got, want)
 	}
@@ -35,7 +37,7 @@ func TestFrontendImportedModules(t *testing.T) {
 		{"react", false}, {"react-dom", true}, {"preact", true}, {"vue", true},
 		{"Vue", false}, {"pre", false}, {"solid-js", false},
 	} {
-		if got := importsPackage(file, []string{test.name}); got != test.want {
+		if got := importsPackage(context, file, []string{test.name}); got != test.want {
 			t.Errorf("importsPackage(%q) = %t, want %t", test.name, got, test.want)
 		}
 	}

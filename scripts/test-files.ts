@@ -13,11 +13,8 @@ export const testFiles = [
 ];
 
 export const unitTestFiles = [
-  'dist/test/editor/diagnostics-hover.test.js',
-  'dist/test/shared/analysis/cache-directory.test.js',
   'dist/test/shared/check-selection.test.js',
   'dist/test/shared/config-options.test.js',
-  'dist/test/shared/fix-selection-unit.test.js',
   'dist/test/shared/github-action-comparison.test.js',
   'dist/test/shared/reporting/child-output.test.js',
   'dist/test/shared/reporting/impact-levels.test.js',

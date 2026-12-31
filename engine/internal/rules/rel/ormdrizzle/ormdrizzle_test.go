@@ -65,7 +65,6 @@ func TestPlainNamePattern(t *testing.T) {
 }
 
 func TestValueOnMiss(t *testing.T) {
-	names := map[string]bool{"found": true}
 	for _, test := range []struct {
 		condition string
 		want      triState
@@ -88,7 +87,7 @@ func TestValueOnMiss(t *testing.T) {
 		{"(found as any)", triFalse},
 		{"other", triUnknown},
 	} {
-		if got := valueOnMiss(expressionOf(test.condition), names, nil); got != test.want {
+		if got := valueOnMiss(expressionOf(test.condition), missKey{name: "found"}); got != test.want {
 			t.Errorf("valueOnMiss(%s) = %d, want %d", test.condition, got, test.want)
 		}
 	}

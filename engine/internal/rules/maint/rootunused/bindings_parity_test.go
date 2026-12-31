@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -106,7 +107,7 @@ import { late } from './helpers';`
 		}
 	}
 	view := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/view.tsx", Path: "/view.tsx"}, "export const view = <Comp eval={x} />;", core.ScriptKindTSX)
-	if gatherFacts(view).hasDynamicScope {
+	if gatherFacts(maintanalysis.ReadSource(view)).hasDynamicScope {
 		test.Fatal("a JSX attribute named eval cannot read locals")
 	}
 	for _, expression := range []string{"obj.eval();", "consume({eval: used});", "interface Options { eval: boolean }", "(0, eval)('local');", "eval?.('local');"} {

@@ -1,4 +1,4 @@
-// Port of lib/shared/types/fix-run.ts.
+// Types of a fix run: the fixes and the file updates they make.
 package model
 
 import (

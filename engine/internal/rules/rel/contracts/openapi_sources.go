@@ -12,9 +12,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-var httpMethods = []string{"get", "put", "post", "delete", "options", "head", "patch"}
+// httpMethods are the operations of a Path Item; OpenAPI 3.2 adds `query`.
+var httpMethods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace", "query"}
 
-var pathMembers = append(append([]string{}, httpMethods...), "parameters")
+// additionalOperations holds the operations of other methods, such as COPY, since OpenAPI 3.2.
+const additionalOperations = "additionalOperations"
+
+var pathMembers = append(append([]string{}, httpMethods...), "parameters", additionalOperations)
 
 // The schemas a boolean schema or an unsupported reference resolves to; they are told apart by identity.
 var (
@@ -46,7 +50,9 @@ func (s *openAPISource) locate(segments []string) position {
 // referenceOptions is OpenApiReferenceOptions; readDocument returns ok false for null. A nil reportFindings is an
 // absent callback; findings are withheld only when it returns false.
 type referenceOptions struct {
-	entryFile      string
+	entryFile string
+	// newEntryFile is the name of the new document after a rename; "" means the same name.
+	newEntryFile   string
 	readDocument   func(side string, file string) (string, bool)
 	reportFindings func() any
 	// onUnresolved is told of a reference that cannot be followed; unknownCoverage marks one whose target could be
@@ -61,10 +67,13 @@ func (d *openAPISources) unresolved(fromFile, reference, reason string, unknownC
 }
 
 type openAPISources struct {
-	side         string
-	entryFile    string
-	entry        *openAPISource
+	side      string
+	entryFile string
+	entry     *openAPISource
+	// jsonSchema31 says schemas are JSON Schema 2020-12, as since OpenAPI 3.1.
 	jsonSchema31 bool
+	// otherMethods says Path Items may hold additionalOperations.
+	otherMethods bool
 	options      *referenceOptions
 	sources      map[string]*openAPISource
 	read         func(file string) *openAPISource
@@ -108,6 +117,7 @@ func parseSource(text string, file string) (*openAPISource, error) {
 	if yamlDocumentName.Test(file) {
 		return parseYAML(text)
 	}
+	text = strings.TrimPrefix(text, "\uFEFF")
 	value, err := parseDocument(text)
 	if err != nil {
 		return nil, err
@@ -119,6 +129,9 @@ func createSources(text string, side string, options *referenceOptions) (*openAP
 	entryFile := ""
 	if options != nil {
 		entryFile = options.entryFile
+		if side == "new" && options.newEntryFile != "" {
+			entryFile = options.newEntryFile
+		}
 	}
 	entry, err := parseSource(text, entryFile)
 	if err != nil {
@@ -132,7 +145,8 @@ func createSources(text string, side string, options *referenceOptions) (*openAP
 		side:         side,
 		entryFile:    entryFile,
 		entry:        entry,
-		jsonSchema31: strings.HasPrefix(version, "3.1."),
+		jsonSchema31: strings.HasPrefix(version, "3.1.") || strings.HasPrefix(version, "3.2."),
+		otherMethods: strings.HasPrefix(version, "3.2."),
 		options:      options,
 		sources:      map[string]*openAPISource{entryFile: entry},
 	}
@@ -410,6 +424,35 @@ func (p *pathItem) segmentsFor(member string) []string {
 func (p *pathItem) member(name string) any {
 	value, _ := p.item.Get(name)
 	return value
+}
+
+// pathOperation is one operation of a Path Item; method is the HTTP method as sent.
+type pathOperation struct {
+	method   string
+	value    any
+	segments []string
+}
+
+func (p *pathItem) operations(document *openAPISources) []pathOperation {
+	if p == nil {
+		return nil
+	}
+	var operations []pathOperation
+	for _, field := range httpMethods {
+		if value := p.member(field); truthy(value) {
+			operations = append(operations, pathOperation{strings.ToUpper(field), value, appendSegments(p.segmentsFor(field), field)})
+		}
+	}
+	if !document.otherMethods {
+		return operations
+	}
+	segments := appendSegments(p.segmentsFor(additionalOperations), additionalOperations)
+	for _, entry := range entriesOf(p.member(additionalOperations)) {
+		if isOpenAPINode(entry.value) {
+			operations = append(operations, pathOperation{entry.key, entry.value, appendSegments(segments, entry.key)})
+		}
+	}
+	return operations
 }
 
 func resolvePathItem(document *openAPISources, raw any, segments []string) *pathItem {

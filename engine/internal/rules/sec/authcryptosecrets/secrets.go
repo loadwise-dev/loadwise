@@ -791,8 +791,7 @@ func reportSigningKey(keyExpression *ast.Node, context *model.SecurityRuleContex
 	context.Report(literal, "hardcoded-secret", message, contextualReason, nil)
 }
 
-// impactRank is impactRank of lib/shared/reporting/impact-levels.ts, which stays in Node: -1 for a level it does not
-// list.
+// impactRank orders the impact levels: -1 for a level it does not list.
 func impactRank(level string) int {
 	return slices.Index([]string{"low", "medium", "high", "critical"}, level)
 }

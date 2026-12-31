@@ -232,7 +232,7 @@ test('Flow syntax skips share a note while ordinary syntax errors keep their own
   assert.equal(result.stderr.match(/4 Flow-typed files were skipped/g)?.length, 1);
   assert.match(result.stderr, /bad\.js/);
   for (const [file, line] of Object.entries(ordinaryErrors))
-    assert.match(result.stderr, new RegExp(`${file}\\(${line},\\d+\\).*expected.*Skipped that file`));
+    assert.match(result.stderr, new RegExp(`${file}:${line}:\\d+ .*expected.*Skipped that file`));
   for (const file of flowFiles) assert.ok(!result.stderr.includes(file), result.stderr);
 });
 

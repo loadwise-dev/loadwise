@@ -77,7 +77,7 @@ func (c *Context) replayDirectory() string {
 	return directory
 }
 
-// defaultCacheDirectory is defaultCacheDirectory of lib/security/deps/osv.ts.
+// defaultCacheDirectory is the per-user folder of Loadwise's caches.
 func (c *Context) defaultCacheDirectory() string {
 	home, _ := os.UserHomeDir()
 	var base string

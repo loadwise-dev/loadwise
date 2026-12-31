@@ -44,7 +44,7 @@ func init() {
 			Checker: "rel",
 			Entry:   "checkSqlServerUnit",
 			Unit:    unitID,
-			Rules:   []string{"migration-sqlserver-offline-index"},
+			Rules:   []string{"migration-breaking-drop", "migration-sqlserver-offline-index"},
 			Run:     replayCheckSqlServerUnit,
 		},
 		// The migration findings of a fix-verification project scan; its rules are the unit checks' rules.

@@ -14,3 +14,14 @@ export function maintPolicyRun(directory: string, policyFile: string) {
     env: { ...process.env, LOADWISE_AGENT: '0' },
   });
 }
+
+// A performance run over `directory` that reads its query policy from `policyFile`.
+export function queryPolicyRun(directory: string, policyFile: string) {
+  fs.writeFileSync(path.join(directory, 'entry.ts'), 'export const entry = 1;\n');
+  fs.writeFileSync(path.join(directory, 'tsconfig.json'), '{ "include": ["entry.ts"] }');
+  return spawnSync(process.execPath, [bin, 'perf', '-p', directory, '--policy', policyFile], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_AGENT: '0' },
+  });
+}

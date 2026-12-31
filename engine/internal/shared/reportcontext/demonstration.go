@@ -1,6 +1,6 @@
 package reportcontext
 
-import "regexp"
+import regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 
 var (
 	storyFile = regexp.MustCompile(`(?i)\.(?:stories|story|examples?)(?:\.[\w-]+)*$`)

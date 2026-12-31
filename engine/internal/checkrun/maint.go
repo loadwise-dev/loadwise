@@ -72,6 +72,7 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		c.standalone.adjustMaint(&output)
 	}
 	options := &fixOptions{byFile: map[string]*fileOptions{}}
+	prepareFixes, attachFixes := c.maintFixes(scan, options)
 	maintRun := finish.MaintRun{
 		Report:            scan.Report,
 		Root:              scan.Root,
@@ -79,9 +80,10 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		MinImpact:         minImpact,
 		IncludeContextual: values.IncludeContextual,
 		// A hook stops on any new finding it reports, not only on declared contracts.
-		FailOnAll:   values.FailOn != nil && *values.FailOn == "all" || values.FailOn == nil && changed,
-		AttachFixes: c.maintFixes(scan, options),
-		Output:      output,
+		FailOnAll:    values.FailOn != nil && *values.FailOn == "all" || values.FailOn == nil && changed,
+		PrepareFixes: prepareFixes,
+		AttachFixes:  attachFixes,
+		Output:       output,
 	}
 	filterChanged := changed && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
 	filterWorkspace := len(scan.WorkspaceFolders) > 0
@@ -171,8 +173,8 @@ func (c *Context) settingsInput(settings *lwconfig.Settings, ignore []string) fi
 	return input
 }
 
-// filterMaintToWorkspaces keeps findings whose file lies under one of the selected workspace folders,
-// matching lib/maintainability/cli.ts's inScope filter.
+// filterMaintToWorkspaces keeps findings whose file lies under one of the selected workspace folders, the same scope
+// test the maintainability scan applies.
 func filterMaintToWorkspaces(findings []*jsv.Object, folders []string) []*jsv.Object {
 	scoped := make([]*jsv.Object, 0, len(findings))
 	for _, finding := range findings {

@@ -1,9 +1,10 @@
 package authorship
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 const ignoredVendorReason = "This file sits in a vendor folder that the project's lint or format ignore file names and leaves out. Check upstream before editing the copy."

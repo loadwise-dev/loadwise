@@ -244,13 +244,22 @@ func isSdkExecuteMember(expression *ast.Node, context *rule.Context) bool {
 	return perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, packages) || isLegacyClient(callee.Expression(), context.Checker)
 }
 
+var mayBindKey = rule.NewKey[map[*ast.SourceFile]bool]("queryloopsrequest.may-bind")
+
+// mayBind tells, once per file, whether its text can hold a bind call.
+func mayBind(file *ast.SourceFile, typeChecker *checker.Checker) bool {
+	files := mayBindKey.InChecker(typeChecker, func() map[*ast.SourceFile]bool { return map[*ast.SourceFile]bool{} })
+	binds, known := files[file]
+	if !known {
+		binds = strings.Contains(file.Text(), "bind") || strings.Contains(file.Text(), "\\u")
+		files[file] = binds
+	}
+	return binds
+}
+
 // const execute = client.execute.bind(client).
 func isBoundSdkExecute(callee *ast.Node, context *rule.Context) bool {
-	if !ast.IsIdentifier(callee) {
-		return false
-	}
-	sourceText := ast.GetSourceFileOfNode(callee).Text()
-	if !strings.Contains(sourceText, "bind") && !strings.Contains(sourceText, "\\u") {
+	if !ast.IsIdentifier(callee) || !mayBind(ast.GetSourceFileOfNode(callee), context.Checker) {
 		return false
 	}
 	declaration := declarationOfIdentifier(callee, context.Checker)

@@ -682,7 +682,9 @@ func reportScriptInjections(step *yamlkit.Map, environment taintedEnvironment, s
 			)
 		}
 	}
-	reportEvaluatedVariables(step, environment, source, report)
+	if len(environment) != 0 {
+		reportEvaluatedVariables(step, environment, source, report)
+	}
 }
 
 // `eval echo "$TITLE"` or `bash -c "$TITLE"` parses a variable's value as shell code, so passing event text through

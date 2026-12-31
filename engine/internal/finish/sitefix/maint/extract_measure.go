@@ -1,12 +1,12 @@
 package maint
 
 import (
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/architecturequalitydata"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -150,7 +150,7 @@ func (r *run) measuredEdits(file *sitefix.File, fn *ast.Node, ruleID string, edi
 		state.functions = analyzedFunctions(source)
 	}
 	before, beforeOthers := measure(state.functions, functionStart, ruleID)
-	rewritten := sitefix.Parse(file.Absolute, sitefix.ApplyEdits(source.Text(), edits), file.ScriptKind)
+	rewritten := state.parseRewritten(file, sitefix.ApplyEdits(source.Text(), edits))
 	after, afterOthers := measure(analyzedFunctions(rewritten), functionStart, ruleID)
 	return measuredEdits{before: before, after: after, contained: afterOthers <= beforeOthers}
 }

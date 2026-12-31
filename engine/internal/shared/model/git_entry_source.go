@@ -1,4 +1,4 @@
-// Port of lib/shared/types/git-entry-source.ts.
+// The listing of a directory's entries as Git records them.
 package model
 
 import "github.com/loadwise-dev/loadwise/engine/internal/jskit"

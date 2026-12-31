@@ -41,7 +41,7 @@ func TestStrayConsoleProtectsCalleeTriviaAndOptionalCalls(t *testing.T) {
 		text := "import {logger} from './logger'; " + sample.callee + "(value);"
 		source := sitefix.Parse("C:/scratch/worker.ts", text, core.ScriptKindTS)
 		call := firstOfKind(t, source, ast.KindCallExpression)
-		result := (&run{}).strayConsole(sitefix.Input{
+		result := (newRun(nil, Options{})).strayConsole(sitefix.Input{
 			Node: call,
 			File: &sitefix.File{Text: text, Source: source},
 		})

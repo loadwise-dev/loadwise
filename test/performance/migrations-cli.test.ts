@@ -6,7 +6,6 @@ import { describe, test } from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
 import type { TestContext } from 'node:test';
 import type { Finding } from '../../lib/shared/types.js';
-import { localStatements } from '../../lib/performance/sql/local-statements.js';
 
 const CLI = path.join(import.meta.dirname, '..', '..', 'bin', 'loadwise.js');
 // A database URL that cannot resolve: the checks must succeed without ever using it.
@@ -1017,10 +1016,6 @@ describe('loadwise rel migrations', { concurrency: migrationTestConcurrency }, (
         [7, true],
         [15, false],
       ],
-    );
-    assert.deepEqual(
-      localStatements('BEGIN SELECT CASE WHEN 1 = 1 THEN 1 ELSE 0 END; END SELECT 2;', true).map(({ code }) => code),
-      ['BEGIN', 'SELECT CASE WHEN 1 = 1 THEN 1 ELSE 0 END', 'END', 'SELECT 2'],
     );
   });
 

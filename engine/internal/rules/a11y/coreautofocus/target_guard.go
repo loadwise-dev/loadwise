@@ -1,10 +1,10 @@
 package coreautofocus
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
@@ -61,11 +61,11 @@ func actsOnlyOnFoundControl(body string) bool {
 	hit := regexp.QuoteMeta(found[1])
 	asksForIt := template.DynamicPattern(`^` + hit + `(?:\s*&&[^!|]*|\.[^!|]*|(?:\??\.[\w$]+)+(?:\([^()]*\))?(?:\s*===?\s*(?:['"][^'"]*['"]|\d+))?(?:\s*&&[^!|]*)?)?$`)
 	// An `else` on its own line or after a brace belongs to the chain that starts above it.
-	return branchesAllAsk(strings.Join(statements[1:], "\n"), asksForIt)
+	return branchesAllAsk(strings.Join(statements[1:], "\n"), asksForIt.MatchString)
 }
 
 // branchesAllAsk reads `if (a) {..} else if (b) {..} if (c) {..}`; an `else` without a condition runs for any click.
-func branchesAllAsk(chain string, asksForIt *regexp.Regexp) bool {
+func branchesAllAsk(chain string, asksForIt func(condition string) bool) bool {
 	for rest := strings.TrimSpace(chain); rest != ""; {
 		if chained := elseOpening.FindString(rest); chained != "" {
 			rest = rest[len(chained):]
@@ -76,7 +76,7 @@ func branchesAllAsk(chain string, asksForIt *regexp.Regexp) bool {
 		}
 		condition, after, found := bracketed(rest[len(opening)-1:], '(', ')')
 		// `hit?.id === undefined` is also true when nothing was found.
-		if !found || !asksForIt.MatchString(strings.TrimSpace(condition)) || asksAgainst.MatchString(condition) {
+		if !found || !asksForIt(strings.TrimSpace(condition)) || asksAgainst.MatchString(condition) {
 			return false
 		}
 		_, after, found = bracketed(strings.TrimSpace(after), '{', '}')

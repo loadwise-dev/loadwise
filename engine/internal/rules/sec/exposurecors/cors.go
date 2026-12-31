@@ -1,6 +1,8 @@
 package exposurecors
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -392,24 +394,60 @@ func isOriginHeader(expression *ast.Node, context *model.SecurityRuleContext) bo
 	return name == "headers"
 }
 
+// allowsCredentials reports whether code of the function, or of a function nested in it, sets the credentials header.
+// A nested function that takes the response as its own parameter answers another request.
 func allowsCredentials(scope *ast.Node) bool {
 	found := false
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
-		if found {
+		if found || node == nil {
+			return
+		}
+		if ast.IsBlock(node) {
+			for _, statement := range tsx.Statements(node) {
+				visit(statement)
+				if found || ast.IsReturnStatement(statement) || ast.IsThrowStatement(statement) {
+					break
+				}
+			}
+			return
+		}
+		if ast.IsIfStatement(node) {
+			visit(node.Expression())
+			condition := unwrap(node.Expression())
+			if !secexposure.IsFalse(condition) {
+				visit(node.AsIfStatement().ThenStatement)
+			}
+			if !secexposure.IsTrue(condition) {
+				visit(node.AsIfStatement().ElseStatement)
+			}
 			return
 		}
 		if ast.IsCallExpression(node) {
 			if setter, _ := secexposure.MethodName(node); headerSetters(setter) {
 				name, value := astkit.Argument(node, 0), astkit.Argument(node, 1)
 				found = name != nil && ast.IsStringLiteralLike(name) && jskit.ToLowerCase(name.Text()) == "access-control-allow-credentials" &&
-					value != nil && (secexposure.IsTrue(unwrap(value)) || ast.IsStringLiteralLike(value) && value.Text() == "true")
+					value != nil && (secexposure.IsTrue(unwrap(value)) || ast.IsStringLiteralLike(value) && value.Text() == "true") &&
+					!answersNestedRequest(node, scope)
 			}
 		}
 		tsx.ForEachChild(node, visit)
 	}
 	visit(scope)
 	return found
+}
+
+// answersNestedRequest: the header is set on a parameter of a function nested in the scope.
+func answersNestedRequest(setter *ast.Node, scope *ast.Node) bool {
+	response, named := secexposure.ChainRootName(setter)
+	if !named {
+		return false
+	}
+	return tsx.FindAncestor(setter, func(node *ast.Node) bool {
+		return node == scope || ast.IsFunctionLike(node) && slices.ContainsFunc(tsx.Parameters(node), func(parameter *ast.Node) bool {
+			return ast.IsIdentifier(parameter.Name()) && parameter.Name().Text() == response
+		})
+	}) != scope
 }
 
 func checkCall(call *ast.Node, context *model.SecurityRuleContext) {

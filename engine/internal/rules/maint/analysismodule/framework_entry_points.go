@@ -19,8 +19,8 @@ var (
 		"config", "generateStaticParams", "dynamic", "dynamicParams", "revalidate", "fetchCache",
 		"preferredRegion", "runtime", "maxDuration", "experimental_ppr",
 	}
-	nuxtConvention          = jsre.MustCompile(`^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\/`, "")
-	svelteConvention        = jsre.MustCompile(`^src\/(?:hooks(?:\.(?:server|client))?|params(?:\/[\w-]+)?|service-worker|instrumentation\.server)\.[cm]?[jt]s$`, "")
+	nuxtConvention          = jsre.MustCompile(`^(?:app\/)?(?:composables|utils|plugins|layouts|middleware)\/|^server\/(?:api|routes|middleware|plugins)\/|^modules\/[^\/]+(?:\/index)?\.[cm]?[jt]s$`, "")
+	svelteConvention        = jsre.MustCompile(`^src\/(?:hooks(?:\.(?:server|client))?|env|params(?:\/[\w-]+)?|service-worker|instrumentation\.server)\.[cm]?[jt]s$`, "")
 	astroConvention         = jsre.MustCompile(`^src\/(?:middleware(?:\/index)?|content\/config|content\.config|actions\/index)\.[cm]?[jt]s$`, "")
 	nextConvention          = jsre.MustCompile(`^(?:src\/)?(?:proxy|instrumentation-client|mdx-components)\.[jt]sx?$`, "")
 	nextIntlConvention      = jsre.MustCompile(`^(?:src\/)?i18n\/request\.[jt]sx?$`, "")

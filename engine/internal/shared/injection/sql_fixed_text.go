@@ -19,6 +19,13 @@ import (
 type PlaceholderContext struct {
 	Checker     *checker.Checker
 	LibraryCall libraryCallOf
+	// WholeText also reads the forms of whole_text.go.
+	WholeText bool
+	// ReachesRequest, when set, keeps a number unresolved if request data reaches it: `req.body.limit as number` is a
+	// number only by assertion.
+	ReachesRequest func(part *ast.Node) bool
+	insideQuotes   bool
+	reading        map[*ast.Symbol]bool
 }
 
 const MaxVariableDepth = 4
@@ -54,7 +61,10 @@ func isAssembled(node *ast.Node) bool {
 
 func isFixedPart(part *ast.Node, call *ast.Node, context PlaceholderContext) bool {
 	typeChecker := context.Checker
-	if requestnode.AnalyzeFragment(part, typeChecker) != nil || taintpath.IsPrunedType(part, typeChecker) {
+	if requestnode.AnalyzeFragment(part, typeChecker) != nil || isEscapedIdentifier(part, context) || isBeingRead(part, context) {
+		return true
+	}
+	if taintpath.IsPrunedType(part, typeChecker) && !(context.ReachesRequest != nil && context.ReachesRequest(part)) {
 		return true
 	}
 	if IsPlaceholderList(part, call, context) || isSequelizeEscape(part, context) || isMysqlEscape(part, context) {
@@ -66,7 +76,8 @@ func isFixedPart(part *ast.Node, call *ast.Node, context PlaceholderContext) boo
 	if isFixedPrivateField(part, call, context) || seccore.IsFixedMapLookup(part, typeChecker) {
 		return true
 	}
-	return ast.IsIdentifier(part) && seccore.IsValidatedIdentifier(part, call, typeChecker)
+	return ast.IsIdentifier(part) &&
+		(seccore.IsValidatedIdentifier(part, call, typeChecker) || isKeyOfFixedObject(part, call, typeChecker))
 }
 
 // Fixed text, or text assembled only from fixed parts.
@@ -552,7 +563,7 @@ func LocalValues(identifier *ast.Node, typeChecker *checker.Checker) (values []*
 func UnresolvedParts(node *ast.Node, call *ast.Node, context PlaceholderContext, depth int) (parts []*ast.Node, ok bool) {
 	text := skipOuterExpressions(node)
 	// unresolvedOr is `unresolvedParts(part, ...) ?? [part]` appended to the result unless the part is fixed.
-	unresolvedOr := func(result []*ast.Node, part *ast.Node) []*ast.Node {
+	unresolvedOr := func(result []*ast.Node, part *ast.Node, context PlaceholderContext) []*ast.Node {
 		if isFixedPart(part, call, context) {
 			return result
 		}
@@ -564,37 +575,55 @@ func UnresolvedParts(node *ast.Node, call *ast.Node, context PlaceholderContext,
 	if isAssembled(text) {
 		parts = []*ast.Node{}
 		for _, part := range seccore.OperandsOf(text) {
-			parts = unresolvedOr(parts, part)
+			parts = unresolvedOr(parts, part, operandContext(text, part, context))
 		}
 		return parts, true
+	}
+	if context.WholeText {
+		pieces, joined := joinedPieces(text, context.Checker)
+		// A choice between two unknown values is not text assembled here, unless it is part of such text.
+		if !joined && (depth > 0 || buildsText(text, context)) {
+			pieces = alternatives(text)
+		}
+		if joined || len(pieces) > 0 {
+			parts = []*ast.Node{}
+			for _, piece := range pieces {
+				parts = unresolvedOr(parts, piece, piecesContext(pieces, context))
+			}
+			return parts, true
+		}
 	}
 	if !ast.IsIdentifier(text) || depth >= MaxVariableDepth {
 		return nil, false
 	}
 	values, hasValues := LocalValues(text, context.Checker)
+	valuesContext := readingVariable(text, piecesContext(values, context))
 	// `let scope = 'SELECT ...'; scope += ' OR ...'`: every value the variable can hold is fixed.
 	if hasValues && len(values) > 0 {
 		allFixed := true
+		// `const cycle = cycle` names no value at all.
+		namesValue := false
 		for _, value := range values {
-			if !isFixedPart(value, call, context) {
+			if !isFixedPart(value, call, valuesContext) {
 				allFixed = false
 				break
 			}
+			namesValue = namesValue || !isBeingRead(value, valuesContext)
 		}
-		if allFixed {
+		if allFixed && namesValue {
 			return []*ast.Node{}, true
 		}
 	}
 	anyAssembled := false
 	if hasValues {
 		for _, value := range values {
-			if isAssembled(skipOuterExpressions(value)) {
+			if buildsText(value, context) {
 				anyAssembled = true
 				break
 			}
 		}
 	}
-	if !anyAssembled {
+	if !anyAssembled && !(context.WholeText && isAppendedTo(text, context.Checker)) {
 		return nil, false
 	}
 	if isFixedPart(text, call, context) {
@@ -602,7 +631,7 @@ func UnresolvedParts(node *ast.Node, call *ast.Node, context PlaceholderContext,
 	}
 	parts = []*ast.Node{}
 	for _, value := range values {
-		parts = unresolvedOr(parts, value)
+		parts = unresolvedOr(parts, value, valuesContext)
 	}
 	return parts, true
 }

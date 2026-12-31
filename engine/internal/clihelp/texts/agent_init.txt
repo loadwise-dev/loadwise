@@ -1,0 +1,3 @@
+Usage: loadwise agent init [--mode ask|auto] [--hook [block|warn|off]]
+       [--edit-hooks off | --no-edit-hooks] [--mcp off | --no-mcp] [--tools gemini,codex,cursor,devin,copilot,cline] [--global]
+       loadwise agent init --print-config | --write-config

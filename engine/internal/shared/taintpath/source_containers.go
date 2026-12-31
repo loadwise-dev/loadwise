@@ -70,6 +70,10 @@ type sourceContainerSet struct {
 	adonisContext      *model.TaintContainer
 	elysiaContext      *model.TaintContainer
 	hapiRequest        *model.TaintContainer
+	nextCookies        *model.TaintContainer
+	nextHeaders        *model.TaintContainer
+	nextPageProps      *model.TaintContainer
+	eggInstance        *model.TaintContainer
 }
 
 // sourceContainers builds the set on first use. The containers are never changed after they are built, so every
@@ -128,7 +132,12 @@ func buildSourceContainers() *sourceContainerSet {
 		),
 		Calls: fieldMap(member("get", scalar)),
 	}
-	searchParams := &model.TaintContainer{Calls: fieldMap(member("get", scalar), member("getAll", whole))}
+	searchParams := &model.TaintContainer{
+		Calls:   fieldMap(member("get", scalar), member("getAll", whole), member("entries", scalar)),
+		Entries: scalar,
+	}
+	nextCookies := &model.TaintContainer{Calls: fieldMap(member("get", scalar), member("getAll", whole))}
+	nextHeaders := &model.TaintContainer{Calls: fieldMap(member("get", scalar), member("entries", scalar)), Entries: scalar}
 	webRequest := &model.TaintContainer{
 		Fields: fieldMap(
 			member("url", scalar),
@@ -136,6 +145,7 @@ func buildSourceContainers() *sourceContainerSet {
 			member("nextUrl", asField(&model.TaintContainer{
 				Fields: fieldMap(member("searchParams", asField(searchParams)), member("pathname", scalar), member("search", scalar)),
 			})),
+			member("cookies", asField(nextCookies)),
 		),
 		Calls: fieldMap(member("json", whole), member("formData", whole), member("text", scalar)),
 	}
@@ -158,7 +168,10 @@ func buildSourceContainers() *sourceContainerSet {
 		),
 	}
 	// A server action's `FormData` argument: every entry is client text.
-	formData := &model.TaintContainer{Calls: fieldMap(member("get", scalar), member("getAll", whole))}
+	formData := &model.TaintContainer{
+		Calls:   fieldMap(member("get", scalar), member("getAll", whole), member("entries", scalar)),
+		Entries: scalar,
+	}
 	oakContext := &model.TaintContainer{
 		Fields: fieldMap(
 			member("request", asField(&model.TaintContainer{
@@ -176,6 +189,7 @@ func buildSourceContainers() *sourceContainerSet {
 	oakRouterContext := &model.TaintContainer{Fields: spreadFields(oakContext.Fields, member("params", whole))}
 	// The second argument of an App Router handler carries the dynamic route segments.
 	nextRouteContext := &model.TaintContainer{Fields: fieldMap(member("params", whole))}
+	nextPageProps := &model.TaintContainer{Fields: fieldMap(member("params", whole), member("searchParams", whole))}
 	trpcOptions := &model.TaintContainer{Fields: fieldMap(member("input", whole))}
 	remixArguments := &model.TaintContainer{Fields: fieldMap(member("request", asField(webRequest)), member("params", whole))}
 
@@ -280,6 +294,10 @@ func buildSourceContainers() *sourceContainerSet {
 		adonisContext:      adonisContext,
 		elysiaContext:      elysiaContext,
 		hapiRequest:        hapiRequest,
+		nextCookies:        nextCookies,
+		nextHeaders:        nextHeaders,
+		nextPageProps:      nextPageProps,
+		eggInstance:        &model.TaintContainer{Fields: fieldMap(member("ctx", asField(koaContext)))},
 	}
 }
 
@@ -287,6 +305,11 @@ func buildSourceContainers() *sourceContainerSet {
 // is built at start-up and no mutable package state exists; callers write HonoContext().
 func HonoContext() *model.TaintContainer {
 	return sourceContainers().honoContext
+}
+
+// KoaContext identifies the existing Koa request model for response checks.
+func KoaContext() *model.TaintContainer {
+	return sourceContainers().koaContext
 }
 
 var oakModule = jsre.MustCompile(`^(?:@oakserver\/oak|(?:jsr:)?@oak\/oak(?:@[^/]+)?(?:\/(context|router))?)$`, "")

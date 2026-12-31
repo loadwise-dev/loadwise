@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/polyglot"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/dbevidence"
 )
 
@@ -20,17 +22,39 @@ func inspectEvidence(_ *engine.KindRun, payload json.RawMessage) (any, error) {
 		Operation string          `json:"operation"`
 		Document  json.RawMessage `json:"document"`
 		Threshold int             `json:"threshold"`
+		SQL       string          `json:"sql"`
+		// Engine and Statements ask about several statements at once.
+		Engine     string   `json:"engine"`
+		Statements []string `json:"statements"`
+		// The compatibility retry of the standalone polyglot checks.
+		Binary string               `json:"binary"`
+		Config string               `json:"config"`
+		Rules  []string             `json:"rules"`
+		Files  []polyglot.RetryFile `json:"files"`
 	}
 	if err := json.Unmarshal(payload, &request); err != nil {
 		return nil, err
 	}
 	switch request.Operation {
-	case "catalog", "planFinding":
+	case "mysqlQueries":
+		return dbevidence.MySQLQueries(request.SQL), nil
+	case "postgresStatements":
+		return dbevidence.PostgresStatements(request.SQL), nil
+	case "sqliteStatements":
+		return dbevidence.SQLiteStatements(request.SQL), nil
+	case "polyglotRetry":
+		return polyglot.Retry(context.Background(), request.Binary, request.Config, request.Rules, request.Files), nil
+	case "explainChecks":
+		return dbevidence.ExplainChecks(request.Engine, request.Statements), nil
+	case "catalog", "planFinding", "mysqlPlan":
 		document, err := jskit.JSONParseBytes(request.Document)
 		if err != nil {
 			return nil, err
 		}
-		if request.Operation == "planFinding" {
+		switch request.Operation {
+		case "mysqlPlan":
+			return dbevidence.InspectMySQLPlan(document, request.SQL), nil
+		case "planFinding":
 			return dbevidence.PlanFinding(document)
 		}
 		return dbevidence.InspectCatalog(document)

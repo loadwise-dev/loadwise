@@ -629,6 +629,11 @@ export function recallOutputMode(file: string | undefined) {
   return 'file';
 }
 
+// A run whose every scan failed (a wrong --loadwise path, unreachable clones) measured nothing and must not pass.
+function exitCodeFor(results: readonly CaseResult[]): number {
+  return results.length > 0 && results.every((result) => result.outcome === 'scan-error') ? 2 : 0;
+}
+
 function main(argv: string[]): number {
   const options = parseRecallArgs(argv);
   const loadwiseDirectory = options.loadwise;
@@ -660,14 +665,14 @@ function main(argv: string[]): number {
     const report = `${JSON.stringify({ loadwise: resolvedLoadwise, caseFiles, summary, intervals, uncovered, postFix, results }, null, 2)}\n`;
     if (output === 'stdout') {
       process.stdout.write(report);
-      return 0;
+      return exitCodeFor(results);
     }
     fs.writeFileSync(reportFile, report, { flag: 'wx' });
   }
   process.stdout.write(formatSummary(summary, intervals));
   process.stdout.write(formatUncovered(uncovered));
   if (postFixRequested) process.stdout.write(`\n${formatPostFix(postFix, intervals)}`);
-  return 0;
+  return exitCodeFor(results);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {

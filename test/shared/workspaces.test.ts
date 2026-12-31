@@ -1,21 +1,12 @@
 import assert from 'node:assert/strict';
-import childProcess from 'node:child_process';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test, { afterEach, beforeEach } from 'node:test';
 import type { TestContext } from 'node:test';
-import {
-  configlessCoverage,
-  discoverWorkspaces,
-  selectWorkspaces,
-  workspaceFileInventory,
-} from '../../lib/shared/workspaces.js';
+import { discoverWorkspaces } from '../../lib/shared/workspaces.js';
 import type { Finding } from '../../lib/shared/types.js';
-import { listFiles } from '../../lib/shared/system/project-files.js';
-import { workspaceGitEntries } from '../../lib/shared/system/git-inventory.js';
 import { packagePath } from '../../lib/shared/package-root.js';
 
 import { reviewFirstOptInConfig, showReviewFirst } from './show-review-first.js';
@@ -137,27 +128,11 @@ test('many selectors preserve duplicate names, unique aliases and discovery orde
   });
   const selectors = ['web', '@second/lib', 'api', 'web'];
   const expected = ['@first/api', '@second/lib', 'web', 'web', 'legacy'];
-  const { packages } = discoverWorkspaces(root);
-  let reads = 0;
-  const tracked = packages.map((workspace) => ({
-    directory: workspace.directory,
-    get name() {
-      reads++;
-      return workspace.name;
-    },
-  }));
-  const selected = selectWorkspaces(tracked, root, selectors, root);
-  assert.ok(reads <= 2 * packages.length, `read ${reads} names for ${packages.length} packages`);
-  assert.deepEqual(
-    selected.map(({ name }) => name),
-    expected,
-  );
   assert.deepEqual(
     discoverWorkspaces(root, selectors, root).packages.map(({ name }) => name),
     expected,
   );
   const ambiguous = ['@first/lib', 'lib'];
-  assert.throws(() => selectWorkspaces(packages, root, ambiguous, root), /--workspace lib matches no/);
   assert.throws(() => discoverWorkspaces(root, ambiguous, root), /--workspace lib matches no/);
 });
 
@@ -179,23 +154,6 @@ test('repeated workspace selectors share candidate lookups only for the current 
   assert.equal(discoverWorkspaces(root, ['./packages/app'], root).packages[0].name, 'renamed');
 });
 
-test('filtering discovered workspaces resolves unselected directories independently of the selector count', (context) => {
-  const root = selectorMonorepo(context);
-  const { packages } = discoverWorkspaces(root);
-  const resolve = context.mock.method(fs.realpathSync, 'native');
-  const other = path.join(root, 'packages', 'other');
-  const otherProbes = () => resolve.mock.calls.filter(({ arguments: [filename] }) => filename === other).length;
-  selectWorkspaces(packages, root, ['app'], root);
-  const singleSelectorProbes = otherProbes();
-  resolve.mock.resetCalls();
-  const selected = selectWorkspaces(packages, root, ['app', 'lib', './packages/lib'], root);
-  assert.deepEqual(
-    selected.map(({ name }) => name),
-    ['app', 'lib'],
-  );
-  assert.equal(otherProbes(), singleSelectorProbes);
-});
-
 test('workspace names ignore unrelated external paths while explicit paths must stay inside the root', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*', 'web'] },
@@ -204,7 +162,6 @@ test('workspace names ignore unrelated external paths while explicit paths must 
   const outside = monorepo(context, { 'package.json': '{malformed external workspace' });
   fs.symlinkSync(outside, path.join(root, 'web'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.deepEqual(names(root), ['web']);
-  assert.deepEqual(selectWorkspaces([{ directory: path.join(root, 'web'), name: 'alias' }], root, []), []);
   assert.deepEqual(
     discoverWorkspaces(root, ['web'], root).packages.map(({ directory }) => directory),
     [path.join(root, 'packages', 'app')],
@@ -233,25 +190,6 @@ test('ambiguous workspace selectors keep both a package name match and a directo
     readFile.mock.calls.map(({ arguments: [filename] }) => path.relative(root, String(filename)).replaceAll('\\', '/')),
     ['package.json', 'web/package.json'],
   );
-});
-
-test('nested config lookups are shared for siblings and refreshed between inventories', (context) => {
-  const root = monorepo(context, {
-    'package.json': {},
-    'src/first/a.ts': '',
-    'src/first/b.ts': '',
-    'src/second/c.ts': '',
-  });
-  const files = ['src/first/a.ts', 'src/first/b.ts', 'src/second/c.ts'];
-  const coverage = () => configlessCoverage(root, () => files);
-  const config = path.join(root, 'src', 'jsconfig.json');
-  const stats = context.mock.method(fs, 'statSync');
-  assert.equal(coverage()?.sources.length, 3);
-  assert.equal(stats.mock.calls.filter(({ arguments: [name] }) => name === config).length, 1);
-  fs.writeFileSync(config, '{}');
-  assert.equal(coverage()?.skippedSources.length, 3);
-  fs.unlinkSync(config);
-  assert.equal(coverage()?.sources.length, 3);
 });
 
 test('workspace globs keep manifestless source folders in configless package and root coverage', (context) => {
@@ -348,230 +286,6 @@ test('inferred projects report findings but only an explicitly selected project 
   const fix = loadwise(root, 'fix', 'apps/api', '--apply', '--only', 'perf');
   assert.equal(fix.code, 0, fix.stdout + fix.stderr);
   assert.notEqual(fs.readFileSync(source, 'utf8'), slowSource);
-});
-
-// Git is spawned by absolute path on Windows with leading `-c` options, so match by name and membership.
-function gitListingDirectory(command: unknown, args: unknown): string | undefined {
-  if (typeof command !== 'string' || !Array.isArray(args) || !args.includes('ls-files')) return undefined;
-  if (
-    path
-      .basename(command)
-      .replace(/\.exe$/i, '')
-      .toLowerCase() !== 'git'
-  )
-    return undefined;
-  const directoryIndex = args.indexOf('-C') + 1;
-  return directoryIndex > 0 ? args[directoryIndex] : undefined;
-}
-
-test('workspace inventory applies exact exclusions before opening nested Git repositories', (context) => {
-  const root = monorepo(context, {
-    'nested/.git': '',
-    'nested/inside.ts': '',
-    'packages/Web/app.ts': '',
-    'packages/WebKit/keep.ts': '',
-    'Api.ts': '',
-  });
-  const visited: string[] = [];
-  const excluded = ['nested', './packages/web/', 'api.ts'];
-  const files = listFiles(root, excluded, undefined, (directory) => {
-    const folder = path.relative(root, directory);
-    visited.push(folder);
-    const entries = folder ? ['inside.ts'] : ['nested/', 'packages/Web/app.ts', 'packages/WebKit/keep.ts', 'Api.ts'];
-    return { entries, links: new Set<string>() };
-  });
-  const expected =
-    process.platform === 'win32'
-      ? ['packages/WebKit/keep.ts']
-      : ['Api.ts', 'packages/Web/app.ts', 'packages/WebKit/keep.ts'];
-  assert.deepEqual(visited, ['']);
-  assert.deepEqual(files, expected);
-  assert.deepEqual(listFiles(root, excluded), expected);
-});
-
-test('workspace discovery reuses the repository listing without crossing package and nested Git boundaries', (context) => {
-  const root = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    '.gitignore': 'packages/ignored/\n',
-    'packages/app/package.json': { name: 'app' },
-    'packages/app/.gitignore': 'private.ts\n',
-    'packages/app/start here.ts': quietSource,
-    'packages/app/tracked.ts': quietSource,
-    'packages/app/deleted.ts': quietSource,
-    'packages/app/private.ts': quietSource,
-    'packages/app/nested/.gitignore': 'quiet.ts\n',
-    'packages/app/nested/quiet.ts': quietSource,
-    'packages/app/nested/visible.ts': quietSource,
-    'packages/application/package.json': { name: 'application' },
-    'packages/application/index.ts': quietSource,
-    'packages/ignored/package.json': { name: 'ignored' },
-    'packages/ignored/index.ts': quietSource,
-  });
-  const app = path.join(root, 'packages', 'app');
-  const sibling = path.join(root, 'packages', 'application');
-  const ignored = path.join(root, 'packages', 'ignored');
-  const nested = path.join(app, 'nested');
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  assert.equal(
-    spawnSync('git', ['add', 'packages/app/tracked.ts', 'packages/app/deleted.ts'], { cwd: root }).status,
-    0,
-  );
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: nested }).status, 0);
-  fs.unlinkSync(path.join(app, 'deleted.ts'));
-  const expected = [app, sibling, ignored].map((directory) => listFiles(directory));
-  assert.ok(expected[0].includes('nested/visible.ts'));
-  assert.ok(!expected[0].includes('nested/quiet.ts'));
-  assert.deepEqual(expected[2], []);
-
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  const inventory = workspaceFileInventory(root, true);
-  assert.deepEqual(
-    [app, sibling, ignored].map((directory) => inventory(directory)),
-    expected,
-  );
-  assert.deepEqual(
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      [gitListingDirectory(command, args)].flatMap((directory) =>
-        directory === undefined ? [] : [path.resolve(directory)],
-      ),
-    ),
-    [root, nested],
-  );
-  fs.writeFileSync(path.join(app, 'new.ts'), quietSource);
-  assert.ok(workspaceFileInventory(root, true)(app).includes('new.ts'));
-
-  const index = process.env.GIT_INDEX_FILE;
-  process.env.GIT_INDEX_FILE = path.join(root, '.git', 'index');
-  try {
-    spawn.mock.resetCalls();
-    assert.deepEqual(workspaceFileInventory(root, true)(sibling), expected[1]);
-    assert.ok(
-      spawn.mock.calls.some(({ arguments: [command, args] }) => gitListingDirectory(command, args) === sibling),
-    );
-  } finally {
-    if (index === undefined) delete process.env.GIT_INDEX_FILE;
-    else process.env.GIT_INDEX_FILE = index;
-  }
-});
-
-test('workspace listing keeps tracked files after a case-only directory rename', (context) => {
-  const root = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    'packages/App/package.json': { name: 'app' },
-    'packages/App/source.ts': quietSource,
-  });
-  const original = path.join(root, 'packages', 'App');
-  const renamed = path.join(root, 'packages', 'app');
-  if (!fs.existsSync(renamed)) {
-    context.skip('requires a case-insensitive filesystem');
-    return;
-  }
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['config', 'core.ignorecase', 'true'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['add', 'packages/App'], { cwd: root }).status, 0);
-  const temporary = path.join(root, 'packages', 'renaming-app');
-  fs.renameSync(original, temporary);
-  fs.renameSync(temporary, renamed);
-
-  assert.deepEqual(listFiles(renamed), ['package.json', 'source.ts']);
-  assert.deepEqual(workspaceFileInventory(root, true)(renamed), ['package.json', 'source.ts']);
-
-  fs.writeFileSync(path.join(renamed, 'new.ts'), quietSource);
-  assert.deepEqual(listFiles(renamed), ['new.ts', 'package.json', 'source.ts']);
-  assert.deepEqual(workspaceFileInventory(root, true)(renamed), ['new.ts', 'package.json', 'source.ts']);
-});
-
-test('workspace listing shares the repository listing for a Windows path typed in another case', (context) => {
-  if (process.platform !== 'win32') return context.skip('only Windows paths compare case-insensitively');
-  const root = monorepo(context, {
-    'package.json': { workspaces: ['packages/*'] },
-    'packages/app/package.json': { name: 'app' },
-    'packages/app/index.ts': quietSource,
-  });
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  // Some terminals and editors pass a lower-case drive letter.
-  const retyped = root[0].toLowerCase() + root.slice(1);
-  const gitEntries = workspaceGitEntries(retyped);
-  assert.deepEqual(gitEntries(path.join(retyped, 'PACKAGES', 'App'))?.entries, ['index.ts', 'package.json']);
-});
-
-test('workspace listing falls back when Git records a canonically equivalent directory name', (context) => {
-  const composed = 'café'.normalize('NFC');
-  const decomposed = composed.normalize('NFD');
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-
-  for (const [onDisk, recorded] of [
-    [decomposed, composed],
-    [composed, decomposed],
-  ]) {
-    const root = monorepo(context, {});
-    const directory = path.join(root, 'packages', onDisk);
-    const empty = path.join(root, 'packages', 'empty');
-    fs.mkdirSync(directory, { recursive: true });
-    fs.mkdirSync(empty);
-    const git = (...args: string[]) => {
-      const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', input: '', windowsHide: true });
-      assert.equal(run.status, 0, run.stderr);
-      return run.stdout.trim();
-    };
-    git('init', '-q');
-    // Keeps the recorded form as written, so every platform sees the same mismatch.
-    git('config', 'core.precomposeunicode', 'false');
-    const blob = git('hash-object', '-w', '--stdin');
-    git('update-index', '--add', '--cacheinfo', `100644,${blob},packages/${recorded}/source.ts`);
-
-    const gitEntries = workspaceGitEntries(root);
-    // A directory can be rejected before anything is listed, so the root lookup fills the shared inventory.
-    assert.deepEqual(gitEntries(root)?.entries, [`packages/${recorded}/source.ts`]);
-    spawn.mock.resetCalls();
-    assert.equal(gitEntries(directory), undefined);
-    assert.deepEqual(gitEntries(empty)?.entries, []);
-    assert.equal(spawn.mock.callCount(), 0);
-  }
-});
-
-test('workspace listing uses the linked worktree index', (context) => {
-  const fixture = monorepo(context, {
-    'base/package.json': { workspaces: ['packages/*'] },
-    'base/packages/app/package.json': { name: 'app' },
-    'base/packages/app/index.ts': quietSource,
-  });
-  const root = path.join(fixture, 'base');
-  const linked = path.join(fixture, 'linked');
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['add', '.'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['commit', '-qm', 'Fixture'], { cwd: root }).status, 0);
-  assert.equal(spawnSync('git', ['worktree', 'add', '--detach', '-q', linked, 'HEAD'], { cwd: root }).status, 0);
-  const app = path.join(linked, 'packages', 'app');
-  fs.writeFileSync(path.join(app, 'linked.ts'), quietSource);
-  assert.equal(spawnSync('git', ['add', 'linked.ts'], { cwd: app }).status, 0);
-  const spawn = context.mock.method(childProcess, 'spawnSync');
-  syncBuiltinESMExports();
-  context.after(() => {
-    spawn.mock.restore();
-    syncBuiltinESMExports();
-  });
-  const inventory = workspaceFileInventory(fixture, true);
-  assert.deepEqual(inventory(app), ['index.ts', 'linked.ts', 'package.json']);
-  assert.deepEqual(inventory(path.join(root, 'packages', 'app')), ['index.ts', 'package.json']);
-  assert.deepEqual(
-    spawn.mock.calls.flatMap(({ arguments: [command, args] }) =>
-      [gitListingDirectory(command, args)].flatMap((directory) =>
-        directory === undefined ? [] : [path.resolve(directory)],
-      ),
-    ),
-    [linked, root],
-  );
 });
 
 test('package.json workspaces as an array expands * and nested ** globs', (context) => {
@@ -1173,30 +887,6 @@ test('two configs report a shared file once', (context) => {
   const report = JSON.parse(loadwise(root, 'perf', '-p', '.', '--json').stdout);
   assert.equal(report.scannedFiles, 1);
   assert.equal(report.findings.length, 3);
-});
-
-test('JavaScript under a sub-folder jsconfig, or a git-ignored tsconfig, is not checked with the defaults', (context) => {
-  const root = monorepo(context, {
-    'jsconfig-package/package.json': { name: 'js' },
-    'jsconfig-package/src/jsconfig.json': { compilerOptions: { paths: { '@/*': ['./*'] } } },
-    'jsconfig-package/src/index.js': syncReadSource,
-    'ignored-package/package.json': { name: 'ignored' },
-    'ignored-package/.gitignore': 'src/tsconfig.json\n',
-    'ignored-package/src/tsconfig.json': tsconfig,
-    'ignored-package/src/index.ts': quietSource,
-    'plain-package/package.json': { name: 'plain' },
-    'plain-package/index.js': syncReadSource,
-  });
-  assert.deepEqual(configlessCoverage(path.join(root, 'jsconfig-package'))?.sources, []);
-  // Git hides the ignored config from the inventory, so only the disk check can see it.
-  const ignoredPackage = path.join(root, 'ignored-package');
-  assert.equal(spawnSync('git', ['init', '-q'], { cwd: root }).status, 0);
-  assert.deepEqual(
-    listFiles(ignoredPackage).filter((file) => file.startsWith('src/')),
-    ['src/index.ts'],
-  );
-  assert.deepEqual(configlessCoverage(ignoredPackage)?.sources, []);
-  assert.equal(configlessCoverage(path.join(root, 'plain-package'))?.sources.length, 1);
 });
 
 test('a monorepo whose only package keeps its TypeScript under a sub-folder tsconfig names it as skipped', (context) => {

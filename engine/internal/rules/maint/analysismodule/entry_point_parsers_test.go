@@ -7,8 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
-// The expected values were produced by running the TypeScript functions of lib/maintainability/entry-points on the same
-// inputs with Node.
+// The expected values are what the original TypeScript entry point functions gave for the same inputs with Node.
 
 func TestHtmlScriptEntries(test *testing.T) {
 	cases := []struct {

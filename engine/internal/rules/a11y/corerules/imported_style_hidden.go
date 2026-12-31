@@ -1,10 +1,10 @@
 package corerules
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocus"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
@@ -178,11 +178,15 @@ func hiddenAround(context *RuleContext) bool {
 	})
 }
 
+type fileShowsElementsKey struct{}
+
 // fileShowsElements: a page without scripts and handlers can still hold placeholders such as `{{labels.style}}`, which read
 // like script.
 func fileShowsElements(document *template.MarkupDocument) bool {
-	if plainHtmlFile.Test(document.File) && !htmlScript.Test(document.Text) && !coreautofocus.HasInlineEventHandlers(document) {
-		return false
-	}
-	return scriptShows.MatchString(document.Text) || scriptReveals.MatchString(document.Text)
+	return document.Memo(fileShowsElementsKey{}, func() any {
+		if plainHtmlFile.Test(document.File) && !htmlScript.Test(document.Text) && !coreautofocus.HasInlineEventHandlers(document) {
+			return false
+		}
+		return scriptShows.MatchString(document.Text) || scriptReveals.MatchString(document.Text)
+	}).(bool)
 }

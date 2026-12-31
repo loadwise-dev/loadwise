@@ -64,8 +64,7 @@ const (
 	maxMigrationBytes = 2 * 1024 * 1024
 )
 
-// TODO(F-scan-program): the MySQL and PostgreSQL driver package lists stay in Node too; their values are copied here so
-// the dialect can be read.
+// The driver packages that tell the SQL dialect.
 var postgresPackages = []string{
 	"pg",
 	"postgres",

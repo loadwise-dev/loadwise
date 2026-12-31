@@ -27,4 +27,9 @@ func TestResolvesInProjectHandlesDollarExports(t *testing.T) {
 	if resolvesInProject("./src/auth", "guard", "/project", sources) {
 		t.Error("did not expect guard to match $guard")
 	}
+	for _, malformed := range []string{"guard[", "(check", "che.k$", ".*"} {
+		if resolvesInProject("./src/auth", malformed, "/project", sources) {
+			t.Errorf("interpreted %q as a regular expression", malformed)
+		}
+	}
 }

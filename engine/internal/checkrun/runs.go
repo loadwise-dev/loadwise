@@ -11,8 +11,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
-// `loadwise fix` reads one internal form of check: `check --runs --json --fix-selection all|<id,id>` prints what
-// scanForFixes of lib/shared/check.ts takes from its checker children and asks about the folder:
+// `loadwise fix` reads one internal form of check: `check --runs --json --fix-selection all|<id,id>` prints what a scan
+// for fixes takes from its checker children and asks about the folder:
 //
 //	{"runs": [{"checker": "maint", "code": 1, "stdout": "<the child's report>", "stderr": "", "notApplicable": ""}],
 //	 "notes": ["<a line check prints beyond those of parsing the command line>"],

@@ -1,4 +1,4 @@
-// Port of lib/performance/evidence/plans.ts.
+// Database plan evidence: the findings of an EXPLAIN or explain() document.
 package dbevidence
 
 import (

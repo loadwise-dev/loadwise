@@ -62,14 +62,6 @@ var openerFamilies = map[string][]string{
 	"$transaction":    {"prisma"},
 }
 
-// objectPrototypeProperties are the names `OPENER_FAMILIES[name]` finds on Object.prototype: a plain object literal
-// answers them with a function (or the prototype itself), which is truthy and has no `includes` method.
-var objectPrototypeProperties = map[string]bool{
-	"constructor": true, "toString": true, "toLocaleString": true, "valueOf": true, "hasOwnProperty": true,
-	"isPrototypeOf": true, "propertyIsEnumerable": true, "__proto__": true, "__defineGetter__": true,
-	"__defineSetter__": true, "__lookupGetter__": true, "__lookupSetter__": true,
-}
-
 // `transaction()` without a callback returns a transaction the caller must commit.
 var unmanagedStartFamilies = map[string]bool{"knex": true, "sequelize": true}
 var commitFamilies = map[string]bool{"knex": true, "sequelize": true, "mysql2": true}
@@ -151,8 +143,7 @@ func TransactionOpener(call *ast.Node, typeChecker *checker.Checker) *Transactio
 		return nil
 	}
 	families, isOpener := openerFamilies[name]
-	inherited := !isOpener && objectPrototypeProperties[name]
-	if !isOpener && !inherited {
+	if !isOpener {
 		return nil
 	}
 	// An inline callback, or a local function passed by name; a generator body never runs.
@@ -170,10 +161,6 @@ func TransactionOpener(call *ast.Node, typeChecker *checker.Checker) *Transactio
 	library := libraryOfDeclaration(declaration)
 	if library == nil {
 		return nil
-	}
-	if inherited {
-		// `families.includes` is not a function on what Object.prototype supplies: TypeScript throws here.
-		panic("TypeError: families.includes is not a function")
 	}
 	if !containsString(families, library.Family) {
 		return nil

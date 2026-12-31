@@ -474,44 +474,30 @@ func awaitedThroughLocal(node *ast.Node, typeChecker *checker.Checker, isReturne
 		return nil
 	}
 	visited[current] = true
-	symbol := typeChecker.GetSymbolAtLocation(declaration.Name())
-	scope := tsx.FindAncestor(declaration, func(ancestor *ast.Node) bool {
-		return ast.IsFunctionLike(ancestor) || ast.IsSourceFile(ancestor)
-	})
-	if symbol == nil || scope == nil {
+	ownsScope := func(ancestor *ast.Node) bool { return ast.IsFunctionLike(ancestor) || ast.IsSourceFile(ancestor) }
+	scope := tsx.FindAncestor(declaration, ownsScope)
+	if scope == nil {
 		return nil
 	}
-	name := declaration.Name().Text()
-	var visit func(child *ast.Node) *ast.Node
-	visit = func(child *ast.Node) *ast.Node {
-		if child != scope && ast.IsFunctionLike(child) {
-			return nil
+	for _, reference := range coresyntaxast.ReferencesOf(declaration.Name(), ast.GetEnclosingBlockScopeContainer(declaration), typeChecker) {
+		// A nested function does not run as part of this scope.
+		if tsx.FindAncestor(reference, ownsScope) != scope {
+			continue
 		}
-		if ast.IsIdentifier(child) &&
-			child.Text() == name &&
-			child != declaration.Name() &&
-			typeChecker.GetSymbolAtLocation(child) == symbol {
-			if IsAwaited(child) {
-				return parentOf(OutermostWrapper(child))
-			}
-			if IsReturned(child) && isReturnedFromTransaction(child) {
-				return child
-			}
-			if chained := promiseChainConsumer(child, typeChecker, isReturnedFromTransaction, visited); chained != nil {
-				return chained
-			}
-			if joined := joinedAggregateConsumer(child, typeChecker, isReturnedFromTransaction, visited); joined != nil {
-				return joined
-			}
+		if IsAwaited(reference) {
+			return parentOf(OutermostWrapper(reference))
 		}
-		var found *ast.Node
-		tsx.ForEachChildUntil(child, func(inner *ast.Node) bool {
-			found = visit(inner)
-			return found != nil
-		})
-		return found
+		if IsReturned(reference) && isReturnedFromTransaction(reference) {
+			return reference
+		}
+		if chained := promiseChainConsumer(reference, typeChecker, isReturnedFromTransaction, visited); chained != nil {
+			return chained
+		}
+		if joined := joinedAggregateConsumer(reference, typeChecker, isReturnedFromTransaction, visited); joined != nil {
+			return joined
+		}
 	}
-	return visit(scope)
+	return nil
 }
 
 // promiseChainConsumer is the caller of a promise-chain step on the local: `await pending.catch(...)` waits through the

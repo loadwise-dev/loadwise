@@ -408,7 +408,8 @@ func checkReactContextValueRecreated(node *ast.Node, context *rule.Context) {
 		return
 	}
 	var details *rule.Object
-	if forwardsContextProps(node, target, owner, expression, context) {
+	if (forwardsContextProps(node, target, owner, expression, context) || rerendersWithoutValueChange(node, owner, expression, context)) &&
+		!usesReactCompiler(context) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.FreshProviderValue)
 	} else if context.Scan.ProofOnly("react-context-value-recreated") {
 		return

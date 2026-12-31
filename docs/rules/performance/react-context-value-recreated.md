@@ -12,7 +12,7 @@ fixable: manual
 
 An inline object or array literal in `<*.Provider value={...}>` creates a new reference on every render without `useMemo`.
 
-This rule is hidden by default except when Loadwise confirms the following behavior. A fresh provider value wraps stable inputs or props on every render of the children it receives. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This component passes a new value object to a provider around the children it receives, even on renders where nothing the value is built from has changed. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  buildPostgresModel,
-  postgresCatalogFindings,
-  sizeGateRows,
-  sinceEvent,
-} from '../../lib/performance/db/checks.js';
+import { buildPostgresModel, postgresCatalogFindings, sizeGateRows } from '../../lib/performance/db/checks.js';
 import * as pgCatalog from '../../lib/performance/db/pg-catalog.js';
 import type { Finding } from '../../lib/shared/types.js';
 import type {
@@ -274,12 +269,6 @@ test('seq-scan-heavy tables need size, more seq than index scans and repeated fu
 test('reltuples of -1 falls back to the live-tuple estimate', () => {
   const model = buildPostgresModel({ tables: [table('fresh', { row_estimate: '-1', n_live_tup: '12' })] });
   assert.equal(model.get('public.fresh')?.rowEstimate, 12);
-});
-
-test('periods read naturally for unknown, sub-day and multi-day statistics', () => {
-  assert.equal(sinceEvent(undefined, 'statistics were reset'), 'since statistics were reset');
-  assert.equal(sinceEvent(0.2, 'statistics were reset'), 'since statistics were reset less than a day ago');
-  assert.equal(sinceEvent(1.5, 'the server started'), 'in the 1 day since the server started');
 });
 
 test('the suggested FK index name skips a name an existing partial index already holds in the schema', () => {

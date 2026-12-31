@@ -9,9 +9,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
-// Go-only: the TypeScript analyzer hands each rule a SecurityRuleContext; the Go analyzer hands the entries the plain
-// *rule.Context. The members of the context the rules of this package read are rebuilt here, once per file.
-// TODO(F-scan-program): drop this once the security analyzer passes a SecurityRuleContext (libraryCall, taint).
+// A check reads a SecurityRuleContext. The analyzer's own is used when linked (registry/link_O_sec_exposure.go);
+// otherwise the members this package reads are rebuilt here, once per file.
 
 var securityContexts = rule.NewKey[*model.SecurityRuleContext]("depsexposure.securityContext")
 var programTaints = rule.NewKey[model.TaintApi]("depsexposure.taint")

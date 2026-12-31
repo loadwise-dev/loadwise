@@ -46,7 +46,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
-      - run: npm ci --omit=dev --omit=optional --ignore-scripts
+      - run: npm ci --omit=optional --ignore-scripts
       - name: Build the six engines
         if: inputs.engine-artifacts == ''
         run: node scripts/go-engine/build.mjs --require --all

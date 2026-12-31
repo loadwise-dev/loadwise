@@ -43,7 +43,7 @@ func TestPasswordHashReplacement(t *testing.T) {
 			t.Errorf("%s label = %q, want %q", example.source, label, example.label)
 		}
 		name := passwordHashingCalledName(call.Expression())
-		if replacement := sameArgumentsReplacement(call, name); replacement != example.replacement {
+		if replacement := sameArgumentsReplacement(call, name.Text()); replacement != example.replacement {
 			t.Errorf("%s replacement = %q, want %q", example.source, replacement, example.replacement)
 		}
 	}

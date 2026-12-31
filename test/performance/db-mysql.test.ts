@@ -7,9 +7,11 @@ import { inspectMysql } from '../../lib/performance/db/cli-mysql.js';
 import { DbUsageError } from '../../lib/performance/db/drivers.js';
 import type { DbQuery, InspectContext } from '../../lib/performance/types/db-cli.js';
 import type { MysqlForeignKeyRow } from '../../lib/performance/types/db-model.js';
-import type { JsonObject, JsonValue } from '../../lib/performance/types/db-plan.js';
+import type { JsonValue } from '../../lib/performance/types/db-plan.js';
 import type { RecordedResponse } from '../types/db-fake.js';
 import { createRecordingAdapter, createSignals, unbalancedTransactions } from './db-fake-driver.js';
+
+type JsonObject = { [key: string]: JsonValue };
 
 function asJsonObject(value: JsonValue | undefined): JsonObject {
   assert.ok(typeof value === 'object' && value !== null && !Array.isArray(value), 'expected a JSON object');
