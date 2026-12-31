@@ -2,12 +2,10 @@
 
 ## Supported Versions
 
-| Version  | Supported                              |
-| -------- | -------------------------------------- |
-| 0.14.x   | Yes                                    |
-| 0.13.x   | Yes                                    |
-| 0.12.x   | Security fixes only, until 0.14 is out |
-| < 0.12.0 | No                                     |
+| Version  | Supported |
+| -------- | --------- |
+| 0.14.x   | Yes       |
+| < 0.14.0 | No        |
 
 ## Reporting a Vulnerability
 
@@ -18,7 +16,7 @@ Include a brief description of the issue, steps to reproduce (or a minimal fixtu
 ### What happens after you report
 
 1. A maintainer confirms receipt and checks whether the issue reproduces and is in scope (see [Scope](#scope)).
-2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. Only the latest stable minor line on npm gets fixes, except that 0.12 also receives security fixes until 0.14 is released, because 0.13 replaces the scan engine.
+2. For a confirmed vulnerability, the fix is prepared in the private advisory and released in a new version from `main`. Only the latest stable minor line on npm gets fixes.
 3. The advisory is then published with the affected and fixed versions, and a CVE is requested through GitHub when the issue warrants one.
 
 If a report is not accepted, the maintainer explains why in the advisory thread.
