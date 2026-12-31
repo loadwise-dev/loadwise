@@ -2,11 +2,11 @@ package tsconfig
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
@@ -73,7 +73,7 @@ func Tolerated(diagnostic *ast.Diagnostic) bool {
 }
 
 func isCompilerOption(name string) bool {
-	return compilerOptionsDeclaration.elementOptions[name] != nil
+	return optionDeclarations().compilerOptions.elementOptions[name] != nil
 }
 
 // Tolerate drops the tolerated diagnostics from the compiler's parse of config and, when a target or lib value

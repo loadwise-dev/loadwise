@@ -1,10 +1,9 @@
-// Package protocol is the contract between the Node CLI and the Go engine: one request on stdin, a stream of
-// newline-delimited replies on stdout. Field names and shapes follow the ProgramJob, ProgramOutcome and ProgramReply
-// that Node uses, so Node merges a Go outcome with the code that merges a worker thread's.
+// Package protocol is the contract between the engine and its callers: the check planner in this process, and Node,
+// which sends the scans of the database, evidence and anchor commands over stdin and reads newline-delimited replies on
+// stdout.
 //
-// The engine leaves to Node everything that depends on Node's own path and collation functions: Node makes file names
-// relative to the working directory, stamps the pillar, sorts with compareFindings and canonicalises scanned names
-// (finishOutcome).
+// The engine leaves to its caller what depends on the working directory and collation: making file names relative,
+// stamping the pillar, sorting the findings and canonicalising scanned names.
 package protocol
 
 import (
@@ -13,13 +12,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-// Version changes whenever a request or reply changes shape. Node refuses a binary that speaks another version.
+// Version changes whenever a request or reply changes shape.
 //
-// Version 2: a file that does not parse travels as a SkippedFile with Unparsed set, and Node decides how it is listed
-// and noted (Flow-typed files, test locations).
+// Version 2: a file that does not parse travels as a SkippedFile with Unparsed set, and the caller decides how it is
+// listed and noted (Flow-typed files, test locations).
 //
 // Version 3: a generic scan envelope (Request.Scans, answered by "scan" replies), notes that carry a dedupe key
-// (Reply.Notes in place of Reply.Stderr), the package root and the parsed documents Node hands over.
+// (Reply.Notes in place of Reply.Stderr), the package root and the parsed documents the caller hands over.
 //
 // Version 4: Request.SkipRules, the rules a request leaves unrun.
 const Version = 4
@@ -34,11 +33,14 @@ const ScansVersion = 3
 // built before a protocol change keeps working with a newer binary while both are being developed.
 const OldestVersion = 1
 
-// Request is one round of a scan: the programs the Node planner wants scanned now.
+// Request is one round of a scan: the programs and scans the caller wants answered now.
 type Request struct {
 	Version int `json:"version"`
 	// CurrentDirectory is process.cwd() of the CLI.
 	CurrentDirectory string `json:"currentDirectory"`
+	// CheckedDirectory is the folder the run checks, which may lie anywhere from the current one. "" when the caller
+	// does not say.
+	CheckedDirectory string `json:"-"`
 	// Pillars are the analyzers to run, in order: performance, reliability, security, accessibility.
 	Pillars []string `json:"pillars"`
 	Policy  *Policy  `json:"policy,omitempty"`
@@ -46,15 +48,15 @@ type Request struct {
 	ReviewFixes bool `json:"reviewFixes"`
 	// SeparatesAnalyzerSkips sends analyzer failures to analyzerSkips instead of skippedFiles.
 	SeparatesAnalyzerSkips bool `json:"separatesAnalyzerSkips"`
-	// Snapshot is the database schema snapshot, opaque until the rules that read it are ported.
+	// Snapshot is the database schema snapshot, passed through to the schema rules that parse it.
 	Snapshot json.RawMessage `json:"snapshot,omitempty"`
-	// SQLParser says whether the PostgreSQL parser is loaded on the Node side.
+	// SQLParser says whether SQL rules may use the PostgreSQL parser.
 	SQLParser bool `json:"sqlParser"`
 	// Only limits the run to some porting units or rule ids; the parity harness uses it. Empty means everything.
 	Only *Only `json:"only,omitempty"`
 	// SkipRules are rules whose findings the CLI would only count as hidden, so the engine need not run them: their
-	// findings are dropped and the entries that can report nothing else do not run. Node decides which rules may be
-	// skipped (lib/shared/review-first-rules.ts); empty runs every rule. Version 4.
+	// findings are dropped and the entries that can report nothing else do not run. The caller decides which rules may be
+	// skipped; empty runs every rule. Version 4.
 	SkipRules []string `json:"skipRules,omitempty"`
 	// ProofOnlyRules is a local optimization for a default check. External requests
 	// keep the complete candidate set so a caller can apply its own visibility policy.
@@ -78,7 +80,8 @@ type Request struct {
 	// PackageRoot is the folder of the loadwise package that runs the CLI: the Go engine has no import.meta.dirname,
 	// and its own binary may sit inside an @loadwise/engine-* package. Version 3.
 	PackageRoot string `json:"packageRoot,omitempty"`
-	// Documents are the parsed documents Node hands over for files the engine does not parse itself (Astro). Version 3.
+	// Documents are the parsed documents the caller hands over for files the engine does not parse itself (Astro). Version
+	// 3.
 	Documents []ParsedDocument `json:"documents,omitempty"`
 }
 
@@ -88,7 +91,7 @@ type ScanRequest struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
-// ParsedDocument is a file that Node parsed with a parser the engine does not have. A null Document says the parser
+// ParsedDocument is a file the caller parsed with a parser the engine does not have. A null Document says the parser
 // threw on the file, which a rule reads differently from a file that was never sent.
 type ParsedDocument struct {
 	// Kind names the parser: "astro" is the output of @astrojs/compiler/sync, {ast, diagnostics}.
@@ -192,8 +195,8 @@ type Reply struct {
 	Plans  []Plan  `json:"plans,omitempty"`
 	Inputs *Inputs `json:"inputs,omitempty"`
 
-	// outcome and error: lines for stderr, which Node prints once each in job order. From version 3 only an error
-	// carries them: a panic's stack, which has no key.
+	// outcome and error: lines for stderr, printed once each in job order. From version 3 only an error carries them: a
+	// panic's stack, which has no key.
 	Stderr []string `json:"stderr,omitempty"`
 	// Notes are the stderr lines of an outcome or a scan with their dedupe keys (version 3).
 	Notes []Note `json:"notes,omitempty"`
@@ -222,7 +225,7 @@ type Reply struct {
 // StandaloneFile is what the standalone sweep found in one file.
 type StandaloneFile struct {
 	File string `json:"file"`
-	// Deferred says the engine did not check the file: it is not a plain readable source within the size limit. Node
+	// Deferred says the engine did not check the file: it is not a plain readable source within the size limit. The caller
 	// checks it, which reports a failure to read in its own words.
 	Deferred bool `json:"deferred,omitempty"`
 	// Skipped is why the file could not be read, with ReadStandaloneSources.
@@ -238,13 +241,13 @@ type StandaloneFile struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Outcome is ProgramOutcome before Node finishes it.
+// Outcome is what a program job found, before the caller makes file names relative and sorts.
 type Outcome struct {
 	Index int `json:"index"`
 	// Groups hold the findings in the order the analyzers produced them: file after file in input order, and for each
 	// file analyzer after analyzer.
 	Groups []FindingGroup `json:"groups"`
-	// Scanned lists the analysed source files by compiler file name; Node canonicalises them.
+	// Scanned lists the analysed source files by compiler file name; the caller canonicalises them.
 	Scanned            []string                 `json:"scanned"`
 	UnresolvedPackages []string                 `json:"unresolvedPackages"`
 	SkippedFiles       []SkippedFile            `json:"skippedFiles"`
@@ -268,8 +271,8 @@ type FindingGroup struct {
 type SkippedFile struct {
 	File   string `json:"file"`
 	Reason string `json:"reason"`
-	// Unparsed is set for a file that does not parse (protocol 2). Node passes it to recordUnparsedFile, which lists
-	// the file, counts it as Flow-typed or only notes it.
+	// Unparsed is set for a file that does not parse (protocol 2). The caller passes it to flowskips.RecordUnparsedFile,
+	// which lists the file, counts it as Flow-typed or only notes it.
 	Unparsed *Unparsed `json:"unparsed,omitempty"`
 }
 
@@ -279,7 +282,7 @@ type Unparsed struct {
 	Failures []SyntaxFailure `json:"failures"`
 	// Reasons are the reported reason of each failure, in the same order; Reason of the SkippedFile is the first.
 	Reasons []string `json:"reasons"`
-	// NoteAt is how many stderr lines of the reply precede the notes Node prints for this file.
+	// NoteAt is how many stderr lines of the reply precede the notes printed for this file.
 	NoteAt int `json:"noteAt"`
 }
 
@@ -304,10 +307,10 @@ type ObservedInputs struct {
 }
 
 // Inputs is everything on disk the job's outcome depended on, so a cache can replay the outcome while none of it
-// changed. Digests use the formulas Node uses, so Node validates them alone.
+// changed. A caller can validate the digests alone.
 type Inputs struct {
 	// Files are the paths the job read or probed: [path, digest]. The digest is the SHA-256 of the file's bytes in hex
-	// when the job read the file, and "" when it only asked whether the path exists (Node stamps those itself; a
+	// when the job read the file, and "" when it only asked whether the path exists (the caller stamps those itself; a
 	// missing path is recorded too, since creating it changes the outcome).
 	Files [][2]string `json:"files"`
 	// Listings are the folders whose entries the job enumerated: [folder, digest], the digest over the sorted

@@ -88,6 +88,8 @@ type listingResult struct {
 	done    chan struct{}
 	entries []DirEntry
 	err     error
+	// panicked is the panic of the read.
+	panicked any
 }
 
 type osHost struct {
@@ -100,27 +102,32 @@ type osHost struct {
 	texts            map[string]textResult
 	realpaths        map[string]string
 	listings         map[string]*listingResult
-	sourceFailures   map[string]error
+	failureRecord
 }
 
-// Only visited source directories affect coverage. Resolution and prefetching
-// can probe directories that a source scan will never include.
-func (host *osHost) recordSourceFailure(path string, err error) {
+// failureRecord are the source directories a parse could not read. Only visited ones affect coverage: resolution and
+// prefetching can probe directories that a source scan will never include.
+type failureRecord struct {
+	failuresMutex  sync.Mutex
+	sourceFailures map[string]error
+}
+
+func (record *failureRecord) recordSourceFailure(path string, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	host.mutex.Lock()
-	defer host.mutex.Unlock()
-	if host.sourceFailures == nil {
-		host.sourceFailures = map[string]error{}
+	record.failuresMutex.Lock()
+	defer record.failuresMutex.Unlock()
+	if record.sourceFailures == nil {
+		record.sourceFailures = map[string]error{}
 	}
-	host.sourceFailures[path] = err
+	record.sourceFailures[path] = err
 }
 
-func (host *osHost) SourceDirectoryFailures() map[string]error {
-	host.mutex.Lock()
-	defer host.mutex.Unlock()
-	return maps.Clone(host.sourceFailures)
+func (record *failureRecord) SourceDirectoryFailures() map[string]error {
+	record.failuresMutex.Lock()
+	defer record.failuresMutex.Unlock()
+	return maps.Clone(record.sourceFailures)
 }
 
 func (host *osHost) CurrentDirectory() string { return host.currentDirectory }
@@ -198,6 +205,9 @@ func (host *osHost) ReadDir(path string) ([]DirEntry, error) {
 	} else {
 		<-listing.done
 	}
+	if listing.panicked != nil {
+		panic(listing.panicked)
+	}
 	return listing.entries, listing.err
 }
 
@@ -233,6 +243,9 @@ func (host *osHost) listing(path string) (*listingResult, bool) {
 
 func (listing *listingResult) read(path string, directories *files.Directories) {
 	defer close(listing.done)
+	// Every reader of the listing raises the panic: it would end the process on a prefetching goroutine, and the others
+	// would take the folder for an empty one.
+	defer func() { listing.panicked = recover() }()
 	children, ok := directories.Sorted(path)
 	if !ok {
 		var err error

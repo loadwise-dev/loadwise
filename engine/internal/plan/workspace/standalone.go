@@ -9,8 +9,8 @@ import (
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 )
 
-// PartitionMarkup is partitionMarkupInputs of lib/performance/cli/cli-markup.ts for one checker: the named files the
-// markup scan reads and the others, which the source scan reads.
+// PartitionMarkup splits the named files for one checker: those the markup scan reads and the others, which the source
+// scan reads.
 func PartitionMarkup(command string, named []string) (sources, markup []string) {
 	accepts := map[string]func(string) bool{"a11y": isMarkupFile, "perf": isPerfMarkupFile}[command]
 	for _, file := range named {
@@ -31,6 +31,7 @@ func DiscoverStandalone(cwd string, options Options, command string, markup []st
 	p.notes = &source.Notes
 	err := run(func() {
 		p.planSource(source)
+		p.noteIgnoredPackageConfigs(resolveFrom(p.cwd, options.Project))
 		if len(options.Files) == 0 {
 			return
 		}

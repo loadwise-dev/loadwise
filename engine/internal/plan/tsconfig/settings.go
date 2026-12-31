@@ -1,8 +1,9 @@
 package tsconfig
 
 import (
-	"regexp"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // emitOnlyOptions and removedOptionsWithoutEffect are the options withoutEmitOptions drops.
@@ -21,7 +22,7 @@ var (
 // jsxPreserve is ts.JsxEmit.Preserve.
 const jsxPreserve = 1
 
-// WithoutEmitOptions is withoutEmitOptions in lib/performance/cli/emit-options.ts.
+// WithoutEmitOptions drops the options that only matter for emitting output, which a scan never does.
 func WithoutEmitOptions(options *Object) *Object {
 	result := options.Clone()
 	for _, name := range emitOnlyOptions {
@@ -35,8 +36,7 @@ func WithoutEmitOptions(options *Object) *Object {
 
 var jsxRootPattern = regexp.MustCompile(`(?i)\.[jt]sx$`)
 
-// OptionsWithFallbackJsx is optionsWithFallbackJsx in lib/performance/analysis/missing-packages.ts: a config
-// whose base is not installed still parses its JSX roots.
+// OptionsWithFallbackJsx lets a config whose base is not installed still parse its JSX roots.
 func OptionsWithFallbackJsx(parsed *Parsed, missingBase bool) *Object {
 	if !missingBase || parsed.Options.Defined("jsx") {
 		return parsed.Options

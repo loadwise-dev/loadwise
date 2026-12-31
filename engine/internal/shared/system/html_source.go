@@ -12,10 +12,7 @@ import (
 // markup, so no finding can point into them. Every newline stays, and a removal never shifts later text on its own line,
 // so every line and column outside the removed bytes is unchanged. Byte offsets after a removal do shift.
 
-const (
-	maxHTMLSourceBytes     = 8 * 1024 * 1024
-	minDataURIPayloadBytes = 1024
-)
+const minDataURIPayloadBytes = 1024
 
 func isHTMLSpace(contents []byte, index int) bool {
 	if index < 0 || index >= len(contents) {
@@ -272,7 +269,7 @@ func htmlDataSpans(contents []byte) [][2]int {
 // CompactHTMLDataBlocks is the HTML without its data islands, keeping each newline in place; nil when nothing fits
 // within `limit`.
 func CompactHTMLDataBlocks(contents []byte, size int, limit int) []byte {
-	if size > maxHTMLSourceBytes || len(contents) > maxHTMLSourceBytes {
+	if size > maxCompactedSourceBytes || len(contents) > maxCompactedSourceBytes {
 		return nil
 	}
 	spans := htmlDataSpans(contents)

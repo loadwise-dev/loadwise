@@ -2,9 +2,9 @@ package workspace
 
 import (
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
@@ -142,8 +142,8 @@ func hasComponentScript(filename string) bool {
 	return false
 }
 
-// programPlanner replays scanSources of lib/performance/projects.ts far enough to tell which configs become program
-// jobs, in which order, and which engine request carries each.
+// programPlanner replays the source scan far enough to tell which configs become program jobs, in which order, and
+// which engine request carries each.
 type programPlanner struct {
 	p           *planner
 	configs     map[string]bool

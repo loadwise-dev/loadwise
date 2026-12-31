@@ -1,4 +1,4 @@
-// Port of lib/shared/system/text-helpers.ts.
+// Small text helpers.
 package system
 
 import (

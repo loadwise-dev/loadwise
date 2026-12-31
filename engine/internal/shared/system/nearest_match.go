@@ -1,4 +1,4 @@
-// Port of lib/shared/system/nearest-match.ts.
+// Nearest-name suggestions for a mistyped value.
 package system
 
 import (

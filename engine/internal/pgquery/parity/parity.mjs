@@ -3,21 +3,17 @@
 //   node engine/internal/pgquery/parity/parity.mjs --go <parity.exe> --out <folder> [--corpus <folder>] [--invalid 200]
 //
 // Build the Go half first: go build -o <parity.exe> ./internal/pgquery/parity (from engine/, after build.mjs copied the
-// WASM). Every statement of every `*.sql` file under a `migrations` path is parsed by both (tree, error text, cursor),
-// then deterministic mutations of those statements that Node rejects, then whole files through parseStatements
-// (kind, positions, error positions, node).
+// WASM). The engine splits every `*.sql` file under a `migrations` path into statements. Each is parsed by both (tree,
+// error text, cursor), then deterministic mutations of those statements that Node rejects.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import { compareCodeUnits } from '../../../../scripts/go-engine/common.mjs';
-import { invalidInputs, statementTexts } from './inputs.mjs';
+import { invalidInputs } from './inputs.mjs';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const require = createRequire(path.join(repositoryRoot, 'package.json'));
 const { loadModule, parseSync } = require('libpg-query');
-const pgParser = await import(pathToFileURL(path.join(repositoryRoot, 'dist/lib/performance/sql/pg-parser.js')).href);
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name);
@@ -75,36 +71,13 @@ function compare(label, queries, expected, actual) {
   return { label, total: queries.length, equal, differ: differences.length, differences: differences.slice(0, 20) };
 }
 
-function sortKeys(value) {
-  if (Array.isArray(value)) return value.map(sortKeys);
-  if (value && typeof value === 'object')
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort(compareCodeUnits)
-        .map((key) => [key, sortKeys(value[key])]),
-    );
-  return value;
-}
-
-function fileStatements(file) {
-  return pgParser.parseStatements(fs.readFileSync(file, 'utf8')).map((statement) => ({
-    kind: statement.kind,
-    line: statement.line,
-    column: statement.column,
-    text: statement.text,
-    node: statement.node,
-    ...(statement.error ? { error: statement.error } : {}),
-  }));
-}
-
 await loadModule();
-await pgParser.ensureLoaded();
 const files = migrationFiles(corpus);
 if (!files.length) throw new Error(`No SQL migration files found in ${corpus}`);
-const statements = statementTexts(files, pgParser.splitStatements);
+const statements = runGo('files', files).outcomes.flatMap((file) => file.map((statement) => statement.text));
 
 const results = [];
-let started = performance.now();
+const started = performance.now();
 const nodeStatements = statements.map(nodeOutcome);
 const nodeStatementsMs = Math.round(performance.now() - started);
 const goStatements = runGo('statements', statements);
@@ -121,29 +94,6 @@ const invalid = invalidInputs(
 );
 const goInvalid = runGo('statements', invalid, 'invalid');
 results.push({ ...compare('invalid', invalid, invalid.map(nodeOutcome), goInvalid.outcomes), go: goInvalid.timing });
-
-started = performance.now();
-const nodeFiles = files.map(fileStatements);
-const nodeFilesMs = Math.round(performance.now() - started);
-const goFiles = runGo('files', files);
-let equalFiles = 0;
-const fileDifferences = [];
-for (let index = 0; index < files.length; index++) {
-  const node = JSON.stringify(sortKeys(nodeFiles[index]));
-  const go = JSON.stringify(sortKeys(goFiles.outcomes[index]));
-  if (node === go) equalFiles++;
-  else
-    fileDifferences.push({ file: path.relative(corpus, files[index]), node: node.slice(0, 600), go: go.slice(0, 600) });
-}
-results.push({
-  label: 'files',
-  total: files.length,
-  equal: equalFiles,
-  differ: fileDifferences.length,
-  differences: fileDifferences.slice(0, 20),
-  nodeFilesMs,
-  go: goFiles.timing,
-});
 
 fs.writeFileSync(path.join(outDirectory, 'report.json'), JSON.stringify(results, null, 1));
 for (const { label, total, equal, differ, differences, ...timing } of results) {

@@ -1,4 +1,5 @@
-// Port of lib/shared/system/windows-orphans-script.ts.
+// The PowerShell script of the orphan cleanup. Kept in step with lib/shared/system/windows-orphans-script.ts, which the
+// Node Git runner uses.
 package system
 
 import (

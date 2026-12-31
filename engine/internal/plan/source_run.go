@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -39,7 +39,7 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	run.result = scan
 	run.noteKeys = map[string]bool{}
 	scan.NoteKeys = run.noteKeys
-	// Node writes the declaration warnings as the child exits, whether or not its scan ran to its end.
+	// The declaration warnings are written as the child ends, whether or not its scan ran to its end.
 	defer func() { scan.ExitNotes = modelWarnings(run.modelUsage) }()
 	defer func() {
 		switch recovered := recover().(type) {
@@ -66,6 +66,9 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 	// scan markup itself and reports a project without a source file.
 	if shared && slices.Equal(source.Commands, []string{"perf"}) {
 		source.Markup, run.allowNoSources = nil, true
+	}
+	if run.securityAlone() && holdsOnlyComponents(source) {
+		run.allowNoSources = true
 	}
 	// A source scan that fails still prints the markup's notes, and leaves no scan running.
 	defer run.markupScans.Wait()
@@ -111,6 +114,13 @@ func (run *sourceRun) execute() (scan *SourceScan) {
 		scan.AccessibilityMarkup = accessibilityMarkup()
 	}
 	return scan
+}
+
+// holdsOnlyComponents is true for a project without a config whose only sources are Vue and Svelte components. They may
+// have no script to scan, and security still checks their templates.
+func holdsOnlyComponents(source *workspace.Source) bool {
+	return len(source.Entries) == 0 && len(source.StandaloneFiles) > 0 &&
+		!slices.ContainsFunc(source.StandaloneFiles, func(file string) bool { return !componentFileName.MatchString(file) })
 }
 
 // startPerformanceMarkup starts the markup scan of the performance report beside the source scan. Whatever depends on
@@ -498,7 +508,7 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 
 // checkStandalone is checkStandaloneInGoEngine of go-engine.ts.
 func (run *sourceRun) checkStandalone(files []string) []protocol.StandaloneFile {
-	request := &protocol.Request{Version: engineProtocolVersion, CurrentDirectory: run.cwd,
+	request := &protocol.Request{Version: engineProtocolVersion, CurrentDirectory: run.cwd, CheckedDirectory: run.check.Directory,
 		Pillars: []string{}, OmitInputs: true, PackageRoot: run.options.PackageRoot,
 		Jobs: []protocol.Job{}, Standalone: files, ReadStandaloneSources: true,
 		Only: onlyFilter(run.getenv), SkipRules: run.skipRules()}

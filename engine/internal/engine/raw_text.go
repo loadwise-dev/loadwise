@@ -14,6 +14,9 @@ import (
 func (fileSystem *scanFS) RawText(path string, buffer *[]byte, limit int64) ([]byte, bool) {
 	if !fileSystem.onDisk || tspath.HasTSFileExtension(path) || tspath.HasJSFileExtension(path) {
 		content := fileSystem.content(path)
+		if fileSystem.onDisk && len(content.raw) == maxParsedSourceRead {
+			return nil, false
+		}
 		if content.raw != nil {
 			return content.raw, true
 		}

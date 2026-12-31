@@ -172,7 +172,7 @@ func TestActionsLockRequiresWorkflowsPathBoundary(t *testing.T) {
 	})
 	s := &scanner{
 		options:    Options{FS: osvfs.FS(), CurrentDirectory: folder, Roots: []string{folder}},
-		fileSystem: newCwdFS(osvfs.FS(), folder),
+		fileSystem: newCwdFS(Options{FS: osvfs.FS(), CurrentDirectory: folder}),
 	}
 	lockFiles := jskit.NewMap[string, string]()
 	s.filesToRead(folder, jskit.NewSet[string](), lockFiles)

@@ -98,7 +98,7 @@ func TestConfigInheritanceRespectsFilenameCase(t *testing.T) {
 }
 
 // TestFixtures runs every case of testdata/cases.json and compares the outcome with what the Node CLI recorded in
-// testdata/expected.json (regenerate with testdata/gen_fixtures.mjs).
+// testdata/expected.json (changed by hand since, see testdata/README.md).
 func TestFixtures(t *testing.T) {
 	expected := readTestJSON(t, "expected.json").(*rule.Object)
 	// macOS reaches its temporary folder through a link, and the outcome is compared by the folder's spelling.
@@ -111,7 +111,7 @@ func TestFixtures(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			want, _ := asObject(get(expected, fixture.name))
 			if want == nil {
-				t.Fatal("no expected outcome; run testdata/gen_fixtures.mjs")
+				t.Fatal("no expected outcome; add it to testdata/expected.json")
 			}
 			directory := filepath.Join(root, fixture.name)
 			writeFixture(t, directory, fixture.files)
@@ -129,9 +129,9 @@ func TestFixtures(t *testing.T) {
 					t.Errorf("exit code %v, Node %v", code, get(rejected, "exitCode"))
 				}
 				expectedStderr := winrecording.Paths(get(rejected, "stderr").(string), `\`)
-				// The old launcher included crash advice for usage errors and no scope hint for files.
+				// The old launcher included crash advice for these mistakes and no scope hint for files.
 				switch fixture.name {
-				case "config-flag-empty", "only-empty", "skip-all", "confidence-text", "baseline-empty":
+				case "config-flag-empty", "only-empty", "skip-all", "confidence-text", "baseline-empty", "extends-cycle":
 					expectedStderr = strings.TrimSuffix(expectedStderr, unexpectedErrorNote+"\n")
 				case "file-as-directory":
 					expectedStderr = "Expected a project directory. Pass the folder containing the file or use loadwise check --changed-since <ref> for changed lines.\n"
@@ -154,7 +154,7 @@ func TestFixtures(t *testing.T) {
 
 var limitFiles = []string{"src/a.ts", "src/legacy/b.ts", "scripts/x.ts"}
 
-// acceptedOutcome is the record gen_fixtures.mjs writes for a command line parseCheckArgs accepts.
+// acceptedOutcome is the record testdata/expected.json holds for a command line that is accepted.
 func acceptedOutcome(t *testing.T, options *CheckOptions, probes *rule.Object) *rule.Object {
 	t.Helper()
 	settings := options.Settings

@@ -34,8 +34,7 @@ func (diagnostic *Diagnostic) LineAndCharacter() (line, character int, ok bool) 
 	return line, character, true
 }
 
-// DiagnosticText is diagnosticText in lib/performance/project-host.ts: the message, prefixed with
-// `file(line,column) ` when the diagnostic has a location.
+// DiagnosticText is the message of a diagnostic, prefixed with `file(line,column) ` when the diagnostic has a location.
 func DiagnosticText(diagnostic *Diagnostic) string {
 	line, character, ok := diagnostic.LineAndCharacter()
 	if !ok {

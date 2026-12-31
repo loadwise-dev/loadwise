@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
@@ -279,6 +280,10 @@ func scanMaintWithPolicyAndParses(program *rule.Program, request protocol.MaintR
 			}
 			flowskips.RecordUnparsedFile(environment, program, skipped, flowskips.UnparsedFile{Filename: filename, Failures: diagnostics, Describe: func(index int) flowskips.UnparsedNote {
 				file, note := describe(index)
+				// The scan names files below its root; every note of a check names them below the working directory.
+				if place, named := strings.CutPrefix(note, file.File); named {
+					note = program.Scan.RelativeToWorkingDirectory(filename) + place
+				}
 				return flowskips.UnparsedNote{Skipped: file, Note: note}
 			}})
 			*files = skipped.Entries

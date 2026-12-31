@@ -3,15 +3,15 @@ package engine
 import (
 	"encoding/json"
 	"path"
-	"regexp"
 	"strings"
 	"sync"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
 
-// Port of lib/shared/workspaces.ts workspaceSourceEntry: an import of a sibling workspace package that standard
-// resolution cannot find falls back to the package's source entry.
+// An import of a sibling workspace package that standard resolution cannot find falls back to the package's source
+// entry.
 
 var sourceExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 

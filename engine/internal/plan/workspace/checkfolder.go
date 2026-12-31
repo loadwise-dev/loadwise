@@ -2,8 +2,7 @@ package workspace
 
 import "slices"
 
-// CheckFolder is what runCheck of lib/shared/check.ts asks about the checked folder once its scan found automatic
-// fixes.
+// CheckFolder is what check asks about the checked folder once its scan found automatic fixes.
 type CheckFolder struct {
 	// ConventionalProjects is true when the source checkers read projects or packages they inferred
 	// (usesReadOnlyProjects).

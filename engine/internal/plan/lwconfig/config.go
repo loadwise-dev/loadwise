@@ -5,10 +5,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
@@ -186,15 +186,6 @@ func parseLocalConfig(parsed *configSource, parent *Loaded) (*Loaded, error) {
 	return validatedConfig(parsed, known, declarative, parent)
 }
 
-// ParseConfigFile is parseConfigFile: one config file's text, validated alone (its extends is not followed).
-func ParseConfigFile(filename, source string) (*Loaded, error) {
-	parsed, err := parseConfigSource(filename, source)
-	if err != nil {
-		return nil, err
-	}
-	return parseLocalConfig(parsed, nil)
-}
-
 // readConfigFile is fs.readFileSync(filename, 'utf8') with Node's error text, except for what the user mistook for a file.
 func readConfigFile(filename string) (string, error) {
 	contents, err := observed.ReadFile(filename)
@@ -330,7 +321,7 @@ func (s *chainState) load(filename string) (*Loaded, error) {
 }
 
 func readInheritedEditorConfig(identity string) (string, error) {
-	info, err := observed.Lstat(identity)
+	info, err := inspectPolicy(identity)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", newError("Cannot read inherited config file " + identity)
 	}
@@ -338,11 +329,13 @@ func readInheritedEditorConfig(identity string) (string, error) {
 	if info.Size() > maxEditorPolicyBytes {
 		return "", tooLarge
 	}
-	contents, err := observed.ReadFile(identity)
-	if err != nil {
+	contents, reading, err := readPolicy(identity, info, maxEditorPolicyBytes)
+	switch {
+	case err != nil:
 		return "", newError(err.Error())
-	}
-	if len(contents) > maxEditorPolicyBytes {
+	case reading == policyChanged:
+		return "", newError("Inherited config changed before it could be read: " + identity)
+	case reading == policyTooLarge:
 		return "", tooLarge
 	}
 	return string(contents), nil

@@ -1,9 +1,9 @@
-// Package fixwrite holds the write side of a fix: the ports of lib/shared/system/atomic-write.ts and real-target.ts.
-// They go to the operating system directly (rename, lstat, readlink, realpath), which decision D12 keeps out of the
-// engine binary: fixes stay in Node, so no package the binary links imports this one.
+// Package fixwrite is the write side of a fix and of the files Loadwise edits for people: atomic writes, claims and
+// bounded reads. It goes to the operating system directly (rename, lstat, readlink, realpath), so scans, which read
+// through their own file system, do not use it.
 package fixwrite
 
-// Port of lib/shared/system/atomic-write.ts.
+// Atomic file writes: a file is replaced whole or left as it was.
 
 import (
 	"crypto/rand"
@@ -23,6 +23,14 @@ import (
 var transientFileErrors = map[string]bool{"EPERM": true, "EACCES": true, "EBUSY": true}
 
 var retryDelays = []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond}
+
+// Variables, so that tests can make a step fail or change a file between two steps.
+var (
+	// Rename puts a finished file in place.
+	Rename     = os.Rename
+	removeFile = os.Remove
+	linkFile   = os.Link
+)
 
 const maximumFilenameBytes = 255
 
@@ -55,7 +63,7 @@ func RenameWithRetry(from string, to string, assertStillReplaceable func() error
 				return err
 			}
 		}
-		return os.Rename(from, to)
+		return Rename(from, to)
 	})
 }
 
@@ -70,7 +78,7 @@ func UnlinkWithRetry(filename string, assertStillRemovable func() error) error {
 			}
 		}
 		retrying = true
-		return os.Remove(filename)
+		return removeFile(filename)
 	})
 }
 
@@ -99,7 +107,7 @@ func writeResolvedFileAtomic(target string, text string, mode *int, assertStillR
 		return statErr
 	}
 	hasExisting := statErr == nil
-	if hasExisting && existing.Mode()&os.ModeSymlink != 0 {
+	if hasExisting && isLink(target) {
 		return errors.New("Refusing to replace a symbolic link: " + target)
 	}
 	if hasExisting && hardLinkCount(target, existing) > 1 {

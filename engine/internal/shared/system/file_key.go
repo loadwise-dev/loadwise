@@ -1,4 +1,4 @@
-// Port of lib/shared/system/file-key.ts.
+// Comparable keys of file paths.
 package system
 
 import (

@@ -24,6 +24,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/bundled"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
@@ -220,6 +221,20 @@ type diskRead struct {
 	info fs.FileInfo
 	// limit is the size above which a file is not read, or 0.
 	limit int64
+	// most is how many bytes are read at most, or 0.
+	most int64
+}
+
+// maxParsedSourceRead is enough of a JavaScript or TypeScript file for the parser to refuse it as too large, whatever
+// follows: UTF-16 text can take twice the bytes of the UTF-8 it is decoded to. Without it a file of several gigabytes
+// is held in memory only to be refused.
+const maxParsedSourceRead = 2*parser.MaxSourceBytes + 4
+
+func mostBytesOf(path string) int64 {
+	if (tspath.HasTSFileExtension(path) || tspath.HasJSFileExtension(path)) && !tspath.IsDeclarationFileName(path) {
+		return maxParsedSourceRead
+	}
+	return 0
 }
 
 var errOverLimit = errors.New("the file is larger than the limit of the read")
@@ -245,6 +260,10 @@ func (read *diskRead) readFile(name string) ([]byte, error) {
 		read.info = info
 		return nil, errOverLimit
 	}
+	var content io.Reader = file
+	if read.most > 0 {
+		content, size = io.LimitReader(file, read.most), min(size, read.most)
+	}
 	const minBuffer = 512
 	capacity := 0
 	if int64(int(size)) == size {
@@ -253,7 +272,7 @@ func (read *diskRead) readFile(name string) ([]byte, error) {
 	capacity = max(capacity+1, minBuffer)
 	data := make([]byte, 0, capacity)
 	for {
-		n, err := file.Read(data[len(data):cap(data)])
+		n, err := content.Read(data[len(data):cap(data)])
 		data = data[:len(data)+n]
 		if err != nil {
 			if err != io.EOF {
@@ -279,7 +298,7 @@ func (content *fileContent) readDisk(path string, limit int64) {
 	if rootLength == 0 {
 		panic("vfs: path is not absolute: " + path)
 	}
-	read := &diskRead{FS: observed.DirFS(normalized[:rootLength]), limit: limit}
+	read := &diskRead{FS: observed.DirFS(normalized[:rootLength]), limit: limit, most: mostBytesOf(path)}
 	content.text, content.ok = iovfs.From(read, true).ReadFile("/" + normalized[rootLength:])
 	if read.err == errOverLimit {
 		content.oversize = read.info.Size()
@@ -498,6 +517,12 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 	_, found := listing.directories[fileSystem.entryName(name)]
 	if !found && listing.mayHideEntries() {
 		found = fileSystem.FS.DirectoryExists(path)
+	}
+	if name == ".." && !found {
+		// No listing has this name, so the answer says nothing of the folder the path leads to once it is cleaned: an
+		// import of `@site/../file` asks about node_modules/@site/.. in node_modules folders that do exist.
+		observed.Directory(directory, listing.exists)
+		return false
 	}
 	observed.Directory(path, found)
 	return found

@@ -1,0 +1,13 @@
+Refuse, instead of ending the scan on, a file whose binding fails (internal/binder/loadwise_contained.go).
+
+diff --git a/internal/binder/binder.go b/internal/binder/binder.go
+--- a/internal/binder/binder.go
++++ b/internal/binder/binder.go
+@@ -120,6 +120,7 @@
+ 
+ func bindSourceFile(file *ast.SourceFile) {
+ 	file.BindOnce(func() {
++		defer refuseUnbound(file)
+ 		b := getBinder()
+ 		defer putBinder(b)
+ 		b.file = file

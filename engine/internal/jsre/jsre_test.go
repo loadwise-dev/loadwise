@@ -24,7 +24,21 @@ func TestMatchFailureOmitsSource(t *testing.T) {
 			t.Fatalf("unexpected match failure: %v", failure)
 		}
 	}()
-	checkedMatch(false, errors.New("match timeout on input private source"))
+	checkedMatch(func() (bool, error) { return false, errors.New("match timeout on input private source") })
+}
+
+func TestATimeoutCountsOnlyWhenItRepeats(t *testing.T) {
+	attempts := 0
+	matched := checkedMatch(func() (bool, error) {
+		attempts++
+		if attempts == 1 {
+			return false, errors.New("match timeout")
+		}
+		return true, nil
+	})
+	if !matched || attempts != 2 {
+		t.Fatalf("got %v after %d attempts", matched, attempts)
+	}
 }
 
 func TestBooleanMatchFailure(t *testing.T) {

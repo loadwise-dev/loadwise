@@ -3,11 +3,11 @@ package lwconfig
 import (
 	"encoding/json"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/authcryptoplaintext"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/a11ycore"

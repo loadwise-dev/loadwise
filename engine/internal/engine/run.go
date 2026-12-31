@@ -223,6 +223,7 @@ func (r *scanRun) newScan(request *protocol.Request, fileSystem *scanFS) *rule.S
 	currentDirectory := tspath.NormalizeSlashes(request.CurrentDirectory)
 	scan := &rule.Scan{
 		CurrentDirectory: currentDirectory,
+		CheckedDirectory: tspath.NormalizeSlashes(request.CheckedDirectory),
 		ProgramCount:     len(request.Jobs),
 		FS:               fileSystem,
 		Policy:           policyOf(request.Policy, fileSystem, currentDirectory),

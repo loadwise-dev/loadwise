@@ -1,9 +1,10 @@
 package workspace
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // Child is one checker process `loadwise check` starts (lib/shared/reporting/pillars.ts), or a checker it reports as
@@ -17,7 +18,7 @@ type Child struct {
 	NotApplicable string
 }
 
-// CheckFlags are the `loadwise check` options that reach the checkers (lib/shared/check.ts sharedArgs).
+// CheckFlags are the `loadwise check` options that reach the checkers.
 type CheckFlags struct {
 	// LoadwiseConfig is the settings file the checkers load; "" when the project has none.
 	LoadwiseConfig    string

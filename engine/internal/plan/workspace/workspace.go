@@ -1,13 +1,9 @@
 // Package workspace plans what `loadwise check` scans without running a checker: the children the parent starts,
 // and for the shared source child its monorepo packages, scan entries, program jobs and markup files.
 //
-// It mirrors lib/shared/workspaces.ts, workspace-manifest.ts, workspace-patterns.ts, workspace-selection.ts,
-// workspace-selector-names.ts, conventional-projects.ts and project-root.ts; lib/performance/cli/cli-policy.ts
-// (workspaceTarget) and cli-scan.ts (runCodeCheck, resolveScanInputs, skipsProgram, workspaceSweepRoots,
-// checkWithPillars); lib/performance/analysis/source-inputs.ts (scanEntries) and the visit order of projects.ts
-// scanSources; lib/accessibility/frontend-detect.ts, markup-files.ts and engine-markup.ts with
-// lib/performance/cli/cli-markup.ts; and the child selection of lib/shared/reporting/pillars.ts with the flags of
-// lib/shared/check.ts. Paths keep Node's native spelling, with backslashes on Windows.
+// It covers workspace discovery and selection, the choice between a monorepo and a single project, the scan entries
+// and their visit order, the frontend and markup files, and which checker children run with which flags. Paths keep
+// Node's native spelling, with backslashes on Windows.
 package workspace
 
 import (
@@ -17,6 +13,7 @@ import (
 	"strings"
 
 	planfiles "github.com/loadwise-dev/loadwise/engine/internal/plan/files"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 )
 
 // SkippedFile is a file or folder the inventory could not list.
@@ -75,13 +72,17 @@ type Options struct {
 	IsIgnored func(absolute string) bool
 	// IsChanged is whether a changed-lines check reads the file at a real path; nil for a check of every file.
 	IsChanged func(realPath string) bool
-	// HasInfrastructureFiles is lib/security/files hasInfrastructureFiles; nil means none.
+	// HasInfrastructureFiles reports whether security has infrastructure files to check; nil means none.
 	HasInfrastructureFiles func(directory string) bool
 	// Directories are the check's shared directory reads; nil reads each directory itself.
 	Directories *planfiles.Directories
 	// DeferPrograms keeps only the config-to-package mapping for callers that
 	// will plan their own files and requests. References are still validated.
 	DeferPrograms bool
+	// Parses are the check's parsed configs, which its scan shares; nil parses them for this discovery alone.
+	Parses *tsconfig.SharedParses
+	// OnPackages, when set, receives the configs of the packages as soon as Discover knows them.
+	OnPackages func(configs []string)
 }
 
 // Source is the discovery of the source child (`perf -p <dir> --with ...`): what its program and markup requests
@@ -169,7 +170,7 @@ func newPlanner(cwd string, options Options) *planner {
 		cwd:              filepath.Clean(cwd),
 		options:          options,
 		fs:               newFiles(options.Directories),
-		configs:          newConfigReader(cwd, options.Directories, options.DeferPrograms),
+		configs:          newConfigReader(cwd, options.Directories, options.DeferPrograms, options.Parses),
 		lister:           options.Lister,
 		listings:         map[string][]string{},
 		frontendListings: map[string]frontendListing{},
@@ -238,6 +239,7 @@ func Discover(cwd string, options Options) (*Target, error) {
 				ordered = append(ordered, pillar)
 			}
 		}
+		p = p.withWorkspaces(target.Directory, ordered)
 		p.notes = &target.Notes
 		children, commands := p.planChildren(target.Directory, ordered)
 		target.Children = children
@@ -249,8 +251,41 @@ func Discover(cwd string, options Options) (*Target, error) {
 				target.SourceError = failure.Error()
 			}
 		}
+		p.notes = &target.Notes
+		p.noteIgnoredPackageConfigs(target.Directory)
 	})
 	return target, err
+}
+
+// withWorkspaces finds the packages of directory ahead of the steps that ask for them, while the repository is still being
+// listed: finding them needs no listing. A search that fails or notes something is thrown away, so that the step that
+// asks first reports it where it always has.
+func (p *planner) withWorkspaces(directory string, selected []string) *planner {
+	if !slices.ContainsFunc(selected, isSourcePillar) || len(p.options.Workspaces) > 0 || len(p.options.Files) > 0 {
+		return p
+	}
+	early := newPlanner(p.cwd, p.options)
+	notes, configs := []string{}, []string{}
+	early.notes = &notes
+	failed := caught(func() {
+		if !early.fs.isDirectory(directory) {
+			return
+		}
+		list := early.discoverWorkspaces(directory, nil)
+		if len(list.packages)+len(list.withoutConfig) > 0 && early.projectConfig(directory, nil) != "" {
+			early.configs.prepareRoot(directory, len(list.withoutConfig) > 0)
+		}
+		for _, found := range list.packages {
+			configs = append(configs, found.Config)
+		}
+	})
+	if failed || len(notes) > 0 {
+		return p
+	}
+	if p.options.OnPackages != nil && len(configs) > 0 {
+		p.options.OnPackages(configs)
+	}
+	return early
 }
 
 // DiscoverSource plans one source checker run, `<commands[0]> -p <options.Project> --with <commands[1:]>`.

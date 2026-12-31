@@ -13,9 +13,10 @@ import (
 )
 
 // Port of the rule filters of createSettings (lib/shared/config.ts: ruleSettings, levelFor, ruleOptions,
-// isRuleEnabled), of relativeToBase (lib/shared/project-root.ts) and of the performance rule filter. Node sends the
-// layers of the loaded config chain; the three functions of a policy are answered here as a worker thread's rebuilt
-// policy answers them (rebuildPolicy), so command-line --ignore ids reach them only through the performance scope.
+// isRuleEnabled), of relativeToBase (lib/shared/project-root.ts) and of the performance rule filter. The request
+// carries the layers of the loaded config chain; the three functions of a policy are answered here as a worker thread's
+// rebuilt policy answers them (rebuildPolicy), so command-line --ignore ids reach them only through the performance
+// scope.
 
 // ruleSetting is RuleSetting: a level alone, or a level with options.
 type ruleSetting struct {
@@ -92,7 +93,7 @@ func newRuleSettings(policy *protocol.Policy, fileSystem vfs.FS, currentDirector
 		directory:        policy.RuleSettings.Directory,
 	}
 	for _, layer := range policy.RuleSettings.Layers {
-		// Node sends the folder as path.resolve spells it, with backslashes on Windows.
+		// The folder arrives as path.resolve spells it, with backslashes on Windows.
 		parsed := settingsLayer{directory: settings.resolve(layer.Directory), rules: parseRuleSettings(layer.Rules)}
 		if len(layer.Overrides) > 0 {
 			parsed.overrides = make(map[string][]settingsOverride)

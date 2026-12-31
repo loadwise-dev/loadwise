@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -40,9 +41,10 @@ type WorkingTree struct {
 	exists      map[string]bool
 }
 
+// listing is one Git listing, made by the first caller of result. A listing that panicked panics again for each caller:
+// remembered as done, it would pass for an empty folder.
 type listing struct {
-	once   sync.Once
-	result gitResult
+	result func() gitResult
 }
 
 // dirListing is one directory read; a failed read keeps err and is read again when its entries are needed.
@@ -88,12 +90,11 @@ func (tree *WorkingTree) listWorkingTree(directory string) gitResult {
 	tree.mu.Lock()
 	entry := tree.listings[key]
 	if entry == nil {
-		entry = &listing{}
+		entry = &listing{result: sync.OnceValue(func() gitResult { return tree.runListing(directory) })}
 		tree.listings[key] = entry
 	}
 	tree.mu.Unlock()
-	entry.once.Do(func() { entry.result = tree.runListing(directory) })
-	return entry.result
+	return entry.result()
 }
 
 func (tree *WorkingTree) runListing(directory string) gitResult {
@@ -120,11 +121,11 @@ func (tree *WorkingTree) GitEntries(directory string) (GitEntries, bool) {
 	if entry == nil {
 		return GitEntries{}, false
 	}
-	entry.once.Do(func() { entry.result = tree.runListing(directory) })
-	if entry.result.status != 0 || len(entry.result.unopened) > 0 {
+	result := entry.result()
+	if result.status != 0 || len(result.unopened) > 0 {
 		return GitEntries{}, false
 	}
-	entries, links, complete := workingTreeEntries(entry.result.stdout)
+	entries, links, complete := workingTreeEntries(result.stdout)
 	return GitEntries{Entries: entries, Links: links}, complete
 }
 
@@ -258,7 +259,7 @@ func (tree *WorkingTree) prefetch(directories []string) {
 	workers := min(len(pending), max(4, 2*runtime.GOMAXPROCS(0)))
 	var next sync.Mutex
 	cursor := 0
-	var group sync.WaitGroup
+	var group parallel.Group
 	for range workers {
 		group.Go(func() {
 			for {

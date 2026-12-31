@@ -65,6 +65,9 @@ var errEntryTooLarge = fmt.Errorf("a result larger than %d bytes", maxEntryBytes
 // overBudget opens the note of a store that was given up; its work goes on and may still finish.
 const overBudget = "storing took longer than"
 
+// wouldExceedBudget opens the note of a store that was given up because it could not have ended in time (pace).
+const wouldExceedBudget = "storing would take longer than"
+
 // storableOptions are the check options whose output is a function of the files, the settings and the Git state a
 // manifest covers. Any other option (one that writes a file, asks the network, reads Git history, watches, or one
 // added later) keeps a check from being stored.
@@ -256,11 +259,17 @@ type storing struct {
 }
 
 // storeRecorded ends the recording and stores the result.
-func (attempt *Attempt) storeRecorded(outcome Outcome) storing {
+func (attempt *Attempt) storeRecorded(outcome Outcome) (done storing) {
+	// The result is printed already: a panic would add a stack to it and change the exit code.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			done.note = fmt.Sprintf("the result was not stored: %v", recovered)
+		}
+	}()
 	began := time.Now()
 	// Close and drain follow workers before Stop so model reads stay in record.Paths.
 	followed := attempt.queries.finished()
-	done := storing{steps: fmt.Sprintf("queries at work %v, ", time.Since(began).Round(time.Microsecond))}
+	done = storing{steps: fmt.Sprintf("queries at work %v, ", time.Since(began).Round(time.Microsecond))}
 	record := observed.Stop()
 	if record == nil {
 		return done
@@ -299,7 +308,7 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 		return err
 	}
 	stamping := time.Now()
-	built, err := attempt.manifestOf(record)
+	built, err := attempt.manifestOf(record, &pace{began: finished, budget: storeBudget})
 	*steps += fmt.Sprintf("folders %v, ", time.Since(stamping).Round(time.Microsecond))
 	if err != nil {
 		return err
@@ -327,8 +336,9 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 }
 
 // manifestOf stamps everything the record names and refuses a record whose stamps cannot be trusted.
-func (attempt *Attempt) manifestOf(record *observed.Record) (*manifest, error) {
+func (attempt *Attempt) manifestOf(record *observed.Record, speed *pace) (*manifest, error) {
 	build := newBuilder()
+	build.speed = speed
 	for _, folder := range projectFolders(attempt.check) {
 		if resolved, err := absolute(folder); err == nil {
 			build.addZone(resolved)

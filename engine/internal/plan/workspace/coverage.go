@@ -2,10 +2,10 @@ package workspace
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 )
@@ -21,7 +21,12 @@ func isImplementationSource(file string) bool {
 	return implementationSource.MatchString(file) && !declarationSource.MatchString(file)
 }
 
-// isSourceInput is lib/performance/analysis/source-inputs.ts isSourceInput.
+// isCheckedSource is isImplementationSource, or a component whose script blocks are checked like one.
+func isCheckedSource(file string) bool {
+	return isImplementationSource(file) || componentFile.MatchString(file)
+}
+
+// isSourceInput leaves out `.d.ts`, `.d.mts` and `.d.cts` files; names such as `types.d.js` and `types.d.tsx` count.
 func isSourceInput(file string) bool {
 	return implementationSource.MatchString(file) && !declarationFile.MatchString(file)
 }
@@ -97,7 +102,7 @@ func (p *planner) configlessCoverage(directory string, list inventory) *looseCov
 		nestedConfig:   nestedConfig,
 	}
 	for _, file := range list(directory, packageFolders) {
-		if !isImplementationSource(file) {
+		if !isCheckedSource(file) {
 			continue
 		}
 		absolute := resolveFrom(p.cwd, directory, file)
@@ -221,13 +226,17 @@ func (p *planner) noteMarkupOnly(directory string) bool {
 // checkableScripts are the files a scan with a config would check: not generated, minified, ignored by the settings,
 // unchanged in a changed-lines check or the configuration of a tool.
 func (p *planner) checkableScripts(directory string, files []string) []string {
+	return p.checkableFiles(directory, files, isImplementationSource)
+}
+
+func (p *planner) checkableFiles(directory string, files []string, isSource func(string) bool) []string {
 	scripts := []string{}
 	realDirectory := directory
 	if p.options.IsChanged != nil {
 		realDirectory = p.fs.realTarget(directory, 0)
 	}
 	for _, file := range files {
-		if isImplementationSource(file) && !isGeneratedPath(file, false) && !sharedmisc.IsVendoredMinified(file) &&
+		if isSource(file) && !isGeneratedPath(file, false) && !sharedmisc.IsVendoredMinified(file) &&
 			!perfanalysis.IsJavaScriptToolConfig(file) &&
 			(p.options.IsScanned == nil || p.options.IsScanned(resolveFrom(directory, file))) &&
 			(p.options.IsIgnored == nil || !p.options.IsIgnored(resolveFrom(directory, file))) &&

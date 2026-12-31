@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 )
 
 const (
@@ -83,6 +84,8 @@ type builder struct {
 	entered map[string][]string
 	pending []string
 	err     error
+	// speed ends a pass that cannot be over in time; nil lets it take as long as it needs.
+	speed *pace
 }
 
 func newBuilder() *builder {
@@ -328,7 +331,11 @@ func (build *builder) observeAll(paths map[string]observed.Kind) error {
 		}
 		together.questions = append(together.questions, questions...)
 	}
+	build.speed.start(directories)
 	left, err := build.lookAt(directories)
+	if errors.Is(err, errHopeless) {
+		return fmt.Errorf("%s %v", wouldExceedBudget, build.speed.budget)
+	}
 	if err != nil {
 		return err
 	}
@@ -366,7 +373,7 @@ func byFolder(paths map[string]observed.Kind) (folders map[string][]question, ro
 	grouped := make([]map[string][]question, workers)
 	rooted := make([]map[string]observed.Kind, workers)
 	failures := make([]error, workers)
-	var group sync.WaitGroup
+	var group parallel.Group
 	for worker := range workers {
 		group.Go(func() {
 			grouped[worker], rooted[worker] = map[string][]question{}, map[string]observed.Kind{}
@@ -406,7 +413,7 @@ func byFolder(paths map[string]observed.Kind) (folders map[string][]question, ro
 func (build *builder) lookAt(directories map[string]*asked) (left []question, err error) {
 	reals := slices.Collect(maps.Keys(directories))
 	var next atomic.Int64
-	var group sync.WaitGroup
+	var group parallel.Group
 	var mutex sync.Mutex
 	var failures []error
 	for range min(maxVerifyWorkers, runtime.GOMAXPROCS(0), len(reals)) {
@@ -419,6 +426,9 @@ func (build *builder) lookAt(directories map[string]*asked) (left []question, er
 					break
 				}
 				leftHere, failure = build.lookIn(reals[index], directories[reals[index]], leftHere)
+				if failure == nil {
+					failure = build.speed.answer(len(directories[reals[index]].questions))
+				}
 			}
 			mutex.Lock()
 			defer mutex.Unlock()
@@ -639,26 +649,16 @@ var indexOnlyListingOptions = []string{"-s", "--stage", "-v", "-z", "-c", "--cac
 
 // digests fills in the digest of every record, in parallel, and reports the first failure.
 func (build *builder) digests(records []directory, known *facts) error {
-	var group sync.WaitGroup
 	var failure error
 	var failed sync.Once
-	work := make(chan *directory)
-	for range min(maxVerifyWorkers, runtime.GOMAXPROCS(0)) {
-		group.Go(func() {
-			for record := range work {
-				digest, err := build.source.digestOf(record, known)
-				if err != nil {
-					failed.Do(func() { failure = fmt.Errorf("%s: %w", record.path, err) })
-					continue
-				}
-				record.digest = digest
-			}
-		})
-	}
-	for index := range records {
-		work <- &records[index]
-	}
-	close(work)
-	group.Wait()
+	parallel.For(len(records), maxVerifyWorkers, func(index int) {
+		record := &records[index]
+		digest, err := build.source.digestOf(record, known)
+		if err != nil {
+			failed.Do(func() { failure = fmt.Errorf("%s: %w", record.path, err) })
+			return
+		}
+		record.digest = digest
+	})
 	return failure
 }

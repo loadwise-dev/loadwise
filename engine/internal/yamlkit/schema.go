@@ -5,11 +5,11 @@ package yamlkit
 import (
 	"errors"
 	"math"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 type tagDefault int

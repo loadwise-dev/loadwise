@@ -1,8 +1,7 @@
-// Port of lib/shared/system/glob.ts.
+// Glob matching. Kept in step with lib/shared/system/glob.ts, which the Node API and the GitHub Action use.
 package system
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
 
@@ -76,14 +76,9 @@ func unitIs(pattern []uint16, index int, unit uint16) bool {
 }
 
 // compilesAsRegExp is the `try { new RegExp(source) } catch { return }` check.
-func compilesAsRegExp(source string) (compiles bool) {
-	defer func() {
-		if recover() != nil {
-			compiles = false
-		}
-	}()
-	jsre.MustCompile(source, "")
-	return true
+func compilesAsRegExp(source string) bool {
+	_, err := jsre.Compile(source, "")
+	return err == nil
 }
 
 // A class never matches a slash. Empty, slash-holding or invalid classes such as `[!]` or `[z-a]` stay literal.

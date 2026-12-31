@@ -3,10 +3,10 @@
 package a11y
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontext"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"

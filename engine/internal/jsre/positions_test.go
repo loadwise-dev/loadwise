@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/dlclark/regexp2"
 )
 
 // reference answers from the regexp2 engine alone, with every offset read from a table of character starts.
@@ -42,7 +44,10 @@ func (r reference) from(byteOffset int) *span {
 	if byteOffset > len(r.text) {
 		return nil
 	}
-	found, _ := r.pattern.engineFor(r.text).FindRunesMatchStartingAt(r.pattern.engineInput(r.text, r.runes), sort.SearchInts(r.starts, byteOffset))
+	engine, characters := r.pattern.engineFor(r.text), r.pattern.engineInput(r.text, r.runes)
+	found := checkedMatch(func() (*regexp2.Match, error) {
+		return engine.FindRunesMatchStartingAt(characters, sort.SearchInts(r.starts, byteOffset))
+	})
 	if found == nil {
 		return nil
 	}
@@ -60,8 +65,11 @@ func (r reference) from(byteOffset int) *span {
 func (r reference) all() []*span {
 	var spans []*span
 	engine := r.pattern.engineFor(r.text)
-	found, _ := engine.FindRunesMatch(r.pattern.engineInput(r.text, r.runes))
-	for ; found != nil; found, _ = engine.FindNextMatch(found) {
+	characters := r.pattern.engineInput(r.text, r.runes)
+	next := func() (*regexp2.Match, error) { return engine.FindRunesMatch(characters) }
+	for found := checkedMatch(next); found != nil; found = checkedMatch(next) {
+		previous := found
+		next = func() (*regexp2.Match, error) { return engine.FindNextMatch(previous) }
 		result := &span{start: r.starts[found.Index], end: r.starts[found.Index+found.Length]}
 		for _, group := range found.Groups() {
 			captured := ""

@@ -2,14 +2,13 @@ package lwconfig
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/orm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
@@ -55,16 +54,18 @@ func loadRulePacks(directory string, paths []string, builtIn map[string]bool) ([
 		if !system.IsPathInside(realpath(directory), real) {
 			return nil, newError("Rule pack paths must stay within the config directory: " + requested)
 		}
-		info, err := observed.Lstat(real)
+		info, err := inspectPolicy(real)
 		invalid := newError("Rule pack must be a regular JSON file of at most 1 MiB: " + requested)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > maxPackBytes {
 			return nil, invalid
 		}
-		contents, err := observed.ReadFile(real)
-		if err != nil {
+		contents, reading, err := readPolicy(real, info, maxPackBytes)
+		switch {
+		case err != nil:
 			return nil, newError(err.Error())
-		}
-		if len(contents) > maxPackBytes {
+		case reading == policyChanged:
+			return nil, newError("Rule pack changed while opening: " + requested)
+		case reading == policyTooLarge:
 			return nil, invalid
 		}
 		if err := addPackRules(string(contents), real, &rules, seen, builtIn); err != nil {

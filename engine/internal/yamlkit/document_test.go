@@ -32,6 +32,15 @@ func TestRepeatedAliasesToEmptyCollections(t *testing.T) {
 	}
 }
 
+// npm yaml rejects this document too: the first *cycle costs zero only because *shared was not counted yet.
+func TestAliasInsideItsOwnAnchorIsCountedAgain(t *testing.T) {
+	limit := 10
+	source := "shared: &shared [one]\ncycle: &cycle [*cycle, *shared]\nrefs: [" + strings.Repeat("*cycle, ", limit) + "*cycle]\n"
+	if _, err := parseWorkflow(t, source).ToJS(&ToJSOptions{MaxAliasCount: &limit}); err == nil {
+		t.Fatal("repeated aliases of a self-referencing anchor should exceed the limit")
+	}
+}
+
 func TestAliasCostsStayLocalToEachConversion(t *testing.T) {
 	doc := parseWorkflow(t, "empty: &empty []\nfull: &full [one]\nrefs: [*empty, *empty, *full, *full]\n")
 	for _, limit := range []int{3, 2, 3} {

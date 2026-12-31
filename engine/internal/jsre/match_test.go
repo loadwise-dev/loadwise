@@ -17,7 +17,7 @@ func TestConcurrentBooleanMatches(test *testing.T) {
 	for range 8 {
 		workers.Go(func() {
 			for _, text := range inputs {
-				expected, err := pattern.inner.MatchString(text)
+				expected, err := pattern.mustCompiled(false).regex.MatchString(text)
 				if err != nil {
 					test.Error(err)
 					return

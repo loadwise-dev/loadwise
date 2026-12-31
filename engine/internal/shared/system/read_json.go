@@ -1,4 +1,4 @@
-// Port of lib/shared/system/read-json.ts.
+// Reading JSON files.
 package system
 
 import (

@@ -116,7 +116,11 @@ func (files componentFiles) ReadFileBytes(path string) ([]byte, bool) {
 }
 
 func (run *sourceRun) newCarrier() *scanCarrier {
-	scan := &rule.Scan{CurrentDirectory: strings.ReplaceAll(run.cwd, `\`, "/"), FS: run.fileSystem}
+	scan := &rule.Scan{
+		CurrentDirectory: strings.ReplaceAll(run.cwd, `\`, "/"),
+		CheckedDirectory: strings.ReplaceAll(run.check.Directory, `\`, "/"),
+		FS:               run.fileSystem,
+	}
 	return &scanCarrier{FS: run.fileSystem, scan: scan, program: &rule.Program{Scan: scan}}
 }
 
@@ -165,7 +169,7 @@ type finishedOutcome struct {
 	toolingFunctions []json.RawMessage
 }
 
-// taintTotals are the taint analysis limits a program reached (lib/security/taint/limits.ts).
+// taintTotals are the taint analysis limits a program reached.
 type taintTotals struct {
 	CallDepth   int `json:"callDepth"`
 	HelperSize  int `json:"helperSize"`

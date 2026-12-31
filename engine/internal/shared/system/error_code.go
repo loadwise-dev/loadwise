@@ -1,4 +1,4 @@
-// Port of lib/shared/system/error-code.ts.
+// Error codes as Node names them.
 package system
 
 import (

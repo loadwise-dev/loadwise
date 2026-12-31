@@ -59,8 +59,8 @@ func (scan *MaintScan) Wait() *MaintScan {
 	return scan
 }
 
-// ListProject is listFiles(root) of lib/maintainability/cli/inputs.ts, which a private-method fix lists again when
-// the scan gave it no project files; false when the listing skipped a file.
+// ListProject lists the files of the maintainability project, which a private-method fix lists again when the scan gave
+// it no project files; false when the listing skipped a file.
 func (scan *MaintScan) ListProject() ([]string, bool) {
 	coverage := &files.Coverage{}
 	listed, err := files.List(scan.Root, files.Options{Coverage: coverage, Shared: scan.tree})

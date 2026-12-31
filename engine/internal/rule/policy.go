@@ -9,7 +9,7 @@ type Policy struct {
 	Data map[string]json.RawMessage
 	// Functions names the function-valued keys the policy had: ruleOptions, isRuleEnabled, performanceRuleEnabled.
 	Functions map[string]bool
-	// Settings answers those functions. Nil until Node sends rule settings (unit H-policy); the defaults then apply.
+	// Settings answers those functions. Nil without rule settings (unit H-policy); the defaults then apply.
 	Settings RuleSettings
 }
 

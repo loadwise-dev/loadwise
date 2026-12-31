@@ -24,8 +24,8 @@ func Text(file *ast.SourceFile, node *ast.Node) string {
 	return file.Text()[Start(file, node):node.End()]
 }
 
-// NewlineStarts returns the offset of every line start, counting only \n as a line break
-// (lib/shared/fix/fix-hunks.ts lineStartsOf).
+// NewlineStarts returns the offset of every line start, counting only \n as a line break, as the lines of fix hunks are
+// counted.
 func NewlineStarts(text string) []int {
 	starts := []int{0}
 	for offset := 0; ; {

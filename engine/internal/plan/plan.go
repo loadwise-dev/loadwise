@@ -58,12 +58,12 @@ type Child struct {
 	Maint *MaintScan
 }
 
-// Error is a failure Node reports with a message and an exit code.
+// Error is a failure the check reports with a message and an exit code.
 type Error struct {
 	Message  string
 	ExitCode int
-	// Printed is all Node writes to stderr for the failure when that is more than Message: a command line error it
-	// does not expect also gets the crash-report hint.
+	// Printed is all that goes to stderr for the failure when that is more than Message: a command line error it does not
+	// expect also gets the crash-report hint.
 	Printed string
 	// Crash is set for an unexpected failure the launcher is to report.
 	Crash bool
@@ -82,8 +82,8 @@ func (e *Error) Error() string { return e.Message }
 // invalidInputCode is the exit code of a check or checker that cannot run: invalid flags, config or project.
 const invalidInputCode = lwconfig.InvalidInputCode
 
-// AnalyzesRoot is the result of entryRootOwners of lib/performance/analysis/root-owners.ts: whether the config's
-// program reports a root file several entries list, or leaves it to another config.
+// AnalyzesRoot tells whether the config's program reports a root file several entries list, or leaves it to another
+// config.
 type AnalyzesRoot = rootowners.AnalyzesRoot
 
 // RootOwners builds AnalyzesRoot for the scan entries, with each config's parse and the text reader of the scan
@@ -112,17 +112,18 @@ type PolyglotResult struct {
 
 // Options are the parts of a plan this package does not compute itself.
 type Options struct {
-	// PackageRoot is the folder of the installed Loadwise package that Node sends as packageRoot.
+	// PackageRoot is the folder of the installed Loadwise package, sent to the engine as packageRoot.
 	PackageRoot string
-	// Polyglot is analyzePolyglot of lib/maintainability/polyglot.ts for the maint request's non-JavaScript sources,
-	// as the JSON Node sends. Nil sends an empty analysis, unless Engine is set and there are such sources.
+	// Polyglot is the maintainability analysis of the maint request's non-JavaScript sources, as the JSON the request
+	// carries. Nil sends an empty analysis, unless Engine is set and there are such sources.
 	Polyglot func(request PolyglotRequest) (PolyglotResult, error)
 	// HoldPolyglot, when set with Engine, lets the maint scan run beside Polyglot, which then runs on its own
 	// goroutine: the engine request names token instead of carrying the analysis, and await blocks until it is done,
 	// returning false when it failed.
 	HoldPolyglot func(token string, await func() (json.RawMessage, bool))
-	// AstroDocument is astroDocument of lib/accessibility/astro-document.ts: the parsed document of an Astro
-	// component's source, as JSON. Nil sends null, as Node does for a component the compiler cannot parse.
+	// AstroDocument is the parsed document of an Astro component's source, as JSON. Nil sends null, which stands for a
+	// component the compiler cannot parse.
+	// component the compiler cannot parse.
 	AstroDocument func(file, source string) (json.RawMessage, error)
 	// RootOwners is the root ownership of the scan entries; nil is rootowners.New.
 	RootOwners RootOwners
@@ -164,7 +165,7 @@ func Build(cwd string, argv []string, env func(string) string) (*Plan, error) {
 }
 
 // Build plans `loadwise <argv>` run in cwd. The error is a check that ends before it starts a checker, with the
-// message and exit code Node prints.
+// message and exit code to print.
 func (options Options) Build(cwd string, argv []string, env func(string) string) (*Plan, error) {
 	started := time.Now()
 	getenv := env
@@ -223,11 +224,19 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 		maint = startMaint(options, check, check.Directory, tree, getenv)
 	}
 
+	parses := tsconfig.NewSharedParses(cwd, tree.Directories(), options.FS)
+	startPackages := options.startEarlyConfigs(check, parses)
 	lister := &lister{cwd: cwd, tree: tree, source: files.WorkspaceSource(check.Directory, tree)}
+	if options.Engine != nil && slices.ContainsFunc(check.Selected, func(name string) bool { return name != "maint" }) {
+		// Every listing of the discovery starts from the repository's; the discovery reads the packages meanwhile.
+		go lister.prepare(check.Directory)
+	}
 	phase = time.Now()
 	discovery := discoveryOptions(check, lister, getenv)
 	discovery.DeferPrograms = options.Engine != nil
 	discovery.Directories = tree.Directories()
+	discovery.OnPackages = startPackages
+	discovery.Parses = parses
 	discovery.IsChanged = check.IsChangedFile
 	discovery.HasInfrastructureFiles = infrastructureProbe(options.FS, cwd)
 	target, err := workspace.Discover(cwd, discovery)
@@ -318,6 +327,7 @@ func (options Options) Build(cwd string, argv []string, env func(string) string)
 				resources:   resources.share(programBuilders(check.Selected, childSource)),
 				timings:     timings,
 				tree:        tree,
+				parses:      parses,
 			}
 			source.plan(&planned)
 		}

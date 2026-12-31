@@ -3,7 +3,6 @@
 package architecture
 
 import (
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -463,22 +463,12 @@ func isWithinBacktrackingBudget(source string) bool {
 	return anchored || variable <= maxUnanchoredVariableQuantifiers
 }
 
-// compileRegExp is `new RegExp(source, flags)`; ok=false is the SyntaxError the TS catches.
-func compileRegExp(source string, flags string) (compiled *jsre.Regexp, ok bool) {
-	defer func() {
-		if recover() != nil {
-			compiled, ok = nil, false
-		}
-	}()
-	return jsre.MustCompile(source, flags), true
-}
-
 func isSafeRegex(source string, flags string) bool {
 	if !isWithinBacktrackingBudget(source) {
 		return false
 	}
-	_, ok := compileRegExp(source, flags)
-	return ok
+	_, err := jsre.Compile(source, flags)
+	return err == nil
 }
 
 // `./` and `./sub/` are webpack's documented forms; a trailing slash would double up in the match prefix.

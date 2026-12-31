@@ -2,10 +2,11 @@ package workspace
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // Ownership is WorkspaceSourceOwnership of source-inputs.ts: the root jsconfig keeps the files of promoted package
@@ -85,6 +86,9 @@ func (p *planner) rootCoverage(directory string) rootCoverage {
 	coverage := rootCoverage{
 		leavesOut: func(workspace Directory) bool {
 			if holdsSources == nil {
+				for _, config := range configs {
+					sources = append(sources, p.configs.componentRoots(config)...)
+				}
 				holdsSources = foldersHolding(sources)
 			}
 			return !holdsSources[fileKey(filepath.Clean(workspace.Directory))]
@@ -125,7 +129,8 @@ func foldersHolding(files []string) map[string]bool {
 // listsSources: a left-out package config that lists no sources adds nothing to check.
 func (p *planner) listsSources(workspace Package) bool {
 	parsed := p.configs.readSourceList(workspace.Config)
-	return parsed != nil && (len(parsed.references) > 0 || slices.ContainsFunc(parsed.fileNames, isSourceInput))
+	return parsed != nil && (len(parsed.references) > 0 || slices.ContainsFunc(parsed.fileNames, isSourceInput) ||
+		len(p.configs.componentRoots(workspace.Config)) > 0)
 }
 
 var javaScriptFile = regexp.MustCompile(`(?i)\.[cm]?jsx?$`)
@@ -277,7 +282,7 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 	if len(projectFolders) > 0 {
 		p.noteInferredProjects(directory, projectFolders, inferred.omitted)
 	}
-	loose := p.checkableScripts(directory, inferred.loose)
+	loose := p.checkableFiles(directory, inferred.loose, isCheckedSource)
 	if len(loose) > 0 {
 		p.note(terminalSafe("Note: " + directory + " has no tsconfig.json or jsconfig.json; left out " + scriptCount(loose) +
 			", outside its packages and nested projects. Add a tsconfig.json to check them."))
@@ -304,8 +309,8 @@ func (p *planner) conventionalTarget(directory string, rootConfig string) *Works
 	return target
 }
 
-// workspaceTarget is lib/performance/cli/cli-policy.ts workspaceTarget: a directory without its own config, or an
-// explicit --workspace, means a monorepo; nil is a single-project scan.
+// workspaceTarget: a directory without its own config, or an explicit --workspace, means a monorepo; nil is a
+// single-project scan.
 func (p *planner) workspaceTarget() *Workspace {
 	options := p.options
 	directory := resolveFrom(p.cwd, options.Project)

@@ -1,4 +1,4 @@
-// Port of lib/shared/system/real-target.ts.
+// The real file a write would reach through links.
 package fixwrite
 
 import (
@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
@@ -56,6 +57,17 @@ func resolveFrom(base string, target string) string {
 	return nativeResolve(filepath.Join(base, target))
 }
 
+// isLink is lstat(path).isSymbolicLink() of Node, which is also true for a Windows junction; Go's Lstat calls one an
+// irregular file. Windows marks more than links that way, such as a file kept in the cloud, and only a link says where
+// it leads. A link that cannot be read stays one, so doubt refuses.
+func isLink(path string) bool {
+	if !observed.IsSymlinkOrReparsePoint(path) {
+		return false
+	}
+	_, err := os.Readlink(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // RealTarget resolves links even when a proposed destination's parent directory does not exist yet (including
 // dangling symlinks). It is on the write side of a fix and goes to the operating system directly: the virtual file
 // system has no `lstat` or `readlink`, and no program job writes.
@@ -91,8 +103,7 @@ func RealTarget(filename string, depth ...int) (string, error) {
 	if parentErr != nil {
 		return "", parentErr
 	}
-	link, linkErr := os.Lstat(filename)
-	if linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+	if isLink(filename) {
 		destination, readErr := os.Readlink(filename)
 		if readErr != nil {
 			return "", readErr

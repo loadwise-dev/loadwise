@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -42,7 +42,7 @@ func nodeExtension(file string) string {
 	return base[index:]
 }
 
-// isMarkupFile is lib/accessibility/frontend-detect.ts isMarkupFile.
+// isMarkupFile tells whether the accessibility markup scan reads the file.
 func isMarkupFile(file string) bool {
 	return markupSuffixes[strings.ToLower(strings.TrimPrefix(nodeExtension(file), "."))] || jinjaHTMLFile.MatchString(file)
 }
@@ -200,7 +200,7 @@ func (p *planner) hasFrontendSourcesInWorkspaces(directory string, selectors []s
 	return found
 }
 
-// MarkupPayload is the payload of the engine's "markup" scan (lib/accessibility/engine-markup.ts).
+// MarkupPayload is the payload of the engine's "markup" scan.
 type MarkupPayload struct {
 	Mode         string            `json:"mode"`
 	Files        []string          `json:"files"`
@@ -228,11 +228,8 @@ func (p *planner) markupFiles(roots []string, accepts func(string) bool, checker
 			payload.Skipped = append(payload.Skipped, SkippedFile{File: system.RelativePosix(p.cwd, skipped.File), Reason: skipped.Reason})
 		}
 		for _, file := range listing.Files {
-			if sharedmisc.IsVendoredMinified(file) {
-				continue
-			}
 			absolute := resolveFrom(root, file)
-			if !accepts(absolute) || p.options.IsScanned != nil && !p.options.IsScanned(absolute) {
+			if !accepts(absolute) || sharedmisc.IsVendoredMinified(file) || p.options.IsScanned != nil && !p.options.IsScanned(absolute) {
 				continue
 			}
 			if !seen[absolute] {

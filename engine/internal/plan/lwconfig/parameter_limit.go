@@ -1,7 +1,7 @@
 package lwconfig
 
-// ParameterLimit is the polyglot scan's parameterLimit of lib/maintainability/engine-scan.ts:
-// (limitsFor?.(file) ?? policy.limits).longParameterCount.
+// ParameterLimit is the polyglot scan's long parameter count limit for a file: (limitsFor?.(file) ??
+// policy.limits).longParameterCount.
 func ParameterLimit(settings *Settings, root string) (func(file string) float64, error) {
 	parsed, err := PolicyFromConfig(settings.Maintainability)
 	if err != nil {

@@ -1,4 +1,4 @@
-// Port of lib/shared/system/git-inventory.ts.
+// The Git file inventory.
 package system
 
 import (

@@ -27,7 +27,7 @@ var kubernetesFile = jsre.MustCompile(`\.ya?ml$`, "i")
 // throws, once the scan has finished.
 type SecurityFiles func() (secfiles.Result, error)
 
-// infrastructureProbe is hasInfrastructureFiles of lib/security/files for a check run in cwd.
+// infrastructureProbe reports whether security has infrastructure files to check for a run in cwd.
 func infrastructureProbe(fileSystem vfs.FS, cwd string) func(directory string) bool {
 	if fileSystem == nil {
 		fileSystem = observed.FS()
@@ -54,8 +54,7 @@ func childFlagValues(argv []string, name string) []string {
 	return values
 }
 
-// startSecurityFiles is overlapWithEngine(() => security.scanFiles(values, [], workspace)) of checkWithPillars
-// (cli-scan.ts) with scanFiles of lib/security/cli.ts: the project-file scan reads no program, so it runs while the
+// startSecurityFiles runs the security project-file scan in the background: it reads no program, so it runs while the
 // engine scans them. Nil when the child has no security report.
 func (run *sourceRun) startSecurityFiles() SecurityFiles {
 	if !slices.Contains(run.source.Commands, "sec") {
@@ -104,6 +103,7 @@ func (run *sourceRun) startSecurityFiles() SecurityFiles {
 	options := secfiles.Options{
 		FS:                     fileSystem,
 		CurrentDirectory:       system.NormalizeSlashes(cwd),
+		CheckedDirectory:       system.NormalizeSlashes(run.check.Directory),
 		Roots:                  roots,
 		ShouldCheckMarkup:      ruleEnabled(templateRawHtmlRule),
 		ShouldCheckUrlBindings: ruleEnabled(templateJavaScriptUrlRule),

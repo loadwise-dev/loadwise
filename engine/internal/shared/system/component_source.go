@@ -1,4 +1,4 @@
-// Port of lib/shared/system/component-source.ts.
+// Bounded reading of source files, with the size limit for component sources.
 package system
 
 import (
@@ -11,6 +11,10 @@ import (
 
 // MaxComponentSourceBytes is 1 MiB.
 const MaxComponentSourceBytes = 1 << 20
+
+// maxCompactedSourceBytes is the largest file an OversizedReader shortens. A larger one is refused by its size: reading
+// a saved report of several gigabytes only to refuse it can use up the memory.
+const maxCompactedSourceBytes = 8 << 20
 
 // RangeError is what the TS throws for a source over the size limit, so callers can tell it from other failures.
 type RangeError struct {
@@ -56,8 +60,8 @@ func ReadBoundedSourceBytes(fileSystem vfs.FS, file string, description string, 
 		return nil, fmt.Errorf("%s source is not a regular file", description)
 	}
 	size := int(info.Size())
-	// Without a compact reader the file is refused, so it is not read at all.
-	if size > MaxComponentSourceBytes && readOversized == nil {
+	// A file that will be refused is not read at all.
+	if size > maxCompactedSourceBytes || size > MaxComponentSourceBytes && readOversized == nil {
 		return nil, &RangeError{Message: fmt.Sprintf("%s source exceeds the 1 MiB size limit", description)}
 	}
 	// The bytes as stored: the virtual file system's ReadFile drops a byte order mark and decodes UTF-16.

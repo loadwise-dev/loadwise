@@ -3,13 +3,13 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -21,9 +21,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// Finds the syntax failures that remain in a file and words their messages. The Flow and test-location classification
-// stays in Node: the engine sends every failure's code, line and reason, and Node's recordUnparsedFile decides how the
-// file is listed and noted.
+// Finds the syntax failures that remain in a file and words their messages. Every failure's code, line and reason goes
+// on the reply; flowskips.RecordUnparsedFile classifies Flow and test locations and decides how the file is listed and
+// noted.
 
 // Go's regexp is enough here: the pattern has no class or assertion that differs from JavaScript.
 var javaScriptFile = regexp.MustCompile(`(?i)\.[cm]?jsx?$`)

@@ -117,7 +117,8 @@ func containsFoldASCII(text, lower string) bool {
 	return false
 }
 
-func isProjectFactFile(file string, readFile func(filename string) (string, bool)) bool {
+// IsProjectFactFile reports whether the input supplies facts needed by other batches.
+func IsProjectFactFile(file string, readFile func(filename string) (string, bool)) bool {
 	text, ok := readFile(file)
 	if !ok {
 		return false
@@ -242,12 +243,10 @@ type ConfigBatchPlanInput struct {
 	ReadFile   func(filename string) (string, bool)
 	// SizeOf is nil when undefined: the size of the file on disk, 0 when unknown.
 	SizeOf func(file string) int
-	// IsFactFile, when set, replaces isProjectFactFile(file, ReadFile) with a precomputed lookup.
+	// IsFactFile, when set, replaces IsProjectFactFile(file, ReadFile) with a precomputed lookup.
 	IsFactFile func(file string) bool
 	// Limit is 0 when undefined: LOADWISE_BATCH_SOURCE_BYTES, else 24 MiB.
 	Limit int
-	// RetainedBytes is nil when undefined.
-	RetainedBytes *int
 }
 
 // ConfigBatchPlan is what `planConfigBatches` returns.
@@ -294,9 +293,6 @@ func PlanConfigBatches(fileSystem vfs.FS, input ConfigBatchPlanInput) ConfigBatc
 		}
 	}
 	retainedBytes := nonInputBytes
-	if input.RetainedBytes != nil {
-		retainedBytes = *input.RetainedBytes
-	}
 	for _, file := range retainedFacts.Values() {
 		retainedBytes += sizeOf(file)
 	}
@@ -324,5 +320,5 @@ func isRetainedFactFile(file string, input ConfigBatchPlanInput) bool {
 	if input.IsFactFile != nil {
 		return input.IsFactFile(file)
 	}
-	return isProjectFactFile(file, input.ReadFile)
+	return IsProjectFactFile(file, input.ReadFile)
 }

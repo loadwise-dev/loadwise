@@ -117,6 +117,8 @@ type Options struct {
 	// FS reads the files; paths are absolute with `/` separators. CurrentDirectory is process.cwd(), in that form.
 	FS               vfs.FS
 	CurrentDirectory string
+	// CheckedDirectory is the folder the run checks, in the same form; "" is the current directory.
+	CheckedDirectory string
 	Roots            []string
 	// IsIgnored is the settings' isIgnored with the working directory as base; nil without settings.
 	IsIgnored              func(file string, subtree bool) bool
@@ -147,7 +149,7 @@ type scanner struct {
 
 // ScanProjectFiles is scanProjectFiles: the selected roots can share repository-level configuration files.
 func ScanProjectFiles(options Options) Result {
-	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory), skippedFiles: jskit.NewMap[string, model.SkippedFile]()}
+	s := &scanner{options: options, fileSystem: newCwdFS(options), skippedFiles: jskit.NewMap[string, model.SkippedFile]()}
 	unverifiedPaths := jskit.NewSet[string]()
 	lockFiles := jskit.NewMap[string, string]()
 	var entries [][2]string
@@ -158,10 +160,10 @@ func ScanProjectFiles(options Options) Result {
 	return s.scanFiles(entries, unverifiedPaths, repositories)
 }
 
-// HasInfrastructureFiles is hasInfrastructureFiles of lib/security/files: whether security has files to check in a
-// folder whose sources it cannot. Of options it reads FS and CurrentDirectory.
+// HasInfrastructureFiles reports whether security has files to check in a folder whose sources it cannot. Of options it
+// reads FS and CurrentDirectory.
 func HasInfrastructureFiles(options Options, root string) bool {
-	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory)}
+	s := &scanner{options: options, fileSystem: newCwdFS(options)}
 	listed := filesci.ListProjectFiles(s.fileSystem, root, nil, false)
 	if listed.Failure != nil {
 		// The scan of the folder reports the failure.
@@ -626,7 +628,7 @@ func ScanDockerfiles(options Options, paths []string) (Result, error) {
 	}
 	never := func(string) bool { return false }
 	options.ShouldCheckMarkup, options.ShouldCheckKubernetes = never, never
-	s := &scanner{options: options, fileSystem: newCwdFS(options.FS, options.CurrentDirectory), skippedFiles: jskit.NewMap[string, model.SkippedFile]()}
+	s := &scanner{options: options, fileSystem: newCwdFS(options), skippedFiles: jskit.NewMap[string, model.SkippedFile]()}
 	var entries [][2]string
 	for _, file := range files {
 		if (options.IsIgnored == nil || !options.IsIgnored(file, false)) && !isSkippedFile(file) {
@@ -646,9 +648,9 @@ type cwdFS struct {
 	program   *rule.Program
 }
 
-func newCwdFS(base vfs.FS, directory string) *cwdFS {
-	fileSystem := &cwdFS{FS: base, directory: directory}
-	fileSystem.scan = &rule.Scan{CurrentDirectory: directory, FS: fileSystem}
+func newCwdFS(options Options) *cwdFS {
+	fileSystem := &cwdFS{FS: options.FS, directory: options.CurrentDirectory}
+	fileSystem.scan = &rule.Scan{CurrentDirectory: options.CurrentDirectory, CheckedDirectory: options.CheckedDirectory, FS: fileSystem}
 	fileSystem.program = &rule.Program{Scan: fileSystem.scan, FS: fileSystem}
 	return fileSystem
 }

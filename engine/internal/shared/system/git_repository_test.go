@@ -33,8 +33,9 @@ func TestAStoppedGitHasSaidNothingAboutTheRepository(t *testing.T) {
 
 func TestATimedOutGitHasSaidNothingAboutTheRepository(t *testing.T) {
 	defer scanservice.EnableGit()()
-	timeout := 1
-	run := RunGit(t.TempDir(), []string{"rev-parse", "--is-inside-work-tree"}, GitRunOptions{TimeoutMs: &timeout})
+	timeout := 100
+	// A plain git command can end within any timeout short enough for a test.
+	run := RunGit(t.TempDir(), []string{"-c", "alias.wait=!sleep 3", "wait"}, GitRunOptions{TimeoutMs: &timeout})
 	if run.OK || run.NotFound || run.Status != nil || run.Error == nil {
 		t.Errorf("%+v", run)
 	}

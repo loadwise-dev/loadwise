@@ -1,7 +1,6 @@
 package lwconfig
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -20,8 +18,7 @@ const (
 	performanceSectionPrefix = "Cannot load the \"performance\" section of "
 )
 
-// SkipsHiddenRules is skipsHiddenRules of lib/shared/check.ts: whether check asks its source checkers to leave the
-// rules a default report hides unrun.
+// SkipsHiddenRules tells whether check asks its source checkers to leave the rules a default report hides unrun.
 func SkipsHiddenRules(options *CheckOptions, getenv func(string) string) bool {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -69,7 +66,7 @@ func baselineFile(option *BaselineFlag, directory, cwd string) string {
 	return resolvePath(cwd, *option.File)
 }
 
-// SharedArgs is sharedArgs of lib/shared/check.ts: the flags every checker child of check receives.
+// SharedArgs are the flags every checker child of check receives.
 func SharedArgs(options *CheckOptions) []string {
 	values := options.Values
 	var args []string
@@ -143,7 +140,7 @@ func SharedChildIgnores(options *CheckOptions, primary string, others []string) 
 	return ignored
 }
 
-// SourcePolicyInput is what a source checker child (lib/performance/cli/cli-scan.ts) builds its engine policy from.
+// SourcePolicyInput is what a source checker child builds its engine policy from.
 type SourcePolicyInput struct {
 	// Settings are the child's settings: the check settings, as the child loads the same config.
 	Settings *Settings
@@ -244,18 +241,8 @@ func SourcePolicy(input SourcePolicyInput) (*rule.Object, error) {
 		Set("ruleSettings", RuleSettingsObject(settings)), nil
 }
 
-// ProtocolPolicy decodes a SourcePolicy result into the engine's protocol type.
-func ProtocolPolicy(policy *rule.Object) (*protocol.Policy, error) {
-	encoded, err := json.Marshal(policy)
-	if err != nil {
-		return nil, err
-	}
-	decoded := &protocol.Policy{}
-	return decoded, json.Unmarshal(encoded, decoded)
-}
-
-// RuleSettingsObject is ruleSettingsOf of lib/performance/engine/go-engine.ts: the config folder and the rule layers
-// of the chain, outermost first.
+// RuleSettingsObject is the rule settings the engine receives: the config folder and the rule layers of the chain,
+// outermost first.
 func RuleSettingsObject(settings *Settings) *rule.Object {
 	result := rule.NewObject()
 	if settings.Filename != "" {

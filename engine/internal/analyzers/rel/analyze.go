@@ -14,8 +14,8 @@ const pillar = "reliability"
 // context.Emit, as the TypeScript functions return them; `file` is the project-relative name (RelativeFile).
 const HookFile rule.Hook = "rel.file"
 
-// order is the order analyzeFile concatenates the checks in. A name is the module below lib/reliability, `#`, and the
-// function.
+// order is the order analyzeFile concatenates the checks in. A name is the reliability module that holds the check,
+// `#`, and the function.
 var order = map[rule.Hook][]string{
 	HookFile: {
 		"swallowed-errors#checkSwallowedErrors",

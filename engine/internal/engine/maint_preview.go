@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
@@ -100,7 +100,7 @@ func identifierWitnesses(files *kindFS, request *protocol.MaintRequest, findings
 	// maxWitnessesPerName distinct witnesses of each part, so merging the parts in order keeps the serial answer.
 	inventory := request.Inventory
 	parts := make([]witnessPart, min(runtime.GOMAXPROCS(0), max(1, len(inventory)/witnessFilesPerPart)))
-	var wait sync.WaitGroup
+	var wait parallel.Group
 	for index := range parts {
 		part := &parts[index]
 		wait.Go(func() {

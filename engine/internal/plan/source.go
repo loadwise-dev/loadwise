@@ -29,7 +29,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/cachedvfs"
 )
 
-// programJob is a ProgramJob of lib/performance/parallel/program-job.ts.
+// programJob is one TypeScript program to build and scan.
 type programJob struct {
 	index                     int
 	config                    string
@@ -60,6 +60,8 @@ type sourceRun struct {
 	timings     *PlanTimings
 	// tree is the check's shared view of the working tree.
 	tree *files.WorkingTree
+	// parses are the configs the check parsed or is parsing.
+	parses *tsconfig.SharedParses
 
 	pillars       []string
 	sharedPillars bool
@@ -231,7 +233,11 @@ func (run *sourceRun) prepare() {
 	if baseFS == nil {
 		baseFS = observed.FS()
 	}
-	run.host = tsconfig.OSHostSharingFS(run.cwd, run.tree.Directories(), run.options.FS)
+	configs := make([]string, len(source.Entries))
+	for index, entry := range source.Entries {
+		configs[index] = entry.Config
+	}
+	run.host = run.parses.Host()
 	run.fileSystem = cachedvfs.From(files.EntriesFS(baseFS, run.tree.Directories()))
 	run.skipped = &coveragenotes.SkippedFiles{Entries: []model.SkippedFile{}}
 	// The components name their skipped files relative to the working directory, which only the carrier knows.
@@ -240,7 +246,7 @@ func (run *sourceRun) prepare() {
 	})
 	run.parsed = map[string]parsedConfig{}
 	run.stats = newStatCache(run.tree.Directories())
-	run.packageOf = perfcore.PackageDirectoryFinder(run.fileExists)
+	run.packageOf = oncePerFolder(perfcore.PackageDirectoryFinder(run.fileExists))
 	run.packages = map[string][][2]string{}
 	for _, program := range source.Programs {
 		if program.Config != "" {
@@ -253,10 +259,6 @@ func (run *sourceRun) prepare() {
 	run.analyzesSchemaTooling = slices.Contains(run.pillars, performancePillar)
 
 	started := time.Now()
-	configs := make([]string, len(source.Entries))
-	for index, entry := range source.Entries {
-		configs[index] = entry.Config
-	}
 	parsed, errs := tsconfig.ParseAll(configs, run.host)
 	for index, config := range configs {
 		run.parsed[config] = parsedConfig{parsed: parsed[index], err: errs[index]}
@@ -277,6 +279,20 @@ func (run *sourceRun) prepare() {
 		return result.parsed, result.err
 	}, run.readFile)
 	run.timings.RootOwners += time.Since(started)
+}
+
+// oncePerFolder asks packageOf, whose answer depends only on the folder of a file, about one file of each folder.
+func oncePerFolder(packageOf func(file string) string) func(file string) string {
+	packages := map[string]string{}
+	return func(file string) string {
+		folder := file[:strings.LastIndexAny(file, `/\`)+1]
+		known, ok := packages[folder]
+		if !ok {
+			known = packageOf(file)
+			packages[folder] = known
+		}
+		return known
+	}
 }
 
 // prefetchRoots lists, on parallel workers, the folders of the entry configs' roots, which answers whether each root
@@ -608,7 +624,7 @@ func (run *sourceRun) visitConfig(entry workspace.ScanEntry) {
 	// Without an engine nothing is scanned before the first request, so a companion's files are all new.
 	analyzes := func(file string) bool {
 		return (entry.Scope == "" || system.IsPathInsideOrEqual(entry.Scope, file)) &&
-			(!entry.Companion || !run.isScanned(file)) && !entry.ExcludedRoots[fileKey(file)]
+			(!entry.Companion || !run.isScanned(file)) && (len(entry.ExcludedRoots) == 0 || !entry.ExcludedRoots[fileKey(file)])
 	}
 	programConfig := filename
 	if parsed.Unreadable() {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/parallel"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -32,7 +33,7 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 		}
 	}
 	var top, config gitResult
-	var group sync.WaitGroup
+	var group parallel.Group
 	group.Go(func() {
 		top = runGit(directory, []string{"rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--show-prefix"}, defaultGitBuffer)
 	})
@@ -320,26 +321,37 @@ func (walk *othersWalk) readIgnore(directory, base string) (*ignoreList, bool) {
 	return nil, false
 }
 
+// readFolder lists the folder absolute and loads its .gitignore, with patterns based at base.
+func (walk *othersWalk) readFolder(absolute, base string) (entries []dirent, list *ignoreList, ok bool) {
+	walk.semaphore <- struct{}{}
+	defer func() { <-walk.semaphore }()
+	entries, err := walk.tree.readDir(absolute)
+	if err != nil {
+		return nil, nil, false
+	}
+	for _, entry := range entries {
+		if entry.name == ".gitignore" {
+			list, ok = walk.readIgnore(absolute, base)
+			return entries, list, ok
+		}
+	}
+	return entries, nil, true
+}
+
 // folder walks relative (empty or ending in `/`) under root, then its subfolders concurrently.
 func (walk *othersWalk) folder(relative string, stack *ignoreStack) {
 	walk.group.Go(func() {
+		// Git lists the folder when this walk fails.
+		defer func() {
+			if recover() != nil {
+				walk.unsupported.Store(true)
+			}
+		}()
 		if walk.unsupported.Load() {
 			return
 		}
-		walk.semaphore <- struct{}{}
 		absolute := filepath.Join(walk.root, filepath.FromSlash(relative))
-		entries, err := walk.tree.readDir(absolute)
-		var list *ignoreList
-		ok := err == nil
-		if ok {
-			for _, entry := range entries {
-				if entry.name == ".gitignore" {
-					list, ok = walk.readIgnore(absolute, walk.prefix+relative)
-					break
-				}
-			}
-		}
-		<-walk.semaphore
+		entries, list, ok := walk.readFolder(absolute, walk.prefix+relative)
 		if !ok {
 			walk.unsupported.Store(true)
 			return

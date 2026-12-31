@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/tsconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
@@ -39,7 +40,9 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 		return nil, err
 	}
 	tree := options.workingTree()
+	parses := tsconfig.NewSharedParses(cwd, tree.Directories(), options.FS)
 	discovery := workspace.Options{
+		Parses:      parses,
 		Project:     request.Project,
 		Workspaces:  check.Values.Workspace,
 		Files:       request.Named,
@@ -77,6 +80,7 @@ func (options Options) BuildStandaloneSource(cwd string, command []string, check
 		resources:   options.machineResources().share(1),
 		timings:     &plan.Timings,
 		tree:        tree,
+		parses:      parses,
 	}
 	run.plan(&child)
 	plan.Children = []Child{child}

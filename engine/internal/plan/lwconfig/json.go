@@ -8,6 +8,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
@@ -15,9 +16,13 @@ import (
 // count it in UTF-16 units, as V8 does.
 type jsonSyntaxError struct {
 	message string
+	// cause is jskit.ErrJSONTooDeep for a text nested past the limit, which JSON.parse would read.
+	cause error
 }
 
 func (e *jsonSyntaxError) Error() string { return e.message }
+
+func (e *jsonSyntaxError) Unwrap() error { return e.cause }
 
 // parseJSON is JSON.parse: objects become *rule.Object (keys in insertion order, a repeated key keeps its first
 // position and last value), arrays []any, numbers float64, and strings, booleans and null as themselves.
@@ -47,7 +52,7 @@ const maxJSONDepth = 100_000
 // nested reads the object or array at the cursor one level deeper.
 func (p *jsonParser) nested(read func() (any, error)) (any, error) {
 	if p.depth >= maxJSONDepth {
-		return nil, p.positioned("Nesting is too deep", p.at)
+		return nil, &jsonSyntaxError{message: "Nesting is too deep in JSON " + p.location(p.at), cause: jskit.ErrJSONTooDeep}
 	}
 	p.depth++
 	defer func() { p.depth-- }()

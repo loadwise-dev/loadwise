@@ -1,7 +1,6 @@
-// Package rootowners decides which scanned config reports each root file, as entryRootOwners of
-// lib/performance/analysis/root-owners.ts does for prepareSourceScan in lib/performance/projects.ts: a program job of a
-// config keeps only the roots `analyzesRoot(config, file)` accepts. Module and type reference resolution follow
-// TypeScript 6 through the tsgo resolver (see resolution.go for where the two differ and how that is bridged).
+// Package rootowners decides which scanned config reports each root file: a program job of a config keeps only the
+// roots `analyzesRoot(config, file)` accepts. Module and type reference resolution follow TypeScript 6 through the
+// tsgo resolver (see resolution.go for where the two differ and how that is bridged).
 package rootowners
 
 import (

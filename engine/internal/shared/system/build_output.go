@@ -1,4 +1,4 @@
-// Port of lib/shared/system/build-output.ts.
+// Which folders hold build output.
 package system
 
 import (

@@ -2,11 +2,12 @@ package plan
 
 import (
 	"math"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 // concurrency is a ConcurrencySetting: off, auto, or a worker count.
