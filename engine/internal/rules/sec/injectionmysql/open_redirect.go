@@ -2,6 +2,7 @@
 package injectionmysql
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -11,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
@@ -992,6 +994,10 @@ func unguardedTrace(site *ast.Node, target *ast.Node, context *model.SecurityRul
 }
 
 func reportTarget(node *ast.Node, target *ast.Node, context *model.SecurityRuleContext) {
+	isUnrestricted := isUnrestrictedRedirect(node, target, context)
+	if !isUnrestricted && context.Scan.ProofOnly(openRedirectRuleId) {
+		return
+	}
 	trace := unguardedTrace(node, target, context, map[*ast.Node]bool{})
 	if trace == nil {
 		return
@@ -1026,12 +1032,34 @@ func reportTarget(node *ast.Node, target *ast.Node, context *model.SecurityRuleC
 	confirmed := predicate == nil && taintpath.IsThirdPartyControllable(trace) && injectionrequestforgery.RequestDecidesTarget(target, context)
 	details := rule.NewObject().Set("taint", trace)
 	if confirmed {
-		details.Set("confidence", confirmedConfidence).Set("confidenceReason", confirmedConfidenceReason)
+		proof := confirmedConfidenceReason
+		if reason == "" && isUnrestricted {
+			proof = evidence.UnrestrictedRedirect
+		}
+		details.Set("confidence", confirmedConfidence).Set("confidenceReason", proof)
 	}
 	context.Report(node, openRedirectRuleId, advice, reason, details)
 }
 
+// isUnrestrictedRedirect: the request value is the target itself. A substring test does not limit the host.
+func isUnrestrictedRedirect(site, target *ast.Node, context *model.SecurityRuleContext) bool {
+	return injectionrequestforgery.DirectRequestValue(target, site, context, injectionrequestforgery.DirectRead{SubstringTests: true})
+}
+
+var redirectByFile = rule.NewKey[bool]("injectionmysql.redirectByFile")
+
+// mayRedirectToRequest: the file redirects and reads a request field by the words every proven redirect needs.
+func mayRedirectToRequest(context *model.SecurityRuleContext) bool {
+	return redirectByFile.InFile(context.Context, func() bool {
+		mentions := func(word string) bool { return strings.Contains(context.File.Text(), word) }
+		return slices.ContainsFunc([]string{"edirect", "ocation(", "ocation'", `ocation"`, "ocation:"}, mentions) && (mentions("uery") || mentions("ody"))
+	})
+}
+
 func CheckRedirectCall(call *ast.Node, context *model.SecurityRuleContext) {
+	if context.Scan.ProofOnly(openRedirectRuleId) && !mayRedirectToRequest(context) {
+		return
+	}
 	target := targetOf(call, context)
 	if target == nil {
 		target = injectionrequestforgery.FrameworkRedirectTarget(call, context.Checker)

@@ -7,7 +7,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/loggerconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -589,9 +591,14 @@ func loggingCheck(call *ast.Node, context *model.SecurityRuleContext) {
 			if ast.IsShorthandPropertyAssignment(node) {
 				scalarNode = node.Name()
 			}
-			if !isScalarType(scalarNode, typeChecker) {
-				context.Report(cmp.Or(site.at, node), loggingRuleId, messageFor(name), quietReason, nil)
+			if isScalarType(scalarNode, typeChecker) {
+				continue
 			}
+			var details *rule.Object
+			if quietReason == "" && logsCredential(scalarNode, call, context) {
+				details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", ruleproof.LoggedCredential)
+			}
+			context.Report(cmp.Or(site.at, node), loggingRuleId, messageFor(name), quietReason, details)
 		}
 	}
 }

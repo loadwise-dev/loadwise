@@ -20,7 +20,9 @@ An inline Node HTTPS agent callback that discards the result of the built-in `tl
 
 For a URI finding, Loadwise checks precedence only for a MongoDB client constructor or a Mongoose connection function identified through the package binding. It reads an inline options literal or a local `const` object used only as that client argument.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: `rejectUnauthorized: false` or `strictSSL: false` in an options object with no condition around it, or only one on `process.env`, an imported `env` module or constants made from them. These are not proven: a setting named as a request to skip verification, an address on this machine or a container network, a file that checks the peer certificate itself, an object with a spread, `checkServerIdentity` or `requestCert`, and an object spread into another. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. These TLS options accept any server certificate, so someone on the network path can read and change the traffic. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

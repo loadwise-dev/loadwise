@@ -78,6 +78,49 @@ test('the edit hook reports missing image text in Angular inline templates from 
   assert.equal(runHook(root, 'src/a.ts').stdout, '');
 });
 
+test('the hook waits for a payload that arrives late on a non-blocking pipe', (context) => {
+  const root = makeProject(context, FAKE_WITH_FINDINGS);
+  // The pipe answers as a non-blocking one does until the host has written.
+  fs.writeFileSync(
+    path.join(root, 'late-input.mjs'),
+    `import fs from 'node:fs';
+const read = fs.readSync;
+const ready = Date.now() + 400;
+fs.readSync = (...args) => {
+  if (args[0] === 0 && Date.now() < ready) throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' });
+  return read(...args);
+};
+`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    ['--import', pathToFileURL(path.join(root, 'late-input.mjs')).href, hookScript],
+    {
+      input: JSON.stringify({ cwd: root, tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src/a.ts') } }),
+      encoding: 'utf8',
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /array-repeated-find/);
+});
+
+test('the hook resolves a relative engine path from the session folder, as the CLI does', (context) => {
+  const root = fs.realpathSync.native(makeProject(context, FAKE_WITH_FINDINGS));
+  const input = JSON.stringify({
+    cwd: root,
+    tool_name: 'Edit',
+    tool_input: { file_path: path.join(root, 'src/a.ts') },
+  });
+  const result = spawnSync(process.execPath, [hookScript], {
+    input,
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, LOADWISE_ENGINE_BINARY: 'missing/engine', LOADWISE_HOOK_DEBUG: '1' },
+  });
+  assert.equal(result.status, 0);
+  assert.ok(result.stderr.includes(path.join(root, 'missing', 'engine')), result.stderr);
+});
+
 test('a non-TS/JS file is skipped silently', (context) => {
   const result = runHook(makeProject(context, FAKE_WITH_FINDINGS), 'src/notes.md');
   assert.equal(result.status, 0);

@@ -29,6 +29,7 @@ on:
       - 'scripts/go-engine/install-smoke*.mjs'
       - '.github/workflows/install-smoke.yml'
       - '.github/actions/build-scan-engine/**'
+      - '.go-version'
       - '.github/actions/prepare-engine-packaging/**'
   push:
     branches: [main]
@@ -40,6 +41,7 @@ on:
       - 'scripts/go-engine/**'
       - '.github/workflows/install-smoke.yml'
       - '.github/actions/build-scan-engine/**'
+      - '.go-version'
       - '.github/actions/prepare-engine-packaging/**'
 
 permissions: {}

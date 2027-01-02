@@ -130,6 +130,7 @@
     "database-error-in-response",
     "dockerfile-runs-as-root",
     "dom-xss-sink",
+    "drizzle-scope-unverified",
     "error-stack-in-response",
     "express-missing-helmet",
     "graphql-introspection-enabled",
@@ -142,8 +143,10 @@
     "nosql-operator-injection",
     "open-redirect",
     "path-traversal",
+    "pg-dynamic-query-text",
     "postmessage-missing-origin-check",
     "prisma-raw-unsafe-dynamic",
+    "prisma-scope-unverified",
     "react-dangerously-set-inner-html",
     "regex-from-input",
     "secret-compared-non-constant-time",
@@ -151,6 +154,7 @@
     "storage-object-public-acl",
     "template-autoescape-disabled",
     "upload-client-filename",
+    "weak-hash",
     "xml-external-entities"
   ],
   "a11y": ["a11y-html-invalid-lang", "a11y-invalid-aria", "a11y-media-autoplay"]

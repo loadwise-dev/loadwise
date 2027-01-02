@@ -370,6 +370,10 @@ func reportCollectedActions(collected *collectedActions, anchor *ast.Node, conte
 }
 
 func CheckRouteActions(sourceFile *ast.SourceFile, context *model.SecurityRuleContext) {
+	// None of these reports carries the proof a default report asks for.
+	if context.Scan.ProofOnly(routeActionRuleId) {
+		return
+	}
 	if !actionOrExportStar.Test(sourceFile.Text()) || securitybindingsexpress.IsPublicRoute(sourceFile.FileName()) {
 		return
 	}

@@ -17,6 +17,8 @@ type Section = (typeof SECTIONS)[number];
 const UNRELEASED_HEADING = '## [Unreleased]';
 const FRAGMENT_README = 'README.md';
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/;
+// Notes of older releases moved here; its newest version is the one the oldest release in CHANGELOG.md compares with.
+const ARCHIVE_PATH = 'docs/changelog/0.1-0.12.md';
 const RELEASE_LINKS_START = '<!-- loadwise:release-links:start -->';
 const RELEASE_LINKS_END = '<!-- loadwise:release-links:end -->';
 const RELEASE_HEADING = /^## \[([0-9]+\.[0-9]+\.[0-9]+(?:-[\w.-]+)?)\]/gm;
@@ -197,14 +199,20 @@ function foldFragments(rootDir: string, release?: Release): string[] {
     const knownTags = new Set(tags.stdout.trim().split(/\r?\n/));
     // The release tag is pushed after the release pull request merges, so its links are written ahead of it.
     if (release) knownTags.add(`v${release.version}`);
-    updated = releaseLinks(text, knownTags);
+    updated = releaseLinks(text, knownTags, newestArchivedVersion(rootDir));
   }
   if (updated !== original) writeFileAtomic(changelogPath, updated);
   for (const { name } of fragments) fs.rmSync(path.join(changesDir, name));
   return fragments.map(({ name }) => name);
 }
 
-function releaseLinks(text: string, tags: ReadonlySet<string>): string {
+function newestArchivedVersion(rootDir: string): string | undefined {
+  const archive = path.join(rootDir, ARCHIVE_PATH);
+  if (!fs.existsSync(archive)) return undefined;
+  return [...fs.readFileSync(archive, 'utf8').matchAll(RELEASE_HEADING)][0]?.[1];
+}
+
+function releaseLinks(text: string, tags: ReadonlySet<string>, archived?: string): string {
   const knownTags = new Set(tags);
   const previousBlock = text.indexOf(RELEASE_LINKS_START);
   const previousEnd = text.indexOf(RELEASE_LINKS_END, previousBlock + RELEASE_LINKS_START.length);
@@ -219,7 +227,7 @@ function releaseLinks(text: string, tags: ReadonlySet<string>): string {
   if (!versions.length) return text;
   const latest = versions[0];
   const links = versions.map((version, index) => {
-    const older = versions[index + 1];
+    const older = versions[index + 1] ?? archived;
     return `[${version}]: ${RELEASE_REPOSITORY}/${older ? `compare/v${older}...v${version}` : `releases/tag/v${version}`}`;
   });
   const block = [

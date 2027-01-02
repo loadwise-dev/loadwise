@@ -7,7 +7,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -352,7 +354,11 @@ func ReportTlsOverride(node *ast.Node, context *model.SecurityRuleContext, messa
 		context.Report(node, "tls-verification-disabled", text, certificateProbeReason, nil)
 		return
 	}
-	context.Report(node, "tls-verification-disabled", text, "", nil)
+	var proof *rule.Object
+	if message == nil && isFixedByDeployment(node, context) {
+		proof = confirmed(evidence.UnconditionalTLSBypass)
+	}
+	context.Report(node, "tls-verification-disabled", text, "", proof)
 }
 
 // mysql2's 3.16+ v3 client opts out of hostname checks unless verifyIdentity is explicitly enabled.

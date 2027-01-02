@@ -130,3 +130,26 @@ jobs:
           pattern: lcov-shard-*
           path: coverage
       - run: node dist/scripts/merge-coverage.js coverage
+
+  go-coverage:
+    name: go coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-go-tests
+        id: go
+        with:
+          # What go-engine.yml saves. Coverage recompiles only the package under test.
+          cache: test
+      # On a pull request go-engine.yml already runs every test, so one package proves that this job works.
+      - name: Run Go tests with coverage
+        env:
+          PACKAGES: ${{ github.event_name == 'pull_request' && 'internal/rule' || 'internal/...' }}
+        run: |
+          bash .github/actions/prepare-go-tests/go-test.sh -coverprofile="$RUNNER_TEMP/go-coverage.out"
+          cd engine
+          total=$(go tool cover -func="$RUNNER_TEMP/go-coverage.out" | tail -n 1)
+          echo "Go coverage: $total" | tee -a "$GITHUB_STEP_SUMMARY"

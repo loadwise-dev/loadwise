@@ -15,6 +15,7 @@ import {
   renderRuleExamples,
   writeRuleDoc,
 } from '../../scripts/rule-docs.js';
+import { releaseDocs } from '../../scripts/release-docs.js';
 import { runNpm } from '../../scripts/pack-smoke.js';
 import { repositoryUrl, ruleDocUrl } from '../../lib/shared/reporting/rule-docs.js';
 import { packagePath, packageRoot } from '../../lib/shared/package-root.js';
@@ -465,4 +466,21 @@ test('the command and agent guides cover review, reporting, and direct checker m
   assert.ok(commands.includes('SECURITY.md#scope'));
   assert.ok(agents.includes('npx loadwise agent prompt --pr --report-fp'));
   assert.ok(agents.includes('`npx loadwise report-fp --rule <rule-id>`'));
+});
+
+test('the documentation describes the release in package.json', () => {
+  const { problems } = releaseDocs(root, false);
+  assert.deepEqual(problems, [], problems.join('\n'));
+});
+
+test('both contributing pages give the same release steps', () => {
+  const releaseSteps = (file: string): string =>
+    fs
+      .readFileSync(path.join(root, file), 'utf8')
+      .replaceAll('\r\n', '\n')
+      .split('## Releasing (maintainers)')[1]
+      .split('## Developer Certificate of Origin')[0]
+      // The two pages link to the same places through different paths.
+      .replaceAll(/\]\([^)]*\)/g, ']');
+  assert.equal(releaseSteps('docs/contributing.mdx'), releaseSteps('CONTRIBUTING.md'));
 });

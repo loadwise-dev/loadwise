@@ -2,7 +2,8 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { checkerGroupVariable } from '../check-watch-process.js';
-import { stopChildGracefully, trackCheckerChild } from '../reporting/spawn-checker.js';
+import { ChildOutput } from '../reporting/child-output.js';
+import { overflowMessage, stopChildGracefully, trackCheckerChild } from '../reporting/spawn-checker.js';
 import { engineStartFailure, killedMessage, type GoCheck } from '../../../bin/go-check.js';
 import { engineEnvironment } from './child-environment.js';
 import { engineCommand } from './go-binary.js';
@@ -37,24 +38,30 @@ function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
       return;
     }
     trackCheckerChild(engine, detached);
-    const stdout: string[] = [];
-    const stderr: string[] = [];
+    const stdout = new ChildOutput();
+    const stderr = new ChildOutput();
     let outputFailure: CliUsageError | undefined;
-    const failOutput = (error: Error) => {
+    const stopWith = (message: string) => {
       if (outputFailure) return;
-      outputFailure = new CliUsageError(`Could not read the scan engine output: ${error.message}`);
+      outputFailure = new CliUsageError(message);
       stopChildGracefully(engine);
     };
+    const failOutput = (error: Error) => stopWith(`Could not read the scan engine output: ${error.message}`);
     engine.stdout.on('error', failOutput);
     engine.stderr.on('error', failOutput);
-    engine.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
-    engine.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
+    engine.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stdout.append(chunk)) stopWith(overflowMessage(args).trimEnd());
+    });
+    // Notes beyond the limit are cut, so a complete report is still returned.
+    engine.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr.append(chunk);
+    });
     engine.on('error', failToStart);
     engine.on('close', (code, signal) => {
       if (outputFailure) return reject(outputFailure);
       if (code === null)
         reject(new CliUsageError(signal === 'SIGKILL' ? killedMessage : `The scan was stopped by ${signal}.`));
-      else resolve({ code, stdout: stdout.join(''), stderr: stderr.join('') });
+      else resolve({ code, stdout: stdout.value, stderr: stderr.value });
     });
   });
 }

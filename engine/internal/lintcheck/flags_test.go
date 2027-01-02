@@ -15,7 +15,7 @@ import (
 // bits occupy the same word as flags updated during binding.
 func TestConcurrentNodeFlags(t *testing.T) {
 	for _, directory := range []string{
-		"engine", "tsx", "shared/coresyntaxast", "rules/maint/*", "finish/sitefix", "finish/sitefix/maint",
+		"engine", "tsx", "shared/coresyntaxast", "shared/maint*", "shared/authorship", "shared/sharedmisc", "rules/maint/*", "finish/sitefix", "finish/sitefix/maint",
 	} {
 		files, err := filepath.Glob(filepath.Join("..", directory, "*.go"))
 		if err != nil || len(files) == 0 {
@@ -46,7 +46,7 @@ func TestConcurrentNodeFlags(t *testing.T) {
 				if call, ok := stack[len(stack)-1].(*ast.CallExpr); ok && call.Fun == field {
 					return true
 				}
-				if name, ok := field.X.(*ast.Ident); ok && name.Name == "symbol" {
+				if name, ok := field.X.(*ast.Ident); ok && (name.Name == "symbol" || name.Name == "local" || name.Name == "exported") {
 					return true
 				}
 				t.Errorf("%s: use LoadFlags() for concurrent syntax readers", positions.Position(field.Sel.Pos()))

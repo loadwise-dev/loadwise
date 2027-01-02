@@ -320,8 +320,8 @@
     "file": "apps/web/cron-tester.ts",
     "line": 9,
     "code": "462fe03fae4d",
-    "verdict": "tp",
-    "note": "passes CRON_API_KEY in URL query string"
+    "verdict": "fp",
+    "note": "A development script that calls a hard-coded http://localhost:3000, so the URL never leaves the developer machine."
   },
   {
     "pillar": "sec",
@@ -347,8 +347,8 @@
     "file": "example-apps/credential-sync/pages/api/setTokenInCalCom.ts",
     "line": 32,
     "code": "f1e0189f4526",
-    "verdict": "tp",
-    "note": "passes CALCOM_ADMIN_API_KEY in URL query string"
+    "verdict": "fp",
+    "note": "An example app that calls a hard-coded http://localhost:3002, so the URL never leaves the machine it runs on."
   },
   {
     "pillar": "sec",

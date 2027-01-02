@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/requestforgeryrootcookie"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreproject"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -358,12 +359,16 @@ func checkServerActionNode(function *ast.Node, exports map[*ast.Node]bool, conte
 	} else if appearsReadOnly {
 		reason = readActionReason
 	}
+	var proof *rule.Object
+	if reason == "" {
+		proof = serverActionProof(function, context)
+	}
 	context.Report(
 		function,
 		"server-action-missing-auth",
 		"Exported Next.js Server Action has no authentication or session verification. Verify the caller session (e.g. `auth()`, `getServerSession()`, or `requireAuth()`) before returning private data or mutating state.",
 		reason,
-		nil,
+		proof,
 	)
 }
 
@@ -490,7 +495,7 @@ func checkVmCall(node *ast.Node, context *model.SecurityRuleContext) {
 			"vm-sandbox-escape",
 			"`vm2` (`NodeVM`/`VM`) has known critical sandbox escape vulnerabilities. Remove `vm2` and use an OS-level sandbox or `isolated-vm`.",
 			"",
-			nil,
+			confirmed(evidence.Vm2Sandbox),
 		)
 		return
 	}
@@ -525,6 +530,7 @@ func checkVmCall(node *ast.Node, context *model.SecurityRuleContext) {
 	if codeArgument != nil {
 		trace = context.Taint.Trace(codeArgument, model.SinkKindCode, nil)
 	}
+	runsUntrustedCode := trace != nil
 	if trace == nil && contextArgument != nil {
 		trace = context.Taint.Trace(contextArgument, model.SinkKindCode, nil)
 	}
@@ -562,7 +568,11 @@ func checkVmCall(node *ast.Node, context *model.SecurityRuleContext) {
 	var details *rule.Object
 	if trace != nil {
 		reason = ""
-		details = rule.NewObject().Set("taint", trace)
+		details = rule.NewObject()
+		if runsUntrustedCode || evaluatesContext(code, initializer) {
+			details = confirmed(evidence.UntrustedVmCode)
+		}
+		details.Set("taint", trace)
 	}
 	context.Report(
 		node,
@@ -854,6 +864,9 @@ func checkPhase5SourceFile(node *ast.Node, context *model.SecurityRuleContext) {
 	sourceFile := node.AsSourceFile()
 	checkServerActions(sourceFile, context)
 	authcryptoplaintext.CheckRouteActions(sourceFile, context)
+	if context.Scan.SkipRules["express-cookie-auth-missing-csrf"] {
+		return
+	}
 	requestforgeryrootcookie.CheckExpressCookieAuthCsrf(sourceFile, context)
 	requestforgeryrootcookie.CheckFrameworkCookieAuthCsrf(sourceFile, context)
 }

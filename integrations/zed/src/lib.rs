@@ -85,6 +85,73 @@ function missingEngine(packageRoot, manifest) {
         return true;
     }
 }
+function compareSemver(a, b) {
+    if (a.major !== b.major) return a.major - b.major;
+    if (a.minor !== b.minor) return a.minor - b.minor;
+    if (a.patch !== b.patch) return a.patch - b.patch;
+    if (!a.prerelease && !b.prerelease) return 0;
+    if (!a.prerelease) return 1;
+    if (!b.prerelease) return -1;
+    const left = a.prerelease.split('.');
+    const right = b.prerelease.split('.');
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        if (left[i] === undefined) return -1;
+        if (right[i] === undefined) return 1;
+        const leftNum = /^\d+$/.test(left[i]);
+        const rightNum = /^\d+$/.test(right[i]);
+        if (leftNum && rightNum) {
+            const diff = Number(left[i]) - Number(right[i]);
+            if (diff !== 0) return diff;
+        } else if (leftNum !== rightNum) {
+            return leftNum ? -1 : 1;
+        } else if (left[i] !== right[i]) {
+            return left[i] < right[i] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+// The bounds of one comparator, in npm's range syntax. A partial version such as 22 or 22.x stands for all it covers.
+function comparatorBounds(token) {
+    const match = /^(>=|<=|>|<|=|\^|~>?)?v?([x*]|\d+)(?:\.([x*]|\d+))?(?:\.([x*]|\d+))?(?:-([0-9a-z.-]+))?(?:\+[0-9a-z.-]+)?$/i.exec(token);
+    if (!match) return;
+    const [, op = '=', ...parts] = match;
+    const [major, minor, patch] = parts.slice(0, 3).map(part => /^\d+$/.test(part ?? '') ? Number(part) : undefined);
+    if (major === undefined) return op === '<' || op === '>' ? undefined : [];
+    const at = (nextMajor, nextMinor = 0, nextPatch = 0) => ({ major: nextMajor, minor: nextMinor, patch: nextPatch });
+    const partial = minor === undefined || patch === undefined;
+    const floor = partial ? at(major, minor) : { ...at(major, minor, patch), prerelease: parts[3] };
+    const after = minor === undefined ? at(major + 1) : at(major, minor + 1);
+    const from = version => compareSemver(version, floor) >= 0;
+    const below = end => version => compareSemver(version, end) < 0;
+    const tests = {
+        '>=': [from],
+        '<': [below(floor)],
+        '>': [version => partial ? compareSemver(version, after) >= 0 : compareSemver(version, floor) > 0],
+        '<=': [version => partial ? compareSemver(version, after) < 0 : compareSemver(version, floor) <= 0],
+        '=': partial ? [from, below(after)] : [version => compareSemver(version, floor) === 0],
+        '^': [from, below(major || minor === undefined ? at(major + 1) : minor || patch === undefined ? at(0, minor + 1) : at(0, 0, patch + 1))],
+    };
+    const accepts = tests[op] ?? [from, below(after)];
+    return [{ floor, accepts: version => accepts.every(test => test(version)) }];
+}
+// Installed loadwise packages carry no semver dependency, so the launcher reads `engines.node` itself.
+function satisfiesNodeRange(version, range) {
+    const actual = parseSemver(version);
+    if (!actual || typeof range !== 'string') return false;
+    return range.split('||').some(clause => {
+        const tokens = clause
+            .replace(/^\s*(\S+)\s+-\s+(\S+)\s*$/, '>=$1 <=$2')
+            .replace(/([<>=^~])\s+/g, '$1')
+            .split(/\s+/)
+            .filter(Boolean);
+        const comparators = tokens.map(comparatorBounds);
+        if (comparators.includes(undefined)) return false;
+        const bounds = comparators.flat();
+        // npm accepts a prerelease only where the range names one of the same version.
+        const named = ({ floor }) => floor.prerelease && ['major', 'minor', 'patch'].every(part => floor[part] === actual[part]);
+        return bounds.every(({ accepts }) => accepts(actual)) && (!actual.prerelease || bounds.some(named));
+    });
+}
 function packageCli(directory, referenceVersion) {
     if (!directory) return;
     try {
@@ -95,9 +162,7 @@ function packageCli(directory, referenceVersion) {
         const { name, version, bin, engines } = manifest;
         if (name !== 'loadwise' || !versionCompatible(version, referenceVersion)) return;
         if (engines?.node !== undefined) {
-            // Resolve the CLI's own semver dependency, independent of the editor's cwd.
-            const { satisfies } = require('node:module').createRequire(manifestFile)('semver');
-            if (typeof engines.node !== 'string' || !satisfies(process.versions.node, engines.node)) return;
+            if (!satisfiesNodeRange(process.versions.node, engines.node)) return;
         }
         if (typeof bin?.loadwise !== 'string' || path.isAbsolute(bin.loadwise)) return;
         const script = fs.realpathSync.native(path.resolve(root, bin.loadwise));
@@ -596,6 +661,56 @@ mod tests {
         }
         assert_eq!(run(&pinned, false), "local");
         assert_eq!(run(&source, false), "local");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn engines_node_range_works_without_semver_dependency() {
+        let root = std::env::temp_dir().join(format!("zed engines {}", std::process::id()));
+        let package = root.join(LOCAL_PACKAGE);
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("local.mjs"), "console.log('local')").unwrap();
+        let run = |node_range: &str| {
+            let manifest = MANIFEST.replace(
+                r#""bin""#,
+                &format!(r#""engines":{{"node":"{node_range}"}},"bin""#),
+            );
+            fs::write(package.join("package.json"), manifest).unwrap();
+            let output = with_package(&package)
+                .args(["node", "-e", "console.log('fallback')"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        // No node_modules/semver exists in this isolated temp directory. An impossible half keeps each case independent of
+        // the Node version running the test.
+        for accepted in [
+            "",
+            "*",
+            ">=20.0.0",
+            ">= 20.0.0",
+            ">=1.0.0 <999.0.0",
+            ">1 <=999",
+            "1 - 999",
+            "<1.0.0 || >=20.0.0",
+            "^998 || >=20",
+        ] {
+            assert_eq!(run(accepted), "local", "{accepted}");
+        }
+        for rejected in [
+            ">=999.0.0",
+            "^998 || >=999",
+            "999.x",
+            "~999.1",
+            ">999",
+            "<=1",
+            "1 - 2",
+            "not-a-range",
+        ] {
+            assert_eq!(run(rejected), "fallback", "{rejected}");
+        }
+        assert_eq!(run("<1.0.0"), "fallback");
         fs::remove_dir_all(root).unwrap();
     }
 

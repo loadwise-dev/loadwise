@@ -626,8 +626,8 @@
     "file": "apps/worker/src/bootstrap.ts",
     "line": 40,
     "code": "2182113ca88e",
-    "verdict": "tp",
-    "note": "global ValidationPipe without whitelist"
+    "verdict": "fp",
+    "note": "The worker has one controller, a health check with a GET route and no parameters, so no request body reaches the pipe."
   },
   {
     "pillar": "sec",

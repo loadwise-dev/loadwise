@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 )
@@ -187,8 +188,10 @@ func terraformFinding(ruleID string, at *filesci.HclAttribute, message string) m
 }
 
 func openPortFinding(at *filesci.HclAttribute, resource string, ports []string) model.FileFinding {
-	return terraformFinding("terraform-admin-port-open-to-world", at,
+	finding := terraformFinding("terraform-admin-port-open-to-world", at,
 		resource+" allows inbound traffic from any address to port "+strings.Join(ports, ", ")+". Restrict the source to known networks, or reach the host through a bastion, VPN or session manager.")
+	finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.AdminPortOpenToAll)
+	return finding
 }
 
 func hasWorldCidr(at *filesci.HclAttribute) bool {
@@ -252,6 +255,9 @@ func addPortRanges(ports *jskit.Set[string], texts []string) {
 }
 
 func gcpFirewallFinding(firewall *filesci.HclBlock, resource string) model.FileFinding {
+	if isLiteralBool(attributeValue(firewall, "disabled"), true) {
+		return nil
+	}
 	if direction, ok := literalString(attributeValue(firewall, "direction")); ok && jskit.ToUpperCase(direction) != "INGRESS" {
 		return nil
 	}

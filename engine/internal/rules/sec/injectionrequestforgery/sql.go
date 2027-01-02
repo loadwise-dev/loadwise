@@ -14,8 +14,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -644,6 +646,10 @@ func checkTarget(target SqlTextTarget, call *ast.Node, context *model.SecurityRu
 	if argument == nil || ast.IsSpreadElement(argument) {
 		return
 	}
+	isProven := !target.IsName && DirectRequestText(argument, call, context, DirectRead{RouteParams: true})
+	if !isProven && context.Scan.ProofOnly(target.RuleID) {
+		return
+	}
 	dynamic := dynamicText(argument, call, context)
 	if dynamic == nil || (target.TracedOnly && dynamic.trace == nil) {
 		return
@@ -656,7 +662,14 @@ func checkTarget(target SqlTextTarget, call *ast.Node, context *model.SecurityRu
 		}
 		reason = &chosen
 	}
-	injection.ReportTraced(context, model.TracedReport{Node: argument, RuleID: target.RuleID, Message: messageOf(target.RuleID, injection.SourceSuffix(dynamic.trace)), Trace: dynamic.trace, ContextualReason: reason})
+	message := messageOf(target.RuleID, injection.SourceSuffix(dynamic.trace))
+	if reason != nil || !isProven {
+		injection.ReportTraced(context, model.TracedReport{Node: argument, RuleID: target.RuleID, Message: message, Trace: dynamic.trace, ContextualReason: reason})
+		return
+	}
+	details := rule.NewObject().Set("taint", dynamic.trace).Set("confidence", "confirmed").Set("confidenceReason", evidence.RequestTextInSQL)
+	contextual, _ := secmisc.HopReason(*dynamic.trace)
+	context.Report(argument, target.RuleID, message, contextual, details)
 }
 
 func prismaText(call *ast.Node, method string) *ast.Node {
@@ -875,12 +888,34 @@ func drizzleText(call *ast.Node, method string, library *model.LibraryCall) *ast
 	return nil
 }
 
+var sqlTextRules = []string{
+	"drizzle-sql-raw-dynamic", "knex-raw-dynamic-text", "kysely-sql-raw-dynamic", "mikro-orm-dynamic-query-text",
+	"mysql-dynamic-query-text", "pg-dynamic-query-text", "prisma-raw-unsafe-dynamic", "sequelize-dynamic-query-text",
+	"sqlite-dynamic-query-text", "typeorm-dynamic-query-text",
+}
+
+// passesRequestText: an argument of the call, or an entry of a list of texts, is built from a request value. A default
+// scan asks this first, since it is cheaper than finding the library of every `get` and `where`.
+func passesRequestText(call *ast.Node, context *model.SecurityRuleContext) bool {
+	isRequestText := func(text *ast.Node) bool {
+		return DirectRequestText(text, call, context, DirectRead{RouteParams: true})
+	}
+	return slices.ContainsFunc(tsx.Arguments(call), func(argument *ast.Node) bool {
+		node := strip(argument)
+		return isRequestText(node) || (ast.IsArrayLiteralExpression(node) && slices.ContainsFunc(node.Elements(), isRequestText))
+	})
+}
+
 func check(call *ast.Node, context *model.SecurityRuleContext) {
 	if len(tsx.Arguments(call)) == 0 {
 		return
 	}
 	method := injection.MethodName(call)
 	if method != "" && !allSqlMethods[method] {
+		return
+	}
+	showsUnproven := func(ruleID string) bool { return !context.Scan.ProofOnly(ruleID) }
+	if !slices.ContainsFunc(sqlTextRules, showsUnproven) && !passesRequestText(call, context) {
 		return
 	}
 	library := context.LibraryCall(call)
@@ -915,8 +950,10 @@ func check(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	if typeorm := typeormTexts(call, method, library, context); len(typeorm) > 0 {
-		for _, text := range typeorm {
-			checkText(text, call, "typeorm-dynamic-query-text", context)
+		for index, text := range typeorm {
+			// A join's first text names a relation or table of the schema.
+			isName := index == 0 && typeormJoinMethods[method]
+			checkTarget(SqlTextTarget{RuleID: "typeorm-dynamic-query-text", Text: text, IsName: isName}, call, context)
 		}
 		return
 	}

@@ -2,6 +2,7 @@
 package exposureprototype
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -9,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/request"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -46,6 +48,24 @@ var credentialNames = map[string]bool{
 	"authtoken":    true,
 	"token":        true,
 }
+
+// Names that mean a long-lived credential wherever they appear. `token` and `access_token` are left out: emailed links,
+// signed downloads and several public APIs carry short-lived or documented ones in the URL. `pwd` is also a folder.
+var durableCredentialNames = map[string]bool{"password": true, "passwd": true, "clientsecret": true, "apikey": true}
+
+// Values that are not secret whatever the parameter is called: publishable keys, redacted text, a flag about the
+// credential, and the client secret a payment provider issues for one payment.
+var notSecretValue = jsre.MustCompile(`publi[cs]|anon|demo|mask|redact|intent|payment|checkout|stripe`, "i")
+var flagValue = jsre.MustCompile(`^!|^Boolean\(|(?:^|\W)(?:has|is|show|use|needs?|requires?)[A-Z]`, "")
+
+// confirmedDurable is the details of a report whose parameter name proves the credential long-lived, nil otherwise.
+func confirmedDurable(credentialName string) *rule.Object {
+	if !durableCredentialNames[normalize(credentialName)] {
+		return nil
+	}
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DurableSecretInURL)
+}
+
 var linkTokenHandlerPattern = jsre.MustCompile(`reset|verif|confirm|invit|unsubscribe|activat|magic|redeem`, "i")
 var expiryNames = map[string]bool{"expires": true, "expiry": true, "exp": true}
 var bodyMethods = map[string]bool{"post": true, "put": true, "patch": true, "postForm": true, "putForm": true, "patchForm": true}
@@ -548,8 +568,9 @@ func incomingReason(handler *ast.Node, credentialName string, typeChecker *check
 	return ""
 }
 
-// reportIncoming: handler is nil where the TS omits it (it then defaults to the enclosing request handler).
-func reportIncoming(node *ast.Node, credentialName string, context *model.SecurityRuleContext, handler *ast.Node) {
+// reportIncoming: ownRequest is false for a query that may belong to another URL, which never reaches this server's
+// access log. handler is nil where the TS omits it (it then defaults to the enclosing request handler).
+func reportIncoming(node *ast.Node, credentialName string, context *model.SecurityRuleContext, handler *ast.Node, ownRequest bool) {
 	if handler == nil {
 		handler = requestsources.EnclosingRequestHandler(node)
 	}
@@ -570,7 +591,39 @@ func reportIncoming(node *ast.Node, credentialName string, context *model.Securi
 	if scoped {
 		reason = scopedLinkReason
 	}
-	context.Report(node, urlSecretsRuleId, message, reason, nil)
+	var details *rule.Object
+	if reason == "" && ownRequest && !isOnlyTested(node, handler, context.Checker) &&
+		!(normalize(credentialName) == "clientsecret" && notSecretValue.Test(nodeText(handler))) {
+		details = confirmedDurable(credentialName)
+	}
+	context.Report(node, urlSecretsRuleId, message, reason, details)
+}
+
+// isOnlyTested reports whether the handler only asks if the parameter is there, which is how it refuses one.
+func isOnlyTested(node *ast.Node, handler *ast.Node, typeChecker *checker.Checker) bool {
+	use := sharedmisc.OutermostExpression(node)
+	parent := tsx.Parent(use)
+	switch {
+	case ast.IsPrefixUnaryExpression(parent), ast.IsTypeOfExpression(parent):
+		return true
+	case ast.IsIfStatement(parent):
+		return true
+	case ast.IsConditionalExpression(parent):
+		return tsx.Unreparse(parent.AsConditionalExpression().Condition) == use
+	case ast.IsBinaryExpression(parent):
+		switch parent.AsBinaryExpression().OperatorToken.Kind {
+		case ast.KindExclamationEqualsToken, ast.KindExclamationEqualsEqualsToken, ast.KindEqualsEqualsToken, ast.KindEqualsEqualsEqualsToken:
+			other := unwrap(parent.AsBinaryExpression().Right)
+			return other.Kind == ast.KindNullKeyword || ast.IsIdentifier(other) && other.Text() == "undefined"
+		}
+	case ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) && handler.Body() != nil:
+		references := coresyntaxast.ReferencesOf(parent.Name(), handler.Body(), typeChecker)
+		references = slices.DeleteFunc(slices.Clone(references), func(reference *ast.Node) bool { return reference == parent.Name() })
+		return len(references) > 0 && !slices.ContainsFunc(references, func(reference *ast.Node) bool {
+			return !isOnlyTested(reference, handler, typeChecker)
+		})
+	}
+	return false
 }
 
 func isWriteOnly(node *ast.Node) bool {
@@ -598,7 +651,7 @@ func urlSecretsCheckFieldAccess(node *ast.Node, context *model.SecurityRuleConte
 			continue
 		}
 		if isQueryObject(field.receiver, handler, typeChecker, true) {
-			reportIncoming(node, field.name, context, handler)
+			reportIncoming(node, field.name, context, handler, true)
 			return
 		}
 	}
@@ -615,7 +668,7 @@ func checkQueryDecorator(call *ast.Node, context *model.SecurityRuleContext) {
 	if !ast.IsDecorator(decorator) || !ast.IsParameterDeclaration(tsx.Parent(decorator)) {
 		return
 	}
-	reportIncoming(call, name.Text(), context, nil)
+	reportIncoming(call, name.Text(), context, nil, true)
 }
 
 // `url.searchParams.get('token')` inside a request handler.
@@ -635,9 +688,89 @@ func checkSearchParamsRead(call *ast.Node, context *model.SecurityRuleContext) {
 	} else {
 		receiverName = nodeText(receiver)
 	}
-	if receiverName == "searchParams" {
-		reportIncoming(call, name.Text(), context, nil)
+	if receiverName != "searchParams" || !isCredentialName(name.Text()) {
+		return
 	}
+	handler := requestsources.EnclosingRequestHandler(call)
+	if handler == nil {
+		return
+	}
+	reportIncoming(call, name.Text(), context, handler, isOwnRequestSearchParams(receiver, handler, context.Checker, 0))
+}
+
+// isOwnRequestSearchParams reports whether expression is the query of the handler's request: `request.nextUrl.searchParams`,
+// `new URL(request.url).searchParams`, or a const holding either.
+func isOwnRequestSearchParams(expression *ast.Node, handler *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	value := unwrap(expression)
+	if depth > maxQueryAliasDepth {
+		return false
+	}
+	if ast.IsIdentifier(value) {
+		symbol := typeChecker.GetSymbolAtLocation(value)
+		if symbol == nil || symbol.ValueDeclaration == nil {
+			return false
+		}
+		declaration := symbol.ValueDeclaration
+		if ast.IsVariableDeclaration(declaration) && declaration.Initializer() != nil {
+			return isOwnRequestSearchParams(declaration.Initializer(), handler, typeChecker, depth+1)
+		}
+		// `const { searchParams } = new URL(request.url)`.
+		if ast.IsBindingElement(declaration) && ast.IsVariableDeclaration(declaration.Parent.Parent) && declaration.Parent.Parent.Initializer() != nil {
+			return isOwnRequestURL(declaration.Parent.Parent.Initializer(), handler, typeChecker, depth+1)
+		}
+		return false
+	}
+	return ast.IsPropertyAccessExpression(value) && value.Name().Text() == "searchParams" &&
+		isOwnRequestURL(value.Expression(), handler, typeChecker, depth+1)
+}
+
+func isOwnRequestURL(expression *ast.Node, handler *ast.Node, typeChecker *checker.Checker, depth int) bool {
+	value := unwrap(expression)
+	if depth > maxQueryAliasDepth {
+		return false
+	}
+	if ast.IsIdentifier(value) {
+		symbol := typeChecker.GetSymbolAtLocation(value)
+		if symbol == nil || symbol.ValueDeclaration == nil || !ast.IsVariableDeclaration(symbol.ValueDeclaration) ||
+			symbol.ValueDeclaration.Initializer() == nil {
+			return false
+		}
+		return isOwnRequestURL(symbol.ValueDeclaration.Initializer(), handler, typeChecker, depth+1)
+	}
+	if ast.IsPropertyAccessExpression(value) {
+		return value.Name().Text() == "nextUrl" && isHandlerInput(value.Expression(), handler, typeChecker)
+	}
+	if !ast.IsNewExpression(value) || nodeText(value.Expression()) != "URL" {
+		return false
+	}
+	address := astkit.Argument(value, 0)
+	if address == nil {
+		return false
+	}
+	address = unwrap(address)
+	return ast.IsPropertyAccessExpression(address) && address.Name().Text() == "url" &&
+		isHandlerInput(address.Expression(), handler, typeChecker)
+}
+
+// isHandlerInput reports whether expression is a parameter of the handler, whole or destructured.
+func isHandlerInput(expression *ast.Node, handler *ast.Node, typeChecker *checker.Checker) bool {
+	value := unwrap(expression)
+	if !ast.IsIdentifier(value) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(value)
+	if symbol == nil {
+		return false
+	}
+	for declaration := symbol.ValueDeclaration; declaration != nil; declaration = tsx.Parent(declaration) {
+		if ast.IsParameterDeclaration(declaration) {
+			return tsx.Parent(declaration) == handler
+		}
+		if !ast.IsBindingElement(declaration) && !ast.IsObjectBindingPattern(declaration) {
+			return false
+		}
+	}
+	return false
 }
 
 func isLiteralValue(expression *ast.Node) bool {
@@ -673,8 +806,16 @@ func urlPieces(expression *ast.Node) []urlPiece {
 	return []urlPiece{{value: node}}
 }
 
+// sentCredential is a query parameter and the value it carries.
+type sentCredential struct {
+	name  string
+	value *ast.Node
+}
+
 // True when a non-literal value follows `?name=` or `&name=` for a credential name in the URL text.
-func hasCredentialInUrl(urlExpression *ast.Node) bool {
+// It returns the credentials found, so a long-lived one can be told from a link token.
+func credentialsInUrl(urlExpression *ast.Node) []sentCredential {
+	var found []sentCredential
 	precedingText := ""
 	for _, piece := range urlPieces(urlExpression) {
 		if piece.isText {
@@ -684,16 +825,16 @@ func hasCredentialInUrl(urlExpression *ast.Node) bool {
 		if match := queryNamePattern.Exec(precedingText); match != nil {
 			name, _ := match.Group(1)
 			if name != "" && !isLiteralValue(piece.value) && isCredentialName(name) {
-				return true
+				found = append(found, sentCredential{name, piece.value})
 			}
 		}
 		// The TypeScript adds a space here, which no query name crosses: only the text after this value can match.
 		precedingText = ""
 	}
-	return false
+	return found
 }
 
-func hasCredentialInParams(optionsExpression *ast.Node, key string, typeChecker *checker.Checker) bool {
+func credentialsInParams(optionsExpression *ast.Node, key string, typeChecker *checker.Checker) []sentCredential {
 	options := secexposure.ObjectLiteralOf(optionsExpression, typeChecker)
 	var params *ast.Node
 	if options != nil {
@@ -704,8 +845,9 @@ func hasCredentialInParams(optionsExpression *ast.Node, key string, typeChecker 
 		params = secexposure.ObjectLiteralOf(paramsValue, typeChecker)
 	}
 	if params == nil {
-		return false
+		return nil
 	}
+	var found []sentCredential
 	for _, property := range params.Properties() {
 		if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
 			continue
@@ -723,12 +865,13 @@ func hasCredentialInParams(optionsExpression *ast.Node, key string, typeChecker 
 		if effective == nil || unknown {
 			continue
 		}
-		if ast.IsShorthandPropertyAssignment(effective) ||
-			(ast.IsPropertyAssignment(effective) && !isLiteralValue(effective.Initializer())) {
-			return true
+		if ast.IsShorthandPropertyAssignment(effective) {
+			found = append(found, sentCredential{name, effective.Name()})
+		} else if ast.IsPropertyAssignment(effective) && !isLiteralValue(effective.Initializer()) {
+			found = append(found, sentCredential{name, effective.Initializer()})
 		}
 	}
-	return false
+	return found
 }
 
 // requestFunctionName returns "" where the TS returns undefined.
@@ -762,6 +905,48 @@ func usesSearchParams(call *ast.Node, context *model.SecurityRuleContext) bool {
 	return client == "got" || client == "ky"
 }
 
+var remoteURLPattern = jsre.MustCompile(`^https?:\/\/[^/]`, "i")
+var loopbackURLPattern = jsre.MustCompile(`^https?:\/\/(?:localhost|127\.|0\.0\.0\.0|\[::1\]|host\.docker\.internal)`, "i")
+
+// fixedStart is the text the URL is known to start with, "" when a value the code does not fix comes first.
+func fixedStart(expression *ast.Node, typeChecker *checker.Checker) string {
+	pieces := urlPieces(expression)
+	// A template that opens with a value has an empty head.
+	if pieces[0].isText && pieces[0].text != "" {
+		return pieces[0].text
+	}
+	base := pieces[0].value
+	if base == nil && len(pieces) > 1 {
+		base = pieces[1].value
+	}
+	if base == nil {
+		return ""
+	}
+	baseType := typeChecker.GetTypeAtLocation(base)
+	if baseType.Flags()&checker.TypeFlagsStringLiteral == 0 {
+		return ""
+	}
+	start, _ := baseType.AsLiteralType().Value().(string)
+	return start
+}
+
+// isProvenLeak reports whether the sent credential is one the receiver did not ask to get in the URL. OAuth forbids a
+// client secret there (RFC 6749, 2.3.1). Many vendors take an API key or password only in the query, so those count
+// only on a path of the page's own server. A request to this machine crosses no network or proxy.
+func isProvenLeak(call, target *ast.Node, credential sentCredential, typeChecker *checker.Checker) bool {
+	name := normalize(credential.name)
+	if !durableCredentialNames[name] || notSecretValue.Test(nodeText(credential.value)) || flagValue.Test(nodeText(credential.value)) {
+		return false
+	}
+	start := fixedStart(target, typeChecker)
+	if strings.HasPrefix(start, "/") && !strings.HasPrefix(start, "//") {
+		// Any other client may be set up with a vendor's base URL.
+		callee := unwrap(call.Expression())
+		return ast.IsIdentifier(callee) && callee.Text() == "fetch"
+	}
+	return name == "clientsecret" && remoteURLPattern.Test(start) && !loopbackURLPattern.Test(start) && !thirdPartyHostPattern.Test(start)
+}
+
 // `fetch(`${base}?api_key=${key}`)`, `axios.get(url, { params: { api_key: key } })`.
 func checkOutgoingRequest(call *ast.Node, context *model.SecurityRuleContext) {
 	name := requestFunctionName(call)
@@ -787,15 +972,25 @@ func checkOutgoingRequest(call *ast.Node, context *model.SecurityRuleContext) {
 	if searchParams {
 		paramsKey = "searchParams"
 	}
-	if !hasCredentialInUrl(target) &&
-		(!canHaveParams || !hasCredentialInParams(paramsCandidate, paramsKey, context.Checker)) {
+	credentials := credentialsInUrl(target)
+	if canHaveParams {
+		credentials = append(credentials, credentialsInParams(paramsCandidate, paramsKey, context.Checker)...)
+	}
+	if len(credentials) == 0 {
 		return
 	}
 	reason := ""
 	if thirdPartyHostPattern.Test(nodeText(call)) {
 		reason = thirdPartyReason
 	}
-	context.Report(call, urlSecretsRuleId, urlSecretsMessage, reason, nil)
+	var details *rule.Object
+	for _, credential := range credentials {
+		if reason == "" && isProvenLeak(call, target, credential, context.Checker) {
+			details = confirmedDurable(credential.name)
+			break
+		}
+	}
+	context.Report(call, urlSecretsRuleId, urlSecretsMessage, reason, details)
 }
 
 func urlSecretsCheckCall(call *ast.Node, context *model.SecurityRuleContext) {

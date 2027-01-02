@@ -462,6 +462,22 @@ func (s *scanner) scanRootOf(absolute string) string {
 	return best
 }
 
+// nonDeploymentPath: a container file kept for local work, tests, benchmarks or demonstrations.
+var nonDeploymentPath = jsre.MustCompile(`(?:^|[\/._-])(?:testing|tests?|e2e|bench|benchmarks?|ci|dev|development|local|sandbox|playground|demos?|examples?|samples?)(?:[\/._-]|$)`, "i")
+
+// provenWhereDeployed withdraws the proof of container findings in such a path, relative to the repository so that the
+// folder a checkout lives in does not count.
+func provenWhereDeployed(findings []*rule.Finding, repositoryPath string) []*rule.Finding {
+	if !nonDeploymentPath.Test(repositoryPath) {
+		return findings
+	}
+	for _, finding := range findings {
+		finding.Delete("confidence")
+		finding.Delete("confidenceReason")
+	}
+	return findings
+}
+
 func (s *scanner) findingsFor(file, absolute, text string, repositories filesreview.WorkflowRepositories) []*rule.Finding {
 	scanRoot := s.scanRootOf(absolute)
 	if scanRoot == "" {
@@ -471,10 +487,10 @@ func (s *scanner) findingsFor(file, absolute, text string, repositories filesrev
 	findings := filesindex.CheckSecrets(file, text, &samplePath)
 	if filesindex.IsDockerfile(file) {
 		beside := filesindex.HasLockfileBeside(s.fileSystem, absolute)
-		findings = append(findings, filesindex.CheckDockerfile(s.fileSystem, file, text, &beside)...)
+		findings = append(findings, provenWhereDeployed(filesindex.CheckDockerfile(s.fileSystem, file, text, &beside), samplePath)...)
 	}
 	if IsComposeFile(file) {
-		findings = append(findings, CheckCompose(text, file)...)
+		findings = append(findings, provenWhereDeployed(CheckCompose(text, file), samplePath)...)
 	}
 	if filesindex.IsGithubActionsFile(file) {
 		repository := repositories.Workflow(absolute)

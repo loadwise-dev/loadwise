@@ -50,6 +50,8 @@ func isCarryingOperator(kind ast.Kind) bool {
 	return false
 }
 
+var mathGlobal = []string{"Math"}
+
 const followDepthLimit = 2
 const aliasDepthLimit = 4
 const mathRandomMessage = "`Math.random()` is predictable and must not produce tokens, codes or secrets. Use `crypto.randomBytes`, `crypto.randomInt` or `crypto.randomUUID`."
@@ -196,65 +198,83 @@ func valueCarryingParent(current *ast.Node) *ast.Node {
 	return nil
 }
 
-// landingNames chases only a bounded number of local aliases; terminal assignments and returns need no reference
+// landing is one place a generated value ends up in: its name, and whether the value only chose an existing element
+// (`codes[index]`) instead of being built.
+type landing struct {
+	name   string
+	picked bool
+}
+
+func landingNames(start *ast.Node, context *model.SecurityRuleContext) []string {
+	names := []string{}
+	for _, place := range landings(start, context, 0, false) {
+		names = append(names, place.name)
+	}
+	return names
+}
+
+// landings chases only a bounded number of local aliases; terminal assignments and returns need no reference
 // search. An empty name stands for the TypeScript's undefined. depth is 0 for the first call.
-func landingNames(start *ast.Node, context *model.SecurityRuleContext, depth int) []string {
+func landings(start *ast.Node, context *model.SecurityRuleContext, depth int, picked bool) []landing {
 	current := start
 	for tsx.Parent(current) != nil {
 		next := valueCarryingParent(current)
 		if next == nil {
 			break
 		}
+		if ast.IsElementAccessExpression(next) {
+			picked = true
+		}
 		current = next
 	}
 	parent := tsx.Parent(current)
 	if parent == nil {
-		return []string{}
+		return []landing{}
 	}
 	if ast.IsBinaryExpression(parent) {
 		binary := parent.AsBinaryExpression()
 		if (binary.OperatorToken.Kind == ast.KindEqualsToken || binary.OperatorToken.Kind == ast.KindPlusEqualsToken) &&
 			slotIs(binary.Right, current) {
 			segment, _ := secexposure.LastSegment(binary.Left)
-			return []string{segment}
+			return []landing{{segment, picked && binary.OperatorToken.Kind == ast.KindEqualsToken}}
 		}
 	}
 	if ast.IsPropertyAssignment(parent) || ast.IsPropertyDeclaration(parent) {
 		key, _ := secexposure.PropertyKeyName(parent.Name())
-		return []string{key}
+		return []landing{{key, picked}}
 	}
 	if ast.IsParameterDeclaration(parent) && slotIs(parent.Initializer(), current) {
 		if ast.IsIdentifier(parent.Name()) {
-			return []string{parent.Name().Text()}
+			return []landing{{parent.Name().Text(), picked}}
 		}
-		return []string{}
+		return []landing{}
 	}
 	if ast.IsVariableDeclaration(parent) && ast.IsIdentifier(parent.Name()) {
-		names := []string{parent.Name().Text()}
+		places := []landing{{parent.Name().Text(), picked}}
 		if depth < followDepthLimit {
 			scope := coresyntaxast.EnclosingFunction(parent)
 			if scope == nil {
 				scope = context.File.AsNode()
 			}
 			for _, reference := range coresyntaxast.ReferencesOf(parent.Name(), scope, context.Checker) {
-				names = append(names, landingNames(reference, context, depth+1)...)
+				places = append(places, landings(reference, context, depth+1, picked)...)
 			}
 		}
-		return names
+		return places
 	}
 	if ast.IsReturnStatement(parent) {
 		function := coresyntaxast.EnclosingFunction(parent)
 		if function == nil {
-			return []string{}
+			return []landing{}
 		}
 		name, _ := secexposure.FunctionName(function)
-		return []string{name}
+		return []landing{{name, picked}}
 	}
 	if ast.IsArrowFunction(parent) && slotIs(parent.Body(), current) {
 		name, _ := secexposure.FunctionName(parent)
-		return []string{name}
+		return []landing{{name, picked}}
 	}
-	return []string{}
+	return []landing{}
 }
 
 func includesSecret(names []string) bool {
@@ -307,7 +327,7 @@ func literalChoice(call *ast.Node) *ast.Node {
 
 func checkLiteralChoice(call *ast.Node, context *model.SecurityRuleContext) {
 	choice := literalChoice(call)
-	if choice != nil && includesSecret(landingNames(choice, context, 0)) {
+	if choice != nil && includesSecret(landingNames(choice, context)) {
 		context.Report(
 			call,
 			"insecure-random-for-secret",
@@ -319,10 +339,11 @@ func checkLiteralChoice(call *ast.Node, context *model.SecurityRuleContext) {
 }
 
 func CheckMathRandom(call *ast.Node, context *model.SecurityRuleContext) {
-	if !isMathRandom(call.Expression(), context.Checker, 0) {
+	// An alias of the generator is followed only inside this file, so most files need no symbol lookup per call.
+	if !secexposure.FileMentions(context.File, mathGlobal) || !isMathRandom(call.Expression(), context.Checker, 0) {
 		return
 	}
-	names := landingNames(call, context, 0)
+	names := landingNames(call, context)
 	if len(names) == 0 {
 		checkLiteralChoice(call, context)
 		return
@@ -338,7 +359,7 @@ func CheckMathRandom(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	if includesSecret(names) {
-		context.Report(call, "insecure-random-for-secret", mathRandomMessage, "", nil)
+		context.Report(call, "insecure-random-for-secret", mathRandomMessage, "", unguessableDetails(call, context))
 		return
 	}
 	if includesIdentifier(names) {

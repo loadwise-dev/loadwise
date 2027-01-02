@@ -930,7 +930,7 @@ test('dropping below ten stars keeps an outstanding CodeRabbit review valid', as
   assert.deepEqual(ids(world.requested), ['coderabbit']);
 });
 
-test('Sourcery returns at the January UTC reset and quota notices advance without a timeout', async () => {
+test('quota notices from Sourcery and Revix advance without a timeout', async () => {
   const options = {
     prNumber: 1200,
     reviewers: REVIEWERS,
@@ -946,22 +946,17 @@ test('Sourcery returns at the January UTC reset and quota notices advance withou
       ],
     },
   };
-  const beforeReset = simulate({ ...options, startMs: START - 1 });
-  await beforeReset.run(singlePass);
-  assert.equal((await beforeReset.run(resume)).status, 'deferred');
-  assert.deepEqual(ids(beforeReset.requested), ['revix']);
-
-  const afterReset = simulate(options);
-  await afterReset.run(singlePass);
-  await afterReset.run(resume);
-  const final = await afterReset.run(resume);
+  const world = simulate(options);
+  await world.run(singlePass);
+  await world.run(resume);
+  const final = await world.run(resume);
   assert.equal(final.status, 'deferred');
-  assert.deepEqual(ids(afterReset.requested), ['sourcery', 'revix']);
+  assert.deepEqual(ids(world.requested), ['sourcery', 'revix']);
   assert.deepEqual(
     final.attempts.map((attempt) => attempt.outcome),
     ['failed', 'failed'],
   );
-  assert.equal(afterReset.minutes(), 0);
+  assert.equal(world.minutes(), 0);
 });
 
 test('short jobs leave a pending request alone and record a later review only once', async () => {

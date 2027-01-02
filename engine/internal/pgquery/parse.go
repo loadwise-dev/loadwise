@@ -105,11 +105,16 @@ func cacheFolder() *privatedir.Folder {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return nil
 	}
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		return nil
+	// As for stored check results: an absolute root stands for the user's Loadwise folder, any other is ignored.
+	root := os.Getenv("LOADWISE_SCAN_CACHE_ROOT")
+	if !filepath.IsAbs(root) {
+		base, err := os.UserCacheDir()
+		if err != nil || base == "" {
+			return nil
+		}
+		root = filepath.Join(base, "loadwise")
 	}
-	folder, err := privatedir.Open(filepath.Join(base, "loadwise", "pgquery-wazero"))
+	folder, err := privatedir.Open(filepath.Join(root, "pgquery-wazero"))
 	if err != nil {
 		return nil
 	}

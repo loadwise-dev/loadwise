@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/exposurefrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -183,7 +184,124 @@ func checkStorage(call *ast.Node, member exposurefrontend.StaticMemberRead, cont
 	} else {
 		message += " in web storage exposes it to any script running on the page (XSS exfiltration). " + storageAdvice
 	}
-	context.Report(call, "frontend-storage-secret-token", message, "", nil)
+	var details *rule.Object
+	if webStorage && storesSignInCredential(call, *key) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.SignInCredentialInWebStorage)
+	}
+	context.Report(call, "frontend-storage-secret-token", message, "", details)
+}
+
+var signInCredentialWords = jsre.MustCompile(`(?:token|jwt|passwd|password)$`, "")
+
+// limitedCredentialWords are values that are not a sign-in credential: useless alone or short-lived (second factor,
+// CSRF, page cursors, push registrations), meant to be public or given to guests, already encrypted, a crypto coin, a
+// flag such as `showPassword`, or a key that holds a form draft.
+var limitedCredentialWords = jsre.MustCompile(`mfa|2fa|otp|two_?factor|temp|tmp|partial|pending|csrf|xsrf|verif|captcha|invit|reset|cursor|page|push|device|fcm|expo|design|form|state|`+
+	`publi[cs]|anon|guest|visitor|cart|share|embed|preview|upload|unsub|mapbox|encrypt|cipher|hash|mask|redact|select|swap|chain|wallet|coin|currency|continu|`+
+	`(?:^|[^a-z0-9])(?:from|to|input|output|base|quote|last|next|prev|previous|sync|max|site|map|show|hide|has|is|remember|save|use|enable|need|require|no)_`, "")
+
+var camelWordBoundary = jsre.MustCompile(`([a-z0-9])([A-Z])`, "g")
+
+func lowerWords(name string) string {
+	return jskit.ToLowerCase(camelWordBoundary.Replace(name, func(match *jsre.Match) string {
+		before, _ := match.Group(1)
+		after, _ := match.Group(2)
+		return before + "_" + after
+	}))
+}
+
+// storesSignInCredential reports whether the stored expression itself is named as a token or password, and neither it
+// nor the key names a limited one. A serialised object or a computed value proves nothing.
+func storesSignInCredential(call *ast.Node, key string) bool {
+	stored := astkit.Argument(call, 1)
+	if stored == nil {
+		return false
+	}
+	value := secexposure.UnwrapAwaited(tsx.Unreparse(stored))
+	name := ""
+	switch {
+	case ast.IsIdentifier(value):
+		name = value.Text()
+	case ast.IsPropertyAccessExpression(value):
+		name = value.Name().Text()
+	}
+	return signInCredentialWords.Test(lowerWords(name)) && !limitedCredentialWords.Test(lowerWords(key)) &&
+		!limitedCredentialWords.Test(lowerWords(nodeText(value))) && !underEnvironmentCondition(call)
+}
+
+var postedCredentialWords = jsre.MustCompile(`(?:token|jwt|passwd|password|secret)$`, "")
+
+// leaksPostedCredential reports whether the message gives the other window a credential it does not already hold. A
+// page posting to itself reaches only itself, and an embedded page that returns the token of its own address or
+// properties tells the embedding page what that page passed in. An opener gets there through any link.
+func leaksPostedCredential(call *ast.Node, member exposurefrontend.StaticMemberRead, context *model.SecurityRuleContext) bool {
+	target := secexposure.UnwrapAwaited(tsx.Unreparse(member.Access.Expression()))
+	targetName := nodeText(target)
+	if ast.IsPropertyAccessExpression(target) {
+		targetName = target.Name().Text()
+	}
+	if targetName == "window" || targetName == "self" || targetName == "globalThis" {
+		return false
+	}
+	pending := []*ast.Node{astkit.Argument(call, 0)}
+	for len(pending) > 0 {
+		payload := secexposure.UnwrapAwaited(pending[len(pending)-1])
+		pending = pending[:len(pending)-1]
+		if payload == nil || !ast.IsObjectLiteralExpression(payload) && !ast.IsArrayLiteralExpression(payload) {
+			continue
+		}
+		for _, value := range secexposure.LiteralValues(payload) {
+			pending = append(pending, value)
+			property := tsx.Parent(value)
+			if !ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property) {
+				continue
+			}
+			key := exposurefrontend.PropertyKey(property)
+			words := ""
+			if key != nil {
+				words = lowerWords(*key)
+			}
+			if !postedCredentialWords.Test(words) || limitedCredentialWords.Test(words) || limitedCredentialWords.Test(lowerWords(nodeText(value))) {
+				continue
+			}
+			if comesFromCallOrStorage(value, context, 0) || targetName == "opener" && namesValue(value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func namesValue(value *ast.Node) bool {
+	value = secexposure.UnwrapAwaited(value)
+	return ast.IsIdentifier(value) && value.Text() != "undefined" || ast.IsPropertyAccessExpression(value)
+}
+
+const maxCredentialSteps = 5
+
+// comesFromCallOrStorage follows a value to an awaited call or a storage read.
+func comesFromCallOrStorage(expression *ast.Node, context *model.SecurityRuleContext, steps int) bool {
+	value := unwrap(expression)
+	if value == nil || steps > maxCredentialSteps {
+		return false
+	}
+	switch value.Kind {
+	case ast.KindAwaitExpression:
+		return ast.IsCallExpression(unwrap(value.Expression()))
+	case ast.KindCallExpression:
+		method, _ := secexposure.MethodName(value)
+		return method == "getItem"
+	case ast.KindPropertyAccessExpression:
+		return comesFromCallOrStorage(value.Expression(), context, steps+1)
+	case ast.KindIdentifier:
+		declaration := errorValueDeclaration(value, context.Checker)
+		for declaration != nil && ast.IsBindingElement(declaration) {
+			declaration = tsx.Parent(tsx.Parent(declaration))
+		}
+		return declaration != nil && ast.IsVariableDeclaration(declaration) && declaration.Initializer() != nil &&
+			comesFromCallOrStorage(declaration.Initializer(), context, steps+1)
+	}
+	return false
 }
 
 func checkPostMessageSender(call *ast.Node, member exposurefrontend.StaticMemberRead, context *model.SecurityRuleContext) {
@@ -192,12 +310,16 @@ func checkPostMessageSender(call *ast.Node, member exposurefrontend.StaticMember
 		return
 	}
 	reason := wildcardReason
+	var details *rule.Object
 	if exposurefrontend.CarriesSensitiveKey(astkit.Argument(call, 0)) {
 		reason = ""
+		if leaksPostedCredential(call, member, context) && !underEnvironmentCondition(call) {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.CredentialPostedToAnyOrigin)
+		}
 	}
 	context.Report(call, "postmessage-missing-origin-check",
 		"Calling `postMessage(..., '*')` delivers the message to whatever origin currently occupies the target window. Name the exact recipient origin instead of `'*'`.",
-		reason, nil)
+		reason, details)
 }
 
 // `self` is the worker scope in worker files, which have no page to spoof; only a page's own window

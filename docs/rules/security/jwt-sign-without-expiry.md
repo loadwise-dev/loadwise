@@ -19,7 +19,9 @@ It also checks:
 
 These findings have no automatic fix. passport-jwt only verifies, so it has nothing to report here.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: a `jsonwebtoken` or NestJS signing whose object payload names a person or account (`sub`, `email`, `userId`, or an `id` read from a user), with no sign that the missing expiry is a choice. An optional `expiresIn`, a claim such as `jti` or `expiresAt`, a token the code stores, and a refresh, API or unsubscribe token are not proven. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. The payload names a person or account and the token is signed with no `exp` claim or `expiresIn` option, so a copy of it never expires on its own. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

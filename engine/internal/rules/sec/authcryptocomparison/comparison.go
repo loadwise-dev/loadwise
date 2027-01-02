@@ -2,12 +2,16 @@
 package authcryptocomparison
 
 import (
+	"slices"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
 func isStrictComparison(kind ast.Kind) bool {
@@ -103,6 +107,134 @@ func isUrlPasswordProperty(node *ast.Node, typeChecker *checker.Checker) bool {
 	return symbol != nil && symbol.Name == "URL"
 }
 
+// A literal this short, such as the `'@me'` placeholder, is as easy to guess outright as to time.
+const shortestTimedLiteral = 5
+
+// isPublicMarker reports an operand whose type is one short string written in the source.
+func isPublicMarker(node *ast.Node, typeChecker *checker.Checker) bool {
+	nodeType := typeChecker.GetTypeAtLocation(ast.SkipOuterExpressions(node, ast.OEKAll))
+	if nodeType.Flags()&checker.TypeFlagsStringLiteral == 0 {
+		return false
+	}
+	value, isText := nodeType.AsLiteralType().Value().(string)
+	return isText && len(value) < shortestTimedLiteral
+}
+
+// rewritesList reports a comparison that edits a list rather than admits a caller: a `filter` that drops
+// the entries equal to the value, or a `map` that returns the value for an entry equal to it.
+func rewritesList(comparison, secret, supplied *ast.Node, typeChecker *checker.Checker) bool {
+	callback := coresyntaxast.EnclosingFunction(comparison)
+	if callback == nil || len(callback.Parameters()) == 0 || !ast.IsIdentifier(callback.Parameters()[0].Name()) {
+		return false
+	}
+	call := tsx.Parent(callback)
+	if !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) {
+		return false
+	}
+	entry := callback.Parameters()[0].Name()
+	if !readsSame(supplied, entry, typeChecker) {
+		return false
+	}
+	operator := comparison.AsBinaryExpression().OperatorToken.Kind
+	differs := operator == ast.KindExclamationEqualsEqualsToken || operator == ast.KindExclamationEqualsToken
+	switch call.Expression().Name().Text() {
+	case "filter":
+		parent := tsx.Parent(comparison)
+		return differs && (parent == callback || ast.IsReturnStatement(parent))
+	case "map":
+		branch := tsx.Parent(comparison)
+		if differs || !ast.IsIfStatement(branch) {
+			return false
+		}
+		statement := branch.AsIfStatement().ThenStatement
+		if ast.IsBlock(statement) && len(tsx.Statements(statement)) == 1 {
+			statement = tsx.Statements(statement)[0]
+		}
+		return ast.IsReturnStatement(statement) && statement.Expression() != nil &&
+			ast.IsIdentifier(statement.Expression()) && readsSame(statement.Expression(), secret, typeChecker)
+	}
+	return false
+}
+
+// A comparison that decides acceptance never hands both values back. One whose every outcome returns the
+// new value, and some outcome the stored one too, records a rotation instead.
+func isReturnedEitherWay(comparison, secret, supplied *ast.Node, typeChecker *checker.Checker) bool {
+	value := ast.SkipOuterExpressions(supplied, ast.OEKAll)
+	scope := coresyntaxast.EnclosingFunction(comparison)
+	if scope == nil || !ast.IsIdentifier(value) || !ast.IsIfStatement(tsx.Parent(comparison)) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(value)
+	returns, everyReturnHolds, keepsStored := 0, true, false
+	var visit func(node *ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
+		}
+		if ast.IsReturnStatement(node) {
+			returns++
+			everyReturnHolds = everyReturnHolds && objectHolds(node.Expression(), symbol, typeChecker)
+			keepsStored = keepsStored || node.Expression() != nil && readsSame(node.Expression(), secret, typeChecker)
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	tsx.ForEachChildUntil(scope.Body(), visit)
+	return returns > 1 && everyReturnHolds && keepsStored
+}
+
+// readsSame reports an expression that reads the member or name `operand` reads.
+func readsSame(expression, operand *ast.Node, typeChecker *checker.Checker) bool {
+	base, path := memberPath(operand)
+	symbol := typeChecker.GetSymbolAtLocation(base)
+	if symbol == nil {
+		return false
+	}
+	var reads func(node *ast.Node) bool
+	reads = func(node *ast.Node) bool {
+		if ast.IsPropertyAccessExpression(node) || ast.IsIdentifier(node) {
+			if otherBase, otherPath := memberPath(node); otherPath == path && ast.IsIdentifier(otherBase) && typeChecker.GetSymbolAtLocation(otherBase) == symbol {
+				return true
+			}
+		}
+		return tsx.ForEachChildUntil(node, reads)
+	}
+	return reads(expression)
+}
+
+// memberPath splits `stored?.secret` into its base and `.secret`.
+func memberPath(node *ast.Node) (base *ast.Node, path string) {
+	base = ast.SkipOuterExpressions(node, ast.OEKAll)
+	for ast.IsPropertyAccessExpression(base) {
+		path = "." + base.Name().Text() + path
+		base = ast.SkipOuterExpressions(base.Expression(), ast.OEKAll)
+	}
+	return base, path
+}
+
+// objectHolds reports an object literal, or a choice between two, with a property whose value is symbol.
+func objectHolds(expression *ast.Node, symbol *ast.Symbol, typeChecker *checker.Checker) bool {
+	if expression == nil || symbol == nil {
+		return false
+	}
+	if ast.IsConditionalExpression(expression) {
+		choice := expression.AsConditionalExpression()
+		return objectHolds(choice.WhenTrue, symbol, typeChecker) && objectHolds(choice.WhenFalse, symbol, typeChecker)
+	}
+	if !ast.IsObjectLiteralExpression(expression) {
+		return false
+	}
+	return slices.ContainsFunc(expression.Properties(), func(property *ast.Node) bool {
+		if ast.IsShorthandPropertyAssignment(property) {
+			return typeChecker.GetShorthandAssignmentValueSymbol(property) == symbol
+		}
+		if !ast.IsPropertyAssignment(property) {
+			return false
+		}
+		initializer := property.Initializer()
+		return ast.IsIdentifier(initializer) && typeChecker.GetSymbolAtLocation(initializer) == symbol
+	})
+}
+
 // TimingSafeProofPlan names `[timingSafeStringComparison]: comparison.getText()`, a symbol-keyed detail that never
 // reaches the JSON report: the fix builder needs the compiler's proof for this exact comparison.
 const TimingSafeProofPlan = "timingSafeStringComparison"
@@ -134,6 +266,10 @@ func CheckSecretComparison(comparison *ast.Node, context *model.SecurityRuleCont
 			continue
 		}
 		if isFlagOperand(secret, context.File, context.Checker) || isFlagOperand(supplied, context.File, context.Checker) {
+			return
+		}
+		if isPublicMarker(secret, context.Checker) || rewritesList(comparison, secret, supplied, context.Checker) ||
+			isReturnedEitherWay(comparison, secret, supplied, context.Checker) || comesFromSameRequest(secret, supplied, context) {
 			return
 		}
 		segment, _ := secexposure.LastSegment(secret)

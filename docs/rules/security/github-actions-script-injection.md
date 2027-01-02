@@ -20,7 +20,9 @@ Not flagged: the same expression under `env:` or a `with:` input other than `scr
   run: echo "$TITLE"
 ```
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: the text comes from an issue, comment, discussion or pull request in a workflow run by `issues`, `issue_comment`, `discussion`, `discussion_comment` or `pull_request_target`, an outside account can raise that event itself (not only `labeled` or another maintainer action), and no `if:` on the job or step looks at who raised it, at another event or at an earlier job or step. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. The text comes from an issue, comment, discussion or pull request that an outside account can write, and the event that carries it runs this workflow with the repository's own token. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

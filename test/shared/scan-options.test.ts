@@ -53,6 +53,9 @@ test('the Node scan applies the same option validation as the CLI', async (conte
     { ignore: [1] },
     { skip: 'security' },
     { online: 'yes' },
+    { reportUnusedDismissals: 'yes' },
+    { failOn: 'none' },
+    { reportUnusedDismissals: true, staged: true },
     { signal: {} },
   ];
   for (const options of invalidOptions) {
@@ -81,6 +84,24 @@ test('minImpact, ignore and skip reach the checker', async (context) => {
   const skipping = await scan({ directory, skip: ['reliability', 'maintainability', 'security', 'accessibility'] });
   assert.ok(reportOf(skipping)?.performance);
   assert.equal(reportOf(skipping)?.reliability ?? null, null);
+});
+
+test('failOn and reportUnusedDismissals reach the scan', async (context) => {
+  const directory = tempProject(context, {
+    'package.json': '{}',
+    'entry.ts': slowSource(),
+    'reviewed.ts': '// loadwise-reviewed array-repeated-membership -- bounded\nexport const answer = 42;\n',
+  });
+  const checkers = ['performance'] as const;
+  const standard = await scan({ directory, checkers });
+  assert.equal(standard.exitCode, 1);
+  assert.equal(reportOf(standard)?.unusedDismissals, undefined);
+  assert.equal((await scan({ directory, checkers, failOn: 'contract' })).exitCode, 0);
+  const reported = await scan({ directory, checkers, reportUnusedDismissals: true });
+  assert.deepEqual(
+    reportOf(reported)?.unusedDismissals?.map(({ file, line, dismissedRule }) => [file, line, dismissedRule]),
+    [['reviewed.ts', 1, 'array-repeated-membership']],
+  );
 });
 
 test('a baseline file hides the findings it records', async (context) => {

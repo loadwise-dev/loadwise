@@ -209,7 +209,9 @@ type Reporter func(context *Context, report Report)
 
 // Context is one source file under one analyzer. It belongs to one goroutine.
 type Context struct {
-	Scan *Scan
+	// Unshown are the entries whose findings a default report hides in this file; an analyzer sets it before its walk.
+	Unshown map[*Entry]bool
+	Scan    *Scan
 	// Program and Checker are nil when a standalone entry runs on a file outside every program.
 	Program *Program
 	Checker *checker.Checker
@@ -295,7 +297,7 @@ func (c *Context) SetFindings(findings []*Finding) {
 // Enabled reports whether the entry runs on this file: its unit is selected, the scan does not skip it, it can run
 // without a program when there is none, and its guard, evaluated once per file, accepts the file.
 func (c *Context) Enabled(entry *Entry) bool {
-	return !c.Scan.SkippedEntries[entry] && c.Applies(entry)
+	return !c.Scan.SkippedEntries[entry] && !c.Unshown[entry] && c.Applies(entry)
 }
 
 // Applies reports whether the entry would run on this file if the scan skipped no rules. Coverage decisions use it,

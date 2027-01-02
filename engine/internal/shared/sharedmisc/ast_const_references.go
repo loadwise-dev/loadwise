@@ -66,7 +66,7 @@ func ConstInitializer(identifier *ast.Node, typeChecker *checker.Checker) *ast.N
 	}
 	declaration := symbol.Declarations[0]
 	if declaration != nil && declaration.Kind == ast.KindVariableDeclaration &&
-		declaration.Parent.Flags&ast.NodeFlagsConst != 0 && declaration.Initializer() != nil {
+		declaration.Parent.LoadFlags()&ast.NodeFlagsConst != 0 && declaration.Initializer() != nil {
 		return UnwrapExpression(declaration.Initializer())
 	}
 	return nil

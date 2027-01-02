@@ -21,7 +21,9 @@ Aliases such as `const makeId = nanoid` or `const generate = shortid.generate`, 
 
 Not checked: `@faker-js/faker` and `chance` values, which belong in tests and seed data; a secret-named value from them in production code is rare enough that a name match would mostly find fixtures.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only a finding marked `confidence: "confirmed"` shows: the name ends in a password, one-time or verification code, reset, login or registration PIN, PKCE code verifier, API key, client secret, coupon code, or a reset, invitation, access, refresh, auth or CSRF token. Names such as `token`, `secret`, `nonce`, `session`, `coupon`, `pin` or `passwordLength` do not confirm. Neither does a value picked from a list (`samples[index]`), test, mock, demo, seed or placeholder data, or the fallback for a missing `crypto` API. A finding with other context, such as test code or a script, stays hidden. The rest of this rule's findings are hidden by default too: they appear with `--all-findings` and in `loadwise agent triage --include-review-first`. Set the rule to `"warn"` or `"error"` under `rules` in the Loadwise config to show all of them. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. A generator that is not cryptographically secure builds a value named as a password, PIN, one-time or verification code, PKCE verifier, API key, client secret, coupon code, or a reset, invitation, access, refresh, auth or CSRF token. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

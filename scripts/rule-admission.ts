@@ -3,13 +3,16 @@
 // on) and admits a rule when the pool shows enough labelled sites, from enough repos, at a high enough precision
 // and Wilson 95% lower bound. The result is committed as bench/corpus/rule-admission.json, and a test keeps it,
 // the label files and the allowlist in lib/shared/review-first-rules.ts equal.
-// Usage: node dist/scripts/rule-admission.js [--check]
+// Usage: node dist/scripts/rule-admission.js [--check | --from <reports-dir>]
 // --check exits 1 when the committed report differs from a fresh computation instead of rewriting it.
+// --from prints the evidence without the false positives that the corpus reports saved in that folder no longer show. It
+// writes nothing: the committed report always comes from the labels alone.
 import fs from 'node:fs';
 import path from 'node:path';
 import { packageRoot } from '../lib/shared/package-root.js';
 import { readReviewedLabels } from './score-corpus-inputs.js';
 import { wilsonInterval } from './score-corpus-intervals.js';
+import { readFromDirectory } from './score-corpus-runner.js';
 
 export const ADMISSION_POOL_FILE = 'bench/corpus/admission-pool.json';
 export const RULE_ADMISSION_FILE = 'bench/corpus/rule-admission.json';
@@ -82,14 +85,21 @@ export function isAdmitted(evidence: Omit<RuleEvidence, 'admitted'>, criteria: A
   );
 }
 
-/** Only tp and fp verdicts count; rules are sorted by pillar, then id. */
-export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionReport {
+/**
+ * Only tp and fp verdicts count; rules are sorted by pillar, then id. With `reportsDir`, a labelled false positive that a
+ * complete saved scan of its repo no longer reports is left out. The reports must scan the commits the labels describe.
+ */
+export function computeRuleAdmission(root: string = packageRoot, reportsDir?: string): RuleAdmissionReport {
   const pool = readPool(root);
   const pillars = new Set(pool.pillars);
+  const isFixed = reportsDir === undefined ? () => false : fixedSites(reportsDir);
   const reposByRule = new Map<string, Map<string, { tp: number; fp: number }>>();
-  for (const [repo, file] of poolLabelFiles(root, pool))
-    for (const { pillar, ruleId, verdict } of readReviewedLabels(file)) {
+  for (const [repo, file] of poolLabelFiles(root, pool)) {
+    const repoName = path.basename(file, '.json');
+    for (const label of readReviewedLabels(file)) {
+      const { pillar, ruleId, verdict } = label;
       if (!pillars.has(pillar) || (verdict !== 'tp' && verdict !== 'fp')) continue;
+      if (verdict === 'fp' && isFixed(repoName, label)) continue;
       const key = `${pillar}/${ruleId}`;
       let byRepo = reposByRule.get(key);
       if (!byRepo) reposByRule.set(key, (byRepo = new Map()));
@@ -97,6 +107,7 @@ export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionR
       if (!counts) byRepo.set(repo, (counts = { tp: 0, fp: 0 }));
       counts[verdict]++;
     }
+  }
   const rules = [...reposByRule]
     .map(([key, byRepo]): RuleEvidence => {
       const separator = key.indexOf('/');
@@ -121,6 +132,36 @@ export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionR
   return { pool: ADMISSION_POOL_FILE, criteria: pool.criteria, rules };
 }
 
+type ReviewedLabel = ReturnType<typeof readReviewedLabels>[number];
+
+const siteOf = (ruleId: string, file: string, line: number) => [ruleId, file.replaceAll('\\', '/'), line].join('\0');
+
+/** Tells which labelled sites a complete saved scan covered without reporting. Any other label is kept. */
+function fixedSites(reportsDir: string): (repo: string, label: ReviewedLabel) => boolean {
+  const scans = new Map<string, { reported: Set<string>; uncovered: Set<string> } | undefined>();
+  return (repo, { pillar, ruleId, file, line }) => {
+    const key = `${repo}.${pillar}`;
+    if (!scans.has(key)) {
+      const scan = readFromDirectory(reportsDir, repo, pillar);
+      const scope = scan?.scope;
+      scans.set(
+        key,
+        scan && !scan.incompleteReason
+          ? {
+              reported: new Set(scan.findings.map((found) => siteOf(found.ruleId, found.file, found.line))),
+              uncovered: new Set([
+                ...(scan.unparsedFiles ?? []),
+                ...(scope?.mode === 'labelled' ? (scope.uncoveredFiles ?? []) : []),
+              ]),
+            }
+          : undefined,
+      );
+    }
+    const scan = scans.get(key);
+    return scan !== undefined && !scan.uncovered.has(file) && !scan.reported.has(siteOf(ruleId, file, line));
+  };
+}
+
 export function admittedRuleIds(report: RuleAdmissionReport): string[] {
   return report.rules.filter(({ admitted }) => admitted).map(({ rule }) => rule);
 }
@@ -128,7 +169,15 @@ export function admittedRuleIds(report: RuleAdmissionReport): string[] {
 export const formatReport = (report: RuleAdmissionReport): string => JSON.stringify(report, null, 2) + '\n';
 
 export function main(argv: readonly string[]): number {
-  if (argv.some((option) => option !== '--check')) throw new Error('Usage: rule-admission [--check]');
+  const [option, reportsDir] = argv;
+  if (option === '--from' && reportsDir && argv.length === 2) {
+    if (!fs.statSync(reportsDir, { throwIfNoEntry: false })?.isDirectory())
+      throw new Error(`No saved reports folder: ${reportsDir}`);
+    process.stdout.write(formatReport(computeRuleAdmission(packageRoot, reportsDir)));
+    return 0;
+  }
+  if (argv.some((argument) => argument !== '--check'))
+    throw new Error('Usage: rule-admission [--check | --from <reports-dir>]');
   const target = path.join(packageRoot, RULE_ADMISSION_FILE);
   const fresh = formatReport(computeRuleAdmission());
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replaceAll('\r\n', '\n') : '';

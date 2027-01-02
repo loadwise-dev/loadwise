@@ -16,11 +16,13 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 )
 
-// SqlTextTarget is one SQL-text argument and its rule. `TracedOnly` sinks report only request-derived text.
+// SqlTextTarget is one SQL-text argument and its rule. `TracedOnly` sinks report only request-derived text. IsName marks
+// a text the library looks up or quotes, where a request picks a name but cannot add SQL.
 type SqlTextTarget struct {
 	RuleID     string
 	Text       *ast.Node
 	TracedOnly bool
+	IsName     bool
 }
 
 const maxChainDepth = 4
@@ -184,7 +186,7 @@ func kyselyTargets(method string, library *model.LibraryCall, call *ast.Node) []
 		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: astkit.RawArgument(call, 0)}}
 	}
 	if exported == "sql" && kyselyUnboundHelperSet[method] {
-		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: astkit.RawArgument(call, 0), TracedOnly: true}}
+		return []SqlTextTarget{{RuleID: "kysely-sql-raw-dynamic", Text: astkit.RawArgument(call, 0), TracedOnly: true, IsName: true}}
 	}
 	return []SqlTextTarget{}
 }

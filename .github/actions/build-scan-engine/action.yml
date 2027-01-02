@@ -48,8 +48,7 @@ runs:
     - if: steps.verified.outputs.usable != 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        # The toolchain of go-engine.yml.
-        go-version: '1.27.5'
+        go-version-file: .go-version
         cache: false
     # Compiled packages for the next engine change. Go looks each one up by the content it was built from, so an old
     # entry saves less but never yields a wrong binary.
@@ -65,7 +64,7 @@ runs:
           ${{ runner.temp }}/engine-build-cache
           ~/go/pkg/mod/cache/download
         key: >-
-          engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum',
+          engine-packages-${{ steps.engine.outputs.target }}-${{ runner.os }}-${{ hashFiles('.go-version', 'engine/go.mod', 'engine/go.sum',
           'engine/typescript-go.pin.json', 'engine/patches/**', 'engine/_tsgo-additions/**',
           'engine/cmd/loadwise-engine/default.pgo', 'scripts/go-engine/build.mjs',
           'scripts/go-engine/compiler-module.mjs', '.github/actions/build-scan-engine/action.yml') }}

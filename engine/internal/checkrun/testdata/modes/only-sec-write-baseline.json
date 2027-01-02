@@ -16,7 +16,7 @@
   "--write-baseline"
  ],
  "code": 0,
- "stdout": "Scope: . (all files)\nCheckers: sec\n\n== Security ==\nWrote 0 finding(s) to loadwise-baseline.json.\n",
+ "stdout": "Scope: . (all files)\nCheckers: sec\n\n== Security ==\nWrote 2 finding(s) to loadwise-baseline.json.\n",
  "stderr": "Note: dependency vulnerability checks need --online; skipped them.\n",
- "baseline": "{\n  \"version\": 1,\n  \"pillars\": {\n    \"security\": {\n      \"findings\": []\n    }\n  }\n}\n"
+ "baseline": "{\n  \"version\": 1,\n  \"pillars\": {\n    \"security\": {\n      \"findings\": [\n        {\n          \"ruleId\": \"code-injection\",\n          \"file\": \"src/a.ts\",\n          \"fingerprint\": \"f9b73bd77031\",\n          \"count\": 1,\n          \"contexts\": [\n            \"1122dbb7892d\"\n          ]\n        },\n        {\n          \"ruleId\": \"dockerfile-unpinned-base-image\",\n          \"file\": \"Dockerfile\",\n          \"fingerprint\": \"88f1f67e95bd\",\n          \"count\": 1\n        }\n      ]\n    }\n  }\n}\n"
 }

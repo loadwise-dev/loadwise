@@ -19,7 +19,9 @@ It also checks:
 
 jose and fast-jwt are not checked: jose rejects `none` and checks that the key type fits the algorithm, and fast-jwt infers the allowed algorithms from the key.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: `jsonwebtoken` `verify` whose key is a public key by name or a key-lookup callback, in a project that declares a version below 9. Version 9 only accepts algorithms that fit the key. Key files read at the call and passport-jwt or NestJS findings are not proven. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. The project declares `jsonwebtoken` below version 9 and verifies with a public key or key lookup and no `algorithms` list, so the token header has a say in how the signature is checked. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

@@ -67,7 +67,7 @@ type Coverage =
 const manifestPath = packagePath('bench/holdout/manifest.json');
 const cliPath = packagePath('dist/bin/loadwise.js');
 // POSIX temporary directories are commonly shared by multiple accounts. The cache survives separate invocations.
-const workRoot = process.platform === 'win32' ? join(tmpdir(), 'AI-Work') : join(homedir(), '.cache', 'loadwise');
+const workRoot = process.platform === 'win32' ? join(tmpdir(), 'loadwise') : join(homedir(), '.cache', 'loadwise');
 const cacheRoot = join(workRoot, 'loadwise-heldout-upstream');
 const allowedOptions = new Set(['--fetch', '--ci', '--strict', '--json']);
 const maxFileBytes = 512 * 1024;

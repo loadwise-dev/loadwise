@@ -27,8 +27,7 @@ runs:
         package-manager-cache: false
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        # The toolchain of go-engine.yml.
-        go-version: '1.27.5'
+        go-version-file: .go-version
         cache: false
     - id: paths
       shell: bash
@@ -42,12 +41,13 @@ runs:
       with:
         path: ${{ steps.paths.outputs.cached }}
         key: >-
-          go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('engine/go.mod', 'engine/go.sum',
+          go-${{ inputs.cache }}-${{ runner.os }}-${{ hashFiles('.go-version', 'engine/go.mod', 'engine/go.sum',
           'engine/typescript-go.pin.json', 'engine/patches/**', 'engine/_tsgo-additions/**',
           'scripts/go-engine/compiler-module.mjs', '.github/actions/prepare-go-tests/action.yml') }}
         restore-keys: go-${{ inputs.cache }}-${{ runner.os }}-
+    # With the optional ast-grep binary, without which the polyglot tests are skipped.
     - shell: bash
       run: |
-        npm ci --omit=optional --ignore-scripts
+        npm ci --include=optional --ignore-scripts
         node --input-type=module -e "import { embedLibpgQuery } from './scripts/go-engine/common.mjs'; embedLibpgQuery()"
         node scripts/go-engine/pin.mjs

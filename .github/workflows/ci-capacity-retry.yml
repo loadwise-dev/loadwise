@@ -4,7 +4,16 @@ name: ci-capacity-retry
 # Apple Silicon image), so nobody has to retry by hand. Runs with a real failure are left alone, and attempts are bounded.
 on:
   workflow_run:
-    workflows: [check, go-engine-platforms, install smoke, release, stress]
+    # The `name:` of each workflow, not its file name.
+    workflows:
+      - check
+      - go-engine
+      - go-engine-cpu
+      - go-engine-platforms
+      - composite action smoke
+      - install smoke
+      - release
+      - stress
     types: [completed]
 
 permissions: {}

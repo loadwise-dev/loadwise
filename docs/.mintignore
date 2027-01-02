@@ -327,3 +327,5 @@
 /rules/whole-payload-in-memory.md
 /rules/xml-external-entities.md
 /rules/zip-slip-extraction.md
+# Release notes archive, read on GitHub
+/changelog/

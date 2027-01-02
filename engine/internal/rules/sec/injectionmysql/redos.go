@@ -6,11 +6,17 @@ package injectionmysql
 
 import (
 	"math"
+	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/injectionrequestforgery"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -637,6 +643,54 @@ func backtrackingKind(source string, flags string) (kind backtrackingKindName) {
 	return ""
 }
 
+// exponentialCanFail: an ambiguous loop only backtracks when something after it can refuse the text it took.
+func exponentialCanFail(node *patternNode, followed bool) bool {
+	switch node.kind {
+	case patternGroup:
+		return exponentialCanFail(node.body, followed)
+	case patternQuantifier:
+		return (followed && isAmbiguousLoop(node)) || exponentialCanFail(node.body, followed)
+	case patternAlternation:
+		return slices.ContainsFunc(node.alternatives, func(alternative *patternNode) bool {
+			return exponentialCanFail(alternative, followed)
+		})
+	case patternSequence:
+		for index, item := range node.items {
+			if exponentialCanFail(item, followed || canRefuseText(item, node.items[index+1:])) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// canRefuseText: something after the loop can fail on every split of the text. A character the loop itself matches is
+// satisfied when the loop gives one back, `$` is satisfied after a repeat of any character, and a word boundary or
+// lookaround usually holds where the loop stops.
+func canRefuseText(loop *patternNode, following []*patternNode) bool {
+	looped := firstSet(loop)
+	takesAll := false
+	for _, item := range following {
+		characters, isRepeat := repeatedCharacters(item)
+		atom := unwrapGroups(item)
+		switch {
+		case isRepeat && isEveryCharacter(characters):
+			takesAll = true
+		case atom.kind == patternLookaround || (atom.kind == patternAssert && (atom.anchor == "" || takesAll)):
+		case atom.kind == patternChar && slices.Equal(intersection(atom.ranges, looped), looped):
+		case canFail(item):
+			return true
+		}
+	}
+	return false
+}
+
+// isUnboundedExponential: the pattern can take exponential time and nothing visible limits the text or its length.
+func isUnboundedExponential(regex *fixedRegexValue, subject, call *ast.Node, trace *model.Trace, context *model.SecurityRuleContext) bool {
+	return !isTruncated(subject) && exponentialCanFail(createParser(regex.source, regex.flags)(), false) &&
+		!injectionrequestforgery.IsTracedValueChecked(subject, call, trace, context, injectionrequestforgery.ValueChecks{LengthTests: true})
+}
+
 // ---- Rule ----
 
 // literalText is the text of a string literal expression; ok is false where the TypeScript returns undefined.
@@ -796,6 +850,9 @@ func redosMessage(label string, kind backtrackingKindName) string {
 	return "This regular expression can backtrack " + growthWording[kind] + " on `" + label + "` (ReDoS), blocking the event loop. " + remedyWording[kind]
 }
 
+// Only a repeated group can take exponential time.
+var repeatedGroup = jsre.MustCompile(`\)[*+{]`, "")
+
 // RedosCheckCall expects node to be a CallExpression.
 func RedosCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	parts := regexAndSubject(node)
@@ -804,7 +861,7 @@ func RedosCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	}
 	regex := fixedRegex(parts.regex, context.Checker, 0)
 	var kind backtrackingKindName
-	if regex != nil {
+	if regex != nil && !(context.Scan.ProofOnly(redosRuleId) && !repeatedGroup.Test(regex.source)) {
 		kind = backtrackingKind(regex.source, regex.flags)
 	}
 	// A cap keeps polynomial work small, but exponential backtracking is already catastrophic at a
@@ -812,9 +869,19 @@ func RedosCheckCall(node *ast.Node, context *model.SecurityRuleContext) {
 	if kind == "" || (kind == backtrackingPolynomial && isTruncated(parts.subject)) {
 		return
 	}
+	if kind != backtrackingExponential && context.Scan.ProofOnly(redosRuleId) {
+		return
+	}
 	trace := context.Taint.Trace(parts.subject, model.SinkKindRegexSubject, nil)
 	if trace != nil {
-		injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: redosRuleId, Message: redosMessage(trace.Label, kind), Trace: trace})
+		message := redosMessage(trace.Label, kind)
+		if kind != backtrackingExponential || !isUnboundedExponential(regex, parts.subject, node, trace, context) {
+			injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: redosRuleId, Message: message, Trace: trace})
+			return
+		}
+		details := rule.NewObject().Set("taint", trace).Set("confidence", confirmedConfidence).Set("confidenceReason", evidence.ExponentialRegex)
+		contextual, _ := secmisc.HopReason(*trace)
+		context.Report(node, redosRuleId, message, contextual, details)
 		return
 	}
 	if parameterName, ok := parameterSubjectName(parts.subject, context.Checker); ok {

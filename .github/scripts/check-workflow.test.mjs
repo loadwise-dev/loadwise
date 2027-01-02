@@ -195,16 +195,24 @@ test('the Go test shards of each system leave no package out', () => {
 });
 
 test('every workflow and action uses the same Go toolchain', () => {
-  const versions = new Map();
+  let installs = 0;
   for (const folder of ['workflows', 'actions']) {
     const directory = fileURLToPath(new URL(`../${folder}/`, import.meta.url));
     for (const file of fs.readdirSync(directory, { recursive: true }).filter((name) => name.endsWith('.yml'))) {
       const text = fs.readFileSync(path.join(directory, file), 'utf8');
-      for (const [, version] of text.matchAll(/(?:GO_VERSION|go-version): '([\d.]+)'/g)) versions.set(file, version);
+      assert.doesNotMatch(text, /GO_VERSION|go-version: /, file);
+      const setups = text.match(/uses: actions\/setup-go@/g)?.length ?? 0;
+      assert.equal(text.match(/go-version-file: \.go-version$/gm)?.length ?? 0, setups, file);
+      installs += setups;
     }
   }
-  assert.ok(versions.size > 1);
-  assert.equal(new Set(versions.values()).size, 1, JSON.stringify([...versions]));
+  assert.ok(installs > 1);
+  const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
+  const toolchain = read('.go-version').trim();
+  assert.match(toolchain, /^\d+\.\d+\.\d+$/);
+  // GOTOOLCHAIN=local fails a build whose go.mod asks for a newer Go.
+  const required = read('engine/go.mod').match(/^go ([\d.]+)$/m)[1];
+  assert.ok(toolchain.localeCompare(required, 'en', { numeric: true }) >= 0, `${toolchain} < ${required}`);
 });
 
 test('the Action smoke workflow watches each direct local import of the entrypoint', () => {
@@ -585,6 +593,15 @@ const cases = [
     workflows: ['action-smoke', 'codeql', 'go-engine', 'install-smoke'],
   },
   {
+    title: 'the Go toolchain',
+    changed: ['.go-version'],
+    jobs: [...linuxJobs, 'engine-other', 'check-compat', 'editor-package'],
+    engines: ['linux-x64', 'win32-x64'],
+    windows: 2,
+    vsix: ['linux-x64', 'win32-x64'],
+    workflows: ['action-smoke', 'codeql', 'go-engine', 'go-engine-cpu', 'go-engine-platforms', 'install-smoke'],
+  },
+  {
     title: 'check.yml',
     changed: ['.github/workflows/check.yml'],
     jobs: [...linuxJobs, 'detection-bench', 'engine-other', 'check-compat'],
@@ -734,6 +751,7 @@ test('go-engine selects reproducibility builds on pull requests by toolchain, bu
     ['package-lock.json', 'true'],
     ['scripts/go-engine/build.mjs', 'true'],
     ['.github/actions/build-scan-engine/action.yml', 'true'],
+    ['.go-version', 'true'],
     ['scripts/go-engine/cpu-gate.mjs', 'false'],
   ]) {
     repository.change([changed]);

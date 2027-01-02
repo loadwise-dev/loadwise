@@ -228,25 +228,21 @@ Look for the contextual reason before editing generated output. An unrelated cas
 
 In the [0.13 candidate review](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md), default precision exceeded 90% for each checker on previously labelled code. In the 28 December 2026 blind evaluation across 180 unseen projects (sets 51–53, double-judged in isolation), default precision was 97.1% for performance, 97.4% for reliability, 94.7% for maintainability and 92.7% for accessibility. Security was not part of those blind sets, and blind sampling measures precision only, not recall. The default view also misses many labelled performance, reliability and security findings. Use `--all-findings` for a broader review.
 
-### Earlier measurements
+### Accuracy on reviewed code
 
-These come from the [0.12.3 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.12.3.md). The measurements cover 17 pinned open-source repositories. The sites reviewed are a selection, so they cannot estimate accuracy on code nobody reviewed. Your project can do better or worse.
+These come from the [0.14.0 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.14.0.md). The measurements cover default findings of the performance, reliability, maintainability and accessibility checkers on 31 pinned development repositories. The sites reviewed are a selection, so they cannot estimate accuracy on code nobody reviewed. Your project can do better or worse.
+
+Security was not rescored. It was last scored in the [0.13 development build review](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md), where default precision was 94.1% and recall 24.6%.
 
 ### Precision is high but not perfect
 
-On the reviewed sites, default-output precision in 0.12.3 was 94.58% for performance, 95.34% for reliability, 99.27% for maintainability, 93.12% for security and 99.24% for accessibility. In all, 43 reviewed warnings were false positives. Expect some wrong findings, and treat the ones you cannot explain as worth a second look.
+On the reviewed sites, default-output precision in 0.14.0 was 98.63% for performance, 100% for reliability, 94.09% for maintainability and 97.56% for accessibility. In all, 35 of 985 matched findings were false positives. Expect some wrong findings, and treat the ones you cannot explain as worth a second look.
 
-Eight rules fell below 80% precision on small samples. Counts are true positives out of reviewed default warnings.
+Many rules have few or no reviewed examples. Check the per-rule tables in the report before you rely on a single rule.
 
-- Performance: `node-event-listener-leak` (3 of 6), `orm-cartesian-include` (0 of 2), `orm-deep-offset` (4 of 6), `unbounded-module-cache` (3 of 7).
-- Reliability: `async-promise-executor` (6 of 9).
-- Security: `database-error-in-response` (4 of 6), `path-traversal` (4 of 8), `plaintext-password-storage` (3 of 5).
+### Many real problems are missed
 
-Read these findings with extra care before acting on them.
-
-### A few real problems are missed
-
-Recall was 98.88% to 100% across the five checkers on the reviewed sites. Three labelled positives were missing from default output. Loadwise does not prove that code is correct. A clean report means no known pattern matched.
+Loadwise 0.14.0 found 950 of 1,361 known problems in those four checkers. Recall was 35.82% for performance, 48.57% for reliability, 98.17% for maintainability and 99.59% for accessibility. Some missed problems are found but hidden by default, so use `--all-findings` for a broader review. Loadwise does not prove that code is correct. A clean report means no reported pattern matched.
 
 ### Cross-file analysis has limits
 
@@ -267,6 +263,6 @@ Loadwise tells you when it did not scan everything. Read stderr and the coverage
 - A JavaScript or TypeScript file that does not parse is skipped, and every other file is still reported. Skipped files are named on stderr and in the `skippedFiles` array of `--json` output.
 - A checker that cannot start is marked incomplete without changing the exit code. A project with no `tsconfig.json` or `jsconfig.json` is one example. The accessibility checker prints a note and is skipped when the project has no frontend sources. The maintainability checker does the same when there is no source file it can check.
 - The text total is labeled `partial` when the scan was incomplete. In `--json`, `_coverage` lists each incomplete or inapplicable checker with a `reason`.
-- Exit code 2 means invalid input, a checker that produced no result, or a skipped file. Exit code 1 means findings met the threshold. In the 0.12.3 corpus run, 82 of 85 checker runs completed in full. The rest skipped incomplete example snippets and malformed examples in projects such as Juice Shop and Medusa.
+- Exit code 2 means invalid input, a checker that produced no result, or a skipped file. Exit code 1 means findings met the threshold. In the 0.14.0 corpus run, two of the 124 repository-checker pairs had partial coverage: Juice Shop maintainability and reliability each skipped 39 files.
 
 In CI, the GitHub Action reports `coverage` as `complete` or `incomplete`, and `strict-coverage: true` fails the job when a selected checker returned no report. See [GitHub Action](/github-action). For causes and fixes, see [Troubleshooting](/troubleshooting).

@@ -6,7 +6,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -136,6 +138,10 @@ func constInitializer(node *ast.Node, context *model.SecurityRuleContext) *ast.N
 	return unwrap(declaration.Initializer())
 }
 
+func confirmedOriginPattern() *rule.Object {
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.OriginPatternAdmitsOtherHosts)
+}
+
 // origin: /re/, origin: [/re/, 'https://a.example.com'] or a const holding either.
 func CheckOriginOption(options *ast.Node, context *model.SecurityRuleContext) {
 	origin := secexposure.LiteralsFindProperty(options, "origin")
@@ -165,7 +171,11 @@ func CheckOriginOption(options *ast.Node, context *model.SecurityRuleContext) {
 	}
 	for _, candidate := range candidates {
 		if isFlawedRegexLiteral(candidate) {
-			context.Report(candidate, corsOriginRegexRuleId, corsOriginRegexMessage, reason, nil)
+			var details *rule.Object
+			if credentials != nil && secexposure.IsTrue(credentials.Value) && !underEnvironmentCondition(candidate) && !underEnvironmentCondition(options) {
+				details = confirmedOriginPattern()
+			}
+			context.Report(candidate, corsOriginRegexRuleId, corsOriginRegexMessage, reason, details)
 		}
 	}
 }
@@ -205,6 +215,25 @@ func isUnescapedDynamicPattern(node *ast.Node) bool {
 	return !intentionalPatternName.Test(nodeText(value))
 }
 
+// A setting named as an address holds one host; any other may be documented as a pattern.
+var addressName = jsre.MustCompile(`url|host|domain`, "i")
+var credentialsAllowed = jsre.MustCompile(`credentials\W{1,12}true`, "i")
+var refusesOrigin = jsre.MustCompile(`throw|Error\(|false|40[13]|deny|denied|block|reject`, "i")
+
+// grantsCredentials reports whether the test sits in code that answers with credentials allowed, and a match is not
+// what refuses the origin. The same test also serves analytics and logs, where a look-alike host gains nothing.
+func grantsCredentials(call *ast.Node) bool {
+	statement := call
+	for child, parent := call, tsx.Parent(call); parent != nil; child, parent = parent, tsx.Parent(parent) {
+		if ast.IsIfStatement(parent) && parent.AsIfStatement().Expression == child && !ast.IsPrefixUnaryExpression(child) &&
+			refusesOrigin.Test(nodeText(parent.AsIfStatement().ThenStatement)) {
+			return false
+		}
+		statement = child
+	}
+	return credentialsAllowed.Test(nodeText(statement))
+}
+
 // /re/.test(origin), allowed.test(req.headers.origin) where const allowed = /re/ or new RegExp(url).
 func checkTestCall(call *ast.Node, context *model.SecurityRuleContext) {
 	method, _ := secexposure.MethodName(call)
@@ -221,6 +250,10 @@ func checkTestCall(call *ast.Node, context *model.SecurityRuleContext) {
 		pattern = constInitializer(receiver, context)
 	}
 	if pattern != nil && (isFlawedRegexLiteral(pattern) || isUnescapedDynamicPattern(pattern)) {
-		context.Report(pattern, corsOriginRegexRuleId, corsOriginRegexMessage, "", nil)
+		var details *rule.Object
+		if (ast.IsRegularExpressionLiteral(pattern) || addressName.Test(nodeText(pattern))) && grantsCredentials(call) && !underEnvironmentCondition(call) {
+			details = confirmedOriginPattern()
+		}
+		context.Report(pattern, corsOriginRegexRuleId, corsOriginRegexMessage, "", details)
 	}
 }

@@ -2,8 +2,14 @@
 package exposureprototype
 
 import (
+	"slices"
+	"strings"
+	"unicode"
+
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -67,13 +73,43 @@ var escapeMethods = map[string]bool{
 }
 
 // templateAutoescapeReport is `report`; contextualReason "" is undefined.
-func templateAutoescapeReport(node *ast.Node, context *model.SecurityRuleContext, text string, contextualReason string) {
+func templateAutoescapeReport(node *ast.Node, context *model.SecurityRuleContext, text, contextualReason, module string) {
 	runtime := sharedmisc.ClassifyExecutionContextOf(context.Context, context.File, nil).Runtime
 	reason := contextualReason
 	if runtime == sharedmisc.RuntimeCLITooling || runtime == sharedmisc.RuntimeTestFixture {
 		reason = toolingReason
 	}
-	context.Report(node, templateAutoescapeRuleId, text, reason, nil)
+	var details *rule.Object
+	if reason == "" && text == templateAutoescapeMessage && rendersWebViews(node, module) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PageTemplatesUnescaped)
+	}
+	context.Report(node, templateAutoescapeRuleId, text, reason, details)
+}
+
+// rendersWebViews reports whether the file hands this template engine to a web server: `app.engine(ext, render)` or
+// `app.set("view engine", name)` names the module, or setting is inside that call. Another engine may render the pages
+// while this one makes plain text.
+func rendersWebViews(setting *ast.Node, module string) bool {
+	var visit func(node *ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsCallExpression(node) && len(tsx.Arguments(node)) == 2 {
+			callee := unwrap(node.Expression())
+			first, second := astkit.Argument(node, 0), astkit.Argument(node, 1)
+			if ast.IsPropertyAccessExpression(callee) && ast.IsStringLiteralLike(first) {
+				method := callee.Name().Text()
+				if (method == "engine" || method == "set" && first.Text() == "view engine") &&
+					(slices.Contains(strings.FieldsFunc(nodeText(second), splitsModuleNames), module) || second.Pos() <= setting.Pos() && setting.End() <= second.End()) {
+					return true
+				}
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(ast.GetSourceFileOfNode(setting).AsNode())
+}
+
+func splitsModuleNames(character rune) bool {
+	return character != '-' && !unicode.IsLetter(character) && !unicode.IsDigit(character)
 }
 
 // `(text) => text` or `function (text) { return text; }`.
@@ -112,7 +148,7 @@ func checkEjs(call *ast.Node, name string, context *model.SecurityRuleContext) {
 		}
 		option := secexposure.LiteralsFindProperty(options, optionName)
 		if option != nil && isIdentityFunction(option.Value) {
-			templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, identityEscapeReason)
+			templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, identityEscapeReason, "ejs")
 		}
 	}
 }
@@ -136,7 +172,7 @@ func checkExpressHandlebars(call *ast.Node, name string, context *model.Security
 	}
 	option := secexposure.LiteralsFindProperty(compiler, "noEscape")
 	if option != nil && secexposure.IsTrue(option.Value) {
-		templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, "")
+		templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, "", "express-handlebars")
 	}
 }
 
@@ -162,7 +198,7 @@ func checkLiquid(call *ast.Node, name string, context *model.SecurityRuleContext
 	if target == nil {
 		target = call
 	}
-	templateAutoescapeReport(target, context, liquidMessage, liquidReason)
+	templateAutoescapeReport(target, context, liquidMessage, liquidReason, "liquidjs")
 }
 
 func checkSetting(call *ast.Node, info *model.LibraryCall, name string, context *model.SecurityRuleContext) {
@@ -194,7 +230,7 @@ func checkSetting(call *ast.Node, info *model.LibraryCall, name string, context 
 	if *info.Module == "handlebars" && !htmlRenderingContext.Test(context.File.Text()) {
 		reason = plainTextHandlebarsReason
 	}
-	templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, reason)
+	templateAutoescapeReport(option.Property, context, templateAutoescapeMessage, reason, *info.Module)
 }
 
 func templateAutoescapeCheck(call *ast.Node, context *model.SecurityRuleContext) {
@@ -257,6 +293,6 @@ func templateAutoescapeCheckAssignment(node *ast.Node, context *model.SecurityRu
 		return
 	}
 	if isIdentityFunction(unwrap(binary.Right)) {
-		templateAutoescapeReport(node, context, templateAutoescapeMessage, identityEscapeReason)
+		templateAutoescapeReport(node, context, templateAutoescapeMessage, identityEscapeReason, "mustache")
 	}
 }

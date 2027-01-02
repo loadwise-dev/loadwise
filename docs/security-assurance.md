@@ -41,7 +41,7 @@ The user running Loadwise, the Loadwise package as installed, and the project's 
 - **Complete mediation of writes.** `engine/internal/shared/system/fixwrite` checks resolved paths against the project root and stages original contents before replacing or deleting files. It checks the current contents again before each write. If a batch fails and a concurrent edit prevents rollback, Loadwise keeps the original backup and reports its path. These per-file checks cannot prevent another local process from swapping a folder between the path check and the write.
 - **Separation.** Scans run in a separate engine process, and a checker that fails leaves the reports of the others valid.
 - **Economy of mechanism.** One glob dialect serves every pattern; the engine (`engine/internal/shared/system/glob.go`) and the TypeScript commands (`lib/shared/system/glob.ts`) each implement it once.
-- **Separation of duty in releases.** The workflow can only stage an npm publish; a maintainer approves it on npmjs.com with 2FA.
+- **Gated releases.** The publish jobs run only after the package smoke test, the release source checks and the `main` CI gate pass. No manual approval follows a pushed release tag.
 
 ## Common weaknesses and how they are countered
 
@@ -60,7 +60,7 @@ Property-based fuzz tests with `fast-check` in `test/shared/fuzz-properties.test
 ## Supply-chain controls
 
 - **Pinned actions.** Every third-party action in `.github/workflows/` and `action.yml` is pinned to a full commit SHA. Dependabot updates npm, Cargo and GitHub Actions dependencies weekly (`.github/dependabot.yml`).
-- **npm provenance, no stored token.** `release.yml` publishes with npm Trusted Publishing through GitHub OIDC and `npm stage publish --provenance`, after checking the tarball's SHA-256 against the verified build. The six engine packages are published the same way, before `loadwise`. A version goes live only after maintainer approval with 2FA.
+- **npm provenance, no stored token.** `release.yml` publishes with npm Trusted Publishing through GitHub OIDC and `npm publish --provenance`, after checking the tarball's SHA-256 against the verified build. The six engine packages are published the same way, before `loadwise`.
 - **Signed release assets.** The editor packages get Sigstore-signed SLSA build provenance (`actions/attest-build-provenance`), attached as `loadwise-<version>.sigstore.json` and `.intoto.jsonl`. [Release signatures](/release-signatures) shows how to verify them.
 - **Release gates.** A tag publishes only from a commit on `main` whose `check`, `codeql` and `scorecard` runs passed (`main-ci-green` job). Maintainers sign release tags with `git tag -s` (GPG or SSH signing), and the release tags ruleset blocks moving or deleting `v*.*.*` tags.
 - **CodeQL.** `.github/workflows/codeql.yml` analyzes JavaScript/TypeScript and GitHub Actions on pushes to `main`, pull requests and weekly. The `main` ruleset blocks merges with CodeQL errors or high-severity security alerts.

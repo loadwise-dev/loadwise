@@ -11,6 +11,9 @@ const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 // The engine reads no larger payload.
 const maxInputBytes = 16 * 1024 * 1024;
 const readChunkBytes = 64 * 1024;
+// A host can hand over a non-blocking pipe, which reports EAGAIN until the payload is written.
+const inputPollMilliseconds = 5;
+const inputWaitMilliseconds = 5000;
 // The argument fields the engine's adapters take a path from, and the file headers of an apply_patch text.
 const pathFields = new Set(['file_path', 'path', 'filePath', 'target_file']);
 const patchHeader = /^\*\*\* (?:Add File|Update File|Move to): (.+)$/;
@@ -32,15 +35,25 @@ const envelopes = {
 function readInput() {
   const chunks = [];
   let size = 0;
+  let deadline = Date.now() + inputWaitMilliseconds;
   try {
     while (size <= maxInputBytes) {
       const chunk = Buffer.allocUnsafe(Math.min(readChunkBytes, maxInputBytes + 1 - size));
-      const count = fs.readSync(0, chunk, 0, chunk.length, null);
+      let count;
+      try {
+        count = fs.readSync(0, chunk, 0, chunk.length, null);
+      } catch (error) {
+        if (error.code !== 'EAGAIN' || Date.now() >= deadline) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, inputPollMilliseconds);
+        continue;
+      }
+      deadline = Date.now() + inputWaitMilliseconds;
       if (!count) return Buffer.concat(chunks, size);
       size += count;
       chunks.push(chunk.subarray(0, count));
     }
-  } catch {
+  } catch (error) {
+    report(`failed reading input: ${error instanceof Error ? error.message : String(error)}`);
     return Buffer.alloc(0);
   }
   return Buffer.alloc(0);
@@ -201,7 +214,7 @@ async function main() {
 
 try {
   await main();
-} catch {
+} catch (error) {
   // Swallowed on purpose: a checker problem must not interrupt the session.
-  report('could not start');
+  report(`could not start: ${error instanceof Error ? error.message : String(error)}`);
 }

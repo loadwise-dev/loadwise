@@ -92,10 +92,7 @@ func init() {
 	SqlNamespace.Checks = callChecks(check)
 	XpathNamespace.Checks = callChecks(xpathCheck)
 	rule.Register(
-		entry("injection/sql#check", check,
-			"drizzle-sql-raw-dynamic", "knex-raw-dynamic-text", "kysely-sql-raw-dynamic", "mikro-orm-dynamic-query-text",
-			"mysql-dynamic-query-text", "pg-dynamic-query-text", "prisma-raw-unsafe-dynamic", "sequelize-dynamic-query-text",
-			"sqlite-dynamic-query-text", "typeorm-dynamic-query-text"),
+		entry("injection/sql#check", check, sqlTextRules...),
 		entry("injection/xpath#check", xpathCheck, xpathRuleId),
 		entry("request-forgery/path-traversal#checkFilePath", CheckFilePath, pathTraversalRuleId),
 	)

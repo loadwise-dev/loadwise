@@ -159,6 +159,8 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run build
+      - name: Check the documentation describes this release
+        run: node dist/scripts/release-docs.js --check
       - uses: ./.github/actions/build-scan-engine
         with:
           cache: false
@@ -647,6 +649,44 @@ jobs:
           # The lease fails the push if another job moved v0 after the fetch above.
           gh auth setup-git
           git push --force-with-lease="refs/tags/v0:$current" origin refs/tags/v0
+
+  # The docs site deploys from docs-live, so it describes the newest stable release and not what main has gained since.
+  # A job of its own can be re-run without repeating the release.
+  docs-live:
+    name: Publish the docs of this release
+    needs: [github-release]
+    if: >-
+      !cancelled() && needs.github-release.result == 'success' && !contains(inputs.release-tag || github.ref_name, '-')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docs-live
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.github-release.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Move the docs-live branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(git rev-parse --quiet --verify refs/remotes/origin/docs-live || true)
+          # A delayed or re-run job for an older version must not bring its docs back. A docs fix committed on docs-live
+          # sits on top of its release, so look at every release the branch contains.
+          if [ -n "$current" ]; then
+            newest=$({ git tag --list 'v*.*.*' --merged "$current"; echo "$RELEASE_TAG"; } | grep -v -- - | sort -V | tail -n 1)
+            if [ "$newest" != "$RELEASE_TAG" ]; then
+              echo "docs-live already has the docs of the newer $newest"
+              exit 0
+            fi
+          fi
+          gh auth setup-git
+          # The lease fails the push if docs-live moved after the checkout above.
+          git push --force-with-lease="refs/heads/docs-live:$current" origin HEAD:refs/heads/docs-live
 
   sentry-release:
     needs: [github-release, sentry-maps]

@@ -2,12 +2,16 @@ package filesindex
 
 import (
 	"encoding/json"
+	"maps"
+	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
@@ -56,9 +60,24 @@ var (
 	nonRootImage           = jsre.MustCompile(`nonroot|unprivileged|rootless`, "i")
 	privilegeDroppingImage = jsre.MustCompile(`^(?:postgres|mysql|mariadb|mongo|redis)$`, "i")
 	gitpodWorkspaceImage   = jsre.MustCompile(`^gitpod\/workspace`, "i")
-	privilegeDropTool      = jsre.MustCompile(`\b(?:gosu|su-exec|setpriv)\b`, "")
-	secretFile             = jsre.MustCompile(`^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:key|p12|pfx)|.*(?:priv|key|secret).*\.pem)$`, "i")
-	templateEnvFile        = jsre.MustCompile(`^\.env\.(?:example|sample|template|dist)$`, "i")
+	// rootByDefaultImage: official Docker Hub images that run as root until a Dockerfile says otherwise. Images with
+	// an account of their own (databases, vendor images) are left out.
+	rootByDefaultImage = jsre.MustCompile(`^(?:docker\.io\/(?:library\/)?)?(?:node|alpine|ubuntu|debian|python|golang|ruby|caddy|openjdk|eclipse-temurin|amazoncorretto|busybox)(?::|@|$)`, "i")
+	// selfStartingImage: its own command already runs a server, which keeps the image's account.
+	selfStartingImage = jsre.MustCompile(`(?:^|\/)caddy(?::|@|$)`, "i")
+	// accountSwitch is a tool or `su` call with which a start command leaves root.
+	accountSwitch = jsre.MustCompile(`\b(?:gosu|su-exec|setpriv|runuser|sudo|setuidgid|s6-setuidgid|s6-overlay)\b|(?:^|[;&|"'\[]\s*)su\s`, "")
+	// unreadStart is a start command that can leave root where this file does not show it: a shell script or init, or
+	// a server such as nginx whose master hands requests to workers of another account.
+	unreadStart = jsre.MustCompile(`\.(?:ba)?sh(?=[\s"',;\]]|$)|entrypoint|\/(?:init|start|run)(?=[\s"',;\]]|$)|\b(?:nginx|openresty|httpd|apache2|apachectl|php-fpm|supervisord|haproxy|sshd|crond)`, "i")
+	// developmentCommand starts a watcher or development server.
+	developmentCommand = jsre.MustCompile(`(?:^|[\s"':])(?:dev|develop|development|watch|--watch|nodemon|ts-node-dev)(?=[\s"',\]:]|$)`, "")
+	developmentMode    = jsre.MustCompile(`\bNODE_ENV(?:=|\s+)["']?development\b`, "")
+	// runtimeSecretFile is narrower than secretFile: `.env.production` and `.pem` files often hold public values.
+	runtimeSecretFile = jsre.MustCompile(`^(?:\.env|id_(?:rsa|dsa|ecdsa|ed25519))$`, "")
+	privilegeDropTool = jsre.MustCompile(`\b(?:gosu|su-exec|setpriv)\b`, "")
+	secretFile        = jsre.MustCompile(`^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)|.+\.(?:key|p12|pfx)|.*(?:priv|key|secret).*\.pem)$`, "i")
+	templateEnvFile   = jsre.MustCompile(`^\.env\.(?:example|sample|template|dist)$`, "i")
 	// publicKeyNamePart is the public-key part of a `.pem` name: `pubkey`, `jwt-public-key` or `rsa_public_key`.
 	publicKeyNamePart = jsre.MustCompile(`(?:^|[._-])pub(?:lic)?(?:[._-]?key)?(?=[._-])`, "gi")
 	privateNameWord   = jsre.MustCompile(`priv|key|secret`, "i")
@@ -91,6 +110,14 @@ var (
 	lockfileSource = jsre.MustCompile(`(?:^|[\s/"=,[])(?:package-lock\.json|npm-shrinkwrap\.json)(?=[\s",\]]|$)`, "")
 	// lockfileGlob is the usual `package*.json` glob, which copies package-lock.json only when one exists.
 	lockfileGlob = jsre.MustCompile(`(?:^|[\s/"=,[])package\*(?:\.json)?(?=[\s",\]]|$)`, "")
+	// lockfileGlobBeside is that glob on the Dockerfile's own folder, where the lockfile is known to exist.
+	lockfileGlobBeside = jsre.MustCompile(`(?:^|[\s",[])(?:\.\/)?package\*(?:\.json)?(?=[\s",\]]|$)`, "")
+	lockfileName       = jsre.MustCompile(`^(?:package-lock|npm-shrinkwrap)\.json$`, "")
+	lockfileMount      = jsre.MustCompile(`(?:target|dst|destination)=([^\s,]*(?:package-lock|npm-shrinkwrap)\.json)`, "")
+	lockfileRemoval    = jsre.MustCompile(`\brm\s[^;&|\n]*(?:package-lock|npm-shrinkwrap)\.json`, "")
+	folderChange       = jsre.MustCompile(`^\s*cd\s+(\S+)\s*$`, "")
+	npmPrefix          = jsre.MustCompile(`\s(?:--prefix|-C)[\s=]+(\S+)`, "")
+	bracedVariable     = jsre.MustCompile(`\$\{(\w+)\}`, "g")
 )
 
 // The npm install pattern runs on one simple command at a time (see simpleCommands), in which quoted text has become
@@ -389,8 +416,13 @@ func unpinnedFinding(stage *dockerStage, buildsOnEarlierStage bool) *rule.Findin
 	if tag != "" {
 		problem = "uses the :latest tag"
 	}
-	return rule.EmptyFinding().Set("ruleId", "dockerfile-unpinned-base-image").Set("line", stage.line).
+	finding := rule.EmptyFinding().Set("ruleId", "dockerfile-unpinned-base-image").Set("line", stage.line).
 		Set("message", `Base image "`+image+`" `+problem+". Pin a version tag, or a digest for reproducible builds.")
+	// A workspace image for an editor is meant to track its vendor's latest.
+	if !gitpodWorkspaceImage.Test(image) {
+		confirm(finding, evidence.UnversionedBaseImage)
+	}
+	return finding
 }
 
 // effectiveUser: the last USER wins; a stage without one inherits from its base stage.
@@ -461,6 +493,68 @@ func inheritedRootReason(image string) string {
 	return ""
 }
 
+// stageChain is the stage followed by the earlier stages it builds on.
+func stageChain(stage *dockerStage, byAlias map[string]*dockerStage) []*dockerStage {
+	chain := []*dockerStage{}
+	seen := map[*dockerStage]bool{}
+	for ; stage != nil && !seen[stage]; stage = stageBase(stage, byAlias) {
+		seen[stage] = true
+		chain = append(chain, stage)
+	}
+	return chain
+}
+
+func isDevelopmentStage(chain []*dockerStage) bool {
+	return slices.ContainsFunc(chain, func(stage *dockerStage) bool {
+		return stage.alias != nil && developmentName.Test(*stage.alias)
+	})
+}
+
+// servesAsRoot: the final image starts a server, on an image known to run it as root, and nothing on the way hands it
+// to another account or marks the image as a development one. A port tells a server from a command-line tool.
+func servesAsRoot(final *dockerStage, byAlias map[string]*dockerStage) bool {
+	image := registryImage(final, byAlias, map[*dockerStage]bool{})
+	if !rootByDefaultImage.Test(image) {
+		return false
+	}
+	chain := stageChain(final, byAlias)
+	if isDevelopmentStage(chain) {
+		return false
+	}
+	// The last CMD and ENTRYPOINT win, and both can take part in the start.
+	startedBy := map[string]bool{}
+	exposesPort := false
+	for _, stage := range chain {
+		for position := len(stage.instructions) - 1; position >= 0; position-- {
+			instruction := stage.instructions[position]
+			if accountSwitch.Test(instruction.args) || (instruction.name == "ENV" && developmentMode.Test(instruction.args)) {
+				return false
+			}
+			switch instruction.name {
+			case "EXPOSE":
+				exposesPort = true
+			case "CMD", "ENTRYPOINT":
+				if startedBy[instruction.name] {
+					continue
+				}
+				startedBy[instruction.name] = true
+				if unreadStart.Test(instruction.args) || developmentCommand.Test(instruction.args) {
+					return false
+				}
+			}
+		}
+	}
+	if len(startedBy) == 0 {
+		return selfStartingImage.Test(image)
+	}
+	return exposesPort
+}
+
+// confirm attaches the evidence that shows a finding of a rule hidden by default.
+func confirm(finding *rule.Finding, reason string) {
+	finding.Set("confidence", "confirmed").Set("confidenceReason", reason)
+}
+
 func rootFinding(stages []*dockerStage, byAlias map[string]*dockerStage, instructions []*dockerInstruction) *rule.Finding {
 	final := stages[len(stages)-1]
 	user := effectiveUser(final, byAlias, map[*dockerStage]bool{})
@@ -473,9 +567,13 @@ func rootFinding(stages []*dockerStage, byAlias map[string]*dockerStage, instruc
 			return nil
 		}
 		contextualReason := inheritedRootReason(image)
-		return rule.EmptyFinding().Set("ruleId", "dockerfile-runs-as-root").Set("line", final.line).
+		finding := rule.EmptyFinding().Set("ruleId", "dockerfile-runs-as-root").Set("line", final.line).
 			SetIf(contextualReason != "", "contextualReason", contextualReason).
 			Set("message", "The final stage inherits its user from the base image. Verify the inherited user is non-root or set USER explicitly.")
+		if contextualReason == "" && servesAsRoot(final, byAlias) {
+			confirm(finding, evidence.RootByDefaultImage)
+		}
+		return finding
 	}
 	name := userName(user)
 	if strings.Contains(name, "$") || !rootUserName.Test(name) {
@@ -573,7 +671,7 @@ func copySources(args string) []string {
 	return words[:len(words)-1]
 }
 
-func secretBuildFindings(instruction *dockerInstruction, isolatedBuildStage bool) []*rule.Finding {
+func secretBuildFindings(instruction *dockerInstruction, isolatedBuildStage bool, shippedStage bool) []*rule.Finding {
 	name, args, line := instruction.name, instruction.args, instruction.line
 	findings := []*rule.Finding{}
 	if name == "ARG" || name == "ENV" {
@@ -600,8 +698,12 @@ func secretBuildFindings(instruction *dockerInstruction, isolatedBuildStage bool
 	for _, source := range copySources(args) {
 		baseName := baseNameOf(source)
 		if secretFile.Test(baseName) && !templateEnvFile.Test(baseName) && !isPublicPemFile(baseName) {
-			findings = append(findings, rule.EmptyFinding().Set("ruleId", "dockerfile-secret-in-build").Set("line", line).
-				Set("message", name+` puts "`+baseName+`" into the image. Mount it as a build secret or provide it at run time.`))
+			finding := rule.EmptyFinding().Set("ruleId", "dockerfile-secret-in-build").Set("line", line).
+				Set("message", name+` puts "`+baseName+`" into the image. Mount it as a build secret or provide it at run time.`)
+			if shippedStage && runtimeSecretFile.Test(baseName) {
+				confirm(finding, evidence.ShippedSecretFile)
+			}
+			findings = append(findings, finding)
 		}
 	}
 	return findings
@@ -782,8 +884,80 @@ func runCommands(instruction *dockerInstruction) []runLine {
 	return commands
 }
 
+// lockfileFolderLimit bounds what each stage copies from its base, so a file with thousands of stages stays linear.
+const lockfileFolderLimit = 64
+
+// npmFolders follows the folders a stage puts a package lockfile in. Folders with a variable are compared as written.
+type npmFolders struct {
+	workingFolder string
+	withLockfile  map[string]bool
+}
+
+// copied is the state a stage starts with: that of the stage it builds on.
+func (folders *npmFolders) copied() *npmFolders {
+	started := &npmFolders{workingFolder: "/", withLockfile: map[string]bool{}}
+	if folders != nil {
+		started.workingFolder = folders.workingFolder
+		maps.Copy(started.withLockfile, folders.withLockfile)
+	}
+	return started
+}
+
+func resolveFolder(from string, folder string) string {
+	folder = bracedVariable.Replace(strings.Trim(folder, `"'`), func(match *jsre.Match) string { return "$" + match.Groups[1] })
+	if strings.HasPrefix(folder, "/") || strings.HasPrefix(folder, "$") {
+		return path.Clean(folder)
+	}
+	return path.Join(from, folder)
+}
+
+// follow records a WORKDIR, a copied lockfile or a removed one.
+func (folders *npmFolders) follow(instruction *dockerInstruction, lockfileBeside bool) {
+	switch instruction.name {
+	case "WORKDIR":
+		folders.workingFolder = resolveFolder(folders.workingFolder, jskit.Trim(instruction.args))
+	case "COPY", "ADD":
+		if lockfileSource.Test(instruction.args) || (lockfileBeside && lockfileGlobBeside.Test(instruction.args)) {
+			words := dockerWhitespace.Split(jskit.Trim(strings.Trim(jskit.Trim(instruction.args), "[]")))
+			destination := resolveFolder(folders.workingFolder, words[len(words)-1])
+			if lockfileName.Test(path.Base(destination)) {
+				destination = path.Dir(destination)
+			}
+			if len(folders.withLockfile) < lockfileFolderLimit {
+				folders.withLockfile[destination] = true
+			}
+		}
+	case "RUN":
+		if lockfileRemoval.Test(instruction.args) || slices.ContainsFunc(instruction.heredocLines, func(line dockerHeredocLine) bool { return lockfileRemoval.Test(line.text) }) {
+			clear(folders.withLockfile)
+		} else if mount := lockfileMount.Exec(instruction.args); mount != nil && len(folders.withLockfile) < lockfileFolderLimit {
+			folders.withLockfile[path.Dir(resolveFolder(folders.workingFolder, mount.Groups[1]))] = true
+		}
+	}
+}
+
+// installsOverLockfile tells whether an npm install on this line runs in a folder that has the lockfile, and the
+// folder the shell is in afterwards.
+func (folders *npmFolders) installsOverLockfile(line string, shellFolder string) (found bool, folder string) {
+	for _, command := range simpleCommands(line, false) {
+		if change := folderChange.Exec(command); change != nil {
+			shellFolder = resolveFolder(shellFolder, change.Groups[1])
+			continue
+		}
+		if npmInstallKind(command) != npmInstallNormal {
+			continue
+		}
+		installFolder := shellFolder
+		if prefix := npmPrefix.Exec(command); prefix != nil {
+			installFolder = resolveFolder(shellFolder, prefix.Groups[1])
+		}
+		found = found || folders.withLockfile[installFolder]
+	}
+	return found, shellFolder
+}
+
 // npmInstallFindings: `inherited` is true when the stage builds FROM an earlier stage that already has the lockfile.
-func npmInstallFindings(stage *dockerStage, lockfileBeside bool, inherited bool) (findings []*rule.Finding, hasLockfile bool) {
+func npmInstallFindings(stage *dockerStage, lockfileBeside bool, inherited bool, folders *npmFolders) (findings []*rule.Finding, hasLockfile bool) {
 	copiesLockfile := func(args string) bool {
 		return lockfileSource.Test(args) || (lockfileBeside && lockfileGlob.Test(args))
 	}
@@ -791,13 +965,17 @@ func npmInstallFindings(stage *dockerStage, lockfileBeside bool, inherited bool)
 	findings = []*rule.Finding{}
 	for _, instruction := range stage.instructions {
 		name, args := instruction.name, instruction.args
+		folders.follow(instruction, lockfileBeside)
 		if (name == "COPY" || name == "ADD") && copiesLockfile(args) {
 			lockfileCopied = true
 		}
 		if name != "RUN" || (!lockfileCopied && !copiesLockfile(args)) {
 			continue
 		}
+		shellFolder := folders.workingFolder
 		for _, run := range runCommands(instruction) {
+			var overLockfile bool
+			overLockfile, shellFolder = folders.installsOverLockfile(run.command, shellFolder)
 			// One finding per command line when any install on it is one `npm ci` could replace.
 			kind := npmInstallKind(run.command)
 			if kind == npmInstallNone {
@@ -805,7 +983,11 @@ func npmInstallFindings(stage *dockerStage, lockfileBeside bool, inherited bool)
 			}
 			finding := rule.EmptyFinding().Set("ruleId", "dockerfile-npm-install").Set("line", run.line).
 				Set("message", "RUN uses `npm install` although the stage has the lockfile. When package.json and the lockfile disagree, npm install resolves other versions and rewrites the lockfile instead of failing, and it is slower than `npm ci`. Use `npm ci`.")
-			finding.SetIf(kind == npmInstallFallback, "contextualReason", lockfileFallbackReason)
+			if kind == npmInstallFallback {
+				finding.Set("contextualReason", lockfileFallbackReason)
+			} else if overLockfile {
+				confirm(finding, evidence.UnlockedInstall)
+			}
 			findings = append(findings, finding)
 		}
 	}
@@ -923,10 +1105,15 @@ func CheckDockerfile(fileSystem vfs.FS, file string, text string, lockfileBeside
 		}
 	}
 	stagesWithLockfile := map[string]bool{}
+	npmFoldersByStage := map[string]*npmFolders{}
 	for _, stage := range stages {
 		inherited := stagesWithLockfile[jskit.ToLowerCase(stage.image)]
-		install, hasLockfile := npmInstallFindings(stage, beside, inherited)
+		folders := npmFoldersByStage[jskit.ToLowerCase(stage.image)].copied()
+		install, hasLockfile := npmInstallFindings(stage, beside, inherited, folders)
 		findings = append(findings, install...)
+		if stage.alias != nil {
+			npmFoldersByStage[*stage.alias] = folders
+		}
 		if hasLockfile && stage.alias != nil && *stage.alias != "" {
 			stagesWithLockfile[*stage.alias] = true
 		}
@@ -950,8 +1137,16 @@ func CheckDockerfile(fileSystem vfs.FS, file string, text string, lockfileBeside
 			}
 		}
 	}
+	shippedInstructions := map[*dockerInstruction]bool{}
+	if shippedStages := stageChain(stages[len(stages)-1], byAlias); !isDevelopmentStage(shippedStages) {
+		for _, stage := range shippedStages {
+			for _, instruction := range stage.instructions {
+				shippedInstructions[instruction] = true
+			}
+		}
+	}
 	for _, instruction := range instructions {
-		findings = append(findings, secretBuildFindings(instruction, isolatedArguments[instruction])...)
+		findings = append(findings, secretBuildFindings(instruction, isolatedArguments[instruction], shippedInstructions[instruction])...)
 		findings = append(findings, remoteAddFindings(instruction)...)
 	}
 	isDevelopmentFile := developmentName.Test(baseNameOf(file)) || isInDevelopmentFolder(file)

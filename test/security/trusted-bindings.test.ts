@@ -60,9 +60,9 @@ function checkTrustedBindings(context: TestContext) {
   const root = trustedProject(context);
   const baseline = run(root, 'sec', '--json', '--include-contextual');
   const configured = run(root, 'sec', '--json', '--include-contextual', '--loadwise-config', 'policy.json');
-  // Both rules are hidden by default, so listing their findings does not fail the run.
-  assert.equal(baseline.status, 0, baseline.stderr);
-  assert.equal(configured.status, 0, configured.stderr);
+  // Line 17 checks another value than the one it redirects to, which is proven and fails the run either way.
+  assert.equal(baseline.status, 1, baseline.stderr);
+  assert.equal(configured.status, 1, configured.stderr);
   const prior: Finding[] = JSON.parse(baseline.stdout).findings;
   const current: Finding[] = JSON.parse(configured.stdout).findings;
   // A redirect behind a configured target predicate is no longer confirmed (lines 14 and 15), so it

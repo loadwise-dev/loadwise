@@ -13,7 +13,6 @@ export const MARKER_PREFIX = '<!-- ai-review-rotation:v1 ';
 const MARKER_SUFFIX = ' -->';
 const DEFAULT_TIMEOUT_MINUTES = 15;
 const CODERABBIT_MIN_STARS = 10;
-const SOURCERY_RESUME_AT = Date.parse('2027-01-01T00:00:00Z');
 // All jobs resuming a rotation share this wall-clock budget.
 export const TOTAL_BUDGET_MINUTES = 65;
 // Each poll makes four or more REST calls; a slower poll keeps several waiting PRs inside GITHUB_TOKEN's hourly limit.
@@ -147,13 +146,13 @@ export function enabledReviewers(reviewers = REVIEWERS) {
 }
 
 // Apply availability only to new requests, so a response to an earlier request still counts.
-function canRequestReviewer(reviewer, pull, timestamp) {
+function canRequestReviewer(reviewer, pull) {
   if (reviewer.reviewsBotAuthors === false && isBotAuthored(pull)) return false;
   if (reviewer.id === 'coderabbit') {
     const stars = pull.base?.repo?.stargazers_count;
     return Number.isSafeInteger(stars) && stars >= CODERABBIT_MIN_STARS;
   }
-  return reviewer.id !== 'sourcery' || timestamp >= SOURCERY_RESUME_AT;
+  return true;
 }
 
 /** Enabled reviewers in the order to ask them: the list rotated so PR number mod N comes first. */
@@ -631,7 +630,7 @@ export async function runRotation({
         await save();
       }
 
-      const askable = enabled.filter((reviewer) => canRequestReviewer(reviewer, pull, now()));
+      const askable = enabled.filter((reviewer) => canRequestReviewer(reviewer, pull));
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
       if (waitingForOtherReview && now() < deadline) {
         if (singlePass) return save();

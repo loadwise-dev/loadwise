@@ -3,11 +3,7 @@ server/node_modules/@ast-grep/cli-*/sg
 server/node_modules/@ast-grep/cli-*/sg.exe
 **/.package-lock.json
 
-# The server bundle includes these pure JavaScript language-server libraries. Retain their notices.
-server/node_modules/vscode-languageserver*/**
-server/node_modules/vscode-jsonrpc/**
-!server/node_modules/vscode-*/License.txt
-!server/node_modules/vscode-*/thirdpartynotices.txt
-
-# A dependency publishes its own tests. Name each folder: a folder called test elsewhere may hold runtime files.
-server/node_modules/@turingpointde/cvss.js/test/**
+# The VS Code extension does not ship other editors' binaries, agent hooks, or sample fixtures.
+server/integrations/**
+server/agent/**
+server/examples/**

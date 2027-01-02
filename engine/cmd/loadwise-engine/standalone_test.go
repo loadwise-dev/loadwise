@@ -78,7 +78,7 @@ func TestDockerfileChecksTheNamedFiles(t *testing.T) {
 	writeProjectFile(t, root, "Dockerfile", "FROM node:latest\nUSER root\n")
 
 	result := dockerfileCommand(root, []string{"Dockerfile", "--all-findings"})
-	if result.Code != 0 || !strings.Contains(result.Stdout, "1 file(s) checked, 2 finding(s).") {
+	if result.Code != 1 || !strings.Contains(result.Stdout, "1 file(s) checked, 2 finding(s).") {
 		t.Errorf("%+v, want two findings", result)
 	}
 }

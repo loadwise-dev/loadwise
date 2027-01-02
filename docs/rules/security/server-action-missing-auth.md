@@ -38,7 +38,9 @@ Left out on purpose:
 - Astro Actions (`defineAction`): their auth usually comes from `context.locals`, filled by middleware in another file, so most findings would only be guesses.
 - Nuxt: it has no form-action convention; its server routes are API endpoints.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: a Next.js Server Action that calls a model through the `ai` package, when nothing in it reads cookies or headers, calls a rate limiter, or runs an earlier step that could refuse the caller. An action that only clears a cache is not proven. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. This Server Action calls an AI model with no session check or rate limit in its code, so any visitor can run it at your expense. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

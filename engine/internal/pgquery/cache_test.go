@@ -14,6 +14,7 @@ func cacheBase(t *testing.T) string {
 	t.Setenv("LocalAppData", base)
 	t.Setenv("HOME", base)
 	t.Setenv("XDG_CACHE_HOME", base)
+	t.Setenv("LOADWISE_SCAN_CACHE_ROOT", "")
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +50,26 @@ func TestCompiledCodeIsKeptInTheUsersCacheFolder(t *testing.T) {
 	}
 	if listed, err := os.ReadDir(directory); err != nil || len(listed) != 1 {
 		t.Errorf("the compiler's cache made %v in the folder (%v)", listed, err)
+	}
+}
+
+// The variable names the folder that holds check-replay, so the compiled code goes beside it.
+func TestCompiledCodeFollowsTheCacheRoot(t *testing.T) {
+	userFolder := cacheBase(t)
+	root := filepath.Join(t.TempDir(), "caches")
+	for _, test := range []struct{ root, want string }{
+		{root, filepath.Join(root, "pgquery-wazero")},
+		{filepath.Join("relative", "caches"), userFolder},
+	} {
+		t.Setenv("LOADWISE_SCAN_CACHE_ROOT", test.root)
+		folder := cacheFolder()
+		if folder == nil {
+			t.Skip("no compiler for this processor")
+		}
+		if !sameFolder(t, folder.Path, test.want) {
+			t.Errorf("with the root %s the folder is %s, want %s", test.root, folder.Path, test.want)
+		}
+		folder.Close()
 	}
 }
 

@@ -28,7 +28,7 @@ Left out: values returned through a call that builds the payload, a formatter st
 
 A response that uses an imported `IS_PRODUCTION` flag to replace a stack with `undefined` appears with `--all-findings`. Verify that the deployment sets the flag correctly and that the production response omits the stack.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This sends an error's stack trace to the client with no environment check around it, which reveals file paths and internal code. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

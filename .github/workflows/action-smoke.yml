@@ -9,6 +9,7 @@ on:
     paths:
       - '.github/workflows/action-smoke.yml'
       - '.github/actions/build-scan-engine/**'
+      - '.go-version'
       - 'action.yml'
       - 'bin/github-action.ts'
       - 'scripts/go-engine/**'
@@ -31,6 +32,7 @@ on:
     paths:
       - '.github/workflows/action-smoke.yml'
       - '.github/actions/build-scan-engine/**'
+      - '.go-version'
       - 'action.yml'
       - 'bin/github-action.ts'
       - 'engine/**'
