@@ -441,6 +441,11 @@ func (run *sourceRun) supportedScripts(files []string) []string {
 	})
 }
 
+func isEligibleOutside(lookup projectLookup, root, file string) bool {
+	_, eligible := lookup(root, file)
+	return eligible
+}
+
 // standaloneFindings is standaloneReliabilityFindings of projects.ts with standaloneFindings of
 // standalone-sources.ts, the files checked in one engine request.
 func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*rule.Finding {
@@ -469,16 +474,10 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 			}
 			checked[key] = true
 			if (run.onlyFiles != nil && !run.onlyFiles(absolute)) ||
-				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(paths, absolute, false)) {
+				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(paths, absolute, false)) ||
+				(lookup != nil && !isEligibleOutside(lookup, root, absolute)) {
 				coverage.Excluded++
 				continue
-			}
-			// Honor tsconfig/jsconfig exclusions just like outsideProjects so excluded snippets are not reported as skips.
-			if lookup != nil {
-				if _, eligible := lookup(root, absolute); !eligible {
-					coverage.Excluded++
-					continue
-				}
 			}
 			files = append(files, absolute)
 		}
