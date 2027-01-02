@@ -65,7 +65,7 @@ Rerun `npx loadwise check --only rel` to verify the transaction warning is gone.
 
 > **Pre-1.0.** Rule IDs, CLI flags, the JSON report and the config schema can change in a minor release (see [CHANGELOG.md](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md)). False-positive reports are the most useful feedback: [open one](https://github.com/loadwise-dev/loadwise/issues/new?template=false-positive.yml).
 
-> **Upgrading?** Run `npm install --save-dev loadwise@latest`, then `npx loadwise --version`. See the [changelog](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md) for changes since your version.
+> **Upgrading?** Run `npm install --save-dev loadwise@latest`, then `npx loadwise --version`. See the [changelog](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md) for changes since your version. In interactive terminals, Loadwise performs a lightweight version check at most once every 24 hours (`GET https://updates.loadwise.dev/latest.json`) with no code, paths, or commands sent. It is automatically disabled when `CI=true`, `GITHUB_ACTIONS=true`, `DO_NOT_TRACK=1`, `LOADWISE_NO_UPDATE_CHECK=1`, or `--no-update-check` is set, and never waits on the network to exit.
 
 ## Quick start
 
