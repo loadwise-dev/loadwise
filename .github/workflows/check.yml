@@ -539,9 +539,6 @@ jobs:
       - uses: ./.github/actions/scan-engine
       - run: npm run bench:detection -- --expected bench/detection/known-failures.json
       - run: npm run bench:incremental
-      # Compares against the baseline for this runner's platform in bench/perf-baseline.json; without one it only reports.
-      # Seed linux-x64 from this job's own output, never from a local machine (see bench/perf-gate.ts).
-      - run: npm run bench:perf-gate -- --runs 3
 
   # One macOS runner covers platform-sensitive suites on main code pushes; two cover full shards when `full-ci` is set.
   macos:

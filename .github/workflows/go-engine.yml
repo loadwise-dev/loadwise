@@ -118,6 +118,9 @@ jobs:
         env:
           GOFLAGS: -mod=readonly
         run: go vet ./...
+      - name: govulncheck
+        working-directory: engine
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
       - name: Check per-file rule latency and allocation budgets
         env:
           GOMAXPROCS: 2
