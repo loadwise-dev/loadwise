@@ -19,6 +19,8 @@ Source scan options
 
 The reliability checker finds code that fails at runtime or under concurrency: unhandled rejections, swallowed errors, races, missing timeouts and idempotency, transactions that escape their client, and unsafe migrations and API changes.
 It shares the source check of loadwise perf: the same project discovery, policy, config, baselines and fix flags apply, and `loadwise check` type-checks the project once for both.
+The hidden count excludes rules skipped by default. Use --all-findings to run those rules and see contextual findings with their reasons.
+Contextual findings do not affect the exit code, even when shown.
 A loadwise.config.json "rules" and "overrides" entry for a reliability rule applies here; findings live in the "reliability" section of the baseline file.
 --fix --only id1,id2 applies exactly those findings' fixes without asking; with --json it prints { applied, alreadyApplied, failed }.
 With --fail-on contract, only pg-transaction-on-pool fails by default. Rule severity overrides still apply.

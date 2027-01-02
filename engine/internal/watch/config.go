@@ -50,7 +50,15 @@ func (config *watchConfig) dependencies() ([]string, error) {
 	return slices.Clone(attempted), nil
 }
 
-var inheritingConfig = regexp.MustCompile(`extends|\\|\x00`)
+// Match whole keys, including unquoted ones. Escapes and UTF-16 still require the compiler.
+var configWithDependencies = regexp.MustCompile(`\b(extends|references)\b|\\|\x00`)
+
+func projectIdentity(config string) string {
+	if resolved, err := observed.Realpath(config); err == nil {
+		return inputKey(resolved)
+	}
+	return inputKey(config)
+}
 
 // readTsconfig turns a failure inside the compiler into an error, which the watch prints before it waits again.
 func readTsconfig(config string) (files, extended []string, err error) {
@@ -59,13 +67,41 @@ func readTsconfig(config string) (files, extended []string, err error) {
 			err = fmt.Errorf("%v", panicked)
 		}
 	}()
-	return syntaxops.ReadTsconfig(config)
+	files, extended, references := syntaxops.ReadTsconfig(config)
+	if len(references) == 0 {
+		return files, extended, nil
+	}
+	seen := map[string]bool{inputKey(config): true}
+	expanded := map[string]bool{projectIdentity(config): true}
+	for index := 0; index < len(references); index++ {
+		project := references[index]
+		key := inputKey(project)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		// Poll each spelling for restoration or retargeting, but don't follow a linked directory back into itself.
+		extended = append(extended, project)
+		identity := projectIdentity(project)
+		if expanded[identity] {
+			continue
+		}
+		expanded[identity] = true
+		contents, readErr := observed.ReadFile(project)
+		if readErr != nil || !configWithDependencies.Match(contents) {
+			continue
+		}
+		_, bases, children := syntaxops.ReadTsconfig(project)
+		extended = append(extended, bases...)
+		references = append(references, children...)
+	}
+	return files, extended, nil
 }
 
-func extendedCompilerFiles(config string) ([]string, error) {
-	// A compiler query lists the whole project. Avoid it when inheritance is impossible. A missing or unreadable
+func compilerDependencies(config string) ([]string, error) {
+	// A compiler query lists the whole project. Avoid it when there are no other configs. A missing or unreadable
 	// config is the compiler's to report.
-	if contents, err := observed.ReadFile(config); err == nil && !inheritingConfig.Match(contents) {
+	if contents, err := observed.ReadFile(config); err == nil && !configWithDependencies.Match(contents) {
 		return nil, nil
 	}
 	_, extended, err := readTsconfig(config)
@@ -143,8 +179,8 @@ func (config *watchConfig) dependenciesForCheck() ([]string, error) {
 		return nil, err
 	}
 	if local := projectConfig(config.directory); local != "" {
-		extended, err := extendedCompilerFiles(local)
-		return append(inherited, extended...), err
+		dependencies, err := compilerDependencies(local)
+		return append(inherited, dependencies...), err
 	}
 	compiler, looked, err := coveringDependencies(config.directory)
 	if err != nil {

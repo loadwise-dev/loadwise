@@ -304,7 +304,7 @@
 "id": "f9899ce52096",
 "impactLevel": "medium",
 "line": 6,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
@@ -319,7 +319,7 @@
 "id": "186b0fe22020",
 "impactLevel": "medium",
 "line": 7,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
@@ -334,7 +334,7 @@
 "id": "6468a91d1c36",
 "impactLevel": "medium",
 "line": 11,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
@@ -349,7 +349,7 @@
 "id": "5e61ab0926a8",
 "impactLevel": "medium",
 "line": 12,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 }
 ],
@@ -7962,22 +7962,6 @@
 "ruleId": "python-requests-without-timeout"
 },
 {
-"column": 5,
-"contextualReason": "The caller may provide a timeout or streaming policy.",
-"example": {
-"code": "response = requests.get(url, timeout=(connect_timeout, read_timeout))",
-"language": "python",
-"note": "Choose connect and read timeouts that fit the retry policy. These do not bound the total request time."
-},
-"file": "aliases.py",
-"fixable": false,
-"id": "bcfede650f62-2",
-"impactLevel": "low",
-"line": 10,
-"message": "The direct requests call has no visible timeout. Review the caller\u2019s timeout, retry, and streaming requirements before setting one.",
-"ruleId": "python-requests-without-timeout"
-},
-{
 "column": 1,
 "contextualReason": "The caller may provide a timeout or streaming policy.",
 "example": {
@@ -10297,7 +10281,7 @@
 "id": "9d76b6909feb",
 "impactLevel": "medium",
 "line": 4,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
@@ -10313,7 +10297,7 @@
 "id": "13f2fe50e4e9",
 "impactLevel": "medium",
 "line": 5,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {

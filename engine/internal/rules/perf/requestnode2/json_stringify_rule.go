@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestwebhook"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -667,9 +668,94 @@ func hasJsonReplacer(argument *ast.Node, typeChecker *checker.Checker, depth int
 	return initial == nil || hasJsonReplacer(initial, typeChecker, depth+1)
 }
 
-func checkJsonStringifyInLoop(call *ast.Node, context *rule.Context, cliReason string) {
+// An exit following the encoding can limit it to a single iteration, even
+// when other paths through the loop continue without serializing anything.
+func serializationEndsLoop(value, loop *ast.Node) bool {
+	for node := value; node != nil && node != loop; node = tsx.Parent(node) {
+		if ast.IsReturnStatement(node) {
+			return true
+		}
+		block := tsx.Parent(node)
+		if !ast.IsBlock(block) && !ast.IsCaseClause(block) && !ast.IsDefaultClause(block) {
+			continue
+		}
+		for _, statement := range tsx.Statements(block) {
+			if statement.End() <= node.End() {
+				continue
+			}
+			if ast.IsReturnStatement(statement) || ast.IsBreakStatement(statement) && collections.BreaksOutOf(statement, loop) ||
+				ast.IsThrowStatement(statement) && isEscapingThrow(statement, loop) {
+				return true
+			}
+			if continuesLoop(statement) {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+// A const binding alone does not make an array immutable. Require a private
+// module literal whose only readers are plain JSON.stringify calls.
+func repeatedLiteralList(value, loop *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsForOfStatement(loop) || !ast.IsIdentifier(value) {
+		return false
+	}
+	symbol := requestsql.ValueSymbol(value, typeChecker)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	binding := symbol.ValueDeclaration
+	file := ast.GetSourceFileOfNode(value)
+	if file.ExternalModuleIndicator == nil || !ast.IsVariableDeclaration(binding) || !ast.IsIdentifier(binding.Name()) ||
+		binding.Parent.Flags&ast.NodeFlagsConst == 0 || binding.Parent.Parent.Parent != file.AsNode() ||
+		ast.GetCombinedModifierFlags(binding)&ast.ModifierFlagsExport != 0 || binding.Initializer() == nil {
+		return false
+	}
+	list := sharedmisc.UnwrapExpression(binding.Initializer())
+	if !ast.IsArrayLiteralExpression(list) || len(list.Elements()) <= collections.SmallLiteralLimit {
+		return false
+	}
+	for _, element := range list.Elements() {
+		if !requestwebhook.IsLiteralScalar(element) {
+			return false
+		}
+	}
+	records := loop.AsForInOrOfStatement().Expression
+	if !ast.IsIdentifier(records) || !collections.IsArrayType(typeChecker.GetTypeAtLocation(records), typeChecker) {
+		return false
+	}
+	rows := requestsql.ValueSymbol(records, typeChecker)
+	if rows == nil || rows.ValueDeclaration == nil || !ast.IsParameterDeclaration(rows.ValueDeclaration) ||
+		rows.ValueDeclaration.Initializer() != nil || rows.ValueDeclaration.Parent.Body() == nil ||
+		collections.MayChange(rows, rows.ValueDeclaration.Parent.Body(), typeChecker) {
+		return false
+	}
+	references := coresyntaxast.ReferencesOf(binding.Name(), file.AsNode(), typeChecker)
+	for _, reference := range references {
+		call := tsx.Parent(reference)
+		if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 1 || tsx.Arguments(call)[0] != reference ||
+			!requestsql.IsGlobalMethodCall(call, "JSON", "stringify", typeChecker) {
+			return false
+		}
+		global := sharedmisc.UnwrapExpression(sharedmisc.UnwrapExpression(call.Expression()).Expression())
+		json := typeChecker.GetSymbolAtLocation(global)
+		if json == nil || collections.MayChange(json, file.AsNode(), typeChecker) {
+			return false
+		}
+	}
+	return slices.Contains(references, value) && collections.FindRepeatOwner(value, typeChecker) == loop &&
+		!serializationEndsLoop(value, loop)
+}
+
+func checkJsonStringifyInLoop(call *ast.Node, context *rule.Context, checks *phase5ChecksForFile) {
 	const ruleID = "json-stringify-in-loop"
 	typeChecker := context.Checker
+	proofOnly := context.Scan.ProofOnly(ruleID)
+	arguments := tsx.Arguments(call)
+	if proofOnly && (checks.cliReason != "" || len(arguments) != 1 || !ast.IsIdentifier(arguments[0])) {
+		return
+	}
 	if !requestsql.IsGlobalMethodCall(call, "JSON", "stringify", typeChecker) {
 		return
 	}
@@ -683,7 +769,16 @@ func checkJsonStringifyInLoop(call *ast.Node, context *rule.Context, cliReason s
 	if runsOnlyOnFinalAttempt(call, loop, typeChecker) || inLoopEndingCatch(call, loop) {
 		return
 	}
-	arguments := tsx.Arguments(call)
+	cliReason := checks.runtimeReason(context)
+	if cliReason == "" && len(arguments) == 1 && repeatedLiteralList(arguments[0], loop, typeChecker) &&
+		!requestnode.IsSeedSource(context.FS(), ast.GetSourceFileOfNode(call).FileName()) {
+		details := rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.RepeatedLiteralList)
+		context.Report(call, ruleID, "Serialize this unchanged array once before the loop and reuse the JSON string.", "", details)
+		return
+	}
+	if proofOnly {
+		return
+	}
 	var value *ast.Node
 	if len(arguments) > 0 {
 		value = tsx.Unreparse(arguments[0])

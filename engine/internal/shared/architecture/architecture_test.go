@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -147,6 +148,36 @@ func TestFileMatchLoadGlob(t *testing.T) {
 	if !reflect.DeepEqual(first.FileMatch.Include, []string{"src/pages/a/*.ts", "/root/*.ts", "**/x/**/*.ts"}) ||
 		!reflect.DeepEqual(first.FileMatch.Exclude, []string{"src/pages/a/skip.ts"}) {
 		t.Errorf("include = %v, exclude = %v", first.FileMatch.Include, first.FileMatch.Exclude)
+	}
+}
+
+func TestGlobImportsThroughSuffixAliases(t *testing.T) {
+	paths := collections.NewOrderedMapFromList([]collections.MapEntry[string, []string]{
+		{Key: "*", Value: []string{"catchall/*"}},
+		{Key: "*.view", Value: []string{"src/*.tsx"}},
+		{Key: "admin/*.view", Value: []string{"private/*.tsx"}},
+		{Key: "*.external", Value: []string{"../outside/*"}},
+	})
+	resolver := model.ModuleResolver{OptionsFor: func(string) *core.CompilerOptions {
+		return &core.CompilerOptions{Paths: paths, PathsBasePath: "/project"}
+	}}
+	source := parse(t, "import.meta.glob(['pages/*.view', 'admin/*.view'])")
+	aliases := TsconfigAliasPaths(resolver, source.FileName(), "a.ts")
+	for _, pattern := range []string{"pages/*.other", "pages/*.external"} {
+		if targets, matched := aliases(pattern); matched {
+			t.Errorf("%q unexpectedly resolved to %v", pattern, targets)
+		}
+	}
+	load := FileMatchLoad(findNode(source, ast.IsCallExpression), "a.ts", aliases)
+	files := []string{"a.ts", "src/pages/home.tsx", "private/users.tsx", "src/admin/users.tsx", "other/pages/home.tsx"}
+	usages := make([]model.ModuleUsage, len(files))
+	usages[0].DynamicUnresolved = []model.DynamicLoadSite{PatternCallSite(Position{}, files[0], load)}
+	want := []model.ModuleImport{
+		{To: "src/pages/home.tsx", Names: model.ImportedNames{All: true}},
+		{To: "private/users.tsx", Names: model.ImportedNames{All: true}},
+	}
+	if got := FileMatchImports(files, usages, nil); !reflect.DeepEqual(got, want) {
+		t.Errorf("glob imports = %+v, want %+v", got, want)
 	}
 }
 

@@ -536,14 +536,18 @@ func calledInsideTransaction(call *ast.Node, typeChecker *checker.Checker) bool 
 	return false
 }
 
-// EnclosingTransactions finds the innermost transaction around a node, with the name of its client:
-// the callback parameter of a transaction(...) call, or a TypeORM QueryRunner between startTransaction()
-// and commitTransaction().
-func EnclosingTransactions(node *ast.Node, typeChecker *checker.Checker) []EnclosingTransaction {
-	for parent := tsx.Parent(node); parent != nil; parent = tsx.Parent(parent) {
-		if !requestsources.IsFunctionLikeDeclaration(parent) {
-			continue
-		}
+// Only the enclosing callback and candidate spans are shared by calls in a
+// function. Span membership and handler boundaries depend on each call site.
+type transactionScope struct {
+	callback *ast.Node
+	openers  []*ast.Node
+	spans    []queryloopstransaction.TransactionSpan
+}
+
+var transactionScopes = rule.NewKey[map[*ast.Node]*transactionScope]("evidencefrontendseo.transactionScopes")
+
+func findTransactionScope(owner *ast.Node, typeChecker *checker.Checker) *transactionScope {
+	for parent := owner; parent != nil; parent = transactionIoEnclosingFunction(parent) {
 		if isDeferredCallback(parent, typeChecker) {
 			return nil
 		}
@@ -559,6 +563,38 @@ func EnclosingTransactions(node *ast.Node, typeChecker *checker.Checker) []Enclo
 			}
 			continue
 		}
+		return &transactionScope{callback: parent, openers: openers}
+	}
+	if !hasBody(owner) {
+		return nil
+	}
+	spans := queryloopstransaction.TransactionSpans(owner, typeChecker)
+	if len(spans) == 0 {
+		return nil
+	}
+	return &transactionScope{spans: spans}
+}
+
+// EnclosingTransactions finds the innermost transaction around a node, with the name of its client:
+// the callback parameter of a transaction(...) call, or a TypeORM QueryRunner between startTransaction()
+// and commitTransaction().
+func EnclosingTransactions(node *ast.Node, typeChecker *checker.Checker) []EnclosingTransaction {
+	owner := transactionIoEnclosingFunction(node)
+	if owner == nil {
+		return nil
+	}
+	scopes := transactionScopes.InChecker(typeChecker, func() map[*ast.Node]*transactionScope {
+		return make(map[*ast.Node]*transactionScope)
+	})
+	scope, known := scopes[owner]
+	if !known {
+		scope = findTransactionScope(owner, typeChecker)
+		scopes[owner] = scope
+	}
+	if scope == nil {
+		return nil
+	}
+	if parent := scope.callback; parent != nil {
 		var client *string
 		var binding *ast.Symbol
 		if parameters := tsx.Parameters(parent); len(parameters) != 0 && ast.IsIdentifier(parameters[0].Name()) {
@@ -567,20 +603,16 @@ func EnclosingTransactions(node *ast.Node, typeChecker *checker.Checker) []Enclo
 			client = &name
 			binding = sharedmisc.SymbolOf(identifier, typeChecker)
 		}
-		transactions := make([]EnclosingTransaction, 0, len(openers))
-		for _, opener := range openers {
+		transactions := make([]EnclosingTransaction, 0, len(scope.openers))
+		for _, opener := range scope.openers {
 			transactions = append(transactions, EnclosingTransaction{Client: client, ClientBinding: binding, Manager: client, Opener: opener, Callback: parent})
 		}
 		return transactions
 	}
-	owner := transactionIoEnclosingFunction(node)
-	if owner == nil || !hasBody(owner) {
-		return nil
-	}
 	// In a catch or finally block, the transaction is still open only until a rollback or commit there.
 	handlers := enclosingHandlers(node, owner)
 	position := tsx.Start(ast.GetSourceFileOfNode(node), node)
-	for _, span := range queryloopstransaction.TransactionSpans(owner, typeChecker) {
+	for _, span := range scope.spans {
 		if position < span.Start || node.End() > span.End {
 			continue
 		}

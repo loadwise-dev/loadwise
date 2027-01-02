@@ -241,6 +241,10 @@ func position(finding *jsv.Object) string {
 }
 
 func (run *checkerFix) printFix(finding *jsv.Object, index, total int) {
+	run.printSelectedFix(finding, index, total, false)
+}
+
+func (run *checkerFix) printSelectedFix(finding *jsv.Object, index, total int, sharedTransaction bool) {
 	// Live-database findings name a table instead of a source position.
 	site := finding.Str("target")
 	if file := finding.Str("file"); file != "" {
@@ -248,6 +252,10 @@ func (run *checkerFix) printFix(finding *jsv.Object, index, total int) {
 	}
 	run.line(fmt.Sprintf("\n[%d/%d] %s %s", index, total, site, text.FindingLabel(finding)))
 	run.line("  " + finding.Str("message"))
+	if sharedTransaction {
+		run.explain("Note", finding.Object("fix").Str("note"), "  ")
+		return
+	}
 	run.printChanges(finding, true)
 }
 
@@ -306,7 +314,9 @@ func (run *checkerFix) applyChosen(fixer *sourceFixer) (int, error) {
 			continue
 		}
 		if finding != nil && finding.Object("fix") != nil {
-			run.printFix(finding, index+1, len(run.only))
+			// Keep every selected boundary's identity, but show a shared checkout diff once.
+			sharedTransaction := reason == edit.AlreadyApplied && finding.Str("ruleId") == "pg-transaction-on-pool" && written[rewriteKey(finding)]
+			run.printSelectedFix(finding, index+1, len(run.only), sharedTransaction)
 		}
 		if reason == "" {
 			run.printRelocations(relocated)

@@ -31,7 +31,7 @@ func isNullComparisonOperator(kind ast.Kind) bool {
 
 // A schema with a String `_id` (UUID keys) stores strings, so matching `_id` against a string is
 // correct there.
-var stringIDSchema = jsre.MustCompile(`\b_id\s*:\s*(?:\{[^{}]*\btype\s*:\s*)?(?:(?:mongoose\.)?(?:Schema\.Types\.)?String\b|['"]String['"])`, "")
+var stringIDType = jsre.MustCompile(`^(?:mongoose\.)?(?:Schema\.Types\.)?String$`, "")
 
 // Schema-level toObject/toJSON options or overrides (transforms that strip secrets, virtuals) run
 // only on hydrated documents, so `.lean()` would change the output.
@@ -121,16 +121,57 @@ func hasConversionOverride(schema *ast.Node, typeChecker *checker.Checker) bool 
 	return false
 }
 
-func modelSchemaMatches(call *ast.Node, typeChecker *checker.Checker, pattern *jsre.Regexp) bool {
+func modelSchema(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	method := sharedmisc.UnwrapExpression(call.Expression())
 	if !ast.IsPropertyAccessExpression(method) {
-		return false
+		return nil
 	}
 	model := sourceValue(method.Expression(), typeChecker)
 	if !ast.IsCallExpression(model) || len(tsx.Arguments(model)) < 2 {
+		return nil
+	}
+	return sourceValue(tsx.Arguments(model)[1], typeChecker)
+}
+
+// A nested document's _id does not change the collection's own key.
+func hasStringID(schema *ast.Node, typeChecker *checker.Checker) bool {
+	if schema == nil {
 		return false
 	}
-	schema := sourceValue(tsx.Arguments(model)[1], typeChecker)
+	if ast.IsNewExpression(schema) || ast.IsCallExpression(schema) {
+		arguments := tsx.Arguments(schema)
+		if len(arguments) == 0 {
+			return false
+		}
+		schema = sourceValue(arguments[0], typeChecker)
+	}
+	if !ast.IsObjectLiteralExpression(schema) {
+		return false
+	}
+	value := idValue(schema)
+	if value == nil {
+		return false
+	}
+	value = sharedmisc.UnwrapExpression(value)
+	if ast.IsObjectLiteralExpression(value) {
+		property, unknown := coresyntaxast.EffectiveProperty(value, "type", nil, 0)
+		if unknown || property == nil || !ast.IsPropertyAssignment(property) {
+			return false
+		}
+		value = sharedmisc.UnwrapExpression(property.Initializer())
+	}
+	if ast.IsStringLiteralLike(value) {
+		return value.Text() == "String"
+	}
+	return stringIDType.Test(tsx.Text(ast.GetSourceFileOfNode(value), value))
+}
+
+func hasPlainOutputCustomization(call *ast.Node, typeChecker *checker.Checker) bool {
+	schema := modelSchema(call, typeChecker)
+	if schema == nil {
+		return false
+	}
+	pattern := plainOutputCustomization
 	if pattern.Test(tsx.Text(ast.GetSourceFileOfNode(schema), schema)) {
 		return true
 	}
@@ -142,7 +183,7 @@ func modelSchemaMatches(call *ast.Node, typeChecker *checker.Checker, pattern *j
 			}
 		}
 	}
-	return pattern == plainOutputCustomization && hasConversionOverride(schema, typeChecker)
+	return hasConversionOverride(schema, typeChecker)
 }
 
 // Mongoose only: Sequelize and other ORMs also name their base class `Model` and offer
@@ -256,7 +297,7 @@ func checkAggregateUncastId(call *ast.Node, context *rule.Context) {
 		return
 	}
 	pipeline := sharedmisc.UnwrapExpression(arguments[0])
-	if !ast.IsArrayLiteralExpression(pipeline) || modelSchemaMatches(call, context.Checker, stringIDSchema) {
+	if !ast.IsArrayLiteralExpression(pipeline) || hasStringID(modelSchema(call, context.Checker), context.Checker) {
 		return
 	}
 	for _, element := range pipeline.Elements() {
@@ -386,7 +427,7 @@ func hydratesOnlyToConvert(call *ast.Node, typeChecker *checker.Checker, referen
 }
 
 func checkHydrateForToObject(call *ast.Node, context *rule.Context, referencesOf resultReferences) {
-	if !hydratesOnlyToConvert(call, context.Checker, referencesOf) || modelSchemaMatches(call, context.Checker, plainOutputCustomization) {
+	if !hydratesOnlyToConvert(call, context.Checker, referencesOf) || hasPlainOutputCustomization(call, context.Checker) {
 		return
 	}
 	context.Report(call, hydrateRule,

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -23,6 +24,8 @@ type Scan struct {
 	CheckedDirectory string
 	// ProgramCount lets rules skip cross-program caches when no other job can reuse them.
 	ProgramCount int
+	// Functions is the optional function index shared by this check's requests.
+	Functions *functioncache.Index `json:"-"`
 	// SharesDiskAnswers: no program's outcome is stored by itself, so what one program worked out from the disk may
 	// answer for the others, whose own record of inputs then lacks those reads.
 	SharesDiskAnswers bool
@@ -50,7 +53,8 @@ type Scan struct {
 	ProofOnlyRules map[string]bool
 	SkippedEntries map[*Entry]bool
 
-	state sync.Map
+	replayOf *Scan // A file-local selection uses the original scan caches.
+	state    sync.Map
 }
 
 // ProofOnly allows a rule to bypass work that can only yield a hidden finding.
@@ -334,6 +338,15 @@ func (s *Scan) RelativeToWorkingDirectory(fileName string) string {
 // RelativePosix is path.relative(from, to) with forward slashes, for absolute paths on one drive. Windows compares
 // path segments without regard to case, as Node's path.win32.relative does.
 func RelativePosix(from string, to string) string {
+	// Source files usually share the working directory's exact spelling. Only
+	// strip whole segments, and leave repeated separators to the general case.
+	prefix := strings.TrimRight(from, "/\\")
+	if rest, ok := strings.CutPrefix(to, prefix); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
+		relative := strings.ReplaceAll(strings.Trim(rest, "/\\"), "\\", "/")
+		if !strings.Contains(relative, "//") {
+			return relative
+		}
+	}
 	fromParts := splitPath(from)
 	toParts := splitPath(to)
 	caseInsensitive := len(from) > 1 && from[1] == ':'
@@ -359,13 +372,7 @@ func RelativePosix(from string, to string) string {
 }
 
 func splitPath(path string) []string {
-	var parts []string
-	for _, part := range strings.FieldsFunc(path, func(character rune) bool { return character == '/' || character == '\\' }) {
-		if part != "" {
-			parts = append(parts, part)
-		}
-	}
-	return parts
+	return strings.FieldsFunc(path, func(character rune) bool { return character == '/' || character == '\\' })
 }
 
 // Allowed drops the findings of rules the request skips or, when it is limited to some rules, did not ask for.

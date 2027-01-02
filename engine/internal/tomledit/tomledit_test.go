@@ -71,6 +71,8 @@ func TestReplaceAndRemove(t *testing.T) {
 func TestUpdatedKeepsWhatTheUserAdded(t *testing.T) {
 	entries := []Entry{{"command", "node"}, {"args", []string{"new"}}}
 	for _, check := range []struct{ table, want string }{
+		{"[mcp_servers.loadwise]\n\"comm\\u0061nd\" = \"old\" # keep\n\"\\U00000061rgs\" = []\n'comm\\u0061nd' = 1\n",
+			"[mcp_servers.loadwise]\ncommand = \"node\" # keep\nargs = [\"new\"]\n'comm\\u0061nd' = 1\n"},
 		{"[mcp_servers.loadwise] # mine\n# why\nenv = { A = \"1\" }\n\"command\" = \"old\"  # keep\nargs = [\n  \"old\", # [\n] # end\ntools.x = \"\"\"\ncommand = 1\n\"\"\"\n\n",
 			"[mcp_servers.loadwise] # mine\n# why\nenv = { A = \"1\" }\ncommand = \"node\"  # keep\nargs = [\"new\"] # end\ntools.x = \"\"\"\ncommand = 1\n\"\"\"\n"},
 		{"[mcp_servers.loadwise]\ncommand = \"old\"\nenabled = false",
@@ -83,6 +85,33 @@ func TestUpdatedKeepsWhatTheUserAdded(t *testing.T) {
 		if again := Updated(check.want, entries); again != check.want {
 			t.Errorf("not stable: %q", again)
 		}
+	}
+}
+
+func TestFirstTableAfterByteOrderMark(t *testing.T) {
+	const marker = "\ufeff"
+	const header = "[mcp_servers.loadwise]\n"
+	const other = "[other]\nvalue = true\n"
+	current := marker + header + "command = \"old\"\n"
+	text := current + other
+	lines := Lines(text)
+	table := OwnTable(lines, "loadwise")
+	if table == nil || HasUneditableServers(lines, table) {
+		t.Fatal("failed to recognize the first table")
+	}
+	entries := []Entry{{"command", "new"}}
+	block := Updated(text[table.Start:table.End], entries)
+	if got := WithTable(text, table, block); got != marker+header+"command = \"new\"\n\n"+other {
+		t.Errorf("replacement: %q", got)
+	}
+	if got := WithTable(text, table, ""); got != marker+other {
+		t.Errorf("removal: %q", got)
+	}
+	if got := Updated(current, entries); got != marker+block {
+		t.Errorf("update: %q", got)
+	}
+	if !HasUneditableServers(Lines(marker+"mcp_servers = {}"), nil) {
+		t.Error("missed an existing inline servers definition")
 	}
 }
 

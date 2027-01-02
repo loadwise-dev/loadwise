@@ -8,18 +8,29 @@ function isLoadwiseDiagnostic(diagnostic, line) {
   return diagnostic.source?.startsWith('loadwise ') && diagnostic.range.start.line === line;
 }
 
+function diagnosticRule({ code }) {
+  return typeof code === 'object' && code !== null ? code.value : code;
+}
+
 function lineFix(actions, diagnostics) {
-  const titles = new Set(
-    diagnostics.flatMap(({ code }) => {
-      const rule = typeof code === 'object' && code !== null ? code.value : code;
-      return typeof rule === 'string' ? ['Apply fix: ' + rule, 'Review fix: ' + rule] : [];
-    }),
-  );
-  // The editor's executeCodeActionProvider command can omit diagnostics from returned actions.
-  const matches = (actions ?? []).filter(
-    (action) =>
-      !action.disabled && titles.has(action.title) && (action.edit || action.command?.command === 'loadwise.applyFix'),
-  );
+  const matches = (actions ?? []).filter((action) => {
+    if (action.disabled || (!action.edit && action.command?.command !== 'loadwise.applyFix')) return false;
+    return diagnostics.some((diagnostic) => {
+      const rule = diagnosticRule(diagnostic);
+      if (typeof rule !== 'string' || (action.title !== 'Apply fix: ' + rule && action.title !== 'Review fix: ' + rule))
+        return false;
+      // Some editors strip diagnostics. When present they distinguish identical titles from different providers.
+      return (
+        !action.diagnostics?.length ||
+        action.diagnostics.some(
+          (attached) =>
+            attached.source === diagnostic.source &&
+            attached.range.start.line === diagnostic.range.start.line &&
+            diagnosticRule(attached) === rule,
+        )
+      );
+    });
+  });
   return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -71,10 +82,11 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     if (
       document.uri.scheme !== 'file' ||
       document.isDirty ||
-      selection.active.character < document.lineAt(selection.active.line).firstNonWhitespaceCharacterIndex ||
-      !vscode.workspace.getConfiguration('loadwise', document.uri).get('tabAutofix', true)
+      selection.active.character < document.lineAt(selection.active.line).firstNonWhitespaceCharacterIndex
     )
       return;
+    const settings = vscode.workspace.getConfiguration('loadwise', document.uri);
+    if (!settings.get('enabled', true) || !settings.get('tabAutofix', true)) return;
     return {
       editor,
       version: document.version,
@@ -117,6 +129,43 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     await setAvailable(true);
   }
 
+  // A reopened document can reuse a version number, so compare document identities too.
+  function targetVersions(targets) {
+    const versions = new Map();
+    for (const document of vscode.workspace.textDocuments) {
+      if (targets.has(document.uri.toString())) versions.set(document, document.version);
+    }
+    return versions;
+  }
+
+  async function diskContents(uri) {
+    try {
+      // Equal sizes and timestamps can hide a rewrite that invalidates the edit ranges.
+      return await vscode.workspace.fs.readFile(uri);
+    } catch (error) {
+      // A fix can create a missing file. It must still be absent after the provider replies.
+      if (error.code === 'FileNotFound') return null;
+      throw error;
+    }
+  }
+
+  async function recheck(site, prepared, request) {
+    const targets = new Map(prepared.map(([uri]) => [uri.toString(), uri]));
+    const before = targetVersions(targets);
+    const closed = new Map(targets);
+    for (const document of before.keys()) closed.delete(document.uri.toString());
+    const files = [...closed.values()];
+    const diskBefore = files.length ? await Promise.all(files.map(diskContents)) : [];
+    if (request !== revision || !stillAt(site)) return;
+    const refreshed = await actionAt(site);
+    if (!refreshed?.edit || request !== revision || !stillAt(site)) return;
+    if (files.length && !isDeepStrictEqual(diskBefore, await Promise.all(files.map(diskContents)))) return;
+    const after = targetVersions(targets);
+    if (before.size !== after.size || [...before].some(([document, version]) => after.get(document) !== version))
+      return;
+    return refreshed;
+  }
+
   async function accept() {
     const selected = pendingFix;
     if (!selected || !stillAt(selected.site)) return vscode.commands.executeCommand('tab');
@@ -128,7 +177,8 @@ export function registerTabFix(vscode, subscriptions, options = {}) {
     const activeUri = selected.site.editor.document.uri.toString();
     const prepared = action.edit?.entries();
     if (prepared?.some(([uri]) => uri.toString() !== activeUri)) {
-      const refreshed = await actionAt(selected.site).catch((error) => {
+      // The provider may reply with old ranges if another target changes while it is preparing the edit.
+      const refreshed = await recheck(selected.site, prepared, request).catch((error) => {
         console.warn('Loadwise could not recheck the Tab fix', error);
       });
       if (request !== revision || !stillAt(selected.site)) return;

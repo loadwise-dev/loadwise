@@ -3,6 +3,8 @@ package rootowners
 import (
 	"runtime"
 	"strings"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 )
 
 // isJavaScriptFile is /\.[cm]?jsx?$/i.
@@ -84,7 +86,7 @@ func (s *sources) bareImports(file string) []string {
 	if !found {
 		text, _ := s.read(file)
 		for _, specifier := range importedModules(text) {
-			if !strings.HasPrefix(specifier, ".") && !isNativeAbsolute(specifier) {
+			if !tspath.PathIsRelative(specifier) && !isNativeAbsolute(specifier) {
 				specifiers = append(specifiers, specifier)
 			}
 		}

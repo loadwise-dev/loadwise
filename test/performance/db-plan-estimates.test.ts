@@ -148,7 +148,9 @@ test('without validation a candidate is a slow-plan finding with no impact numbe
   assert.equal(finding.ruleId, 'db-slow-query-plan');
   assert.equal(finding.target, 'public.orders');
   assert.equal(finding.impact, undefined);
-  assert.match(finding.message, /about 2,400,000 rows, estimated\) filtering on `customer_id`\. Add `CREATE INDEX/);
+  assert.equal(finding.suggestion, undefined);
+  assert.match(finding.message, /about 2,400,000 rows, estimated\) filtering on `customer_id`\. Check whether/);
+  assert.doesNotMatch(finding.message, /CREATE INDEX/);
 });
 
 test('a HypoPG-validated candidate is a missing-index finding with an estimated cost impact', () => {
@@ -173,27 +175,64 @@ test('a HypoPG-validated candidate is a missing-index finding with an estimated 
     method: 'HypoPG hypothetical index, planner cost estimate',
   });
   assert.match(finding.message, /cost 48,211 -> 8, estimated by HypoPG/);
-  const unused = planFinding({
-    subject: 'This query',
-    candidate,
-    takenNames: new Set(),
-    hypothetical: { before: 5, after: 5, used: false },
-  });
-  assert.equal(unused.ruleId, 'db-slow-query-plan');
-  assert.match(unused.message, /did not change the plan/);
+  assert.match(finding.suggestion ?? '', /CREATE INDEX/);
 });
 
-test('a missing HypoPG cost stays unknown across the engine session', () => {
+test('an unselected hypothetical index cannot explain a planner cost reduction', () => {
   const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
-  const finding = planFinding({
-    subject: 'This query',
-    candidate,
-    takenNames: new Set(),
-    hypothetical: { before: undefined, after: 0, used: true },
-  });
-  assert.equal(finding.impact?.before, Number.NaN);
-  assert.equal(finding.impact?.after, 0);
-  assert.match(finding.message, /cost NaN -> 0, estimated by HypoPG/);
+  const cases = [
+    [5, 5],
+    [0, 0],
+    [5, 0],
+    [undefined, undefined],
+  ] as const;
+  for (const [before, after] of cases) {
+    const finding = planFinding({
+      subject: 'This query',
+      candidate,
+      takenNames: new Set(),
+      hypothetical: { before, after, used: false },
+    });
+    assert.equal(finding.ruleId, 'db-slow-query-plan');
+    assert.equal(finding.suggestion, undefined);
+    assert.equal(finding.impact, undefined);
+    assert.match(finding.message, /did not select the hypothetical index/);
+    assert.doesNotMatch(finding.message, /CREATE INDEX|Add it|NaN/);
+  }
+});
+
+test('a selected hypothetical index needs a lower planner cost before Loadwise recommends it', () => {
+  const [candidate] = seqScanCandidates(genericPlan('(customer_id = $1)'), tableModel());
+  const request = { subject: 'This query', candidate, takenNames: new Set<string>() };
+  const lower = planFinding({ ...request, hypothetical: { before: 5, after: 4.999, used: true } });
+  assert.equal(lower.ruleId, 'db-missing-index');
+  assert.match(lower.suggestion ?? '', /CREATE INDEX/);
+  assert.match(lower.message, /cost 5 -> 4\.999, estimated by HypoPG/);
+  assert.equal(lower.impact?.after, 4.999);
+  const zero = planFinding({ ...request, hypothetical: { before: 5, after: 0, used: true } });
+  assert.equal(zero.ruleId, 'db-missing-index');
+  assert.equal(zero.impact?.after, 0);
+  assert.match(zero.suggestion ?? '', /CREATE INDEX/);
+
+  const cases = [
+    [0, 0],
+    [5, 5],
+    [5, 10],
+    [undefined, 0],
+    [5, undefined],
+    [undefined, undefined],
+  ] as const;
+  for (const [before, after] of cases) {
+    const finding = planFinding({ ...request, hypothetical: { before, after, used: true } });
+    assert.equal(finding.ruleId, 'db-slow-query-plan');
+    assert.equal(finding.suggestion, undefined);
+    assert.equal(finding.impact?.kind, 'estimated');
+    assert.equal(finding.impact?.before, before ?? Number.NaN);
+    assert.equal(finding.impact?.after, after ?? Number.NaN);
+    const unknown = before === undefined || after === undefined;
+    assert.match(finding.message, unknown ? /comparison is unavailable/ : /cost did not decrease/);
+    assert.doesNotMatch(finding.message, /Add it|CREATE INDEX|NaN/);
+  }
 });
 
 test('a measured index must lower the median time even when HypoPG selected it', () => {
@@ -202,7 +241,7 @@ test('a measured index must lower the median time even when HypoPG selected it',
   const fix = 'CREATE INDEX CONCURRENTLY "orders_customer_id_idx" ON "public"."orders" ("customer_id");';
   const measured = { kind: 'measured' as const, before: 5, after: 4.999, unit: 'ms', method: 'median' };
   const request = { subject: 'This query', location, candidate, takenNames: new Set<string>() };
-  const faster = planFinding({ ...request, measured });
+  const faster = planFinding({ ...request, measured, hypothetical: { before: 10, after: 10, used: true } });
   assert.equal(faster.ruleId, 'db-missing-index');
   assert.equal(faster.suggestion, fix);
   assert.deepEqual(faster.impact, measured);

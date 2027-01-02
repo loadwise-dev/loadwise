@@ -130,8 +130,18 @@ func TestCountProofNeedsSeveralPossibleRows(t *testing.T) {
 		{"plain column", `{ where: { name } }`, true},
 		{"half of a compound key", `{ where: { team } }`, true},
 		{"a range on the id", `{ where: { id: { gt: name } } }`, true},
-		{"an id list", `{ where: { id: { in: [name] } } }`, true},
+		{"several ids", `{ where: { id: { in: [name, team] } } }`, true},
+		{"aliased ids inside OR", `{ where: { OR: [{ id: ids }] } }`, true},
+		{"shorthand range", `{ where: { id } }`, true},
+		{"aliased singleton inside OR", `{ where: { OR: [{ id: only }] } }`, false},
+		{"spread ids", `{ where: { id: { in: [...filter] } } }`, true},
+		{"one nonunique value", `{ where: { name: { in: [name] } } }`, true},
+		{"one excluded id", `{ where: { NOT: { id: { in: [name] } } } }`, true},
+		{"spread alternatives", `{ where: { OR: [...filter] } }`, true},
 		{"either of two ids", `{ where: { OR: [{ id: name }, { id: team }] } }`, true},
+		{"one id", `{ where: { id: { in: [name] } } }`, false},
+		{"one alternative", `{ where: { OR: [{ id: name }] } }`, false},
+		{"compound unique with one alternative", `{ where: { team, OR: [{ user: { in: [name] } }] } }`, false},
 		{"id", `{ where: { id: name } }`, false},
 		{"id and tenant", `{ where: { id: name, team } }`, false},
 		{"id and soft delete", `{ where: { id: name, deletedAt: null } }`, false},
@@ -148,9 +158,10 @@ func TestCountProofNeedsSeveralPossibleRows(t *testing.T) {
 		{"computed key", `{ where: { [name]: team } }`, false},
 	} {
 		source := "declare const prisma: any;\nexport async function read(name: string, team: string, filter: any, where: any) {\n" +
+			"  const ids = {in: [name, team]}, id = {gt: name}, only = {in: [name]};\n" +
 			"  const some = (await prisma.member.count(" + example.arguments + ")) > 0;\n}\n"
 		got := confirmedProofs(t, map[string]string{"prisma/schema.prisma": countSchema, "main.ts": source}, false)
-		if proven := slices.Contains(got, "prisma-count-for-existence:3"); proven != example.proven {
+		if proven := slices.Contains(got, "prisma-count-for-existence:4"); proven != example.proven {
 			t.Errorf("%s: proven=%v, want %v", example.name, proven, example.proven)
 		}
 	}
@@ -300,11 +311,36 @@ model Post {
 }
 `
 	postgres := strings.Replace(schemaText, "PROVIDER", "postgresql", 1)
+	chain := strings.Replace(postgres, "  EXTRA", "  revisions Revision[]\n  @@index([authorId])", 1) + `model Revision {
+  id         String @id
+  postId     String
+  post       Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  events     Event[]
+  @@index([postId])
+}
+model Event {
+  id         String @id
+  revisionId String
+  revision   Revision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  EXTRA
+}
+`
+	nullable := strings.Replace(strings.Replace(chain, "postId     String", "postId     String?", 1), "Post @relation", "Post? @relation", 1)
+	invitations := strings.NewReplacer("Revision", "Invitation", "revision", "invitation", "  events     Event[]", "  inviteeEmail String @unique\n  events     Event[]").Replace(chain)
 	for _, example := range []struct {
 		name, schema, extra, migration string
 		want                           int
 	}{
 		{"unindexed", postgres, "", "", 1},
+		{"cascade through indexed parents", chain, "", "", 1},
+		{"cascade through indexed invitation", invitations, "", "", 1},
+		{"invitation alone stays exempt", strings.Replace(invitations, "@@index([postId])", "", 1), "@@index([invitationId])", "", 0},
+		{"invitation without account cascade", strings.Replace(invitations, "onDelete: Cascade", "onDelete: Restrict", 1), "", "", 0},
+		{"indexed leaf", chain, "@@index([revisionId])", "", 0},
+		{"nullable intermediate key", nullable, "", "", 0},
+		{"restricted parent", strings.Replace(chain, "onDelete: Cascade", "onDelete: Restrict", 1), "", "", 0},
+		{"comment is not a cascade", strings.Replace(chain, ", onDelete: Cascade)", ") // onDelete: Cascade", 1), "", "", 0},
+		{"emulated relations", strings.Replace(chain, "datasource db {", "datasource db {\n  relationMode = \"prisma\"", 1), "", "", 0},
 		{"account that only created the row", strings.Replace(postgres, ", onDelete: Cascade", "", 1), "", "", 0},
 		{"register unique on an address", postgres, "inviteeEmail String @unique", "", 0},
 		{"MySQL indexes foreign keys itself", strings.Replace(schemaText, "PROVIDER", "mysql", 1), "", "", 0},

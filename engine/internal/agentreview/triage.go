@@ -201,7 +201,7 @@ func needsJudgement(finding *jsv.Object, includeReviewFirst bool) bool {
 
 func triageItem(finding *jsv.Object, checker string, options triageOptions, sources *triageSources) *jsv.Object {
 	line, _ := finding.Int("line")
-	if !jsv.Truthy(finding.Get("id")) || finding.Str("file") == "" || line == 0 {
+	if _, valid := identity(finding, checker); !valid || finding.Str("file") == "" || !isPosition(finding.Get("line")) {
 		return nil
 	}
 	ruleID := finding.Str("ruleId")
@@ -495,9 +495,6 @@ func buildTriage(report jsv.Value, options triageOptions) (*triageReport, error)
 			continue
 		}
 		listed, checkerSkipped, incomplete := checkerFindings(result)
-		if incomplete || malformedCoverage || !jsv.IsUndefined(detail) {
-			triage.incomplete = append(triage.incomplete, checker)
-		}
 		if checkerSkipped != 0 {
 			skippedByChecker.Set(checker, float64(checkerSkipped))
 			skipped += checkerSkipped
@@ -516,6 +513,7 @@ func buildTriage(report jsv.Value, options triageOptions) (*triageReport, error)
 			}
 			item := triageItem(finding, checker, options, sources)
 			if item == nil {
+				incomplete = true
 				continue
 			}
 			if finding.Str("confidence") == "confirmed" {
@@ -523,6 +521,9 @@ func buildTriage(report jsv.Value, options triageOptions) (*triageReport, error)
 			} else {
 				triage.findings = append(triage.findings, item)
 			}
+		}
+		if incomplete || malformedCoverage || !jsv.IsUndefined(detail) {
+			triage.incomplete = append(triage.incomplete, checker)
 		}
 	}
 	// A rule's confirmation is the strongest evidence a hidden finding carries, so those items come first.

@@ -72,10 +72,29 @@ func TestUntrackedLoops(t *testing.T) {
 <!-- <p *ngFor="let d of hidden"> -->
 <p *ngFor="let e of f; trackBy: g"></p>
 <!-- <p *ngFor="let h of open">`
-	got := untrackedLoops(template)
+	got, _ := untrackedLoops(template)
 	want := []string{"let a of list", "let c of [{ id: 1 }]"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestNgForRequiresAnOpeningTagAttribute(t *testing.T) {
+	const examples = `<pre>*ngFor="let row of rows"</pre>
+<span title='*ngFor="let row of rows"'></span>
+<!-- 📋 <li *ngFor="let row of rows"></li> -->`
+	if loops, _ := untrackedLoops(examples); len(loops) != 0 {
+		t.Fatalf("reported example text as loops: %q", loops)
+	}
+	const beforeQuote = examples + `<li [id]="row.id" *ngFor = 'let row of rows`
+	const markup = beforeQuote + `'></li>`
+	loops, document := untrackedLoops(markup)
+	if !slices.Equal(loops, []string{"let row of rows"}) {
+		t.Fatalf("got %q, want only the live directive", loops)
+	}
+	candidate := angularTrackingCandidate(document, loops[0])
+	if candidate == nil || candidate.end != tsx.UTF16Len(beforeQuote) {
+		t.Fatalf("expected tracking insertion at the original closing quote, got %+v", candidate)
 	}
 }
 
@@ -321,9 +340,6 @@ export * from './all.js';
 func TestPatterns(t *testing.T) {
 	if !jsre.MustCompile(`a$`, "").Test("xa") || jsre.MustCompile(`a$`, "").Test("a\n") {
 		t.Error("`$` must only match at the very end, as in JavaScript")
-	}
-	if got := HTML_COMMENT.Replace("a<!-- b\n", func(*jsre.Match) string { return "" }); got != "a" {
-		t.Errorf("an unterminated comment swallows the rest, got %q", got)
 	}
 	if got := CONTROL_CHARACTERS.Replace("a\tb\x00c", func(*jsre.Match) string { return " " }); got != "a b c" {
 		t.Errorf("control characters, got %q", got)

@@ -182,6 +182,13 @@ rule:
           kind: func_literal
     - not:
         any:
+          # Both := and = reset the range variables. An outer range variable can still grow in a nested loop.
+          - inside:
+              kind: for_statement
+              stopBy: { kind: for_statement }
+              has:
+                kind: range_clause
+                has: { field: left, has: { kind: identifier, pattern: $ACC } }
           - follows: { stopBy: end, matches: accumulator-declaration }
           - inside:
               stopBy: { kind: for_statement }
@@ -235,7 +242,17 @@ rule:
                     - kind: for_statement
                       has:
                         any:
+                          # Only := shadows the accumulator's string binding across nested loops.
                           - kind: range_clause
+                            not:
+                              any:
+                                - pattern:
+                                    { context: 'func f() { for $KEY = range $SOURCE {} }', selector: range_clause }
+                                - pattern:
+                                    {
+                                      context: 'func f() { for $KEY, $ITEM = range $SOURCE {} }',
+                                      selector: range_clause,
+                                    }
                             has: { field: left, has: { kind: identifier, pattern: $ACC } }
                           - kind: for_clause
                             has:

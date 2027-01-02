@@ -36,6 +36,24 @@ func writeFile(t *testing.T, root, file, content string) {
 	}
 }
 
+func TestInstalledSchemaAtSearchBoundary(t *testing.T) {
+	const localSchema = "./node_modules/loadwise/schema/loadwise.config.schema.json"
+	temporary, home := sandbox(t)
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(name, temporary)
+	}
+	for _, boundary := range []string{home, temporary} {
+		writeFile(t, boundary, localSchema, "{}")
+		writeFile(t, boundary, "child/package.json", "{}")
+		if got := InstalledSchema(boundary); got != localSchema {
+			t.Errorf("own schema at %s = %q", boundary, got)
+		}
+		if got := InstalledSchema(filepath.Join(boundary, "child")); got != "" {
+			t.Errorf("child inherited a boundary schema at %s: %q", boundary, got)
+		}
+	}
+}
+
 func readFile(t *testing.T, root, file string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(root, file))
@@ -54,6 +72,12 @@ func integrate(t *testing.T, root, action string, tools ...string) (lines, warni
 		t.Fatal(err)
 	}
 	return strings.Join(written, "\n"), warned.String()
+}
+
+func installIntegrations(t *testing.T, root string) {
+	t.Helper()
+	writeFile(t, root, hookScript, "")
+	writeFile(t, root, "node_modules/loadwise/"+installedCliScript, "")
 }
 
 func TestInstructions(t *testing.T) {
@@ -97,7 +121,7 @@ func TestLinkedInstructionsStayOneFile(t *testing.T) {
 
 func TestSetUpAndRemove(t *testing.T) {
 	root, home := sandbox(t)
-	writeFile(t, root, hookScript, "")
+	installIntegrations(t, root)
 	mine := "{\r\n\t\"hooks\": {\r\n\t\t\"Stop\": []\r\n\t},\r\n\t\"2\": 1\r\n}\r\n"
 	writeFile(t, root, ".claude/settings.json", mine)
 	toml := "# mine\n[model]\nname = \"x\"\n"
@@ -137,7 +161,7 @@ func TestRefusedFilesStayAsTheyWere(t *testing.T) {
 		{".codex/config.toml", "mcp_servers = {}\n", "a form agent init does not edit"},
 	} {
 		root, _ := sandbox(t)
-		writeFile(t, root, hookScript, "")
+		installIntegrations(t, root)
 		writeFile(t, root, check.file, check.content)
 		_, warnings := integrate(t, root, on, "codex")
 		if !strings.Contains(warnings, check.warning) || readFile(t, root, check.file) != check.content {
@@ -151,6 +175,53 @@ func TestSetUpNeedsTheInstall(t *testing.T) {
 	lines, warnings := integrate(t, root, on)
 	if lines != "" || !strings.Contains(warnings, "npm install --save-dev loadwise") {
 		t.Errorf("%q %q", lines, warnings)
+	}
+}
+
+func TestSetUpRejectsDirectoryAtHookPath(t *testing.T) {
+	repository, _ := sandbox(t)
+	writeFile(t, repository, hookScript, "")
+	root := filepath.Join(repository, "child")
+	if err := os.MkdirAll(filepath.Join(root, hookScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines, warnings := integrate(t, root, on, "codex")
+	if lines != "" || !strings.Contains(warnings, installHint) || PathExists(filepath.Join(root, ".codex/config.toml")) {
+		t.Errorf("directory accepted as a hook: %q %q", lines, warnings)
+	}
+}
+
+func TestMCPUsesHoistedCLIWithoutHook(t *testing.T) {
+	repository, _ := sandbox(t)
+	writeFile(t, repository, "node_modules/loadwise/"+installedCliScript, "")
+	root := filepath.Join(repository, "child")
+	if err := os.MkdirAll(filepath.Join(root, hookScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var warnings strings.Builder
+	lines, err := Integrations(root, Options{MCP: on, Warnings: &warnings})
+	if err != nil || warnings.Len() != 0 || !strings.Contains(strings.Join(lines, "\n"), "Claude Code (MCP)") {
+		t.Fatalf("MCP setup: %v %q %q", err, lines, warnings.String())
+	}
+	if !strings.Contains(readFile(t, root, ".mcp.json"), "../node_modules/loadwise/"+installedCliScript) ||
+		PathExists(filepath.Join(root, ".claude/settings.json")) {
+		t.Error("MCP setup did not use the hoisted CLI independently of the hook")
+	}
+}
+
+func TestMixedSetupOnlyConfiguresInstalledEntryPoints(t *testing.T) {
+	for _, test := range []struct{ installed, configured, written, skipped string }{
+		{hookScript, "hook", ".claude/settings.json", ".mcp.json"},
+		{"node_modules/loadwise/" + installedCliScript, "MCP", ".mcp.json", ".claude/settings.json"},
+	} {
+		root, _ := sandbox(t)
+		writeFile(t, root, ".git", "gitdir: ../worktree")
+		writeFile(t, root, test.installed, "")
+		lines, warnings := integrate(t, root, on)
+		if !strings.Contains(lines, "Claude Code ("+test.configured+")") || warnings != installHint+"\n" ||
+			!PathExists(filepath.Join(root, test.written)) || PathExists(filepath.Join(root, test.skipped)) {
+			t.Errorf("installed %s: %q %q", test.installed, lines, warnings)
+		}
 	}
 }
 

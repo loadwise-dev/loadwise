@@ -12,6 +12,7 @@ const policy = readRuleData<{
   reviewFirstReason: string;
   unprovenRuleReason: string;
   shownWhenConfirmed: Record<string, string>;
+  additionalConfirmation: Record<string, string>;
 }>('policy.json');
 
 // Strict default: a performance, reliability or security rule shows its findings by default only once labelled
@@ -63,5 +64,8 @@ export function isRuleHiddenByDefault(ruleId: string): boolean {
   return configurableRuleIds.has(ruleId);
 }
 
-/** Hidden rules mapped to the only confidence reason that shows their findings by default. */
+/** Default visibility requires a confirmed finding with the exact evidence for that rule. */
 export const shownWhenConfirmed: ReadonlyMap<string, string> = new Map(Object.entries(policy.shownWhenConfirmed));
+export const additionalConfirmation: ReadonlyMap<string, string> = new Map(
+  Object.entries(policy.additionalConfirmation),
+);

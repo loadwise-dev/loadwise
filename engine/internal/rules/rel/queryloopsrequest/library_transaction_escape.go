@@ -439,8 +439,33 @@ func runsOnOpenerHandle(node *ast.Node, chain []enclosingTransaction, typeChecke
 	return false
 }
 
+// Recording a Sequelize transaction's string ID in a row does not pass its client.
+// Leave spreads, computed keys, wrappers and other references to the usual binding check.
+func recordsTransactionID(call, row *ast.Node, bindings map[*ast.Symbol]bool, typeChecker *checker.Checker) bool {
+	method, _ := queryloopstransaction.MethodName(call)
+	if (method != "create" && method != "update" && method != "upsert") || !ast.IsObjectLiteralExpression(row) {
+		return false
+	}
+	found := false
+	for _, property := range row.Properties() {
+		if !ast.IsPropertyAssignment(property) || ast.IsComputedPropertyName(property.Name()) {
+			return false
+		}
+		value := transactionUnwrap(property.Initializer())
+		if !evidencefrontendseo.Mentions(value, bindings, typeChecker) {
+			continue
+		}
+		if !ast.IsPropertyAccessExpression(value) || value.Name().Text() != "id" ||
+			!ast.IsIdentifier(value.Expression()) || typeChecker.GetTypeAtLocation(value).Flags()&checker.TypeFlagsStringLike == 0 {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
 // Overridden binding steps (such as .session(session).session(null)) do not bind the write.
-func mentionsActiveBinding(node *ast.Node, bindings map[*ast.Symbol]bool, typeChecker *checker.Checker) bool {
+func mentionsActiveBinding(node *ast.Node, library string, bindings map[*ast.Symbol]bool, typeChecker *checker.Checker) bool {
 	if ast.IsTaggedTemplateExpression(node) {
 		return evidencefrontendseo.Mentions(node, bindings, typeChecker)
 	}
@@ -448,10 +473,15 @@ func mentionsActiveBinding(node *ast.Node, bindings map[*ast.Symbol]bool, typeCh
 		if bindingStep(call) {
 			continue
 		}
-		for _, argument := range tsx.Arguments(call) {
-			if evidencefrontendseo.Mentions(tsx.Unreparse(argument), bindings, typeChecker) {
-				return true
+		for index, argument := range tsx.Arguments(call) {
+			if !evidencefrontendseo.Mentions(tsx.Unreparse(argument), bindings, typeChecker) {
+				continue
 			}
+			if index == 0 && call == node && library == "Sequelize" &&
+				recordsTransactionID(call, transactionUnwrap(argument), bindings, typeChecker) {
+				continue
+			}
+			return true
 		}
 	}
 	return evidencefrontendseo.Mentions(rootExpression(node), bindings, typeChecker)
@@ -465,6 +495,30 @@ func rootExpression(expression *ast.Node) *ast.Node {
 	return root
 }
 
+// Sequelize fills an absent or undefined transaction from CLS. An explicit
+// null opts out, even when the surrounding transaction supplies a client.
+func disablesSequelizeCLS(call *ast.Node, typeChecker *checker.Checker) bool {
+	method, _ := queryloopstransaction.MethodName(call)
+	index, known := writeMethod("Sequelize", method)
+	if !known || slices.ContainsFunc(tsx.Arguments(call), ast.IsSpreadElement) {
+		return false
+	}
+	if library := queryloopstransaction.LibraryOf(call, typeChecker); library == nil || library.Name != "Sequelize" {
+		return false
+	}
+	options := astkit.Argument(call, index)
+	if options == nil {
+		return false
+	}
+	literal := transactionUnwrap(options)
+	if !ast.IsObjectLiteralExpression(literal) {
+		return false
+	}
+	property, unknown := coresyntaxast.EffectiveProperty(literal, "transaction", &coresyntaxast.EffectivePropertyOptions{GuardSpreadGetters: true}, 0)
+	return !unknown && property != nil && property.Parent == literal && ast.IsPropertyAssignment(property) &&
+		transactionUnwrap(property.Initializer()).Kind == ast.KindNullKeyword
+}
+
 func escapesOnChain(node *ast.Node, write *libraryWrite, rawChain []enclosingTransaction, context *rule.Context) bool {
 	typeChecker := context.Checker
 	var chain []enclosingTransaction
@@ -474,7 +528,7 @@ func escapesOnChain(node *ast.Node, write *libraryWrite, rawChain []enclosingTra
 		}
 	}
 	bindings := transactionBindings(chain, typeChecker)
-	if len(bindings) > 0 && mentionsActiveBinding(node, bindings, typeChecker) {
+	if len(bindings) > 0 && mentionsActiveBinding(node, write.library.Name, bindings, typeChecker) {
 		return false
 	}
 	if write.sameHandle {
@@ -494,7 +548,8 @@ func escapesOnChain(node *ast.Node, write *libraryWrite, rawChain []enclosingTra
 			return true
 		}
 	}
-	return !queryloopstransaction.IsContextRouted(write.library.Name, context, ast.GetSourceFileOfNode(node))
+	return !queryloopstransaction.IsContextRouted(write.library.Name, context, ast.GetSourceFileOfNode(node)) ||
+		(write.library.Name == "Sequelize" && disablesSequelizeCLS(node, typeChecker))
 }
 
 func escapingTransaction(node *ast.Node, write *libraryWrite, transactions []enclosingTransaction, context *rule.Context) (enclosingTransaction, *queryloopstransaction.TransactionLibrary) {

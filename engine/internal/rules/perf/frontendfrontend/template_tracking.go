@@ -576,13 +576,13 @@ type trackingCandidate struct {
 }
 
 // angularTrackingCandidate returns nil where the TS returns undefined. The end is a UTF-16 offset.
-func angularTrackingCandidate(templateText string, expression string) *trackingCandidate {
+func angularTrackingCandidate(document *template.MarkupDocument, expression string) *trackingCandidate {
+	templateText := document.Text
 	// Encoded identifiers, prefixes or whitespace can hide template declarations from this scan.
 	if encodedIdentifiers.Test(templateText) {
 		return nil
 	}
 	locals := AngularLocalNames(templateText)
-	document := template.TemplateDocument("", templateText, template.DialectAngular, nil)
 	starts := lineStarts(templateText)
 	var matches []trackingCandidate
 	for _, element := range template.WalkElements(document.Roots) {

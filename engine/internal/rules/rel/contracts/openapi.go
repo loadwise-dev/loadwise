@@ -10,32 +10,19 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 )
 
-type contentPart struct {
-	schema   any
-	segments []string
-}
-
 type contentChoice struct {
+	schemaSource
 	mediaType  string
-	schema     any
-	segments   []string
-	mediaTypes map[string]contentPart
+	mediaTypes *jskit.Map[string, schemaSource]
 }
 
 type responsePart struct {
-	status     string
-	schema     any
-	segments   []string
-	mediaType  string
-	mediaTypes map[string]contentPart
+	contentChoice
+	status string
 }
 
 type bodyPart struct {
-	schema           any
-	segments         []string
-	hasSegments      bool
-	mediaType        string
-	mediaTypes       map[string]contentPart
+	contentChoice
 	required         bool
 	requiredSegments []string
 	// unknown: the body could not be resolved, so nothing is known about it.
@@ -54,7 +41,6 @@ type parameterPart struct {
 }
 
 type operationPart struct {
-	document   *openAPISources
 	responses  []responsePart
 	body       *bodyPart
 	parameters *jskit.Map[string, parameterPart]
@@ -63,37 +49,93 @@ type operationPart struct {
 type comparison struct {
 	reporter *openAPIReporter
 	label    string
+	seen     map[[4]string]bool
 }
 
 func (c comparison) report(ruleID string, side string, segments []string, message string) {
+	if c.seen != nil {
+		key := [4]string{ruleID, side, jskit.JSONStringify(segments), message}
+		if c.seen[key] {
+			return
+		}
+		c.seen[key] = true
+	}
 	c.reporter.report(ruleID, side, segments, message)
 }
 
-func collectContent(content any, baseSegments []string) *contentChoice {
+// Media type and subtype are case-insensitive. Parameters may carry
+// case-sensitive values, so retain their exact spelling.
+func mediaTypeKey(name string) string {
+	if index := strings.IndexByte(name, ';'); index >= 0 {
+		return strings.ToLower(name[:index]) + name[index:]
+	}
+	return strings.ToLower(name)
+}
+
+func collectContent(document *openAPISources, content any, baseSegments []string) *contentChoice {
 	if !isRecord(content) {
 		return nil
 	}
-	entries := entriesOf(content)
-	mediaTypes := make(map[string]contentPart, len(entries))
-	for _, item := range entries {
-		mediaTypes[item.key] = contentPart{schema: memberOf(item.value, "schema"), segments: appendSegments(baseSegments, "content", item.key, "schema")}
-	}
+	mediaTypes := jskit.NewMap[string, schemaSource]()
 	mediaType := ""
-	found := false
-	for _, item := range entries {
-		if strings.Contains(item.key, "json") {
-			mediaType, found = item.key, true
-			break
+	for _, item := range entriesOf(content) {
+		key := mediaTypeKey(item.key)
+		if mediaType == "" || (!strings.Contains(mediaType, "json") && strings.Contains(key, "json")) {
+			mediaType = key
 		}
-	}
-	if !found && len(entries) > 0 {
-		mediaType = entries[0].key
+		if mediaTypes.Has(key) {
+			// Keep an empty entry so an ambiguous match cannot fall back to another schema.
+			mediaTypes.Set(key, schemaSource{})
+			continue
+		}
+		mediaTypes.Set(key, schemaSource{document: document, rawSchema: memberOf(item.value, "schema"), segments: appendSegments(baseSegments, "content", item.key, "schema")})
 	}
 	if mediaType == "" {
 		return nil
 	}
-	chosen := mediaTypes[mediaType]
-	return &contentChoice{mediaType: mediaType, schema: chosen.schema, segments: chosen.segments, mediaTypes: mediaTypes}
+	chosen, _ := mediaTypes.Get(mediaType)
+	return &contentChoice{mediaType: mediaType, schemaSource: chosen, mediaTypes: mediaTypes}
+}
+
+// Compare matching media types, preferred first. Only fall back to comparing
+// different representations when the documents have no media type in common.
+func (c comparison) compareContent(old, updated contentChoice, compare func(comparison, schemaSource, schemaSource) error) error {
+	preferred := updated.schemaSource
+	if old.mediaType != "" && updated.mediaTypes != nil {
+		if matched, ok := updated.mediaTypes.Get(old.mediaType); ok {
+			preferred = matched
+		} else if old.mediaTypes != nil && slices.ContainsFunc(old.mediaTypes.Keys(), updated.mediaTypes.Has) {
+			preferred = schemaSource{}
+		}
+	}
+	multiple := old.mediaTypes != nil && old.mediaTypes.Len() > 1 && updated.mediaTypes != nil
+	if multiple {
+		// Multiple representations can point to the same component. Suppression
+		// stays local to one response status or request body.
+		c.seen = make(map[[4]string]bool)
+	}
+	if old.rawSchema != nil && preferred.rawSchema != nil {
+		if err := compare(c, old.schemaSource, preferred); err != nil {
+			return err
+		}
+	}
+	if !multiple {
+		return nil
+	}
+	for _, name := range old.mediaTypes.Keys() {
+		if name == old.mediaType {
+			continue
+		}
+		before, _ := old.mediaTypes.Get(name)
+		after, found := updated.mediaTypes.Get(name)
+		if !found || before.rawSchema == nil || after.rawSchema == nil {
+			continue
+		}
+		if err := compare(c, before, after); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func successResponses(document *openAPISources, operation any, operationSegments []string) []responsePart {
@@ -103,19 +145,18 @@ func successResponses(document *openAPISources, operation any, operationSegments
 			continue
 		}
 		response := resolveNode(document, item.value, appendSegments(operationSegments, "responses", item.key))
-		content := collectContent(memberOf(response.schema, "content"), response.segments)
-		var schema any
+		content := collectContent(document, memberOf(response.schema, "content"), response.segments)
+		part := responsePart{status: item.key}
 		if content != nil {
-			schema = content.schema
+			part.contentChoice = *content
+		} else {
+			part.document = document
+			part.segments = appendSegments(response.segments, "schema")
 		}
-		if nullish(schema) {
-			schema = memberOf(response.schema, "schema")
+		if part.document != nil && nullish(part.rawSchema) {
+			part.rawSchema = memberOf(response.schema, "schema")
 		}
-		part := responsePart{status: item.key, schema: schema, segments: appendSegments(response.segments, "schema")}
-		if content != nil {
-			part.segments, part.mediaType, part.mediaTypes = content.segments, content.mediaType, content.mediaTypes
-		}
-		if content != nil || schema != nil {
+		if content != nil || part.rawSchema != nil {
 			responses = append(responses, part)
 		}
 	}
@@ -123,7 +164,7 @@ func successResponses(document *openAPISources, operation any, operationSegments
 }
 
 func unknownBody() *bodyPart {
-	return &bodyPart{unknown: true, segments: []string{}, hasSegments: true, requiredSegments: []string{}}
+	return &bodyPart{unknown: true, requiredSegments: []string{}}
 }
 
 func requestBodySchema(document *openAPISources, item *pathItem, operation any, pathSegments []string, operationSegments []string) *bodyPart {
@@ -132,9 +173,9 @@ func requestBodySchema(document *openAPISources, item *pathItem, operation any, 
 		if body.schema == nil {
 			return unknownBody()
 		}
-		part := &bodyPart{segments: []string{}, hasSegments: true, required: memberOf(body.schema, "required") == true, requiredSegments: appendSegments(body.segments, "required")}
-		if content := collectContent(memberOf(body.schema, "content"), body.segments); content != nil {
-			part.schema, part.segments, part.mediaType, part.mediaTypes = content.schema, content.segments, content.mediaType, content.mediaTypes
+		part := &bodyPart{required: memberOf(body.schema, "required") == true, requiredSegments: appendSegments(body.segments, "required")}
+		if content := collectContent(document, memberOf(body.schema, "content"), body.segments); content != nil {
+			part.contentChoice = *content
 		}
 		return part
 	}
@@ -151,9 +192,11 @@ func requestBodySchema(document *openAPISources, item *pathItem, operation any, 
 			}
 			if memberOf(body.schema, "in") == "body" {
 				return &bodyPart{
-					schema:           memberOf(body.schema, "schema"),
-					segments:         appendSegments(body.segments, "schema"),
-					hasSegments:      true,
+					contentChoice: contentChoice{schemaSource: schemaSource{
+						document:  document,
+						rawSchema: memberOf(body.schema, "schema"),
+						segments:  appendSegments(body.segments, "schema"),
+					}},
 					required:         memberOf(body.schema, "required") == true,
 					requiredSegments: appendSegments(body.segments, "required"),
 				}
@@ -205,15 +248,23 @@ func addParameter(parameters *jskit.Map[string, parameterPart], document *openAP
 	if parameter == nil || location == "body" {
 		return
 	}
-	schema := resolved
-	if inner, has := parameter.Get("schema"); has {
-		schema = resolveSchema(document, inner, appendSegments(resolved.segments, "schema"))
-	}
 	name := memberOf(parameter, "name")
 	key := jsString(location) + ":" + jsString(name)
 	if location == "header" {
 		// HTTP field names are case-insensitive. Keep the original spelling in the report.
 		key = strings.ToLower(key)
+		// OpenAPI 3 requires these header parameter definitions to be ignored.
+		switch key {
+		case "header:accept", "header:content-type", "header:authorization":
+			version, _ := memberOf(document.entry.value, "openapi").(string)
+			if strings.HasPrefix(version, "3.") {
+				return
+			}
+		}
+	}
+	schema := resolved
+	if inner, has := parameter.Get("schema"); has {
+		schema = resolveSchema(document, inner, appendSegments(resolved.segments, "schema"))
 	}
 	if text, isText := name.(string); isText && location == "path" {
 		if position, ok := pathPositions.Get(text); ok {
@@ -292,9 +343,6 @@ func excluded(field *flatField, excludedBranches map[string]bool) bool {
 
 func compareResponses(context comparison, oldPart operationPart, newPart operationPart) error {
 	for _, oldResponse := range oldPart.responses {
-		if oldResponse.schema == nil {
-			continue
-		}
 		var newResponse *responsePart
 		for index := range newPart.responses {
 			if newPart.responses[index].status == oldResponse.status {
@@ -305,43 +353,40 @@ func compareResponses(context comparison, oldPart operationPart, newPart operati
 		if newResponse == nil {
 			continue
 		}
-		matched, isMatched := contentPart{}, false
-		if oldResponse.mediaType != "" && newResponse.mediaTypes != nil {
-			matched, isMatched = newResponse.mediaTypes[oldResponse.mediaType]
+		compare := func(context comparison, before, after schemaSource) error {
+			return compareResponseSchema(context, oldResponse.status, before, after)
 		}
-		newSchema, newSegments := newResponse.schema, newResponse.segments
-		if isMatched {
-			newSchema, newSegments = matched.schema, matched.segments
+		if err := context.compareContent(oldResponse.contentChoice, newResponse.contentChoice, compare); err != nil {
+			return err
 		}
-		if newSchema == nil {
+	}
+	return nil
+}
+
+func compareResponseSchema(context comparison, status string, oldBody, newBody schemaSource) error {
+	compareBodyType(context, "Response body ("+status+")", responseTypeBreaks, oldBody, newBody)
+	oldFlat, err := flattenSchema(oldBody, "writeOnly")
+	if err != nil {
+		return err
+	}
+	newFlat, err := flattenSchema(newBody, "writeOnly")
+	if err != nil {
+		return err
+	}
+	for _, fieldKey := range oldFlat.fields.Keys() {
+		oldField, _ := oldFlat.fields.Get(fieldKey)
+		if excluded(oldField, newFlat.excludedBranches) {
 			continue
 		}
-		oldBody := schemaSource{document: oldPart.document, rawSchema: oldResponse.schema, segments: oldResponse.segments}
-		newBody := schemaSource{document: newPart.document, rawSchema: newSchema, segments: newSegments}
-		compareBodyType(context, "Response body ("+oldResponse.status+")", responseTypeBreaks, oldBody, newBody)
-		oldFlat, err := flattenSchema(oldBody, "writeOnly")
-		if err != nil {
-			return err
-		}
-		newFlat, err := flattenSchema(newBody, "writeOnly")
-		if err != nil {
-			return err
-		}
-		for _, fieldKey := range oldFlat.fields.Keys() {
-			oldField, _ := oldFlat.fields.Get(fieldKey)
-			if excluded(oldField, newFlat.excludedBranches) {
-				continue
-			}
-			newField, found := newFlat.fields.Get(fieldKey)
-			switch {
-			case !found:
-				context.report("api-removed-field", "old", oldField.segments,
-					`Response field "`+oldField.label+`" of `+context.label+" ("+oldResponse.status+") was removed. Clients that read it get undefined or fail to parse the response.")
-			case responseTypeBreaks(oldField.fieldType, newField.fieldType):
-				context.report("api-type-changed", "new", newField.segments,
-					`Response field "`+newField.label+`" of `+context.label+" changed type from "+displayType(oldField.fieldType)+" to "+displayType(newField.fieldType)+
-						". Clients that parse it as "+displayType(oldField.fieldType)+" break.")
-			}
+		newField, found := newFlat.fields.Get(fieldKey)
+		switch {
+		case !found:
+			context.report("api-removed-field", "old", oldField.segments,
+				`Response field "`+oldField.label+`" of `+context.label+" ("+status+") was removed. Clients that read it get undefined or fail to parse the response.")
+		case responseTypeBreaks(oldField.fieldType, newField.fieldType):
+			context.report("api-type-changed", "new", newField.segments,
+				`Response field "`+newField.label+`" of `+context.label+" changed type from "+displayType(oldField.fieldType)+" to "+displayType(newField.fieldType)+
+					". Clients that parse it as "+displayType(oldField.fieldType)+" break.")
 		}
 	}
 	return nil
@@ -356,17 +401,10 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 	if oldBody == nil || newBody == nil {
 		return nil
 	}
-	newSchema, newSegments, hasNewSegments := newBody.schema, newBody.segments, newBody.hasSegments
-	if oldBody.mediaType != "" && newBody.mediaTypes != nil {
-		if matched, ok := newBody.mediaTypes[oldBody.mediaType]; ok {
-			newSchema, newSegments, hasNewSegments = matched.schema, matched.segments, true
-		}
-	}
-	if oldBody.schema == nil || newSchema == nil || !hasNewSegments {
-		return nil
-	}
-	oldSource := schemaSource{document: oldPart.document, rawSchema: oldBody.schema, segments: oldBody.segments}
-	newSource := schemaSource{document: newPart.document, rawSchema: newSchema, segments: newSegments}
+	return context.compareContent(oldBody.contentChoice, newBody.contentChoice, compareRequestSchema)
+}
+
+func compareRequestSchema(context comparison, oldSource, newSource schemaSource) error {
 	compareBodyType(context, "Request body", requestTypeBreaks, oldSource, newSource)
 	oldFlat, err := flattenSchema(oldSource, "readOnly")
 	if err != nil {
@@ -380,8 +418,8 @@ func compareRequestBody(context comparison, oldPart operationPart, newPart opera
 		context.report("api-enum-value-removed", "new", newFlat.root.segments,
 			"Request body of "+context.label+" no longer accepts "+joinedValues(removed)+". Clients that send it are rejected.")
 	}
-	newItems := arrayItemEnum(newPart.document, newFlat.root)
-	if removed := removedValues(arrayItemEnum(oldPart.document, oldFlat.root).values, newItems.values); len(removed) > 0 {
+	newItems := arrayItemEnum(newSource.document, newFlat.root)
+	if removed := removedValues(arrayItemEnum(oldSource.document, oldFlat.root).values, newItems.values); len(removed) > 0 {
 		context.report("api-enum-value-removed", "new", newItems.segments,
 			"Request body of "+context.label+" no longer accepts "+joinedValues(removed)+" in its list. Clients that send it are rejected.")
 	}
@@ -550,7 +588,6 @@ func renamedPaths(oldPaths any, newPaths any) map[string]string {
 
 func operationParts(source operationSource, pathName string) operationPart {
 	return operationPart{
-		document:   source.document,
 		responses:  successResponses(source.document, source.operation, source.operationSegments),
 		body:       requestBodySchema(source.document, source.item, source.operation, source.pathSegments, source.operationSegments),
 		parameters: parameterMap(source, pathParamPositions(pathName)),
@@ -582,6 +619,9 @@ func comparePaths(oldDocument *openAPISources, newDocument *openAPISources, repo
 	}
 	for _, path := range entriesOf(oldPaths) {
 		pathName := path.key
+		if !webhook && strings.HasPrefix(pathName, "x-") {
+			continue
+		}
 		oldPath := resolvePathItem(oldDocument, path.value, []string{oldDocument.entryFile, section, pathName})
 		if oldPath == nil {
 			continue
@@ -591,7 +631,7 @@ func comparePaths(oldDocument *openAPISources, newDocument *openAPISources, repo
 			matchedPathName = renamed
 		}
 		rawNewItem, ownNew := ownMember(newPaths, matchedPathName)
-		if !ownNew {
+		if !ownNew && !webhook {
 			rawNewItem, _ = objectPrototypeMember(matchedPathName)
 		}
 		newPath := resolvePathItem(newDocument, rawNewItem, []string{newDocument.entryFile, section, matchedPathName})

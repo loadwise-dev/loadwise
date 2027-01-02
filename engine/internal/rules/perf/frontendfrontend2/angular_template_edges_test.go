@@ -34,6 +34,42 @@ func TestAngularTemplateMemberCalls(t *testing.T) {
 	}
 }
 
+func TestAngularCommentBoundaries(t *testing.T) {
+	for _, sample := range []struct{ markup, want string }{
+		{"a<!-- b\n", "a"},
+		{`<div title='<!--'>{{ total() }}</div><!-- hidden -->`, `<div title='<!--'>{{ total() }}</div>`},
+		{`{{ '<!--' }}<!-- hidden -->{{ '-->' }}`, `{{ '<!--' }}{{ '-->' }}`},
+		{`@if (label === '<!--') { <!-- hidden --> }`, `@if (label === '<!--') {  }`},
+		{`@let label = '<!--'; <!-- hidden -->{{ total() }}`, `@let label = '<!--'; {{ total() }}`},
+	} {
+		if got := withoutAngularComments(sample.markup); got != sample.want {
+			t.Errorf("%s: got %q, want %q", sample.markup, got, sample.want)
+		}
+	}
+}
+
+func TestAngularTemplateLocalComments(t *testing.T) {
+	for _, sample := range []struct{ markup, want string }{
+		{"<!-- <input #total> -->{{ total() }}", unproven},
+		{"<!-- @let total = fallback; -->{{ total() }}", unproven},
+		{"@let total = fallback; {{ total() }}", noFinding},
+		{`<span title="<!--"></span>@let total = fallback; <span title="-->"></span>{{ total() }}`, noFinding},
+		{`<span title="<!--"></span>{{ total() }}`, unproven},
+		{"<!-- {{ total() }} -->", noFinding},
+	} {
+		source := `import { Component } from "@angular/core";
+			@Component({ template: '` + sample.markup + `' })
+			export class Panel {
+				items: number[] = [];
+				fallback = () => 0;
+				total() { return this.items.reduce((sum, item) => sum + item, 0); }
+			}`
+		if got := findingState(t, "panel.component.ts", source, "angular-template-method-call"); got != sample.want {
+			t.Errorf("%s: got %q, want %q", sample.markup, got, sample.want)
+		}
+	}
+}
+
 func TestAngularLoopingOrder(t *testing.T) {
 	file := parse(t, `class X {
 		a(){this.c()}

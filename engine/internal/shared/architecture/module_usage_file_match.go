@@ -158,7 +158,7 @@ func longestPathsMatch(specifier string, paths *orderedPaths) *pathsMatch {
 	var best *pathsMatch
 	for _, entry := range paths.entries {
 		pieces := strings.Split(entry.key, "*")
-		if len(pieces) != 2 || pieces[0] == "" {
+		if len(pieces) != 2 || entry.key == "*" {
 			continue
 		}
 		prefix, suffix := pieces[0], pieces[1]

@@ -82,6 +82,25 @@ func TestListingAFolderUsesTheListingOfItsParent(t *testing.T) {
 	}
 }
 
+func TestListingDoesNotRuleOutAlternateSpellings(t *testing.T) {
+	// A Windows short name works in direct probes but does not appear in the listing.
+	disk := vfstest.FromMap(map[string]string{
+		"/repo/SOURCE~1.TS":       "export {}",
+		"/repo/MODULE~1/index.ts": "export {}",
+	}, false)
+	shared := newScanFS(disk)
+	shared.listed = vfstest.FromMap(map[string]string{
+		"/repo/source-file.ts":         "export {}",
+		"/repo/module-folder/index.ts": "export {}",
+	}, false)
+	if !shared.FileExists("/repo/SOURCE~1.TS") || !shared.DirectoryExists("/repo/MODULE~1") {
+		t.Fatal("a cached listing hid a valid short name")
+	}
+	if shared.FileExists("/repo/MISSING~1.TS") || shared.DirectoryExists("/repo/MISSING~1") {
+		t.Fatal("an absent short name was reported as present")
+	}
+}
+
 func TestHasOneSpelling(t *testing.T) {
 	for name, want := range map[string]bool{"node_modules": true, ".git": true, "PROGRA~1": false, "folder.": false, "folder ": false, "caf\u00e9": false} {
 		if got := hasOneSpelling(name); got != want {

@@ -3,6 +3,8 @@ package rootowners
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 )
 
 // The scanners below match the root-owners.ts patterns with JavaScript semantics: `\s` is the Unicode whitespace
@@ -158,52 +160,80 @@ func hasCommonJsSyntax(text string) bool {
 	})
 }
 
-// importedModules lists the first groups of importedModule's matches:
-// /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g.
+// importedModules accepts bundler hints before the specifier inside import().
 func importedModules(text string) []string {
 	var specifiers []string
+	var hints *scanner.Scanner
 	for index := 0; index < len(text); {
-		end, specifier := importAt(text, index)
-		if end < 0 {
+		quote := importQuote(text, index)
+		if quote < 0 {
 			index++
 			continue
 		}
-		specifiers = append(specifiers, specifier)
+		quote = skipSpace(text, quote, true)
+		for strings.HasPrefix(text[quote:], "/*") || strings.HasPrefix(text[quote:], "//") {
+			// Only hinted calls need token boundaries. A marker in a string must
+			// not consume a real import, and a hint can itself contain loader text.
+			if hints == nil {
+				hints = scanner.NewScanner()
+				hints.SetText(text)
+				hints.SetSkipTrivia(false)
+			}
+			for hints.TokenEnd() <= quote {
+				hints.Scan()
+			}
+			// Keep looking for ordinary imports after an unterminated hint.
+			if hints.TokenStart() != quote || hints.TokenEnd() == len(text) {
+				break
+			}
+			quote = skipSpace(text, hints.TokenEnd(), true)
+		}
+		end, specifier := moduleLiteral(text, quote)
+		if specifier != "" {
+			specifiers = append(specifiers, specifier)
+		}
 		index = end
 	}
 	return specifiers
 }
 
-// importAt matches importedModule at index, returning the end of the match or -1.
-func importAt(text string, index int) (int, string) {
+// importQuote finds the start of a specifier or a comment inside a loader call.
+func importQuote(text string, index int) int {
 	if !wordStartsAt(text, index) {
-		return -1, ""
+		return -1
 	}
 	rest := text[index:]
-	var quote int
+	var call int
 	switch {
 	case strings.HasPrefix(rest, "from"):
-		quote = skipSpace(text, index+len("from"), true)
+		quote := skipSpace(text, index+len("from"), true)
+		if quote < len(text) && isQuote(text[quote]) {
+			return quote
+		}
+		return -1
 	case strings.HasPrefix(rest, "import"):
-		quote = skipSpace(text, index+len("import"), true)
-		if quote < len(text) && text[quote] == '(' {
-			quote = skipSpace(text, quote+1, true)
+		call = skipSpace(text, index+len("import"), true)
+		if call < len(text) && isQuote(text[call]) {
+			return call
 		}
 	case strings.HasPrefix(rest, "require"):
-		call := skipSpace(text, index+len("require"), true)
-		if call == len(text) || text[call] != '(' {
-			return -1, ""
-		}
-		quote = skipSpace(text, call+1, true)
+		call = skipSpace(text, index+len("require"), true)
 	default:
-		return -1, ""
+		return -1
 	}
+	if call == len(text) || text[call] != '(' {
+		return -1
+	}
+	return call + 1
+}
+
+func moduleLiteral(text string, quote int) (int, string) {
 	if quote == len(text) || !isQuote(text[quote]) {
-		return -1, ""
+		return quote, ""
 	}
 	end := strings.IndexAny(text[quote+1:], "'\"\n")
 	if end <= 0 || text[quote+1+end] == '\n' {
-		return -1, ""
+		return quote, ""
 	}
 	return quote + 2 + end, text[quote+1 : quote+1+end]
 }

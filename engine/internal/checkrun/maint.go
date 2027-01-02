@@ -86,6 +86,9 @@ func (c *Context) maintRun(child *plan.Child) (*text.ChildRun, error) {
 		Output:       output,
 	}
 	filterChanged := changed && c.Plan.ChangedLines != nil && c.Plan.ChangedLines.Maint.Ranges != nil
+	if filterChanged {
+		maintRun.Output.CheckChangedLines = c.changedFixLines(maintCommand)
+	}
 	filterWorkspace := len(scan.WorkspaceFolders) > 0
 	if filterChanged || filterWorkspace {
 		maintRun.ChangedLines = filterChanged

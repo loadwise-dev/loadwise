@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
@@ -823,10 +824,74 @@ func returnedCopies(callback model.CallbackFunction, typeChecker *checker.Checke
 	return copies
 }
 
+// A nested reduction can build a batch of items from each row. Require the
+// same growing-prefix proof for the batch. Restrict the outer collection to
+// caller-supplied arrays, so local lists of groups cannot qualify.
+func reducesRowBatch(input, call, row *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(input) || !ast.IsCallExpression(call) || ast.IsOptionalChain(call) ||
+		!ast.IsPropertyAccessExpression(call.Expression()) || call.Expression().Name().Text() != "reduce" || len(tsx.Arguments(call)) != 2 {
+		return false
+	}
+	source := astkit.ValueDeclaration(input, typeChecker)
+	items := call.Expression().Expression()
+	if source == nil || !ast.IsParameterDeclaration(source) || !ast.IsPropertyAccessExpression(items) {
+		return false
+	}
+	owner := tsx.Parent(source)
+	if !ast.IsFunctionLike(owner) || owner.Body() == nil ||
+		collections.MayChange(typeChecker.GetSymbolAtLocation(input), tsx.Unreparse(owner.Body()), typeChecker) {
+		return false
+	}
+	root := items.Expression()
+	for ast.IsPropertyAccessExpression(root) {
+		root = root.Expression()
+	}
+	if !refersToParameter(root, row, typeChecker) || !collections.IsStandardArrayCall(call, typeChecker) ||
+		!typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(call)) {
+		return false
+	}
+	arguments := tsx.Arguments(call)
+	callback := collections.SyncCallback(arguments[0])
+	// The inner input is a property access, so this proof cannot recurse.
+	return callback != nil && ast.IsArrowFunction(callback) &&
+		copiesArrayPrefix(items, arguments[1], callback, returnedCopies(callback, typeChecker), typeChecker)
+}
+
+// A handler selected by the current row can produce a batch of values.
+// Require a caller-supplied collection and a dispatch table from outside the
+// reducer. A fixed helper or a local list of configuration groups is weaker.
+func spreadsRowHandlerResult(input, call, row *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(input) || !ast.IsCallExpression(call) || ast.IsOptionalChain(call) || len(tsx.Arguments(call)) == 0 {
+		return false
+	}
+	handler := call.Expression()
+	if ast.IsIdentifier(handler) {
+		handler = localListInitializer(handler, typeChecker)
+	}
+	if handler == nil || !ast.IsElementAccessExpression(handler) || !ast.IsIdentifier(handler.Expression()) {
+		return false
+	}
+	key := handler.AsElementAccessExpression().ArgumentExpression
+	if !ast.IsPropertyAccessExpression(key) || !refersToParameter(key.Expression(), row, typeChecker) {
+		return false
+	}
+	table := typeChecker.GetSymbolAtLocation(handler.Expression())
+	if table == nil || len(table.Declarations) != 1 || table.Declarations[0] == row ||
+		(!ast.IsImportSpecifier(table.Declarations[0]) && !ast.IsParameterDeclaration(table.Declarations[0])) {
+		return false
+	}
+	source := astkit.ValueDeclaration(input, typeChecker)
+	return source != nil && ast.IsParameterDeclaration(source) && source.Initializer() == nil && source.Parent.Body() != nil &&
+		!collections.MayChange(typeChecker.GetSymbolAtLocation(input), source.Parent.Body(), typeChecker)
+}
+
 func appendsRowValues(input, value, row *ast.Node, typeChecker *checker.Checker) bool {
 	item := ast.SkipOuterExpressions(value, ast.OEKAll)
+	if reducesRowBatch(input, item, row, typeChecker) {
+		return true
+	}
 	if ast.IsIdentifier(item) {
-		// A local name for the enumerated keys must still hold the original
+		// A local name for the appended batch must still hold the original
 		// list when appended. An intervening mutation can empty it.
 		constant := collections.UnchangedConstantBefore(item, tsx.Parent(value), typeChecker)
 		if constant == nil || constant.Scope != tsx.Parent(row) || constant.Binding.Pos() >= item.Pos() ||
@@ -837,6 +902,9 @@ func appendsRowValues(input, value, row *ast.Node, typeChecker *checker.Checker)
 		if !ast.IsCallExpression(item) {
 			return false
 		}
+	}
+	if ast.IsSpreadElement(tsx.Parent(value)) && spreadsRowHandlerResult(input, item, row, typeChecker) {
+		return true
 	}
 	if enumerated := collections.EnumeratedArgument(item, typeChecker); enumerated != nil {
 		source := ast.SkipOuterExpressions(enumerated, ast.OEKAll)
@@ -854,8 +922,12 @@ func appendsRowValues(input, value, row *ast.Node, typeChecker *checker.Checker)
 	}
 	// Appending an array field from each caller-supplied row also copies the
 	// prefix. Exclude local lists of groups, which can have a fixed small size.
+	field := item
+	if ast.IsNonNullExpression(value) && value.Expression() == item {
+		field = value
+	}
 	if !ast.IsPropertyAccessExpression(item) || !refersToParameter(item.Expression(), row, typeChecker) ||
-		!ast.IsIdentifier(input) || !typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(item)) {
+		!ast.IsIdentifier(input) || !typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(field)) {
 		return false
 	}
 	source := astkit.ValueDeclaration(input, typeChecker)
@@ -910,17 +982,22 @@ func addsToField(class *ast.Node, name string) bool {
 	return tsx.ForEachChildUntil(class, visit)
 }
 
-// A fresh array seed and a single append site let us distinguish prefix copies
-// from reducers that periodically replace, truncate or otherwise expose the array.
-func copiesArrayPrefix(input, seed *ast.Node, callback model.CallbackFunction, copied *ast.Node, typeChecker *checker.Checker) bool {
+// Every branch must preserve the same prefix, even when different row types
+// append different values.
+func copiesArrayPrefix(input, seed *ast.Node, callback model.CallbackFunction, copies []*ast.Node, typeChecker *checker.Checker) bool {
 	initial := ast.SkipOuterExpressions(seed, ast.OEKAll)
 	if !ast.IsArrayLiteralExpression(initial) || len(initial.Elements()) != 0 ||
 		ast.IsArrayLiteralExpression(input) || collections.EnumeratedArgument(input, typeChecker) != nil ||
-		!typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(input)) || startsAsShortList(input, typeChecker) {
+		len(copies) == 0 || startsAsShortList(input, typeChecker) {
 		return false
 	}
+	for _, alternative := range collections.TypeParts(typeChecker.GetTypeAtLocation(input)) {
+		if !typeChecker.IsArrayType(alternative) {
+			return false
+		}
+	}
 	parameters := tsx.Parameters(callback)
-	if !ast.IsArrowFunction(callback) || len(parameters) < 2 {
+	if len(parameters) < 2 {
 		return false
 	}
 	for _, parameter := range parameters {
@@ -928,46 +1005,80 @@ func copiesArrayPrefix(input, seed *ast.Node, callback model.CallbackFunction, c
 			return false
 		}
 	}
+	appendResults := make(map[*ast.Node]bool, len(copies))
+	for _, copied := range copies {
+		result := arrayAppendResult(input, parameters[1], copied, typeChecker)
+		if result == nil {
+			return false
+		}
+		if !ast.IsArrowFunction(callback) && !directFunctionAppend(callback, result, typeChecker) {
+			return false
+		}
+		appendResults[result] = true
+	}
+	return preservesPrefix(callback, appendResults, typeChecker)
+}
+
+// An ordinary function has its own this and arguments, which can alias the
+// accumulator. Only accept a direct return of [...accumulator, item].
+func directFunctionAppend(callback model.CallbackFunction, result *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsFunctionExpression(callback) || collections.SyncCallback(callback) == nil || !ast.IsArrayLiteralExpression(result) {
+		return false
+	}
+	parameters := tsx.Parameters(callback)
+	if len(parameters) != 2 || parameters[0].Name().Text() == "arguments" || parameters[1].Name().Text() == "arguments" {
+		return false
+	}
+	statements := tsx.Statements(callback.Body())
+	if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
+		return false
+	}
+	return ast.SkipOuterExpressions(statements[0].Expression(), ast.OEKAll) == result &&
+		refersToParameter(result.Elements()[1], parameters[1], typeChecker)
+}
+
+func arrayAppendResult(input, row, copied *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	result := tsx.Parent(copied)
 	switch {
 	case ast.IsSpreadElement(copied) && ast.IsArrayLiteralExpression(result):
 		items := result.Elements()
 		if len(items) != 2 || items[0] != copied {
-			return false
+			return nil
 		}
-		if ast.IsSpreadElement(items[1]) && !refersToParameter(items[1].Expression(), parameters[1], typeChecker) &&
-			!appendsRowValues(input, items[1].Expression(), parameters[1], typeChecker) {
-			return false
+		if ast.IsSpreadElement(items[1]) && !refersToParameter(items[1].Expression(), row, typeChecker) &&
+			!appendsRowValues(input, items[1].Expression(), row, typeChecker) {
+			return nil
 		}
 	case ast.IsIdentifier(copied) && ast.IsPropertyAccessExpression(result) && result.Name().Text() == "concat":
 		result = tsx.Parent(result)
 		if !ast.IsCallExpression(result) || len(tsx.Arguments(result)) != 1 {
-			return false
+			return nil
 		}
 		item := ast.SkipOuterExpressions(tsx.Arguments(result)[0], ast.OEKAll)
-		if !ast.IsObjectLiteralExpression(item) && !refersToParameter(item, parameters[1], typeChecker) &&
-			!appendsRowValues(input, item, parameters[1], typeChecker) &&
+		if !ast.IsObjectLiteralExpression(item) && !refersToParameter(item, row, typeChecker) &&
+			!appendsRowValues(input, item, row, typeChecker) &&
 			!(ast.IsArrayLiteralExpression(item) && len(item.Elements()) == 1 && !ast.IsSpreadElement(item.Elements()[0])) {
-			return false
+			return nil
 		}
 	default:
-		return false
+		return nil
 	}
-	return preservesPrefix(callback, result, typeChecker)
+	return result
 }
 
-func preservesPrefix(callback model.CallbackFunction, appendResult *ast.Node, typeChecker *checker.Checker) bool {
-	accumulator := tsx.Parameters(callback)[0]
-	// The append reads the accumulator once. Every other use must be a
+func preservesPrefix(callback model.CallbackFunction, appendResults map[*ast.Node]bool, typeChecker *checker.Checker) bool {
+	parameters := tsx.Parameters(callback)
+	accumulator := parameters[0]
+	// Each append reads the accumulator once. Every other use must be a
 	// pass-through return, including the inactive side of a conditional.
-	allowedReads := 1
+	allowedReads := len(appendResults)
 	var preserves func(*ast.Node) bool
 	preserves = func(expression *ast.Node) bool {
 		if expression == nil {
 			return false
 		}
 		result := ast.SkipOuterExpressions(expression, ast.OEKAll)
-		if result == appendResult {
+		if appendResults[result] {
 			return true
 		}
 		if ast.IsConditionalExpression(result) {
@@ -989,8 +1100,22 @@ func preservesPrefix(callback model.CallbackFunction, appendResult *ast.Node, ty
 		return false
 	}
 	reads := 0
+	hasNestedBatch := false
 	var invalid func(*ast.Node) bool
 	invalid = func(node *ast.Node) bool {
+		// The inner reducer's returns and parameter names belong to its own
+		// scope. An actual capture of the outer accumulator still invalidates it.
+		if ast.IsArrowFunction(node) {
+			call := tsx.Parent(sharedmisc.OutermostExpression(node))
+			if ast.IsCallExpression(call) && ast.IsPropertyAccessExpression(call.Expression()) && call.Expression().Name().Text() == "reduce" {
+				parent := tsx.Parent(sharedmisc.OutermostExpression(call))
+				if ast.IsCallExpression(parent) && appendResults[parent] ||
+					ast.IsSpreadElement(parent) && appendResults[tsx.Parent(parent)] {
+					hasNestedBatch = true
+					return len(coresyntaxast.ReferencesOf(accumulator.Name(), node, typeChecker)) != 0
+				}
+			}
+		}
 		if ast.IsReturnStatement(node) && !preserves(node.Expression()) {
 			return true
 		}
@@ -999,7 +1124,99 @@ func preservesPrefix(callback model.CallbackFunction, appendResult *ast.Node, ty
 		}
 		return tsx.ForEachChildUntil(node, invalid)
 	}
-	return !invalid(body) && reads == allowedReads
+	if invalid(body) || reads != allowedReads {
+		return false
+	}
+	// The outer reducer can append every time while the inner one uses the
+	// outer index (or a local derived from it) to produce only one nonempty batch.
+	if (allowedReads > len(appendResults) || hasNestedBatch) && len(parameters) >= 3 && indexMayLimitAppends(body, parameters[2], appendResults, typeChecker) {
+		return skipsSingleIndex(callback, appendResults, typeChecker)
+	}
+	return true
+}
+
+// A strict comparison can skip at most one index when every other iteration
+// appends the current item directly. A spread batch could itself be bounded.
+func skipsSingleIndex(callback model.CallbackFunction, appendResults map[*ast.Node]bool, typeChecker *checker.Checker) bool {
+	condition, whenTrue, whenFalse := directReducerBranches(tsx.Unreparse(callback.Body()))
+	if whenTrue == nil || whenFalse == nil {
+		return false
+	}
+	parameters := tsx.Parameters(callback)
+	skipWhenTrue := refersToParameter(whenTrue, parameters[0], typeChecker)
+	grow := whenFalse
+	if !skipWhenTrue {
+		if !refersToParameter(whenFalse, parameters[0], typeChecker) {
+			return false
+		}
+		grow = whenTrue
+	}
+	grow = ast.SkipOuterExpressions(grow, ast.OEKAll)
+	return appendResults[grow] && ast.IsArrayLiteralExpression(grow) &&
+		refersToParameter(grow.Elements()[1], parameters[1], typeChecker) &&
+		singleIndexBranch(condition, skipWhenTrue, callback, typeChecker)
+}
+
+func directReducerBranches(body *ast.Node) (condition, whenTrue, whenFalse *ast.Node) {
+	body = ast.SkipOuterExpressions(body, ast.OEKAll)
+	if ast.IsConditionalExpression(body) {
+		branch := body.AsConditionalExpression()
+		return branch.Condition, branch.WhenTrue, branch.WhenFalse
+	}
+	if !ast.IsBlock(body) {
+		return nil, nil, nil
+	}
+	statements := tsx.Statements(body)
+	if len(statements) != 2 || !ast.IsIfStatement(statements[0]) || !ast.IsReturnStatement(statements[1]) {
+		return nil, nil, nil
+	}
+	branch := statements[0].AsIfStatement()
+	if branch.ElseStatement != nil || !ast.IsReturnStatement(branch.ThenStatement) {
+		return nil, nil, nil
+	}
+	return branch.Expression, branch.ThenStatement.Expression(), statements[1].Expression()
+}
+
+func pushBeforeAppend(body *ast.Node, appendResults map[*ast.Node]bool) *ast.Node {
+	if !ast.IsBlock(body) {
+		return nil
+	}
+	statements := tsx.Statements(body)
+	if len(statements) < 2 {
+		return nil
+	}
+	last := statements[len(statements)-1]
+	if !ast.IsReturnStatement(last) || last.Expression() == nil || !appendResults[ast.SkipOuterExpressions(last.Expression(), ast.OEKAll)] {
+		return nil
+	}
+	previous := statements[len(statements)-2]
+	if !ast.IsExpressionStatement(previous) || !ast.IsCallExpression(previous.Expression()) {
+		return nil
+	}
+	call := previous.Expression()
+	method := call.Expression()
+	if !ast.IsPropertyAccessExpression(method) || method.Name().Text() != "push" || len(tsx.Arguments(call)) != 1 {
+		return nil
+	}
+	return call
+}
+
+// An index assigned after a guard can still control the next iteration.
+// Exempt only direct payloads of the append or a final bookkeeping push.
+func indexMayLimitAppends(body, index *ast.Node, appendResults map[*ast.Node]bool, typeChecker *checker.Checker) bool {
+	record := pushBeforeAppend(body, appendResults)
+	var usesIndex func(*ast.Node) bool
+	usesIndex = func(node *ast.Node) bool {
+		if ast.IsIdentifier(node) && refersToParameter(node, index, typeChecker) {
+			parent := tsx.Parent(node)
+			for !appendResults[parent] && (ast.IsPropertyAssignment(parent) || ast.IsObjectLiteralExpression(parent) || ast.IsArrayLiteralExpression(parent)) {
+				parent = tsx.Parent(parent)
+			}
+			return parent != record && !appendResults[parent]
+		}
+		return tsx.ForEachChildUntil(node, usesIndex)
+	}
+	return usesIndex(body)
 }
 
 func CheckReducer(call model.MethodCall, context *rule.Context) {
@@ -1013,11 +1230,11 @@ func CheckReducer(call model.MethodCall, context *rule.Context) {
 	}
 	proofOnly := context.Scan.ProofOnly(reduceRuleID)
 	if proofOnly {
-		if len(arguments) != 2 || !ast.IsArrowFunction(callback) {
+		if len(arguments) != 2 {
 			return
 		}
 		seed := ast.SkipOuterExpressions(arguments[1], ast.OEKAll)
-		if !ast.IsArrayLiteralExpression(seed) || len(seed.Elements()) != 0 {
+		if !isEmptyObjectLiteral(seed) && (!ast.IsArrayLiteralExpression(seed) || len(seed.Elements()) != 0) {
 			return
 		}
 	}
@@ -1028,7 +1245,12 @@ func CheckReducer(call model.MethodCall, context *rule.Context) {
 	}
 	callee := tsx.Unreparse(call.Expression())
 	input := ast.SkipOuterExpressions(callee.Expression(), ast.OEKAll)
-	if proofOnly && (len(copies) != 1 || !copiesArrayPrefix(input, arguments[1], callback, copies[0], typeChecker)) {
+	confirmed := func() bool {
+		return len(arguments) == 2 && (copiesArrayPrefix(input, arguments[1], callback, copies, typeChecker) ||
+			isEmptyObjectLiteral(arguments[1]) && (copiesRecursiveObject(input, callback, copies, typeChecker) ||
+				copiesJSONEntries(input, callback, copies, context)))
+	}
+	if proofOnly && !confirmed() {
 		return
 	}
 	// Without an initial value, the first input item becomes the accumulator.
@@ -1060,7 +1282,7 @@ func CheckReducer(call model.MethodCall, context *rule.Context) {
 		}
 		if reason == "" {
 			var details *rule.Object
-			if proofOnly || len(arguments) == 2 && len(copies) == 1 && copiesArrayPrefix(input, arguments[1], callback, spread, typeChecker) {
+			if proofOnly || confirmed() {
 				details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.CopiedPrefix)
 			}
 			context.Report(spread, reduceRuleID, collectionReduceCopyMessage, "", details)

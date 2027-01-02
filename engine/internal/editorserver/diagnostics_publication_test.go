@@ -102,6 +102,25 @@ func TestRepublishingReusesNestedStoresUntilAnExternalReload(t *testing.T) {
 
 const repeatDismissed = `[{"file":"repeat.ts","ruleId":"await-in-loop"}]`
 
+func TestRestoreAfterNestedStoreReload(t *testing.T) {
+	server, _, folder := fixture(t, map[string]string{
+		"src/repeat.ts": "run();", "src/.loadwise/dismissed.json": repeatDismissed,
+	})
+	folder.session.reportList = []*checkerReport{report(perfSource, awaitAt("src/repeat.ts", 1))}
+	server.republish(folder)
+	selection := server.allDismissed()
+	if len(selection) != 1 || len(folder.entries) != 0 {
+		t.Fatal("expected a hidden finding in the restore picker")
+	}
+	server.republishAll(true)
+	go server.loop.run()
+	t.Cleanup(server.loop.stop)
+	server.restore(selection)
+	if len(server.allDismissed()) != 0 || len(folder.entries) != 1 {
+		t.Error("restoring the selection did not republish the finding from the reloaded store")
+	}
+}
+
 // countDismissalReads replaces the watcher's read; each call runs after once it has read.
 func countDismissalReads(t *testing.T, after func()) *int {
 	t.Helper()

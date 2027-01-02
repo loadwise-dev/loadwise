@@ -8,20 +8,36 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 )
 
+// PartiallyApplied refuses a fix when some of its edits are already present and others remain.
+const PartiallyApplied = "only part of the fix is present"
+
 // ApplyEvery is text with the changes of one file made. Unlike ApplyChanges it makes all of them or none: a change that is
-// already in the file refuses the rest too. writtenBefore is true for a change that this run wrote to the same text.
-func ApplyEvery(text string, changes []Change, capture func(Change), writtenBefore func(Change) bool) (string, error) {
+// already in the file refuses the rest too. previous returns what this run wrote at the change's original location.
+func ApplyEvery(text string, changes []Change, capture func(Change), previous func(int) (string, bool)) (string, error) {
 	lines, contents := splitText(text)
 	var located []locatedChange
-	for _, change := range changes {
+	for index, change := range changes {
+		// Once this run has rewritten the site, a nearby copy of the original belongs to a different site.
+		if after, found := previous(index); found {
+			if after != change.After {
+				return "", changedSinceScan(change)
+			}
+			continue
+		}
 		row := LocateChange(contents, change, false)
 		switch {
-		case row == -1 && (writtenBefore(change) || hasResult(contents, change)), row != -1 && isChangeApplied(contents, row, change):
-			return "", &Refused{Reason: AlreadyApplied}
+		case row == -1 && hasResult(contents, change), row != -1 && isChangeApplied(contents, row, change):
+			continue
 		case row == -1:
 			return "", changedSinceScan(change)
 		}
 		located = append(located, locatedChange{row, len(jskit.SplitLines(change.Before)), jskit.SplitLines(change.After)})
+	}
+	if len(located) == 0 {
+		return "", &Refused{Reason: AlreadyApplied}
+	}
+	if len(located) != len(changes) {
+		return "", &Refused{Reason: PartiallyApplied}
 	}
 	located, err := lastFirst(located)
 	if err != nil {

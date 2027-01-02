@@ -77,6 +77,27 @@ func TestChangedFilesSinceListsEditsCommitsAndUntrackedFiles(t *testing.T) {
 	}
 }
 
+func TestChangedFilesSinceIgnoresPureMovesWithRenameDetectionDisabled(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "001.sql", "SELECT 1;\n")
+	writeFile(t, dir, "002.sql", "SELECT 2;\nSELECT 3;\nSELECT 4;\n")
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "config", "diff.renames", "false")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-qm", "base")
+	gitIn(t, dir, "mv", "001.sql", "moved.sql")
+	gitIn(t, dir, "mv", "002.sql", "edited.sql")
+	edited := writeFile(t, dir, "edited.sql", "SELECT 2;\nSELECT 3;\nSELECT 5;\n")
+
+	changed, err := changedFilesSince("HEAD", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || !changed[canonicalPath(edited)] {
+		t.Errorf("expected only the edited migration, got %v", changed)
+	}
+}
+
 func TestChangedFilesSinceErrors(t *testing.T) {
 	repository := t.TempDir()
 	writeFile(t, repository, "a.sql", "SELECT 1;")

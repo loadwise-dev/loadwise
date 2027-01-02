@@ -25,16 +25,17 @@ rule:
                   has:
                     any: [{ kind: struct_item }, { kind: enum_item }, { kind: type_item }]
                     has: { field: name, regex: '^Regex$' }
-    - inside:
-        any:
-          - kind: for_expression
-          - kind: while_expression
-          - kind: loop_expression
-        field: body
-        stopBy:
-          any:
-            - kind: closure_expression
-            - kind: function_item
+    - any:
+        - inside:
+            any: [{ kind: for_expression }, { kind: while_expression }, { kind: loop_expression }]
+            field: body
+            stopBy:
+              any: [{ kind: closure_expression }, { kind: function_item }]
+        - inside:
+            kind: while_expression
+            field: condition
+            stopBy:
+              any: [{ kind: closure_expression }, { kind: function_item }, { kind: async_block }]
     - not:
         inside:
           matches: scope
@@ -266,16 +267,19 @@ id: rust-format-in-loop
 language: Rust
 severity: warning
 message: Calling format!() inside a loop allocates a new String on every iteration. Reuse a buffer with write!() instead.
+utils:
+  deferred-scope:
+    any: [{ kind: closure_expression }, { kind: function_item }, { kind: async_block }]
 rule:
   all:
     - pattern: format!($$$ARGS)
-    - inside:
-        any:
-          - kind: for_expression
-          - kind: while_expression
-          - kind: loop_expression
-        field: body
-        stopBy:
-          any:
-            - kind: closure_expression
-            - kind: function_item
+    - any:
+        - inside:
+            any: [{ kind: for_expression }, { kind: while_expression }, { kind: loop_expression }]
+            field: body
+            stopBy: { matches: deferred-scope }
+        # A while condition runs repeatedly, but a for iterator is evaluated only once.
+        - inside:
+            kind: while_expression
+            field: condition
+            stopBy: { matches: deferred-scope }

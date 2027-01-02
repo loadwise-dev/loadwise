@@ -221,8 +221,7 @@ func parenthesized(text string, start int) string {
 	return text[min(start, len(text)):]
 }
 
-func boundExpressions(template string) []string {
-	text := frontendfrontend.HTML_COMMENT.Replace(template, func(match *jsre.Match) string { return "" })
+func boundExpressions(text string) []string {
 	expressions := frontendfrontend.InterpolationExpressions(text)
 	for _, match := range boundAttribute.All(text) {
 		value, matched := match.Group(1)
@@ -313,13 +312,13 @@ func checkTemplateMethodCalls(classNode *ast.Node, metadata *ast.Node, template 
 		return
 	}
 	locals := map[string]bool{}
-	for _, text := range texts {
+	expressions := []string{}
+	for _, markup := range texts {
+		// A commented declaration cannot shadow a component member in a live binding.
+		text := withoutAngularComments(markup)
 		for name := range frontendfrontend.AngularLocalNames(text) {
 			locals[name] = true
 		}
-	}
-	expressions := []string{}
-	for _, text := range texts {
 		expressions = append(expressions, boundExpressions(text)...)
 	}
 	onPush := isOnPush(metadata, context.Checker)

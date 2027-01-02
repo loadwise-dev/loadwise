@@ -188,7 +188,7 @@ export function classifyDocCommand(
   const args = tokens.slice(tokens[0] === 'npx' ? 2 : 1);
   const preview = /^fix --only perf --rule [a-z0-9-]+ --all --dry-run$/.test(args.join(' '));
   if (!preview && !DOC_RUN_SUBCOMMANDS.has(args[0])) return { reason: `${args[0]} is not a read-only offline command` };
-  const unsafe = args.find((token) => DOC_UNSAFE_TOKENS.has(token));
+  const unsafe = args.find((token) => DOC_UNSAFE_TOKENS.has(token.startsWith('--') ? token.split('=', 1)[0] : token));
   if (unsafe) return { reason: `${unsafe} needs state, network or real files` };
   if (args.some((token) => isPlaceholder(token))) return { reason: 'has a placeholder' };
   const missing = args
@@ -366,14 +366,17 @@ function installProject(
 // ---------------------------------------------------------------------------------------------------------------
 // Cases
 
+export function longProjectPath(root: string): string {
+  // Keep the child short on Windows, but never install into the shared root even when it is already long.
+  const segmentLength = Math.max(1, LONG_PATH_MINIMUM - root.length);
+  return path.join(root, 'n'.repeat(segmentLength));
+}
+
 function checkUnusualPaths(context: EnvironmentContext, env: NodeJS.ProcessEnv): void {
-  // One character past the minimum: a longer folder pushes the bundled ast-grep.exe past MAX_PATH on Windows, where Loadwise
-  // then fails with an unhandled spawn ENOENT (reported separately, not covered here).
-  const longSegmentLength = Math.min(255, LONG_PATH_MINIMUM + 1 - context.root.length - 1);
   const cases: [string, string][] = [
     ['spaces', path.join(context.root, 'proj with spaces')],
     ['Unicode', path.join(context.root, 'proj ü 日本')],
-    ['long path', path.join(context.root, 'n'.repeat(longSegmentLength))],
+    ['long path', longProjectPath(context.root)],
   ];
   for (const [label, project] of cases) {
     const started = performance.now();

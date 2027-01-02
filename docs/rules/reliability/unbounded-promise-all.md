@@ -10,11 +10,13 @@ fixable: manual
 
 ## What it flags
 
-Starting one asynchronous task per item of a list with no size limit, then awaiting `Promise.all`, can start too much work at once.
+Mapping an uncapped list to asynchronous tasks can start too much work at once. Discarding `Promise.all(...)` also lets the function finish before those tasks settle. Awaiting the batch lets the caller observe failures, but it does not limit concurrency. Bound the work before starting it.
 
 `Promise.allSettled` also waits for the whole batch. For mapped work, Loadwise checks for a promise-returning task and an unbounded source both inline and through a single-use local constant.
 
-When the list is built inside the call, as in `Promise.all(items.map(...))`, it is reported only if `items` comes from outside data: a variable named `req` or `request` (such as `req.body.ids`), `request.json()`, or the result of `findMany`, `find` or `readdir`, also after steps such as `filter`, `map` or `split`. A plain function parameter such as `urls` is not reported there. An array built first and then passed by name is reported unless Loadwise can see that it is small. Maps that run a database read such as `findUnique` or `query` are left out. The rule recognizes common concurrency limits, including configured `p-limit` and `p-queue` calls in a mapper, and skips recognized chunking loops.
+For `Promise.all(items.map(...))`, Loadwise looks for an external source such as `req.body.ids`, `request.json()`, or the result of `findMany`, `find` or `readdir`. It follows steps such as `filter`, `map` and `split`. A plain function parameter such as `urls` stays quiet in this inline form. With `Promise.all(pending)`, an array built first and passed by name can be reported even when its source is unknown.
+
+Maps that run a database read such as `findUnique` or `query` are left out. The rule recognizes common concurrency limits, including configured `p-limit` and `p-queue` calls in a mapper, and skips recognized chunking loops. Slice the input into batches **before** calling `.map()`. Slicing the resulting promise array leaves every task already started.
 
 A queue can limit active work while a loop keeps appending promises to an array. If the loop submits every item before calling `Promise.all(jobs)`, the array can retain a pending promise per item. Process bounded batches or wait for queue capacity before submitting more work.
 
@@ -28,9 +30,9 @@ For a local batch created with `Array.from({ length: count }, worker)`, a small 
 
 Check whether the collection is fixed by configuration. A short imported list of literal keys or a collection injected by NestJS can appear with `--all-findings`. Verify its runtime size before relying on that classification.
 
-A finding is marked `confidence: "confirmed"` when the input maps database rows or request input that nothing limits, and the type of each mapped item is a promise or other thenable produced by a call that does work, not `Promise.resolve`. Confirmation sets review priority, not visibility: while the rule is hidden by default, a confirmed finding stays hidden too and is listed first once you include the rule's findings.
+A finding can carry `confidence: "confirmed"` when a mapper starts asynchronous work for every row in an uncapped database result or request collection. Returning `Promise.resolve` alone does not qualify. The default check requires a discarded `Promise.all` and a Prisma update keyed to each row. Use `--all-findings` to review batches that the caller awaits.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. An uncapped database result feeds an async map, and this function starts the whole batch without waiting for it. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

@@ -6,10 +6,10 @@ package editorsetup
 
 import (
 	"errors"
-	"github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
 var (
@@ -88,10 +88,10 @@ func (reader *jsoncReader) expect(text string) error {
 	return nil
 }
 
-func (reader *jsoncReader) property() (jsoncMember, error) {
+func (reader *jsoncReader) property(depth int) (jsoncMember, error) {
 	token, _, err := reader.take()
 	if err != nil {
-		return jsoncMember{}, err
+		return jsoncMember{}, errJsonc
 	}
 	value, err := jsv.Parse(token)
 	name, isString := value.(string)
@@ -101,7 +101,7 @@ func (reader *jsoncReader) property() (jsoncMember, error) {
 	if err := reader.expect(":"); err != nil {
 		return jsoncMember{}, err
 	}
-	node, err := reader.node(0)
+	node, err := reader.node(depth)
 	return jsoncMember{name, node}, err
 }
 
@@ -131,7 +131,7 @@ func (reader *jsoncReader) node(depth int) (*jsoncNode, error) {
 	for reader.peek() != closing {
 		var member jsoncMember
 		if node.kind == "object" {
-			member, err = reader.property()
+			member, err = reader.property(depth + 1)
 		} else {
 			member.value, err = reader.node(depth + 1)
 		}

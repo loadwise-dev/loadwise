@@ -3,6 +3,7 @@ package requestnode2
 import (
 	"slices"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -52,10 +53,14 @@ func forwardsContextProps(node, target, owner, value *ast.Node, context *rule.Co
 	} else if !tsx.HasModifier(declaration, ast.KindExportKeyword) || !passesChildren(children, props, context) {
 		return false
 	}
-	// Structural types with Provider/Consumer members also reach the contextual
-	// rule. Only a real React factory provides the identity semantics above.
-	factory := sharedmisc.ConstInitializer(target, context.Checker)
-	if factory == nil || !ast.IsCallExpression(factory) {
+	// A type alias can precede the same-named React context in the symbol's
+	// declarations. Only the runtime binding establishes the factory.
+	binding := astkit.ValueDeclaration(target, context.Checker)
+	if binding == nil || !ast.IsVariableDeclaration(binding) || binding.Parent.Flags&ast.NodeFlagsConst == 0 || binding.Initializer() == nil {
+		return false
+	}
+	factory := sharedmisc.UnwrapExpression(binding.Initializer())
+	if !ast.IsCallExpression(factory) {
 		return false
 	}
 	name, imported := collections.ImportedName(factory.Expression(), context.Checker, collections.REACT_MODULES)
@@ -129,6 +134,13 @@ func contextProp(expression, props *ast.Node, context *rule.Context) string {
 	if !ast.IsBindingElement(binding) || tsx.Parent(binding) != props || binding.AsBindingElement().DotDotDotToken != nil {
 		return ""
 	}
+	// Destructured parameters remain writable. A replacement or a field write
+	// can make the provider value change independently of the incoming props.
+	owner := tsx.Parent(tsx.Parent(props))
+	writes := collections.WrittenBindings(owner, context.Checker)
+	if writes.Reassigned.Has(symbol) || writes.Mutated.Has(symbol) {
+		return ""
+	}
 	if initial := binding.Initializer(); initial != nil && !primitiveContextValue(initial) {
 		return ""
 	}
@@ -165,7 +177,7 @@ func forwardedContextFields(value, props *ast.Node, context *rule.Context) bool 
 		for ast.IsPrefixUnaryExpression(field) && field.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
 			field = sharedmisc.UnwrapExpression(field.AsPrefixUnaryExpression().Operand)
 		}
-		if primitiveContextValue(field) {
+		if primitiveContextValue(field) || defaultedContextProp(field, props, context) || forwardedSettings(field, props, context) {
 			continue
 		}
 		if !ast.IsIdentifier(field) {
@@ -180,6 +192,53 @@ func forwardedContextFields(value, props *ast.Node, context *rule.Context) bool 
 		}
 		name, imported := collections.ImportedName(initial.Expression(), context.Checker, collections.REACT_MODULES)
 		if !imported || (name != "useId" && !(name == "useCallback" && stableCallback(initial))) {
+			return false
+		}
+	}
+	return true
+}
+
+// A primitive default preserves a prop's identity. For a nested option,
+// require a declared data property rather than a getter or an unknown lookup.
+func defaultedContextProp(field, props *ast.Node, context *rule.Context) bool {
+	if !ast.IsBinaryExpression(field) {
+		return false
+	}
+	choice := field.AsBinaryExpression()
+	if choice.OperatorToken.Kind != ast.KindQuestionQuestionToken || !primitiveContextValue(sharedmisc.UnwrapExpression(choice.Right)) {
+		return false
+	}
+	input := sharedmisc.UnwrapExpression(choice.Left)
+	if ast.IsIdentifier(input) {
+		return contextProp(input, props, context) != ""
+	}
+	if !ast.IsPropertyAccessExpression(input) || contextProp(sharedmisc.UnwrapExpression(input.Expression()), props, context) == "" {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(input.Name())
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return false
+	}
+	property := symbol.Declarations[0]
+	if !ast.IsPropertySignatureDeclaration(property) || property.Type() == nil {
+		return false
+	}
+	switch property.Type().Kind {
+	case ast.KindBooleanKeyword, ast.KindNumberKeyword, ast.KindStringKeyword:
+		return true
+	}
+	return false
+}
+
+// A nested options literal can be built inside the same memo as its wrapper
+// when all fields simply forward props with defaults.
+func forwardedSettings(field, props *ast.Node, context *rule.Context) bool {
+	if !ast.IsObjectLiteralExpression(field) || len(field.Properties()) == 0 {
+		return false
+	}
+	for _, setting := range field.Properties() {
+		if !ast.IsPropertyAssignment(setting) || !ast.IsIdentifier(setting.Name()) ||
+			!defaultedContextProp(sharedmisc.UnwrapExpression(setting.Initializer()), props, context) {
 			return false
 		}
 	}

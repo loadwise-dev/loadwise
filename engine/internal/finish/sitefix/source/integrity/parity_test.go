@@ -15,6 +15,19 @@ func TestJSONParseIgnoresJSDocTypes(t *testing.T) {
 	wantText(t, text, fix, want)
 }
 
+func TestJSONParseDoesNotUseNextRouteContextAsResponse(t *testing.T) {
+	const route = "app/api/route.ts"
+	const text = `export async function POST(request: Request, res: { params: Promise<{}> }) {
+  const body = await request.text();
+  const payload = JSON.parse(body);
+  return Response.json(payload);
+}`
+	project := sourcetest.NewProject(t, Builders(), map[string]string{route: text})
+	if fix := project.Build(t, "json-parse-unguarded", route, "JSON.parse"); fix != nil {
+		t.Fatal("Next.js route context cannot send an Express error response")
+	}
+}
+
 func TestJSONParseKeepsCommentsOrDeclinesTheRewrite(t *testing.T) {
 	const rule = "json-parse-unguarded"
 	for _, declaration := range []string{

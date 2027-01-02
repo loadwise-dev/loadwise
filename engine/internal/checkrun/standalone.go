@@ -255,13 +255,13 @@ func (s *standaloneRun) source() (*Result, error) {
 		input = filepath.Dir(input)
 	}
 	check := s.checkOptions(input)
+	if check.Standalone.Snapshot, err = s.snapshot(); err != nil {
+		return nil, err
+	}
 	// Security alone answers the other formats with a scan.
 	if scope != nil && len(scope.Source) == 0 && !args.Booleans["online"] &&
 		(command != secCommand || args.format == "text" || args.format == "json") {
 		return s.emptyScope(project)
-	}
-	if check.Standalone.Snapshot, err = s.snapshot(); err != nil {
-		return nil, err
 	}
 	named := args.Positionals
 	_, markup := workspace.PartitionMarkup(command, named)
@@ -428,6 +428,11 @@ func (s *standaloneRun) emptyScope(project string) (*Result, error) {
 			return nil, err
 		}
 		s.note(settings.Notes...)
+	}
+	if policy := s.args.value("policy"); policy != nil {
+		if _, err := lwconfig.LoadQueryPolicy(s.resolve(*policy)); err != nil {
+			return nil, err
+		}
 	}
 	security := s.args.command == secCommand
 	run := &text.ChildRun{}

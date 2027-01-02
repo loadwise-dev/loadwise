@@ -1,10 +1,10 @@
 package servicecallsservice
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormormloop"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
@@ -29,7 +29,13 @@ const (
 // analyses a program, so the inner map needs no lock; the state is dropped with the program, like the WeakMap.
 var entryOrigins = rule.NewKey[map[string]*jskit.Set[*ast.Node]]("H-service-calls-service.entryOrigins")
 
-var legacyScriptFile = jsre.MustCompile(`\.[cm]?js$`, "i")
+func legacyScriptFile(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".js", ".cjs", ".mjs":
+		return true
+	}
+	return false
+}
 
 // LegacyMongoLoop is the object legacyMongoServiceLoop returns: { owner, declaration, operation }.
 type LegacyMongoLoop struct {
@@ -534,7 +540,7 @@ func constructorRead(call *ast.Node, db *ast.Node, typeChecker *checker.Checker)
 // fileSystem parameter. A nil result is the TS undefined.
 func LegacyMongoServiceLoop(fileSystem vfs.FS, call *ast.Node, program *compiler.Program) *LegacyMongoLoop {
 	callFile := ast.GetSourceFileOfNode(call)
-	if !legacyScriptFile.Test(callFile.FileName()) || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) {
+	if !legacyScriptFile(callFile.FileName()) || !ast.IsPropertyAccessExpression(tsx.Unreparse(call.Expression())) {
 		return nil
 	}
 	owner := tsx.FindAncestor(call, ast.IsFunctionLike)

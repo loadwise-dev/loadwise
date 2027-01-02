@@ -26,7 +26,7 @@
       "clean": ["detection-rel-data-extra/connections.ts:39"]
     },
     "pg-transaction-on-pool": {
-      "expect": ["detection-rel-data-extra/connections.ts:5", "detection-rel-data-extra/connections.ts:7"],
+      "expect": ["detection-rel-data-extra/connections.ts:5", "detection-rel-data-extra/connections.ts:59"],
       "clean": [
         "detection-rel-data-extra/connections.ts:11",
         "detection-rel-data-extra/connections.ts:14",

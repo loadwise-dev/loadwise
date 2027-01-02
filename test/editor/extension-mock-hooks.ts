@@ -40,8 +40,9 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
               onDidChangeTextDocument: editorEvent,
               onDidSaveTextDocument: editorEvent,
               getWorkspaceFolder(uri) {
-                return state.workspaceFolders.find(({ uri: base }) => base.scheme === uri.scheme &&
-                  (uri.fsPath === base.fsPath || uri.fsPath.startsWith(base.fsPath + '/')));
+                return state.workspaceFolders.filter(({ uri: base }) => base.scheme === uri.scheme &&
+                  (uri.fsPath === base.fsPath || uri.fsPath.startsWith(base.fsPath + '/')))
+                  .sort((first, second) => second.uri.fsPath.length - first.uri.fsPath.length)[0];
               },
               getConfiguration() {
                 return { get(name) { return name === 'recommendationBoxes' ? state.recommendationBoxes : state.project; } };
@@ -57,9 +58,23 @@ export const load: LoadHookSync = (url, context, nextLoad) => {
                   .map((file) => ({ scheme: 'file', fsPath: root + '/' + file }));
               },
               createFileSystemWatcher(glob, ignoreCreate, ignoreChange, ignoreDelete) {
+                const listeners = new Set();
+                function remove(listener) {
+                  listeners.delete(listener);
+                  state.createListeners = state.createListeners.filter(saved => saved !== listener);
+                }
                 return {
-                  onDidCreate(fn) { state.createListeners.push(fn); return { dispose() {} }; },
-                  dispose() { state.createListeners = []; },
+                  onDidCreate(fn) {
+                    const listener = (fsPath) => {
+                      const uri = { scheme: 'file', fsPath };
+                      if (!ignoreCreate && listeners.has(listener) && workspace.getWorkspaceFolder(uri) &&
+                        posix.matchesGlob(fsPath, glob)) fn(uri);
+                    };
+                    listeners.add(listener);
+                    state.createListeners.push(listener);
+                    return { dispose() { remove(listener); } };
+                  },
+                  dispose() { for (const listener of listeners) remove(listener); },
                 };
               },
             };

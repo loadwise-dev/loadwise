@@ -248,10 +248,7 @@ test('a reviewed comment moves the finding to the contextual count', (context) =
   const root = project(context, { 'query.ts': reviewed });
   const run = sec(root);
   assert.equal(run.code, 0, run.stderr);
-  assert.match(
-    run.stdout,
-    /1 lower-confidence finding\(s\) hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked\./,
-  );
+  assert.match(run.stdout, /1 lower-confidence finding\(s\) hidden: add --all-findings to show them\./);
 });
 
 function checkSecurity(root: string, ...args: string[]) {
@@ -304,7 +301,7 @@ test('check names the hidden lower-confidence findings and how to show them', (c
   const root = projectWithDefaultAndReviewedFindings(context);
   assert.match(
     checkSecurity(root).stdout,
-    /Security: 1 lower-confidence finding hidden: add --all-findings to show them, or run `loadwise agent triage` to have them checked\./,
+    /Security: 1 lower-confidence finding hidden: add --all-findings to show them\./,
   );
 });
 

@@ -74,6 +74,10 @@ func explainLines(message string, columns int) []string {
 // explanation wrapped under its heading and the summary lines prefixed with the checker's title. columns is the
 // terminal width (0 for none, which means 100).
 func FormatCheckText(text string, columns int, title string) string {
+	return formatCheckText(text, columns, title, 0)
+}
+
+func formatCheckText(text string, columns int, title string, maxLines int) string {
 	if columns == 0 {
 		columns = maximumCheckWidth
 	}
@@ -85,8 +89,10 @@ func FormatCheckText(text string, columns int, title string) string {
 	lines := make([]string, 0, len(source)+len(source)/2)
 	lastFilled := func() bool { return len(lines) > 0 && lines[len(lines)-1] != "" }
 	reportedFindings := false
+	summaryStart := -1
 	for _, line := range source {
 		if finding := findingLineParts(line); finding != nil {
+			summaryStart = -1
 			if reportedFindings && lastFilled() {
 				lines = append(lines, "")
 			}
@@ -116,6 +122,9 @@ func FormatCheckText(text string, columns int, title string) string {
 			if reportedFindings && lastFilled() {
 				lines = append(lines, "")
 			}
+			if summaryStart < 0 && !needsReviewLine.MatchString(line) {
+				summaryStart = len(lines)
+			}
 			if line == singleWarning {
 				lines = append(lines, prefix+"1 finding is a warning and does not affect the exit code.")
 			} else {
@@ -126,7 +135,7 @@ func FormatCheckText(text string, columns int, title string) string {
 			lines = append(lines, line)
 		}
 	}
-	return strings.Join(lines, "\n")
+	return truncateSectionText(lines, maxLines, summaryStart)
 }
 
 func pluralize(match string) string {

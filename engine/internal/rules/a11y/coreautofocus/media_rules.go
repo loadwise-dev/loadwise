@@ -255,6 +255,12 @@ func maySupplyCaptions(child *template.MarkupElement) bool {
 	if child.TagName != "track" {
 		return false
 	}
+	// Without a resource, a static track cannot load captions.
+	source := template.AttributeNamed(child, "src")
+	if source == nil || source.Value.Kind == template.MarkupValueStatic &&
+		strings.Trim(template.DecodeCharacterReferences(source.Value.Text, nil), " \t\n\f\r") == "" {
+		return false
+	}
 	// Missing kind defaults to subtitles. Invalid values default to metadata.
 	kind, found := template.StaticAttributeText(child, "kind")
 	if !found {

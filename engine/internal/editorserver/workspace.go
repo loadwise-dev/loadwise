@@ -20,7 +20,9 @@ type folderState struct {
 	dismissals      *dismissals
 	entries         []*publishedFinding
 	problem         *configProblem
-	folderSettings  settingsLayer
+
+	folderSettings          settingsLayer
+	awaitingInitialSettings bool
 
 	built  []*cachedReport
 	byFile map[string][]*publishedFinding
@@ -143,23 +145,171 @@ func (s *server) storesFor(directory string) []*dismissals {
 	return stores
 }
 
+// A merged view must not change either folder's cached report. Removing the
+// parent should also remove locations that only its scan contributed.
+func poolCopy(entry *publishedFinding) *publishedFinding {
+	view, review := *entry, *entry.pool
+	view.pool = &review
+	return &view
+}
+
+func mergePoolLinks(primary, peer *publishedFinding) *publishedFinding {
+	var links []relatedInformation
+	if existing := primary.diagnostic.RelatedInformation; existing != nil {
+		links = *existing
+	}
+	result := primary
+	add := func(at locationLink) {
+		if at.URI != primary.uri || at.Range == primary.diagnostic.Range ||
+			slices.ContainsFunc(links, func(link relatedInformation) bool { return link.Location == at }) {
+			return
+		}
+		if result == primary {
+			result = poolCopy(primary)
+			links = slices.Clone(links)
+			result.diagnostic.RelatedInformation = &links
+		}
+		links = append(links, relatedInformation{at, poolBoundaryLabel})
+	}
+	add(locationLink{peer.uri, peer.diagnostic.Range})
+	if related := peer.diagnostic.RelatedInformation; related != nil {
+		for _, link := range *related {
+			add(link.Location)
+		}
+	}
+	if result != primary {
+		lines := append(slices.Clone(primary.pool.lines), peer.anchor.line)
+		result.pool.lines = append(lines, peer.pool.lines...)
+	}
+	return result
+}
+
+type poolKey struct{ uri, source, key string }
+
+func mergeDuplicatePool(visible []*publishedFinding, repairs map[poolKey]int, key poolKey, entry *publishedFinding) bool {
+	index, found := repairs[key]
+	if !found {
+		return false
+	}
+	if index >= 0 && !entry.applied {
+		visible[index] = mergePoolLinks(visible[index], entry)
+	}
+	return true
+}
+
 // visibleFindings keeps one of the findings a parent folder and a nested one both report, from the deepest folder. A
 // folder with loadwise.enabled off also hides what an enclosing folder reports for its files.
 func (s *server) visibleFindings(entries []*publishedFinding) []*publishedFinding {
 	seen := map[string]bool{}
+	type poolSite struct {
+		uri, source string
+		line        int
+	}
+	repairs := map[poolKey]int{}
+	choices := map[poolSite][]int{}
 	var visible []*publishedFinding
 	for _, entry := range entries {
-		encoded, err := jsonMarshal([]any{entry.uri, entry.diagnostic.Source, entry.diagnostic.Code, entry.diagnostic.Range, entry.anchor.message})
-		if err != nil || seen[string(encoded)] {
+		var key poolKey
+		if entry.pool != nil {
+			key = poolKey{entry.uri, entry.diagnostic.Source, entry.pool.key}
+			if mergeDuplicatePool(visible, repairs, key, entry) {
+				continue
+			}
+			repairs[key] = -1
+		} else {
+			encoded, err := jsonMarshal([]any{entry.uri, entry.diagnostic.Source, entry.diagnostic.Code, entry.diagnostic.Range, entry.anchor.message})
+			if err != nil || seen[string(encoded)] {
+				continue
+			}
+			seen[string(encoded)] = true
+		}
+		if entry.applied {
 			continue
 		}
-		seen[string(encoded)] = true
 		owner := s.folderFor(entry.filename)
-		if !entry.applied && (owner == nil || s.settingsFor(owner).enabled) {
-			visible = append(visible, entry)
+		if owner != nil && !s.settingsFor(owner).enabled {
+			continue
 		}
+		if entry.pool != nil {
+			repairs[key] = len(visible)
+			site := poolSite{entry.uri, entry.diagnostic.Source, entry.anchor.fix.Changes[0].Line}
+			choices[site] = append(choices[site], len(visible))
+		}
+		visible = append(visible, entry)
+	}
+	// A save can race two folder scans. Only compare conflicting reviews,
+	// and only when we can identify the current saved version.
+	hashes := map[string]string{}
+	dropped := false
+	for _, group := range choices {
+		if len(group) < 2 {
+			continue
+		}
+		key := ensurePoolDiskHash(visible, group, hashes)
+		kept := filterStalePoolChoices(visible, group, hashes[key], key, func(uri, source, reviewKey string) bool {
+			replacement, exists := repairs[poolKey{uri, source, reviewKey}]
+			return exists && replacement >= 0
+		})
+		if len(kept) < len(group) {
+			dropped = true
+		}
+		markAmbiguousPoolChoices(visible, kept)
+	}
+	if dropped {
+		visible = slices.DeleteFunc(visible, func(entry *publishedFinding) bool { return entry == nil })
 	}
 	return visible
+}
+
+func ensurePoolDiskHash(visible []*publishedFinding, group []int, hashes map[string]string) string {
+	filename := visible[group[0]].filename
+	key := fileKey(filename)
+	if _, known := hashes[key]; known {
+		return key
+	}
+	firstHash := visible[group[0]].anchor.fix.SavedHashes[key]
+	hasConflict := slices.ContainsFunc(group[1:], func(index int) bool {
+		return visible[index].anchor.fix.SavedHashes[key] != firstHash
+	})
+	if !hasConflict {
+		return key
+	}
+	// A folder scan can observe a save before the editor reports it.
+	hashes[key] = ""
+	if saved := readDiskDocument(filename, maxEditorDocumentBytes); saved != nil {
+		hashes[key] = documentHash(saved)
+	}
+	return key
+}
+
+func filterStalePoolChoices(visible []*publishedFinding, group []int, diskHash, key string, hasReplacement func(uri, source, reviewKey string) bool) []int {
+	kept := group[:0]
+	for _, index := range group {
+		entry := visible[index]
+		fix := entry.anchor.fix
+		if diskHash != "" && len(fix.SavedHashes) == 1 && fix.SavedHashes[key] != "" && fix.SavedHashes[key] != diskHash {
+			// Only drop the old review if the same edit was actually proposed
+			// on the saved snapshot. Keep the original action identities.
+			updated := *fix
+			updated.SavedHashes = map[string]string{key: diskHash}
+			if hasReplacement(entry.uri, entry.diagnostic.Source, poolReviewKey(&updated)) {
+				visible[index] = nil
+				continue
+			}
+		}
+		kept = append(kept, index)
+	}
+	return kept
+}
+
+func markAmbiguousPoolChoices(visible []*publishedFinding, kept []int) {
+	if len(kept) <= 1 {
+		return
+	}
+	for _, index := range kept {
+		visible[index] = poolCopy(visible[index])
+		visible[index].pool.showRoot = true
+	}
 }
 
 func (s *server) entriesFor(uri string) []*publishedFinding {
@@ -537,13 +687,14 @@ type fileEvent struct {
 var tsFile = []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".cts", ".cjs"}
 
 func recordChange(options *scheduleOptions, event fileEvent, kind changeKind, saved *bool) {
-	options.restart = options.restart || kind == changeConfig
+	// A restored tree can replace the project configuration without a separate file event.
+	options.restart = options.restart || kind == changeConfig || kind == changeDirectory && event.kind == fileCreated
 	options.filesAddedOrRemoved = options.filesAddedOrRemoved || event.kind != fileChanged
-	if event.kind == fileCreated && options.hasCreatedFiles {
-		options.createdFiles = append(options.createdFiles, event.filename)
-	}
-	if event.kind == fileDeleted {
+	// A directory can bring in an entire tree. The incremental path only records individual files.
+	if event.kind == fileDeleted || kind == changeDirectory {
 		options.createdFiles, options.hasCreatedFiles = nil, false
+	} else if event.kind == fileCreated && options.hasCreatedFiles {
+		options.createdFiles = append(options.createdFiles, event.filename)
 	}
 	if saved != nil && kind == changeSource {
 		options.savedSource = event.filename
@@ -553,8 +704,11 @@ func recordChange(options *scheduleOptions, event fileEvent, kind changeKind, sa
 		slices.ContainsFunc(tsFile, func(suffix string) bool { return strings.HasSuffix(lower, suffix) })
 }
 
-// deletedInput: a deleted directory may be the only event for every reported file under it.
-func deletedInput(folder *folderState, event fileEvent) bool {
+// A directory move may be the only event for all the inputs below it.
+func directoryChange(folder *folderState, event fileEvent) bool {
+	if event.kind == fileCreated {
+		return createdInputDirectory(folder.root, event.filename)
+	}
 	return event.kind == fileDeleted && (folder.session.hasInputDirectory(event.filename) ||
 		slices.ContainsFunc(folder.entries, func(entry *publishedFinding) bool { return inside(event.filename, entry.filename) }))
 }
@@ -653,8 +807,11 @@ func (s *server) filesChanged(events []fileEvent, saved *bool) {
 			if s.inherited[folder][key] == nil {
 				kind = classifyChange(folder.root, event.filename, s.settingsFor(folder).project, event.kind == fileDeleted)
 			}
-			if kind == changeIgnored && !deletedInput(folder, event) {
+			if kind == changeIgnored && !directoryChange(folder, event) {
 				continue
+			}
+			if kind == changeIgnored {
+				kind = changeDirectory
 			}
 			if kind == changeDismissals {
 				changedDismissals = s.queueDismissalStore(event.filename) || changedDismissals

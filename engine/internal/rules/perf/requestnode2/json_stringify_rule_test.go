@@ -132,7 +132,7 @@ func checkStringifyReports(t *testing.T, file, source string, wantContext, wantW
 	}
 	tsx.ForEachDescendant(main.AsNode(), func(node *ast.Node) {
 		if ast.IsCallExpression(node) {
-			checkJsonStringifyInLoop(node, context, "")
+			checkJsonStringifyInLoop(node, context, &phase5ChecksForFile{cliChecked: true})
 		}
 	})
 	if !slices.Equal(contextual, wantContext) || !slices.Equal(warnings, wantWarnings) {

@@ -8,11 +8,9 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
-	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/files"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/workspace"
@@ -424,12 +422,9 @@ func (run *sourceRun) clearEmailContexts(findings []*rule.Finding) {
 	}
 }
 
-var implementationExtension = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
-
-// isImplementationFile is implementationFile of standalone-sources.ts, /(?<!\.d)\.[cm]?[jt]sx?$/i.
+// Fallback scans accept the same source extensions as explicitly named files.
 func isImplementationFile(file string) bool {
-	match := implementationExtension.FindStringIndex(file)
-	return match != nil && !strings.HasSuffix(strings.ToLower(file[:match[0]]), ".d")
+	return isSourceInput(file)
 }
 
 // standaloneKey is standaloneKey of standalone-sources.ts; its fileKey resolves a relative file, such as a skipped

@@ -14,13 +14,15 @@ Browser storage reads include `window.localStorage.getItem(key)` and `globalThis
 
 `JSON.parse` of request, queue-message, file, fetch, storage or environment input outside a try/catch. A caller's catch can handle a private async helper's rejection when it awaits that helper. A bare `return readFileData()` inside the try can let the rejection escape.
 
-Framework handlers that turn a throw into a 500, startup parses, and exported file readers in CLI tooling are contextual. For file input, Loadwise also recognizes an ES module that compares `process.argv[1]` with its own filename. Check how commands handle a file reader's error before changing its contract.
+Startup parses and exported file readers in CLI tooling are contextual. For file input, Loadwise also recognizes an ES module that compares `process.argv[1]` with its own filename. Check how commands handle a file reader's error before changing its contract.
 
-A parse of an environment variable is contextual: the deployment sets it, not a request. A parse of request data inside a handler that nothing there catches is marked `confidence: "confirmed"`, because any caller can send a malformed value. That confirmation alone does not show the finding, so a request body parsed in a handler stays hidden by default.
+Environment values come from the deployment, so parsing one is contextual. An uncaught parse of request data can be marked `confidence: "confirmed"` because a caller can send malformed JSON. That rating alone does not make the finding visible by default. Framework handlers that turn a throw into a 500 usually appear only with `--all-findings`.
 
-The case shown by default is a socket one: a synchronous inline `message` listener of a Node websocket parses text from a client of a `ws` server, or from a remote `ws://` or `wss://` host written as a literal, with no `try`, in a project with no `uncaughtException` handler.
+The development build makes an exception for an exported `async function POST(request: Request)` in a Next.js App Router route. For example, Loadwise shows `const data = JSON.parse(await request.text())` by default when the first use of the native request reads its body and there is no local catch. The handler can also store the text in a `const` and parse it in the next statement. A truthiness check only skips empty text. Malformed nonempty JSON rejects the handler, and the framework may still send an error response. Catch the parse error locally to return a 400 for invalid JSON.
 
-This rule is hidden by default except when Loadwise confirms the following behavior. This socket `message` listener parses text another party sends with no try, so a malformed message throws where nothing catches it and ends the Node process by default. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+Loadwise also shows a synchronous inline `message` listener on a Node WebSocket that parses text without a `try` in a project with no `uncaughtException` handler. The text must come from a client of a `ws` server or from a remote `ws://` or `wss://` host written as a literal.
+
+This rule is shown by default for two confirmed patterns. This socket `message` listener parses text another party sends with no try, so a malformed message throws where nothing catches it and ends the Node process by default. Malformed JSON in the raw request body rejects this POST handler before it can respond. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

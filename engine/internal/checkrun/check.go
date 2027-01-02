@@ -45,7 +45,8 @@ func (c *Context) notApplicableRun(pillar, reason string) (*text.ChildRun, error
 // prompt added after it.
 func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport) (*Result, error) {
 	check := c.Plan.Check
-	runs = dedupeCompilerNotes(dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs)))
+	originalRuns := runs
+	runs = dedupeRunNotes(runs)
 	selected := checkers(check.Selected)
 	var notes strings.Builder
 	writeNotes(&notes, c.Plan.Notes, runs)
@@ -80,7 +81,7 @@ func (c *Context) checkOutput(runs []*text.ChildRun, dismissals *dismissalReport
 			result.Stdout = openHTMLReportOutput(stdout, &notes)
 		}
 		if check.Values.Review {
-			notes.WriteString(c.reviewHandoff(c.report, code, reviewNotes(selected, runs)))
+			notes.WriteString(c.reviewHandoff(c.report, code, reviewNotes(selected, originalRuns)))
 		}
 	}
 	if c.promptsReview() {
@@ -106,7 +107,20 @@ func (c *Context) reportText(stdout string) string {
 	return stdout
 }
 
+func dedupeRunNotes(runs []*text.ChildRun) []*text.ChildRun {
+	return dedupeCompilerNotes(dedupeBrokenConfigNotes(dedupeMissingBaseNotes(runs)))
+}
+
 func reviewNotes(selected []text.Checker, runs []*text.ChildRun) []reviewNote {
+	runs = slices.Clone(runs)
+	for index, run := range runs {
+		if run != nil && run.ReviewStderr != nil {
+			own := *run
+			own.Stderr = *run.ReviewStderr
+			runs[index] = &own
+		}
+	}
+	runs = dedupeRunNotes(runs)
 	notes := make([]reviewNote, len(selected))
 	for index, checker := range selected {
 		notes[index].pillar = checker.JSONKey
@@ -255,7 +269,7 @@ func (c *Context) structuredReport(check *lwconfig.CheckOptions, selected []text
 	c.report = report
 	notes.WriteString(text.StructuredNotes(input))
 	if check.Format == "json" {
-		return text.CheckJSON(report), code, nil
+		return text.CheckJSON(report, input), code, nil
 	}
 	output, err := c.renderReport(check, selected, input.Parsed, report.Object("_coverage"))
 	if err != nil {

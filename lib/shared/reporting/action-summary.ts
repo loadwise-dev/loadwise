@@ -13,13 +13,13 @@ const maxFindingRows = 100;
 const maxCellCharacters = 200;
 const unknownImpact = '—';
 
-function truncated(text: string): string {
+function summaryCell(text: string, keep: 'start' | 'end' = 'start'): string {
   const characters = [...text];
-  return characters.length > maxCellCharacters ? `${characters.slice(0, maxCellCharacters - 1).join('')}…` : text;
-}
-
-function summaryCell(text: string): string {
-  return markdownCell(truncated(text));
+  if (characters.length <= maxCellCharacters) return markdownCell(text);
+  const retained = maxCellCharacters - 1;
+  return markdownCell(
+    keep === 'end' ? `…${characters.slice(-retained).join('')}` : `${characters.slice(0, retained).join('')}…`,
+  );
 }
 
 function findingsTable(entries: readonly ReportEntry[]): string[] {
@@ -39,9 +39,10 @@ function findingsTable(entries: readonly ReportEntry[]): string[] {
   findings.sort((left, right) => right.rank - left.rank);
   const rows = findings.slice(0, maxFindingRows).map(({ finding, repositoryPath }) => {
     const file = repositoryFilePath(repositoryPath, finding.file);
-    const location = file ? [file, finding.line].filter((part) => part !== undefined).join(':') : 'Project';
+    const column = finding.line === undefined ? undefined : finding.column;
+    const location = file ? [file, finding.line, column].filter((part) => part !== undefined).join(':') : 'Project';
     const impact = finding.impactLevel ?? unknownImpact;
-    return `| ${summaryCell(finding.ruleId)} | ${summaryCell(location)} | ${impact} |`;
+    return `| ${summaryCell(finding.ruleId)} | ${summaryCell(location, 'end')} | ${impact} |`;
   });
   const hidden = total - rows.length;
   return [

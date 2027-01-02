@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -231,7 +232,77 @@ func delegatedResolverQuery(resolver *ast.Node, context *rule.Context) *ast.Node
 	return query
 }
 
+func resolverCallsBinding(resolver, declaration *ast.Node, calls int, context *rule.Context) bool {
+	if !ast.IsIdentifier(declaration.Name()) || !coresyntaxast.IsConstDeclaration(declaration) {
+		return false
+	}
+	for _, reference := range coresyntaxast.ReferencesOf(declaration.Name(), resolver.Body(), context.Checker) {
+		if coresyntaxast.EnclosingFunction(reference) == resolver && resolverCalls(resolver, reference, calls, context) {
+			return true
+		}
+	}
+	return false
+}
+
+func resolverCalls(resolver, expression *ast.Node, calls int, context *rule.Context) bool {
+	for remaining := calls; remaining > 0; remaining-- {
+		callee := sharedmisc.OutermostExpression(expression)
+		parent := tsx.Parent(callee)
+		// Only follow a const initialized by a call we just consumed. Each hop reduces the required call depth.
+		if remaining < calls && ast.IsVariableDeclaration(parent) && tsx.Unreparse(parent.Initializer()) == callee {
+			return resolverCallsBinding(resolver, parent, remaining, context)
+		}
+		if !ast.IsCallExpression(parent) || tsx.Unreparse(parent.Expression()) != callee {
+			return false
+		}
+		expression = parent
+	}
+	return true
+}
+
+func resolverInvokesCallback(resolver, callback *ast.Node, context *rule.Context) bool {
+	// Returning a function creates it without running it. Each returned layer needs another call.
+	for calls := 1; callback != resolver; calls++ {
+		if callback.BodyData().AsteriskToken != nil {
+			return false
+		}
+		parent := tsx.Parent(sharedmisc.OutermostExpression(callback))
+		if ast.IsReturnStatement(parent) || ast.IsArrowFunction(parent) {
+			callback = coresyntaxast.EnclosingFunction(callback)
+			continue
+		}
+		if !ast.IsVariableDeclaration(parent) {
+			return calls == 1 || resolverCalls(resolver, callback, calls, context)
+		}
+		return resolverCallsBinding(resolver, parent, calls, context)
+	}
+	return false
+}
+
+// A lookup table named "resolvers" can dispatch handlers by ID. A GraphQL
+// resolver map receives an arguments object second, never a scalar key.
+func scalarLookupHandler(node *ast.Node, context *rule.Context) bool {
+	if ast.IsMethodDeclaration(node) && !ast.IsObjectLiteralExpression(tsx.Parent(node)) {
+		return false
+	}
+	parameters := tsx.Parameters(node)
+	if len(parameters) != 2 || !ast.IsIdentifier(parameters[0].Name()) || !ast.IsIdentifier(parameters[1].Name()) {
+		return false
+	}
+	first := parameters[0].Name().Text()
+	if first != "context" && first != "ctx" {
+		return false
+	}
+	key := context.Checker.GetTypeAtLocation(parameters[1].Name())
+	return key.Flags()&(checker.TypeFlagsStringLike|checker.TypeFlagsNumberLike) != 0
+}
+
 func checkGraphqlNPlusOneResolver(node *ast.Node, context *rule.Context) {
+	const ruleID = "graphql-n-plus-one-resolver"
+	proofOnly := context.Scan.ProofOnly(ruleID)
+	if proofOnly && (!ast.IsMethodDeclaration(node) || decoratorCall(node, "ResolveField") == nil) {
+		return
+	}
 	body := tsx.Unreparse(node.Body())
 	if body == nil || !isGraphqlFieldResolver(node) {
 		return
@@ -242,15 +313,12 @@ func checkGraphqlNPlusOneResolver(node *ast.Node, context *rule.Context) {
 		if queryCall != nil {
 			return
 		}
-		// A named batch callback is only deferred work (e.g. DataLoader's batch function), not a direct resolver query.
+		// A named batch callback can be passed to DataLoader without being run by the resolver.
 		if ast.IsFunctionDeclaration(current) {
 			return
 		}
-		if ast.IsVariableDeclaration(current) {
-			initializer := tsx.Unreparse(current.Initializer())
-			if initializer != nil && (ast.IsArrowFunction(initializer) || ast.IsFunctionExpression(initializer)) {
-				return
-			}
+		if (ast.IsArrowFunction(current) || ast.IsFunctionExpression(current)) && !resolverInvokesCallback(node, current, context) {
+			return
 		}
 		if ast.IsNewExpression(current) {
 			expression := tsx.Unreparse(current.Expression())
@@ -266,11 +334,15 @@ func checkGraphqlNPlusOneResolver(node *ast.Node, context *rule.Context) {
 		tsx.ForEachChild(current, findQuery)
 	}
 	findQuery(body)
+	var details *rule.Object
 	if queryCall == nil {
 		queryCall = delegatedResolverQuery(node, context)
+		if queryCall != nil && confirmedListRead(node, queryCall, context) {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.GraphQLListRead)
+		}
 	}
-	if queryCall != nil {
-		context.Report(queryCall, "graphql-n-plus-one-resolver", "GraphQL field resolver executes a database or HTTP query per parent item without DataLoader batching.", "", nil)
+	if queryCall != nil && (!proofOnly || details != nil) && !scalarLookupHandler(node, context) {
+		context.Report(queryCall, ruleID, "GraphQL field resolver executes a database or HTTP query per parent item without DataLoader batching.", "", details)
 	}
 }
 
@@ -431,12 +503,13 @@ func Phase5CliReason(sourceFile *ast.SourceFile, context *rule.Context) string {
 
 type phase5ChecksForFile struct {
 	promiseAll, mongoose, mikroORM, sequelize, listener, stringify, graphql, provider bool
+	cliChecked                                                                        bool
 	cliReason                                                                         string
 }
 
 func phase5FileChecks(context *rule.Context) *phase5ChecksForFile {
 	skipped := context.Scan.SkipRules
-	checks := &phase5ChecksForFile{
+	return &phase5ChecksForFile{
 		promiseAll: !skipped["unbounded-promise-all"],
 		mongoose:   !skipped["mongoose-missing-lean"],
 		mikroORM:   !skipped["mikroorm-missing-identity-map-bypass"],
@@ -446,17 +519,45 @@ func phase5FileChecks(context *rule.Context) *phase5ChecksForFile {
 		graphql:    !skipped["graphql-n-plus-one-resolver"],
 		provider:   !skipped["react-context-value-recreated"],
 	}
-	if checks.promiseAll || checks.stringify {
+}
+
+func (checks *phase5ChecksForFile) runtimeReason(context *rule.Context) string {
+	if !checks.cliChecked {
 		checks.cliReason = Phase5CliReason(context.File, context)
+		checks.cliChecked = true
 	}
-	return checks
+	return checks.cliReason
+}
+
+func (checks *phase5ChecksForFile) runtimeMethod(call *ast.Node, context *rule.Context) string {
+	if !checks.promiseAll && !checks.stringify {
+		return ""
+	}
+	callee := sharedmisc.UnwrapExpression(call.Expression())
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	// The stringify rule verifies the global and loop before it needs a runtime.
+	if method == "stringify" && checks.stringify {
+		return method
+	}
+	if !checks.promiseAll || (method != "all" && method != "allSettled") || len(call.Arguments()) == 0 {
+		return ""
+	}
+	if context.Scan.ProofOnly("unbounded-promise-all") && (method == "allSettled" || !ast.IsExpressionStatement(tsx.Parent(call))) {
+		return ""
+	}
+	if !checks.cliChecked && !coresyntaxast.IsUnshadowedGlobal(sharedmisc.UnwrapExpression(callee.Expression()), "Promise", context.Checker) {
+		return ""
+	}
+	checks.runtimeReason(context)
+	return method
 }
 
 func CheckPhase5PerfNode(context *rule.Context, node *ast.Node) {
 	checks := phase5Checks.InFile(context, func() *phase5ChecksForFile { return phase5FileChecks(context) })
 	switch node.Kind {
 	case ast.KindCallExpression:
-		if checks.promiseAll {
+		method := checks.runtimeMethod(node, context)
+		if method == "all" || method == "allSettled" {
 			var reason *string
 			if checks.cliReason != "" {
 				reason = &checks.cliReason
@@ -475,8 +576,8 @@ func CheckPhase5PerfNode(context *rule.Context, node *ast.Node) {
 		if checks.listener {
 			checkNodeEventListenerLeak(node, context)
 		}
-		if checks.stringify {
-			checkJsonStringifyInLoop(node, context, checks.cliReason)
+		if method == "stringify" {
+			checkJsonStringifyInLoop(node, context, checks)
 		}
 	case ast.KindMethodDeclaration, ast.KindFunctionExpression, ast.KindArrowFunction:
 		if checks.graphql {

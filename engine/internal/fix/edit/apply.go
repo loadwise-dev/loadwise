@@ -73,17 +73,22 @@ func matchesAt(lines, expected []string, row int) bool {
 // unique match nearby identifies a shifted edit.
 func LocateChange(lines []string, change Change, exact bool) int {
 	expected := jskit.SplitLines(change.Before)
-	reported := change.Line - 1
-	if matchesAt(lines, expected, reported) {
+	return locateRow(change.Line-1, len(lines)-len(expected), exact, func(row int) bool {
+		return matchesAt(lines, expected, row)
+	})
+}
+
+func locateRow(reported, last int, exact bool, matches func(int) bool) int {
+	if reported >= 0 && reported <= last && matches(reported) {
 		return reported
 	}
 	if exact {
 		return -1
 	}
 	match := -1
-	last := min(len(lines)-len(expected), reported+maxLineDrift)
+	last = min(last, reported+maxLineDrift)
 	for row := max(0, reported-maxLineDrift); row <= last; row++ {
-		if !matchesAt(lines, expected, row) {
+		if row == reported || !matches(row) {
 			continue
 		}
 		if match != -1 {

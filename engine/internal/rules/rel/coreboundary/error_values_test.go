@@ -2,6 +2,7 @@ package coreboundary
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -48,6 +49,87 @@ export async function run() {
 	}
 }
 
+func TestDroppedStackAfterConditionalRethrow(t *testing.T) {
+	checkProofs(t, "error-logged-without-stack", evidence.DroppedStack, `declare function write(): Promise<void>;
+declare const logger: { error(message: string): void };
+declare const mode: { strict: string };
+declare const fallback: Error;
+export async function run(strict: boolean) {
+  try { await write() } catch (err) { if (mode.strict === "yes") throw err; console.error("failed", err?.message) } // proven
+  try { await write() } catch (err) { if (strict) { throw err } logger.error(err.message); return false } // proven
+  try { await write() } catch (err) { if (!(err instanceof TypeError)) throw err; logger.error(err.message) }
+  try { await write() } catch (err) { if (err.message !== "missing") throw err; logger.error(err.message) }
+  try { await write() } catch (err) { if (strict) throw fallback; logger.error(err.message) }
+  try { await write() } catch (err) { if (strict) throw err; else logger.error(err.message) }
+  try { await write() } catch (err) { logger.error(err.message); if (strict) throw err }
+  try { await write() } catch (err) { if (strict) throw err; logger.error(err.message); await write() }
+  try { await write() } catch (err) { if (true) throw err; logger.error(err.message) }
+  try { await write() } catch (err) { if (strict === strict) throw err; logger.error(err.message) }
+}`, errorValues)
+}
+
+func TestDroppedStackAfterLastRetry(t *testing.T) {
+	const setup = `declare function save(): Promise<void>;
+declare function delay(value?: number): Promise<void>;
+declare const cache: { set(): Promise<void> };
+declare const limit: number;
+export async function run() {
+`
+	const retry = `for (let pass = 0; pass < 4; pass++) { try { await save(); return } catch (err) { if (pass === 3) { console.error("failed", (err as Error)?.message); return } await delay() } }`
+	var source strings.Builder
+	source.WriteString(setup)
+	source.WriteString(retry + " // proven\n")
+	source.WriteString(`for (let round = 1; round <= 2; round++) { try { await save(); return } catch (err) { if (round === 2) { console.error(err.message); return } } } // proven
+for (let round = 1; round <= 2; round++) { try { await save(); return } catch (round) { if (round === 2) { console.error(round.message); return } } }
+`)
+	for _, change := range []struct{ before, after string }{
+		{"pass === 3", "pass === 1"},
+		{"pass === 3", "pass === 4"},
+		{"pass < 4", "pass < limit"},
+		{"pass = 0", "pass = 3"},
+		{"pass++", "pass += 2"},
+		{"await delay()", "await delay(pass = 0)"},
+		{"await save()", "await cache.set()"},
+		{"await save(); return", "await save()"},
+		{"(err as Error)?.message", "err"},
+		{"; return } await", "; await save(); return } await"},
+		{"; return } await", "; throw err } await"},
+		{"await delay() }", "await delay() } finally { cleanup() }"},
+	} {
+		source.WriteString(strings.Replace(retry, change.before, change.after, 1) + "\n")
+	}
+	source.WriteString("}")
+	checkProofs(t, "error-logged-without-stack", evidence.DroppedStack, source.String(), errorValues)
+	checkFileProofs(t, "scripts/job.ts", "error-logged-without-stack", evidence.DroppedStack, setup+retry+"\n}", errorValues)
+}
+
+func TestDroppedStackAfterAwaitedReplacement(t *testing.T) {
+	checkProofs(t, "error-logged-without-stack", evidence.DroppedStack, `declare function read(): Promise<string>;
+declare function recover(): Promise<string>;
+declare const cache: { get(): Promise<string> };
+declare const logger: { error(message: string): void; warn(message: string): void };
+export async function load(enabled: boolean) {
+  let value: string, other: string;
+  try { try { value = await read() } catch { value = await recover() } } catch (err) { logger.error(err.message) } // proven
+  try {
+    try { value = await read() } catch (err) {
+      logger.error(err.message);
+      logger.warn("Trying another source");
+      value = await recover();
+    }
+    return value;
+  } catch (err) { logger.error(err.message); return "" } // proven
+  try { try { value = await read() } catch { value = "" } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { other = await recover() } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch (value) { value = await recover() } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { value = await cache.get() } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { value = await recover() } finally { return } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { if (!enabled) return; value = await recover() } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { process.exit(1); value = await recover() } } catch (err) { logger.error(err.message) }
+  try { try { value = await read() } catch { value = await recover() } throw new Error("invalid") } catch (err) { logger.error(err.message) }
+}`, errorValues)
+}
+
 func TestDiscardedCauseEvidence(t *testing.T) {
 	const file = "reader.ts"
 	const source = `declare function read(): Promise<string>;
@@ -73,6 +155,97 @@ export function shadow(JSON: { parse(text: string): string }, input: string) {
 		if finding.RuleID() != "error-rethrown-without-cause" || confirmed != (index < 2) {
 			t.Errorf("line %d: %s confirmed = %t", finding.Line(), finding.RuleID(), confirmed)
 		}
+	}
+}
+
+func TestCallableErrorDiscardedCause(t *testing.T) {
+	const file = "reader.ts"
+	const source = `declare function read(): Promise<string>;
+export async function load() {
+  try { return await read() } catch (err) { throw Error("failed") }
+  try { return await read() } catch (err) { throw new Error("failed") }
+  try { return await read() } catch (err) { throw globalThis.Error("failed") }
+  try { return await read() } catch (err) { throw Error("failed", { cause: err }) }
+}
+export async function local(Error: ErrorConstructor) {
+  Error = TypeError;
+  try { return await read() } catch (err) { throw Error("failed") }
+}
+`
+	for _, sample := range []struct {
+		prefix string
+		want   int
+	}{
+		{"", 3},
+		{"Error = TypeError;", 0},
+		{"globalThis['Error'] = TypeError;", 0},
+	} {
+		project := testprogram.New(t, map[string]string{file: sample.prefix + source})
+		context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+		findings := CheckErrorValues(context, file, true, true)
+		if len(findings) != sample.want {
+			t.Errorf("prefix %q: got %d findings, want %d", sample.prefix, len(findings), sample.want)
+		}
+		for index, finding := range findings {
+			if finding.Line() != index+3 || finding.RuleID() != "error-rethrown-without-cause" ||
+				finding.String("confidence") != "confirmed" || finding.String("confidenceReason") != evidence.DiscardedCause {
+				t.Errorf("prefix %q: unexpected finding at line %d: %s", sample.prefix, finding.Line(), finding.RuleID())
+			}
+		}
+	}
+}
+
+func TestRepeatedPublicErrorMessageStaysContextual(t *testing.T) {
+	const file = "connect.ts"
+	const source = `declare function read(): Promise<string>;
+export async function connect() {
+  try { if (!await read()) throw Error('unavailable') } catch (err) { throw new Error("unavailable") }
+  try { if (!await read()) throw new Error('unavailable') } catch (err) { throw Error("unavailable") }
+  try { const response = await read(); if (!response.length) { throw Error('unavailable') } } catch (err) { throw Error("unavailable") }
+  try { if (!configured) throw Error('unavailable'); return JSON.parse(raw) } catch (err) { throw Error("unavailable") }
+  try { if (!await read()) throw Error('empty') } catch (err) { throw Error("unavailable") }
+  try { const later = () => { throw Error('unavailable') }; return await read() } catch (err) { throw Error("unavailable") }
+}`
+	project := testprogram.New(t, map[string]string{file: source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+	findings := CheckErrorValues(context, file, true, true)
+	if len(findings) != 6 {
+		t.Fatalf("got %d review findings, want 6", len(findings))
+	}
+	for index, finding := range findings {
+		if finding.RuleID() != "error-rethrown-without-cause" || (finding.String("confidence") == "confirmed") != (index >= 3) {
+			t.Errorf("unexpected discarded cause evidence on line %d", finding.Line())
+		}
+	}
+}
+
+func TestGlobalErrorWriteOrder(t *testing.T) {
+	const file = "reader.ts"
+	const attempt = `try { JSON.parse(input) } catch (err) { throw new Error("failed") }`
+	const prefix = "export {}; declare const input: string;\n"
+	for _, sample := range []struct {
+		name, source string
+		want         int
+	}{
+		{"between top-level catches", attempt + "\nError = TypeError;\n" + attempt, 1},
+		{"later global property", attempt + " globalThis['Error'] = TypeError;", 1},
+		{"callback", "const later = () => { " + attempt + " }; Error = TypeError; later();", 0},
+		{"loop", "for (const item of [1, 2]) { " + attempt + " Error = TypeError; }", 0},
+		{"hoisted writer", "replace(); " + attempt + " Error = TypeError; function replace() { Error = RangeError; }", 0},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{file: prefix + sample.source})
+			context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, file), "rel")
+			findings := CheckErrorValues(context, file, true, true)
+			if len(findings) != sample.want {
+				t.Fatalf("got %d findings, want %d", len(findings), sample.want)
+			}
+			for _, finding := range findings {
+				if finding.Line() != 2 || finding.RuleID() != "error-rethrown-without-cause" || finding.String("confidence") != "confirmed" {
+					t.Errorf("expected confirmed discarded cause, got %s", finding.RuleID())
+				}
+			}
+		})
 	}
 }
 

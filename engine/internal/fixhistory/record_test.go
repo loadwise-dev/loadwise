@@ -155,8 +155,18 @@ func TestReversibleRunKeepsItsReceiptAndState(t *testing.T) {
 		if undo.State != "applying" || !strings.Contains(proof, `"edit":{"start":0,"end":8,"original":"before 😁","beforeHash":`) {
 			t.Error(undo.State, proof)
 		}
+		stale, err := ReadReversal(root, id)
+		if err != nil {
+			return err
+		}
 		if err := undo.SetState("applied"); err != nil {
 			return err
+		}
+		if undo.State != "applied" {
+			t.Errorf("state after recording the apply: %q", undo.State)
+		}
+		if err := stale.Discard(); err == nil || !strings.Contains(err.Error(), "receipt changed") {
+			t.Errorf("discarding a newer receipt: %v", err)
 		}
 		return undo.SetState("reversed")
 	})
@@ -187,6 +197,9 @@ func TestFailedApplyCanBeDiscarded(t *testing.T) {
 	}
 	if err := undo.Discard(); err != nil {
 		t.Fatal(err)
+	}
+	if err := undo.Discard(); err != nil {
+		t.Fatal("discarding a missing receipt", err)
 	}
 	if _, err := ReadReversal(root, id); err == nil {
 		t.Fatal("the receipt is still there")

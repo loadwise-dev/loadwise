@@ -359,7 +359,7 @@ func SingleUseConstSource(reference *ast.Node, typeChecker *checker.Checker) *as
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return nil
 	}
-	references, _ := sharedmisc.IdentifiersByName(ast.GetSourceFileOfNode(reference).AsNode()).Get(reference.Text())
+	references, _ := sharedmisc.ScopeIdentifiers(typeChecker, ast.GetSourceFileOfNode(reference).AsNode()).Get(reference.Text())
 	for _, node := range references {
 		if node != declaration.Name() && node != reference && ValueSymbol(node, typeChecker) == binding {
 			return nil

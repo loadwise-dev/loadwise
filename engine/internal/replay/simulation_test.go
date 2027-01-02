@@ -47,6 +47,8 @@ type simulation struct {
 	// base holds everything; project is the checked folder and outside a folder beside it.
 	base, project, outside string
 	check                  Check
+	stdout                 string
+	facts                  []byte
 	// reads counts the checks that really ran.
 	reads int
 }
@@ -72,6 +74,7 @@ func newSimulation(t *testing.T) *simulation {
 		t.Setenv(variable, "")
 	}
 	sim := &simulation{t: t, base: base, project: filepath.Join(base, "home", "project"), outside: filepath.Join(base, "home", "outside")}
+	sim.stdout = storedOutput
 	sim.check = Check{
 		Cwd:         sim.project,
 		Argv:        []string{"check"},
@@ -136,7 +139,8 @@ func (sim *simulation) run(read func()) (replayed *Stored, note string) {
 	}
 	sim.reads++
 	read()
-	attempt.Store(Outcome{Stdout: storedOutput, Code: 1})
+	attempt.SetFacts(sim.facts)
+	attempt.Store(Outcome{Stdout: sim.stdout, Code: 1})
 	return nil, attempt.Note()
 }
 
@@ -189,7 +193,7 @@ func (sim *simulation) mustReplay(read func()) *Stored {
 		_, note := sim.run(read)
 		sim.t.Fatalf("the check ran, want it replayed (a second try said: %q)", note)
 	}
-	if replayed.Stdout != storedOutput || replayed.Code != 1 {
+	if replayed.Stdout != sim.stdout || replayed.Code != 1 {
 		sim.t.Fatalf("replayed %+v, want the stored result", replayed.Outcome)
 	}
 	return replayed

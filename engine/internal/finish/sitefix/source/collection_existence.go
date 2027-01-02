@@ -143,6 +143,11 @@ func filterExistenceFix(input sitefix.Input) *sitefix.Result {
 	if len(call.Arguments()) != 1 || ast.IsOptionalChain(call) {
 		return nil
 	}
+	// The syntax-only builder cannot verify the runtime binding of a named predicate.
+	predicate := ast.SkipOuterExpressions(call.Arguments()[0], ast.OEKAll)
+	if !ast.IsArrowFunction(predicate) && !ast.IsFunctionExpression(predicate) {
+		return nil
+	}
 	length := tsx.Parent(call)
 	if length == nil || !ast.IsPropertyAccessExpression(length) || length.Expression() != call || propertyName(length) != "length" {
 		return nil

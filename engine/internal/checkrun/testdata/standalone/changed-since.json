@@ -18,6 +18,6 @@
   "--all-findings"
  ],
  "code": 0,
- "stdout": "src/a.ts:4 [prisma-query-in-loop #d82f32983353] high: Prisma findMany() runs once per iteration, adding a round trip per item. Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.\n  dismiss: // loadwise-reviewed prisma-query-in-loop -- <reason>\n1 new finding(s) in changed lines. Apply fixes, then `git add` the files and commit again.\n",
+ "stdout": "src/a.ts:4 [prisma-query-in-loop #d82f32983353] high: Prisma findMany() runs once per iteration, adding a round trip per item. Fetch all keys in one query, for example `findMany({ where: { id: { in: ids } } })`, or use `include`/`groupBy`, then index the rows in a Map.\n  dismiss: // loadwise-reviewed prisma-query-in-loop -- <reason>\n1 new finding(s) in changed lines. Resolve the findings, then `git add` the files and commit again.\n",
  "stderr": "Note: @prisma/client is imported but not installed or its client is not generated; its checks run with reduced precision from schema.prisma model names until `npm install` and `prisma generate`.\n"
 }

@@ -45,11 +45,37 @@ var prismaPackagePath = jsre.MustCompile(`\/node_modules\/(?:@prisma\/client|\.p
 var clientReceiverName = jsre.MustCompile(`prisma|^(?:tx|trx|db|transaction)$`, "i")
 
 func delegateOperation(operation string) bool {
+	return delegateAccess(operation) != model.QueryUnknown
+}
+
+func delegateAccess(operation string) model.QueryAccess {
+	if readOperation(operation) {
+		return model.QueryRead
+	}
+	if singleRowWrite(operation) {
+		return model.QueryWrite
+	}
 	switch operation {
 	case "createMany", "createManyAndReturn", "updateMany", "updateManyAndReturn", "deleteMany":
-		return true
+		return model.QueryWrite
 	}
-	return readOperation(operation) || singleRowWrite(operation)
+	return model.QueryUnknown
+}
+
+// ConsumedDelegateAccess requires a Prisma client and a consumer of the lazy
+// result. Raw SQL and transactions have no fixed effect.
+func ConsumedDelegateAccess(fileSystem vfs.FS, call *ast.Node, typeChecker *checker.Checker) model.QueryAccess {
+	access := call.Expression()
+	if !ast.IsPropertyAccessExpression(access) || ast.IsOptionalChain(call) || ast.IsOptionalChain(access) ||
+		!ast.IsPropertyAccessExpression(access.Expression()) {
+		return model.QueryUnknown
+	}
+	kind := delegateAccess(access.Name().Text())
+	if kind == model.QueryUnknown || !ConsumesPrismaQuery(call, typeChecker) ||
+		!perfanalysis.PrismaClientReceiver(fileSystem, access.Expression().Expression(), typeChecker) {
+		return model.QueryUnknown
+	}
+	return kind
 }
 
 // The modern generator emits each model into the application's own directory.
@@ -431,18 +457,33 @@ func confirmedOperationDetails(operation string, call *ast.Node, domain LoopDoma
 
 func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 	call, operation := query.call, query.operation
+	provenInput := false
+	if query.untypedOwner != nil || operation == "create" && query.owner != nil && ast.IsArrowFunction(query.owner) {
+		iteration := tsx.Parent(sharedmisc.OutermostExpression(query.owner))
+		if ast.IsCallExpression(iteration) {
+			mapping := tsx.Unreparse(iteration.Expression())
+			isMap := ast.IsPropertyAccessExpression(mapping) && mapping.Name().Text() == "map"
+			var parent *inputCreate
+			if isMap && operation == "create" {
+				// Invalid data can throw before Prisma sees the write, including return await.
+				parent = validatedInputCreate(query, mapping.Expression(), context)
+				provenInput = query.untypedOwner != nil && parent != nil
+			} else if isMap {
+				provenInput = requestsql.IsUnboundedTrpcArray(tsx.Unreparse(mapping.Expression()), context)
+			}
+			if parent != nil && !query.prisma8 && dependentInputCreates(query, iteration, parent, context) &&
+				!requestnode.IsToolingSource(context, ast.GetSourceFileOfNode(call)) {
+				details := rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PrismaDependentCreates)
+				context.Report(query.access.Name(), "prisma-query-in-loop",
+					"This map can start many Prisma creates concurrently. Consider limiting active callbacks while preserving each returned ID, the order of dependent writes and per-item failure handling.", "", details)
+				return
+			}
+		}
+	}
 	var constraint string
 	var constrained bool
 	if singleRowWrite(operation) {
 		constraint, constrained = queryloopsquery.AwaitedWriteConstraint(call, context.Checker)
-	}
-	provenInput := false
-	if query.untypedOwner != nil {
-		iteration := tsx.Parent(sharedmisc.OutermostExpression(query.untypedOwner))
-		if ast.IsCallExpression(iteration) {
-			mapping := tsx.Unreparse(iteration.Expression())
-			provenInput = ast.IsPropertyAccessExpression(mapping) && mapping.Name().Text() == "map" && requestsql.IsUnboundedTrpcArray(tsx.Unreparse(mapping.Expression()), context)
-		}
 	}
 	advice := repeatedOperationAdvice(operation)
 	if query.prisma8 {
@@ -456,13 +497,17 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 	}
 	domain := LoopDomainLoopDomain(call, context)
 	reviewReason := ""
+	childList := false
 	if !provenInput {
 		if bounded, ok := BoundedDomainReason(domain); ok {
 			reviewReason = bounded
 		} else if constrained {
 			reviewReason = constraint
-		} else if reason := ormorm.LoopReviewReason(call, query.owner, context.Checker, "prisma-query-in-loop"); reason != nil {
+		} else if reason := ormorm.LoopExecutionReason(call, query.owner, context.Checker, "prisma-query-in-loop"); reason != nil {
 			reviewReason = *reason
+		} else if reason := ormorm.SingleRecordReason(query.owner, context.Checker); reason != nil {
+			reviewReason = *reason
+			childList = operation == "findMany" && query.untypedOwner == nil
 		} else if query.untypedOwner != nil {
 			reviewReason = collections.UNTYPED_COLLECTION_REASON
 		}
@@ -476,6 +521,10 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 		} else if confirmed := confirmedOperationDetails(operation, call, domain); confirmed != nil {
 			details = confirmed.Extra
 		}
+		if !provenInput && (reviewReason == "" || childList) && serialPrismaRowRead(query, domain, context) {
+			reviewReason = ""
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PrismaSerialRowRead)
+		}
 	}
 	if query.prisma8 {
 		if details == nil {
@@ -486,14 +535,34 @@ func reportPrismaLoopQuery(query prismaLoopQuery, context *rule.Context) {
 	context.Report(query.access.Name(), "prisma-query-in-loop", "Prisma "+operation+"() runs once per iteration, adding a round trip per item. "+advice, reviewReason, details)
 }
 
-// provesCountOnly reports a default scan, which can show nothing of this check but a count used as an existence test.
-func provesCountOnly(context *rule.Context) bool {
-	for _, ruleID := range []string{"prisma-count-materialization", "prisma-first-materialization", "prisma-filter-materialization", "prisma-top-k-materialization", "prisma-query-in-loop"} {
-		if !context.Scan.ProofOnly(ruleID) && !context.Scan.SkipRules[ruleID] {
-			return false
+// A materialized collection can feed another rule. Other calls only need
+// the loop proof, apart from count() which has its own existence check.
+func skipUnprovenCall(call *ast.Node, operation string, context *rule.Context) bool {
+	if operation == "count" {
+		return false
+	}
+	const loopRule = "prisma-query-in-loop"
+	if operation == "all" || operation == "findMany" {
+		for _, materialization := range []string{"prisma-count-materialization", "prisma-first-materialization", "prisma-filter-materialization", "prisma-top-k-materialization"} {
+			if !context.Scan.SkipRules[materialization] && !context.Scan.ProofOnly(materialization) {
+				return false
+			}
 		}
 	}
-	return true
+	if context.Scan.SkipRules[loopRule] {
+		return true
+	}
+	if !context.Scan.ProofOnly(loopRule) {
+		return false
+	}
+	awaited := tsx.Parent(call)
+	if !ast.IsAwaitExpression(awaited) {
+		return true
+	}
+	if operation == "create" {
+		return !startsDependentWrites(awaited)
+	}
+	return !readOperation(operation)
 }
 
 func CheckPrismaCall(call *ast.Node, context *rule.Context) {
@@ -512,10 +581,10 @@ func CheckPrismaCall(call *ast.Node, context *rule.Context) {
 		}
 		return
 	}
-	if operation == "build" || (operation != "count" && provesCountOnly(context)) {
+	if operation == "build" || skipUnprovenCall(call, operation, context) {
 		return
 	}
-	query, prisma8 := perfanalysis.Prisma8Call(call, context.Checker)
+	query, prisma8 := perfanalysis.Prisma8CallInContext(call, context)
 	if prisma8 && !query.Runs {
 		return
 	}

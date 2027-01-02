@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,8 +72,10 @@ type verifyLog struct {
 }
 
 type verifyState struct {
-	cwd    string
-	saving bool
+	cwd                       string
+	saving                    bool
+	reportDirectory, checkCwd string
+	files                     map[findingIdentity]string
 	// expected collects the findings the report being read asks outcomes for; historical those of history reports.
 	expected, historical *findings
 	log                  *verifyLog
@@ -164,6 +167,37 @@ func newScan(checker, fileBase string) scanContext {
 	return scanContext{checker, fileBase, map[findingIdentity]*jsv.Object{}}
 }
 
+// IDs hash paths relative to each scan root. Two workspaces can therefore
+// produce the same ID, but a rename or an alias can also change the spelling.
+// Only reject a collision when both paths still identify distinct files.
+func (state verifyState) recordFile(item findingIdentity, base, file, source string) error {
+	if file == "" {
+		return nil
+	}
+	if base == "" {
+		base = state.reportDirectory
+		if item.checker != "maint" && state.checkCwd != "" {
+			base = state.checkCwd
+		}
+	}
+	if base == "" {
+		base = state.cwd
+	}
+	current := resolve(base, file)
+	if previous := state.files[item]; previous != "" && current != previous {
+		before, err := observed.Stat(previous)
+		if err == nil && before.Mode().IsRegular() {
+			after, err := observed.Stat(current)
+			if err == nil && after.Mode().IsRegular() && !os.SameFile(before, after) {
+				return failf("%s contains conflicting files for %s finding %s: %s and %s. Verify the workspaces separately.", source, item.checker, item.id, previous, current)
+			}
+			return nil
+		}
+	}
+	state.files[item] = current
+	return nil
+}
+
 func recordFindings(rows jsv.Value, source string, state verifyState, scan scanContext) ([]any, error) {
 	checked, err := requireArray(rows, source)
 	if err != nil {
@@ -175,12 +209,16 @@ func recordFindings(rows jsv.Value, source string, state verifyState, scan scanC
 			return nil, failf("%s contains a finding without a valid checker and id.", source)
 		}
 		location := reviewLocation(row.(*jsv.Object))
-		if file := location.Str("file"); scan.fileBase != "" && file != "" && !filepath.IsAbs(file) {
+		file := location.Str("file")
+		if scan.fileBase != "" && file != "" && !filepath.IsAbs(file) {
 			location.Set("file", relativePosix(state.cwd, resolve(scan.fileBase, file)))
 		}
 		previous := scan.locations[item]
 		if previous != nil && locationsConflict(previous, location) {
 			return nil, failf("%s contains conflicting locations for %s finding %s.", source, item.checker, item.id)
+		}
+		if err := state.recordFile(item, scan.fileBase, file, source); err != nil {
+			return nil, err
 		}
 		scan.locations[item] = spread(previous, location)
 		state.expected.set(item, spread(state.expected.byKey[item], item.object(), location))
@@ -194,6 +232,11 @@ func recordFixRun(run jsv.Value, source string, state verifyState, checker strin
 		fields = jsv.NewObject()
 	}
 	scan := newScan("", "")
+	// Receipts use the checked folder for bulk and maint fixes, and the invocation
+	// directory for other direct checkers. Older reports may omit that base.
+	if directory := fields.Str("directory"); filepath.IsAbs(directory) {
+		scan.fileBase = directory
+	}
 	skipped, err := hasSkippedFiles(fields, source)
 	if err != nil {
 		return err
@@ -613,9 +656,9 @@ func recordCombinedScan(report *jsv.Object, source string, state verifyState, ch
 }
 
 type savedReport struct {
-	command, checkCwd string
-	report            *jsv.Object
-	failed            bool
+	command, directory, checkCwd string
+	report                       *jsv.Object
+	failed                       bool
 }
 
 func readReport(document jsv.Value, source string, state verifyState) (savedReport, error) {
@@ -649,7 +692,8 @@ func readReport(document jsv.Value, source string, state verifyState) (savedRepo
 		}
 	}
 	parsed.command = object.Str("command")
-	if state.saving && parsed.command == "check" {
+	parsed.directory = directory
+	if parsed.command == "check" {
 		parsed.checkCwd = object.Str("cwd")
 	}
 	parsed.report = object.Object("report")
@@ -716,6 +760,7 @@ func recordReport(document jsv.Value, source string, state verifyState, selected
 
 func recordContents(saved savedReport, source string, state verifyState, selected string) error {
 	report := saved.report
+	state.reportDirectory, state.checkCwd = saved.directory, saved.checkCwd
 	has := func(keys ...string) bool { return slices.ContainsFunc(keys, report.Has) }
 	isHistory := has("runs", "enabled")
 	isFix := has("applied", "manual", "pendingReview", "notApplied")
@@ -752,7 +797,11 @@ func recordContents(saved savedReport, source string, state verifyState, selecte
 		}
 		return recordFixRun(report, source, state, selected)
 	}
-	return recordCombinedScan(report, source, state, saved.checkCwd)
+	checkCwd := ""
+	if state.saving {
+		checkCwd = saved.checkCwd
+	}
+	return recordCombinedScan(report, source, state, checkCwd)
 }
 
 func reviewCoverage(state verifyState, outcomes []any) (result *jsv.Object, complete bool) {
@@ -863,67 +912,29 @@ func readVerdictSource(file string) (real, text string, ok bool) {
 // savedAnchorer anchors decisions to their lines. Every context hash is read in one pass over the files, each
 // decision ordered as a statement's only line, as the verdict replay reads it.
 func savedAnchorer(cwd string, decisions []*jsv.Object) fixhistory.Anchorer {
-	type source struct{ real, text string }
-	sources := map[string]*source{}
-	sourceOf := func(file string) *source {
-		if found, seen := sources[file]; seen {
-			return found
-		}
-		var found *source
-		if real, text, ok := readVerdictSource(file); ok {
-			found = &source{real, text}
-		}
-		sources[file] = found
-		return found
-	}
-	var locations []checkrun.Location
-	texts := map[string]string{}
-	var keys []string
-	keyOf := func(real string, decision *jsv.Object) string {
-		return real + "\x00" + jsString(decision.Get("line")) + "\x00" + jsString(decision.Get("column"))
-	}
+	sources := &triageSources{files: map[string]*verdictSource{}, contexts: map[[3]string]string{}}
+	var sites []*jsv.Object
 	for _, decision := range decisions {
-		file, hasFile := decision.String("file")
-		line, hasLine := decision.Int("line")
-		if !hasFile || !hasLine || line == 0 {
-			continue
-		}
-		found := sourceOf(resolve(cwd, file))
-		if found == nil {
-			continue
-		}
-		location := checkrun.Location{File: found.real, Line: line}
-		if column, ok := decision.Int("column"); ok {
-			location.Column = &column
-		}
-		locations = append(locations, location)
-		texts[found.real] = found.text
-		keys = append(keys, keyOf(found.real, decision))
-	}
-	contexts := map[string]string{}
-	for index, anchor := range checkrun.Anchors(locations, texts, true) {
-		if anchor.ContextFingerprint != nil {
-			contexts[keys[index]] = *anchor.ContextFingerprint
+		if file, ok := decision.String("file"); ok {
+			sites = append(sites, judgedSite(decision, resolve(cwd, file)))
 		}
 	}
+	sources.readContexts(sites)
 	return func(historyRoot string, reviewed *jsv.Object) *jsv.Object {
 		line, ok := reviewed.Int("line")
-		if !ok || line == 0 {
+		if !ok || line < 1 {
 			return nil
 		}
-		found := sourceOf(reviewed.Str("file"))
+		found := sources.source(reviewed.Str("file"))
 		if found == nil {
 			return nil
 		}
-		lines := splitLines(found.text)
-		if line < 1 || line > len(lines) {
-			return nil
+		anchor := jsv.NewObject(jsv.Member{Key: "rootFile", Value: relativePosix(historyRoot, found.real)})
+		if line > len(found.lines) {
+			return anchor
 		}
-		anchor := jsv.NewObject(
-			jsv.Member{Key: "rootFile", Value: relativePosix(historyRoot, found.real)},
-			jsv.Member{Key: "lineHash", Value: checkrun.HashVerdictLine(lines[line-1])},
-		)
-		if hash := contexts[keyOf(found.real, reviewed)]; hash != "" {
+		anchor.Set("lineHash", checkrun.HashVerdictLine(found.lines[line-1]))
+		if hash := sources.contexts[siteOf(found.real, reviewed)]; hash != "" {
 			anchor.Set("contextHash", hash)
 		}
 		return anchor
@@ -973,7 +984,10 @@ func runVerify(cwd string, args []string, stdout, stderr io.Writer) (int, error)
 		return 0, err
 	}
 	saving := parsed.Booleans["save"]
-	state := verifyState{cwd: cwd, saving: saving, expected: newFindings(), historical: newFindings(), log: &verifyLog{}}
+	state := verifyState{
+		cwd: cwd, saving: saving, files: map[findingIdentity]string{},
+		expected: newFindings(), historical: newFindings(), log: &verifyLog{},
+	}
 	for _, report := range parsed.Positionals {
 		document, err := readJSON(cwd, report)
 		if err != nil {

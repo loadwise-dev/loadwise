@@ -73,14 +73,16 @@ constraints:
 id: csharp-ef-count-materialized
 language: CSharp
 severity: warning
-message: This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.
+message: This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.
 rule:
   all:
     - any:
         - pattern: $SET.ToList().Count
         - pattern: $SET.ToArray().Length
         - pattern: (await $SET.ToListAsync()).Count
+        - pattern: (await $SET.ToListAsync($TOKEN)).Count
         - pattern: (await $SET.ToArrayAsync()).Length
+        - pattern: (await $SET.ToArrayAsync($TOKEN)).Length
     - not:
         inside:
           kind: invocation_expression
@@ -120,12 +122,24 @@ rule:
           stopBy: end
           has: { field: left, pattern: $SET }
 constraints:
+  TOKEN:
+    kind: argument
+    not:
+      any:
+        - has: { field: name, not: { regex: '^cancellationToken$' } }
+        - has:
+            any:
+              - kind: integer_literal
+              - kind: boolean_literal
+              - kind: string_literal
+              - kind: null_literal
   SET:
     any:
       - kind: identifier
         inside:
           kind: class_declaration
-          stopBy: end
+          stopBy:
+            any: [{ kind: class_declaration }, { kind: struct_declaration }, { kind: record_declaration }]
           has:
             kind: declaration_list
             has:
@@ -187,6 +201,12 @@ message: This Entity Framework Core query is executed for each loop key. Conside
 rule:
   all:
     - any:
+        - all:
+            - any:
+                - pattern: $SET.AsNoTracking().Where($$$FILTER).$METHOD($$$ARGS)
+                - pattern: $SET.AsNoTracking().$METHOD($$$ARGS)
+            # Require a declared DbSet field or property, not just a DbContext receiver.
+            - has: { kind: identifier, pattern: $SET, stopBy: end }
         - pattern: $SET.Where($$$FILTER).$METHOD($$$ARGS)
         - pattern: $SET.$METHOD($$$ARGS)
     - inside:
@@ -264,7 +284,8 @@ constraints:
       - kind: identifier
         inside:
           kind: class_declaration
-          stopBy: end
+          stopBy:
+            any: [{ kind: class_declaration }, { kind: struct_declaration }, { kind: record_declaration }]
           has:
             kind: declaration_list
             has:
@@ -327,7 +348,17 @@ severity: warning
 message: Concatenating strings inside a loop allocates intermediate string instances on every iteration. Use StringBuilder instead.
 utils:
   string-type:
-    regex: '^(?:string|String|System\.String)$'
+    any:
+      - regex: '^(?:string|System\.String)(?:\s*\?)?$'
+      - regex: '^String(?:\s*\?)?$'
+        not:
+          inside:
+            any: [{ kind: compilation_unit }, { kind: declaration_list }]
+            stopBy: end
+            has:
+              kind: using_directive
+              regex: '^(?:global\s+)?using\s+String\s*='
+              not: { regex: '=\s*(?:global::)?System\.String\s*;' }
   function:
     any:
       - kind: method_declaration

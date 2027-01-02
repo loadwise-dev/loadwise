@@ -287,7 +287,7 @@ function validateConfiguredCheckers(config: Record<string, unknown>, problems: s
     }
     const names: unknown[] = Array.isArray(checkers) ? checkers : [];
     for (const name of names) {
-      if (!pillarNames.some((known) => known === name))
+      if (typeof name === 'string' && !pillarNames.some((known) => known === name))
         problems.push(`unknown checker "${name}"; use ${pillarNames.join(', ')}.`);
     }
   }

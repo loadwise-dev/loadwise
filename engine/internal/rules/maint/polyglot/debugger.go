@@ -59,7 +59,13 @@ func (s *scan) addPythonDebuggerFindings(file string, matches []*match) {
 	}
 	hasStdlibImport := len(imports) > 0 && !hasLocalPdb(s.request.Root, file)
 	possibleShadows := map[string]bool{}
+	parameterScopes := map[string][]*match{}
 	for _, parsed := range matches {
+		// Parameters shadow within the function body and nested closures, not sibling functions or defaults.
+		if name, scoped := strings.CutPrefix(parsed.RuleID, "python-debugger-parameter-"); scoped {
+			parameterScopes[name] = append(parameterScopes[name], parsed)
+			continue
+		}
 		if parsed.RuleID != "python-debugger-binding" {
 			continue
 		}
@@ -75,7 +81,9 @@ func (s *scan) addPythonDebuggerFindings(file string, matches []*match) {
 	for _, call := range calls {
 		name := call.Text
 		offset := call.Range.ByteOffset.Start
-		if possibleShadows[name] {
+		if possibleShadows[name] || containsMatch(parameterScopes[name], func(body *match) bool {
+			return body.Range.ByteOffset.Start <= offset && body.Range.ByteOffset.End >= call.Range.ByteOffset.End
+		}) {
 			continue
 		}
 		if name != "breakpoint" {

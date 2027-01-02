@@ -9,6 +9,41 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 )
 
+func TestButtonTypeInDisabledFieldset(t *testing.T) {
+	const jsx, vue, svelte = "/app/Form.tsx", "/app/Form.vue", "/app/Form.svelte"
+	const button = `<button onClick={add}>Add</button>`
+	for _, example := range []struct {
+		page, markup string
+		want         int
+	}{
+		{jsx, `<fieldset disabled>` + button + `</fieldset>`, 0},
+		{jsx, `<fieldset disabled><div>` + button + `</div></fieldset>`, 0},
+		{jsx, `<fieldset disabled><legend><span>` + button + `</span></legend></fieldset>`, 1},
+		{jsx, `<fieldset disabled><legend>Name</legend><legend>` + button + `</legend></fieldset>`, 0},
+		{jsx, `<fieldset disabled>{showName && <legend>Name</legend>}<legend>` + button + `</legend></fieldset>`, 1},
+		{jsx, `<fieldset disabled><fieldset disabled><legend>` + button + `</legend></fieldset></fieldset>`, 0},
+		{jsx, `<fieldset disabled={saving}>` + button + `</fieldset>`, 1},
+		{jsx, `<fieldset disabled={false}>` + button + `</fieldset>`, 1},
+		{jsx, `<fieldset disabled {...props}>` + button + `</fieldset>`, 1},
+		{jsx, `<fieldset aria-disabled="true">` + button + `</fieldset>`, 1},
+		{vue, `<fieldset disabled><button @click="add">Add</button></fieldset>`, 0},
+		{vue, `<fieldset :disabled="saving"><button @click="add">Add</button></fieldset>`, 1},
+		{svelte, `<fieldset disabled><button on:click={add}>Add</button></fieldset>`, 0},
+		{svelte, `<fieldset disabled={saving}><button on:click={add}>Add</button></fieldset>`, 1},
+	} {
+		source := "<form>" + example.markup + "</form>"
+		switch example.page {
+		case jsx:
+			source = "export const Form = () => " + source
+		case vue:
+			source = "<template>" + source + "</template>"
+		}
+		if got := countFindings(map[string]string{example.page: source}, example.page, "a11y-button-missing-type"); got != example.want {
+			t.Errorf("%s: got %d findings, want %d", source, got, example.want)
+		}
+	}
+}
+
 func TestButtonThatClosesADialogForm(t *testing.T) {
 	const page = "/app/src/modal.component.html"
 	const backdrop = `<form method="dialog" class="backdrop"><button (click)="close()">close</button></form>`
@@ -139,6 +174,29 @@ func TestStepperNextThatAlsoSubmits(t *testing.T) {
 		{"runs the submit handler", page, `<form (ngSubmit)="save()"><button matStepperNext (click)="check()">Next</button></form>`, false},
 		{"posts the page", page, `<form ngNoForm><button matStepperNext (click)="check()">Next</button></form>`, false},
 	})
+}
+
+func TestButtonWithExplicitEmptyFormOwner(t *testing.T) {
+	const html, jsx = "/app/index.html", "/app/Page.tsx"
+	const ruleID = "a11y-button-missing-type"
+	for _, example := range []struct {
+		page, source string
+		want         int
+	}{
+		{html, `<form><button form="" onclick="preview()">Preview</button></form>`, 0},
+		{html, `<button form="" onclick="preview()">Preview</button>`, 0},
+		{html, `<form id="order"></form><button form="order" onclick="preview()">Preview</button>`, 1},
+		{html, `<form><button onclick="preview()">Preview</button></form>`, 1},
+		{jsx, `const Page = () => <form><button form="" onClick={preview}>Preview</button></form>`, 0},
+		{jsx, `const Page = () => <button form={""} onClick={preview}>Preview</button>`, 0},
+		{jsx, `const Page = () => <button form={owner} onClick={preview}>Preview</button>`, 1},
+		{jsx, `const Page = () => <form><button form={null} onClick={preview}>Preview</button></form>`, 1},
+		{jsx, `const Page = () => <form><button onClick={preview}>Preview</button></form>`, 1},
+	} {
+		if got := countFindings(map[string]string{example.page: example.source}, example.page, ruleID); got != example.want {
+			t.Errorf("%q: got %d findings, want %d", example.source, got, example.want)
+		}
+	}
 }
 
 func TestAButtonTypeTheBrowserDoesNotKnowSubmits(t *testing.T) {

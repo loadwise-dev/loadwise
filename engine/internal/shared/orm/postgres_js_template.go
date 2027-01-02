@@ -7,6 +7,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/collectionsdatastores"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormcartesian2"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormorm"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverssql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -145,15 +148,60 @@ func postgresJsQueryText(node *ast.Node, context *rule.Context) (text string, ok
 	return query.text, true
 }
 
+// Awaiting the tag runs the query. Building a fragment alone does not.
+func checkPostgresJsLoopLookup(context *rule.Context, node *ast.Node) {
+	const ruleID = "pg-query-in-loop"
+	if context.Scan.SkipRules[ruleID] {
+		return
+	}
+	owner := collections.FindRepeatOwner(node, context.Checker)
+	if owner == nil {
+		return
+	}
+	item := collections.ElementBinding(owner)
+	if item == nil || !ast.IsIdentifier(item) {
+		return
+	}
+	query := postgresJsBindings(node)
+	if len(query.values) != 1 || !collectionsdatastores.IsSinglePostgresLookup(query.text) {
+		return
+	}
+	tag := tsx.Unreparse(node.AsTaggedTemplateExpression().Tag)
+	if !isPackageType(context, tag, postgresJsPackages, postgresJsSqlTypes) {
+		return
+	}
+	value := sharedmisc.UnwrapExpression(query.values[0])
+	if !isBoundScalar(context.Checker.GetTypeAtLocation(value), context) {
+		return
+	}
+	for ast.IsPropertyAccessExpression(value) {
+		value = sharedmisc.UnwrapExpression(tsx.Unreparse(value.Expression()))
+	}
+	if !ast.IsIdentifier(value) {
+		return
+	}
+	symbol := context.Checker.GetSymbolAtLocation(value)
+	if symbol == nil || symbol != context.Checker.GetSymbolAtLocation(item) {
+		return
+	}
+	if ormorm.IsSequentialByDesign(node, owner) || !queryloopsquery.ShouldReportLoopQuery(node, context.Checker, model.LoopQueryOptions{Owner: owner}) {
+		return
+	}
+	// The shared review path looks for a call expression, which a tag does not have.
+	reason := ""
+	if review := ormorm.LoopReviewReason(node, owner, context.Checker, ruleID); review != nil {
+		reason = *review
+	}
+	context.Report(tag, ruleID, "This postgres.js lookup can run once per iteration. Batch independent keys in one parameterized query and match the rows by key, preserving order and transaction scope.", reason, nil)
+}
+
 func CheckPostgresJsTemplate(context *rule.Context, node *ast.Node) {
 	awaited := queryloopsquery.AwaitedResult(node)
 	if awaited == nil {
 		return
 	}
-	var indexed *ast.Node
-	if read := queryloopsquery.FirstElementRead(awaited); read != nil {
-		indexed = read.AsElementAccessExpression().ArgumentExpression
-	}
+	checkPostgresJsLoopLookup(context, node)
+	indexed := queryloopsquery.PostgresFirstIndex(awaited, context.Checker)
 	var destructured *ast.Node
 	if indexed == nil {
 		destructured = ormcartesian2.DestructuredFirst(awaited)
@@ -161,7 +209,7 @@ func CheckPostgresJsTemplate(context *rule.Context, node *ast.Node) {
 	reads := collectionsdatastores.RowReads{
 		Count:      collectionsdatastores.DirectRowCount(awaited),
 		First:      indexed,
-		ClientSide: queryloopsquery.ClientSideQuery(awaited, context.Checker),
+		ClientSide: queryloopsquery.PostgresClientSideQuery(awaited, context.Checker),
 	}
 	if reads.Count == nil && reads.First == nil && destructured == nil && reads.ClientSide == nil {
 		return

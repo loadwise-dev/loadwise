@@ -4,6 +4,7 @@ package queryloopsrequest
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -34,8 +35,6 @@ const emitOnlyLimit = "timeout"
 const noOptionsIndex = -1
 
 // setGlobalDispatcher(new Agent({ headersTimeout })) limits every undici call in the process.
-var globalDispatcherCall = jsre.MustCompile(`\bsetGlobalDispatcher\s*\(`, "")
-
 const globalDispatcherSetter = "setGlobalDispatcher"
 
 var globalDispatcherByProgram = rule.NewKey[bool]("R-rel-query-loops-request.globalDispatcherByProgram")
@@ -104,44 +103,52 @@ func describeFunction(call, receiver *ast.Node, binding *model.ModuleBinding) *m
 	return nil
 }
 
-func describeMethod(call, receiver *ast.Node, binding *model.ModuleBinding, method string) *model.HttpCallDescription {
-	if binding.Exported == nil {
+// Reject unrelated method calls before asking the checker for an import binding.
+// The same table validates the resolved module, including verbs shared by clients.
+var timeoutMethodClients = map[string][]string{
+	"get":     {"got", "superagent", "http", "https"},
+	"post":    {"got", "superagent"},
+	"put":     {"got", "superagent"},
+	"patch":   {"got", "superagent"},
+	"delete":  {"got", "superagent"},
+	"head":    {"got", "superagent"},
+	"del":     {"superagent"},
+	"options": {"superagent"},
+	"create":  {"axios"},
+	"fetch":   {"undici"},
+	"request": {"undici", "http", "https"},
+}
+
+func describeMethod(call, receiver *ast.Node, method string, resolve BindingResolver) *model.HttpCallDescription {
+	clients := timeoutMethodClients[method]
+	if len(clients) == 0 {
+		return nil
+	}
+	binding := resolve(receiver)
+	if binding == nil || binding.Exported == nil || !slices.Contains(clients, binding.Module) {
 		return nil
 	}
 	exported := *binding.Exported
-	if binding.Module == "got" && (exported == "default" || exported == "got" || exported == "*") {
-		switch method {
-		case "get", "post", "put", "patch", "delete", "head":
-			return gotCall(call, receiver, true)
-		}
-	}
-	if exported != "default" && exported != "*" {
+	if exported != "default" && exported != "*" && !(binding.Module == "got" && exported == "got") {
 		return nil
 	}
 	switch binding.Module {
+	case "got":
+		return gotCall(call, receiver, true)
 	case "axios":
-		if method == "create" {
-			return &model.HttpCallDescription{
-				Library: model.HttpLibraryAxios, Receiver: receiver, OptionsIndex: 0,
-				LimitKeys: []string{"timeout", "signal"}, LimitProperty: "timeout",
-			}
+		return &model.HttpCallDescription{
+			Library: model.HttpLibraryAxios, Receiver: receiver, OptionsIndex: 0,
+			LimitKeys: []string{"timeout", "signal"}, LimitProperty: "timeout",
 		}
 	case "undici":
-		if method == "fetch" || method == "request" {
-			return undiciCall(receiver, method)
-		}
+		return undiciCall(receiver, method)
 	case "superagent":
-		switch method {
-		case "get", "post", "put", "patch", "del", "delete", "head", "options":
-			return &model.HttpCallDescription{
-				Library: model.HttpLibrarySuperagent, Receiver: receiver, OptionsIndex: noOptionsIndex,
-				LimitKeys: []string{"timeout"}, LimitProperty: "timeout",
-			}
+		return &model.HttpCallDescription{
+			Library: model.HttpLibrarySuperagent, Receiver: receiver, OptionsIndex: noOptionsIndex,
+			LimitKeys: []string{"timeout"}, LimitProperty: "timeout",
 		}
 	case "http", "https":
-		if method == "request" || method == "get" {
-			return nodeHttpCall(receiver)
-		}
+		return nodeHttpCall(receiver)
 	}
 	return nil
 }
@@ -177,10 +184,7 @@ func DescribeTimeoutCall(call *ast.Node, resolve BindingResolver) *model.HttpCal
 	if !ast.IsIdentifier(receiver) || !known {
 		return nil
 	}
-	if binding := resolve(receiver); binding != nil {
-		return describeMethod(call, receiver, binding, method)
-	}
-	return nil
+	return describeMethod(call, receiver, method, resolve)
 }
 
 func isUrlArgument(argument *ast.Node, typeChecker *checker.Checker) bool {
@@ -229,21 +233,23 @@ func lacksLimit(options *ast.Node, limitKeys []string, typeChecker *checker.Chec
 	return true
 }
 
+func isDispatcherCall(node *ast.Node) bool {
+	if !ast.IsCallExpression(node) {
+		return false
+	}
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
+	return ast.IsIdentifier(callee) && callee.Text() == globalDispatcherSetter ||
+		ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == globalDispatcherSetter
+}
+
 // A real setGlobalDispatcher(...) call, not a mention in a comment or string.
 func callsGlobalDispatcher(file *ast.SourceFile) bool {
-	if !globalDispatcherCall.Test(file.Text()) {
+	if !strings.Contains(file.Text(), globalDispatcherSetter) {
 		return false
 	}
 	var visit func(*ast.Node) bool
 	visit = func(node *ast.Node) bool {
-		if ast.IsCallExpression(node) {
-			callee := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
-			if ast.IsIdentifier(callee) && callee.Text() == globalDispatcherSetter ||
-				ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == globalDispatcherSetter {
-				return true
-			}
-		}
-		return tsx.ForEachChildUntil(node, visit)
+		return isDispatcherCall(node) || tsx.ForEachChildUntil(node, visit)
 	}
 	return visit(file.AsNode())
 }

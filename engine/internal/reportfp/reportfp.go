@@ -141,7 +141,7 @@ func Run(args []string, environment Environment) (Result, error) {
 	result := Result{Stdout: "Privacy-safe false-positive issue link (review the form for any private details before submitting):\n" + url + "\n"}
 	if parsed.Booleans["open"] {
 		result.Open = url
-		result.Stdout += "Opened in your default browser. Review and add a minimal anonymized snippet before submitting.\n"
+		result.Stdout += "Opening in your default browser. Review and add a minimal anonymized snippet before submitting.\n"
 	} else {
 		result.Stdout += "Re-run with --open to launch this URL in your browser.\n"
 	}

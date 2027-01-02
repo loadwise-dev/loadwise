@@ -6,6 +6,7 @@ import {
   classifyTrend,
   findComparableBenchmark,
   readPriorSnapshot,
+  sameBenchmarkConditions,
   summarizeTimings,
 } from '../../scripts/benchmark-trends.js';
 import { tempDirectory } from './temp-project.js';
@@ -20,6 +21,17 @@ test('timing trends distinguish a noisy overlap from changes outside observed ra
   assert.equal(classifyTrend({ median: 29, minimum: 27, maximum: 31 }, baseline), 'slower');
   assert.equal(classifyTrend({ median: 16, minimum: 13, maximum: 18 }, baseline), 'faster');
   assert.equal(classifyTrend(baseline), 'baseline');
+});
+
+test('benchmark comparisons require matching sample counts and environments regardless of JSON field order', () => {
+  const current = {
+    environment: { node: 'node', platform: 'os', arch: 'arch', cpu: 'cpu', image: 'image' },
+    sampleCount: 3,
+  };
+  const reordered = { image: 'image', node: 'node', platform: 'os', arch: 'arch', cpu: 'cpu' };
+  assert.equal(sameBenchmarkConditions(current, { ...current, environment: reordered }), true);
+  assert.equal(sameBenchmarkConditions(current, { ...current, sampleCount: 1 }), false);
+  assert.equal(sameBenchmarkConditions(current, { ...current, environment: { ...reordered, cpu: 'other' } }), false);
 });
 
 test('benchmarks in the same environment start a new baseline when the workload changes', () => {
@@ -64,7 +76,11 @@ test('an optional prior benchmark artifact with invalid data starts a new baseli
   assert.equal(readPriorSnapshot(filename), undefined);
   assert.match(String(warn.mock.calls[2].arguments[0]), /required fields.*new baseline/);
 
+  fs.writeFileSync(filename, JSON.stringify({ ...snapshot, benchmarks: [record, record] }));
+  assert.equal(readPriorSnapshot(filename), undefined);
+  assert.match(String(warn.mock.calls[3].arguments[0]), /required fields.*new baseline/);
+
   fs.writeFileSync(filename, JSON.stringify(snapshot));
   assert.deepEqual(readPriorSnapshot(filename), snapshot);
-  assert.equal(warn.mock.callCount(), 3);
+  assert.equal(warn.mock.callCount(), 4);
 });

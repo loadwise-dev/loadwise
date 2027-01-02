@@ -127,8 +127,9 @@ func (parse *parser) extendedConfig(path string, resolutionStack []string) *pars
 
 // addMissingBase records that the base config named by configFile does not exist.
 func (parse *parser) addMissingBase(diagnostic *Diagnostic, configFile, missing string) {
-	if IsGenerated(tspath.GetDirectoryPath(tspath.NormalizeSlashes(configFile)), missing) {
-		diagnostic.generatedBase = true
+	owner := tspath.GetNormalizedAbsolutePath(configFile, parse.host.CurrentDirectory())
+	if IsGenerated(tspath.GetDirectoryPath(owner), missing) {
+		diagnostic.missingBase = missing
 	} else {
 		diagnostic.lostBaseOf = configFile
 	}
@@ -174,7 +175,7 @@ func (parse *parser) extendsConfigPath(extendedConfig, basePath string, valueNod
 		if !parse.host.FileExists(path) && !strings.HasSuffix(path, ".json") {
 			path += ".json"
 			if !parse.host.FileExists(path) {
-				parse.addMissingBase(nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig), file.fileName, extendedConfig)
+				parse.addMissingBase(nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig), file.fileName, path)
 				return ""
 			}
 		}
@@ -186,7 +187,11 @@ func (parse *parser) extendsConfigPath(extendedConfig, basePath string, valueNod
 	if extendedConfig == "" {
 		parse.errors = append(parse.errors, nodeDiagnostic(file, valueNode, diagnosticEmptyString, "extends"))
 	} else {
-		parse.errors = append(parse.errors, nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig))
+		diagnostic := nodeDiagnostic(file, valueNode, diagnosticFileNotFound, extendedConfig)
+		if !rootedOrRelative.MatchString(extendedConfig) {
+			diagnostic.missingBase = extendedConfig
+		}
+		parse.errors = append(parse.errors, diagnostic)
 	}
 	return ""
 }

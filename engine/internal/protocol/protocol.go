@@ -147,8 +147,8 @@ type Job struct {
 	// Settings are the compiler options as the planner built them for TypeScript 6. The engine reads only the values
 	// the planner changes after parsing the config; see engine.applyPlannedSettings.
 	Settings                  map[string]json.RawMessage `json:"settings"`
-	WorkspacePackages         [][2]string                `json:"workspacePackages,omitempty"`
-	VirtualScripts            [][2]string                `json:"virtualScripts,omitempty"`
+	WorkspacePackages         StringPairs                `json:"workspacePackages,omitempty"`
+	VirtualScripts            StringPairs                `json:"virtualScripts,omitempty"`
 	SharesLibs                bool                       `json:"sharesLibs"`
 	RecordsSchemaToolingFiles bool                       `json:"recordsSchemaToolingFiles"`
 	EnablesSchemaTooling      bool                       `json:"enablesSchemaTooling"`

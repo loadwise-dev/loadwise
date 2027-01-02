@@ -66,6 +66,59 @@ func noticeServer() (*server, *recordedConnection) {
 	return s, recorded
 }
 
+func TestFolderStartsOnceWithLatestSettings(t *testing.T) {
+	for _, staleFirst := range []bool{true, false} {
+		server, connection := noticeServer()
+		server.capabilities.configuration = true
+		server.addFolder(workspaceFolder{URI: fileURI(t.TempDir()), Name: "shop"})
+		folder := server.folders[0]
+		t.Cleanup(func() { folder.session.dispose() })
+		initial := connection.sent(t)[0]
+		server.configurationChanged(nil)
+		latest := connection.sent(t)[0]
+		if staleFirst {
+			connection.answerTo(initial, `[{"enabled":false}]`, "")
+			if folder.session.revision != 0 {
+				t.Error("initial reply started a scan while newer settings were pending")
+			}
+		}
+		connection.answerTo(latest, `[{"severity":"hint"}]`, "")
+		if folder.session.revision != 1 {
+			t.Error("the latest reply must start the folder even when only severity changed")
+		}
+		if !staleFirst {
+			connection.answerTo(initial, `[{"enabled":false}]`, "")
+		}
+		current := server.settingsFor(folder)
+		if folder.session.revision != 1 || !current.enabled || current.severity != "hint" {
+			t.Errorf("expected one scan with latest settings, got revision %d and %+v", folder.session.revision, current)
+		}
+	}
+}
+
+func TestRemovingFolderReleasesPendingConfigurationOnce(t *testing.T) {
+	for _, lateReply := range []bool{false, true} {
+		server, connection := noticeServer()
+		removed := workspaceFolder{URI: fileURI(t.TempDir()), Name: "removed"}
+		server.addFolder(workspaceFolder{URI: fileURI(t.TempDir()), Name: "shop"})
+		server.addFolder(removed)
+		remaining := server.folders[0]
+		t.Cleanup(func() { remaining.session.dispose() })
+		before := remaining.session.revision
+		server.capabilities.configuration = true
+		server.configurationChanged(nil)
+		requests := connection.sent(t)
+		server.removeFolder(removed)
+		if lateReply {
+			connection.answerTo(requests[1], `[{"enabled":false}]`, "")
+		}
+		connection.answerTo(requests[0], `[{"project":"shop.json"}]`, "")
+		if remaining.session.revision != before+1 {
+			t.Errorf("late reply %v: surviving folder did not restart once with its new project", lateReply)
+		}
+	}
+}
+
 func TestScanFailureNotices(t *testing.T) {
 	folder := &folderState{root: t.TempDir(), name: "shop"}
 	const generic = "Loadwise could not finish scanning shop. The Loadwise output shows why."
@@ -207,6 +260,22 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 		if err := os.WriteFile(filename, []byte(text), 0o666); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWorkspaceProbeDistinguishesMissingAndEmptyRoots(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "project")
+	inputs, err := probeWorkspaceFiles(t.Context(), root, false)
+	var pathError *os.PathError
+	if inputs != nil || !errors.Is(err, os.ErrNotExist) || !errors.As(err, &pathError) || pathError.Path != root {
+		t.Fatalf("expected the missing workspace error, got %+v %v", inputs, err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err = probeWorkspaceFiles(t.Context(), root, false)
+	if err != nil || inputs == nil || inputs.hasFiles {
+		t.Errorf("empty workspace: %+v %v", inputs, err)
 	}
 }
 

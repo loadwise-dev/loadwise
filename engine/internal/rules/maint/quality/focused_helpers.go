@@ -78,18 +78,13 @@ func focusModeContext(source *ast.SourceFile, node *ast.Node) string {
 // isHelperMode is true for a parameter or a local of a function around node. A mode of the whole module, such as an
 // imported setting, is given its value somewhere else and focuses the file each time it loads.
 func isHelperMode(node *ast.Node, name string) bool {
-	for function := tsx.Parent(node); function != nil; function = tsx.Parent(function) {
-		if ast.IsFunctionLike(function) && maintanalysis.SearchNodes(function, func(declaration *ast.Node) model.WalkStep {
-			if (ast.IsParameterDeclaration(declaration) || ast.IsVariableDeclaration(declaration)) &&
-				ast.IsIdentifier(declaration.Name()) && declaration.Name().Text() == name {
-				return model.WalkStepStop
-			}
-			return model.WalkStepContinue
-		}) {
-			return true
+	var outermostFunction *ast.Node
+	for scope := tsx.Parent(node); scope != nil; scope = tsx.Parent(scope) {
+		if ast.IsFunctionLike(scope) {
+			outermostFunction = scope
 		}
 	}
-	return false
+	return outermostFunction != nil && hasLocalBinding(hoistedBindingCache{}, node, name, tsx.Parent(outermostFunction))
 }
 
 func comparesToOnly(condition *ast.Node) bool {

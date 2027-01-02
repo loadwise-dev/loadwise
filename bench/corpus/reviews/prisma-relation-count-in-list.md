@@ -1,0 +1,33 @@
+# Prisma relation counts on paged lists
+
+On 1 January 2027 (UTC), we compared two local Go builds on nine projects outside the development corpus. We selected projects with Prisma queries and inspected source ranges before running the checks. The sample deliberately favors code that uses relation counts. It cannot estimate precision or recall on other projects.
+
+Both builds reported the same **seven sites** with the default settings and with `--all-findings`. Five matched the 11 candidate ranges. The two additional sites surfaced during the scans and remain outside that denominator. These observations add no labels to the [0.14.0 review](0.14.0.md).
+
+## Reported sites
+
+| Reported site                      | Pinned source                                                                                                                                                           | What the query selects                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| t3-blog user search                | [byType.handler.ts:129–154](https://github.com/leojuriolli7/t3-blog/blob/68998ebdc94697c31de2ec3ead92929025e955f9/src/server/router/search/byType.handler.ts#L129-L154) | Followers and following on a cursor page                            |
+| Fieldly landowner dashboard        | [landowner.ts:107–135](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/lib/queries/landowner.ts#L107-L135)                       | Applications per property                                           |
+| Fieldly recommendations            | [queries.ts:336–347](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/lib/marketplace/queries.ts#L336-L347)                       | Bids per listing in a limited result                                |
+| Fieldly trending                   | [queries.ts:350–361](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/lib/marketplace/queries.ts#L350-L361)                       | Bids per listing in a limited result                                |
+| Ladderly job searches              | [router.ts:42–59](https://github.com/Vandivier/ladderly-3/blob/6291d8308a9b0b9e725411d67c3e28690280ec97/ladderly-io/src/server/api/routers/jobSearch/router.ts#L42-L59) | Job posts per search, separate from the total searches              |
+| Fieldly admin listings, additional | [listings/route.ts:58–84](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/app/api/admin/listings/route.ts#L58-L84)               | Applications and bids per listing                                   |
+| Fieldly admin users, additional    | [users/route.ts:53–83](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/app/api/admin/users/route.ts#L53-L83)                     | Applications, owned listings, two lease roles and payments per user |
+
+## Six unmatched candidate ranges
+
+The [Fieldly feed](https://github.com/rajputomsingh/Fieldly/blob/155fdc45bcdd4674ecd48823e73c4581a4b4ca24/lib/marketplace/queries.ts#L277-L285) passes options from a builder. The [NextCRM board list](https://github.com/pdovhomilja/nextcrm-app/blob/b73a58e50bc4ea3f89a906d341ab01fd6adcf749/lib/mcp/tools/projects.ts#L26-L40) spreads a pagination helper’s result. The [Threads clone feed](https://github.com/sujjeee/threads-clone/blob/6379922edbe87a4f85723e6ffec09b6a8c48f51d/src/server/api/routers/post.ts#L98-L134) spreads [shared selectors](https://github.com/sujjeee/threads-clone/blob/6379922edbe87a4f85723e6ffec09b6a8c48f51d/src/server/constant.ts#L18-L34). In each case, checking the effective options requires following the values into the query.
+
+The remaining three candidates use counts for ranking. t3-blog’s [tags by post](https://github.com/leojuriolli7/t3-blog/blob/68998ebdc94697c31de2ec3ead92929025e955f9/src/server/router/post/byTags.handler.ts#L17-L56) and [tag search](https://github.com/leojuriolli7/t3-blog/blob/68998ebdc94697c31de2ec3ead92929025e955f9/src/server/router/search/byType.handler.ts#L19-L58) order tags by post count. The [Workout Cool leaderboard](https://github.com/Snouzy/workout-cool/blob/960055dc09a25385f44f997374b2cfe43ac5261a/src/features/leaderboard/actions/get-top-workout-users.action.ts#L38-L84) can display a period-specific count while ranking by lifetime sessions. Choosing the page before computing the ranking can change which rows appear.
+
+## Controls and limits
+
+Neither build reported a match in the 19 completed control ranges. Coverage was incomplete for two more controls in yupi-hot-monitor, [keywords](https://github.com/liyupi/yupi-hot-monitor/blob/60bfd9c1c27aaa9778b65069f92a4f5385d14b51/server/src/routes/keywords.ts#L6-L35) and [hotspots](https://github.com/liyupi/yupi-hot-monitor/blob/60bfd9c1c27aaa9778b65069f92a4f5385d14b51/server/src/routes/hotspots.ts#L70-L117). Both are excluded from the completed count.
+
+We rechecked those two ranges in a server-only copy with [the TypeScript module setting](https://github.com/liyupi/yupi-hot-monitor/blob/60bfd9c1c27aaa9778b65069f92a4f5385d14b51/server/tsconfig.json#L4-L5) changed from `ESNext` to `NodeNext` to match module resolution. The baseline and a later development build each scanned all 18 files in both modes. Neither reported this rule. The keywords query counts relations without paging the parent list. Its `take` belongs to a separate lookup. The hotspots query counts matching records in a separate call. The generated Prisma client was unavailable, so analysis relied on schema model names.
+
+Two examples show why each query needs its own evidence. [Badget](https://github.com/Codehagen/Badget/blob/16a677f9536160c8ba0840db3c6d13c21f045a09/src/actions/waitlist-actions.ts#L225-L251) counts matching rows separately. Nest CMS uses [pagination](https://github.com/LeoKun1231/nest-cms-api/blob/e37fc30cc208259ba60ff6ab33ca097338d83ea9/src/modules/goods-info/goods-info.service.ts#L180-L201) and [relation counts](https://github.com/LeoKun1231/nest-cms-api/blob/e37fc30cc208259ba60ff6ab33ca097338d83ea9/src/modules/goods-info/goods-info.service.ts#L296-L323) in different calls.
+
+These checks establish query structure only. A page limit constrains the parent rows returned. To see how many related rows the database processes, inspect the generated SQL and execution plan before changing the query. No runtime cost was measured.

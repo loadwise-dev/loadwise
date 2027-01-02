@@ -123,6 +123,7 @@ func TestBatchWritesCreatesAndRemoves(t *testing.T) {
 
 func TestFailedBatchLeavesNothingBehind(t *testing.T) {
 	stop := errors.New("snapshot changed")
+	cleanupErr := UsageError("receipt changed")
 	for name, hooks := range map[string]BatchHooks{
 		"before the first write": {BeforeWrite: func() error { return stop }},
 		"after the last write":   {OnCommit: func() error { return stop }},
@@ -130,14 +131,16 @@ func TestFailedBatchLeavesNothingBehind(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := realFolder(t)
 			kept, removed := write(t, filepath.Join(root, "kept.ts"), "old"), write(t, filepath.Join(root, "removed.ts"), "gone")
-			restored := false
-			hooks.OnRestored = func() error { restored = true; return errors.New("not reported") }
+			hooks.OnRestored = func() error { return cleanupErr }
 			err := WriteBatch([]Edit{
 				{kept, pointer("old"), pointer("new")}, {filepath.Join(root, "a", "b", "c.ts"), nil, pointer("x")}, {removed, pointer("gone"), nil},
 			}, hooks)
-			if !errors.Is(err, stop) || !restored {
-				t.Error(err, restored)
+			var usage UsageError
+			if !errors.Is(err, stop) || errors.As(err, &usage) {
+				t.Errorf("rollback failure changed the original error classification: %v", err)
 			}
+			requireFailure(t, err, stop.Error())
+			requireFailure(t, err, cleanupErr.Error())
 			requireText(t, kept, "old")
 			requireText(t, removed, "gone")
 			requireNames(t, root, "kept.ts", "removed.ts")

@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreboundary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -875,6 +876,9 @@ func CheckParseFailureReset(context *rule.Context, file string) []*rule.Finding 
 		)
 		if resetsPreferences(site, scan.Checker) {
 			finding.Set("contextualReason", rule.Undefined)
+			if sameMissingFileFallback(site, found, scan.Checker) {
+				finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.PreferenceReset)
+			}
 		} else {
 			finding.Set("contextualReason", "Resetting is harmless when the file only holds state the program can rebuild; it loses data when the file holds user edits or records that cannot be recreated.")
 		}

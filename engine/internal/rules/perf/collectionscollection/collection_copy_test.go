@@ -1,6 +1,7 @@
 package collectionscollection
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -23,6 +24,8 @@ func TestGrowingCopies(t *testing.T) {
 	}{
 		{"acc = [...acc]", false},
 		{"acc = [...acc, ...([] as const), ...'']", false},
+		{"acc = [...acc, ...[...[], ...'']]", false},
+		{"acc = [...acc, ...[...[], []]]", true},
 		{"acc = [...``, ...acc, ...other]", true},
 		{"acc = [...acc, ...acc]", true},
 		{"acc = [1, ...(acc!)]", true},
@@ -30,10 +33,15 @@ func TestGrowingCopies(t *testing.T) {
 		{"acc = acc.concat([], ...'')", false},
 		{"acc = acc.concat([...[]], [...''])", false},
 		{"acc = acc.concat(...[[], []])", false},
+		{"acc = acc.concat(...[...[], ...[[]]])", false},
+		{"acc = acc.concat(...[...[[]], ...[[1]]])", true},
 		{"acc = acc.concat(...[[], [1]])", true},
 		{"acc = acc.concat([[]])", true},
 		{"acc = acc.concat(...[[],,])", true},
 		{"acc = acc['concat'](1)", true},
+		{"acc = (acc.concat)(1)", true},
+		{"acc = (other.concat)(1)", false},
+		{"acc = (acc?.concat)(1)", false},
 		{"acc = acc[method](1)", false},
 		{"acc = acc?.['concat'](1)", false},
 		{"acc = acc.concat('')", true},
@@ -63,6 +71,8 @@ func TestLoopCopiesInTestSources(t *testing.T) {
 		let result: number[] = [];
 		for (const row of rows) result = result["concat"](row);
 		for (const row of rows) result = result.concat(row);
+		for (const row of rows) result = (result.concat)(row);
+		for (const row of rows) result = result.concat(...[...[], ...[[]]]);
 		return result;
 	}`
 	for _, sample := range []struct{ file, reason string }{
@@ -81,8 +91,8 @@ func TestLoopCopiesInTestSources(t *testing.T) {
 				CheckCollectionAssignment(node, context)
 			}
 		})
-		if len(reasons) != 2 || reasons[0] != sample.reason || reasons[1] != sample.reason {
-			t.Errorf("%s: got reasons %q, want two %q", sample.file, reasons, sample.reason)
+		if !slices.Equal(reasons, []string{sample.reason, sample.reason, sample.reason}) {
+			t.Errorf("%s: got reasons %q, want three %q", sample.file, reasons, sample.reason)
 		}
 	}
 }

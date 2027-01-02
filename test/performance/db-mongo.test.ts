@@ -209,6 +209,23 @@ test('COLLSCANs that examined fewer documents than the size gate stay contextual
   );
 });
 
+test('MongoDB distinguishes missing profiler counts from measured zeroes', async () => {
+  const profile = async (docsExamined: number[]) => {
+    const { adapter } = fakeMongo({ profileLevel: 1, docsExamined });
+    const result = await inspectMongo(createMongoGateway(adapter), { now });
+    const scan = result.findings.find((finding) => finding.ruleId === 'mongo-collection-scan-observed');
+    assert.ok(scan);
+    return scan;
+  };
+  const missing = await profile([]);
+  assert.match(missing.message, /did not report documents examined/);
+  assert.match(missing.contextualReason ?? '', /Incomplete profiler counts/);
+
+  const measured = await profile([0, 0]);
+  assert.match(measured.message, /examining up to 0 documents/);
+  assert.match(measured.contextualReason ?? '', /below the 10,000-document threshold/);
+});
+
 test('unused indexes require measured zeroes across all nodes and use the shortest statistics window', async () => {
   const since = new Date(now - 30 * day);
   const old = { ops: 0, since };

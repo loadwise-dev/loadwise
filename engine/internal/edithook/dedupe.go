@@ -103,10 +103,6 @@ func claim(marker string) error {
 
 // editDigest names one edit: the file and its content.
 func editDigest(file string) (string, bool) {
-	info, err := observed.Lstat(file)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxHookInputBytes {
-		return "", false
-	}
 	handle, err := observed.OpenNonBlocking(file)
 	if err != nil {
 		return "", false
@@ -124,9 +120,9 @@ func editDigest(file string) (string, bool) {
 }
 
 // isRepeatedEdit is true when another run already took this exact edit recently.
-func (h *hook) isRepeatedEdit(file string) bool {
+func (h *hook) isRepeatedEdit(file string, size int64) bool {
 	windowMs := h.dedupeWindowMs()
-	if windowMs == 0 {
+	if windowMs == 0 || size > maxHookInputBytes {
 		return false
 	}
 	window := time.Duration(min(windowMs, int64(1<<53)/int64(time.Millisecond))) * time.Millisecond

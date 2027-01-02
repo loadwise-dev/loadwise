@@ -18,6 +18,8 @@ func TestCgroupMemory(t *testing.T) {
 		wantLimit, wantHeadroom uint64
 	}{
 		{"no limit", fstest.MapFS{"a/memory.max": file("max\n")}, "0::/a", unlimited, unlimited},
+		{"v2 zero limit", fstest.MapFS{"a/memory.max": file("0\n"), "memory.max": file("1024")}, "0::/a", 0, 0},
+		{"unknown usage", fstest.MapFS{"memory.max": file("1024")}, "0::/", 1024, 1024},
 		{"v2 own group, not the root", fstest.MapFS{
 			"user.slice/run.scope/memory.max":     file("4294967296\n"),
 			"user.slice/run.scope/memory.current": file("3221225472\n"),
@@ -57,9 +59,22 @@ func TestMemoryOfThisMachine(t *testing.T) {
 	}
 }
 
-func TestStatValueReadsMeminfo(t *testing.T) {
-	mount := fstest.MapFS{"meminfo": file("MemTotal:       100 kB\nMemAvailable:    42 kB\n")}
-	if value := statValue(mount, "meminfo", "MemAvailable:"); value != 42 {
-		t.Errorf("statValue = %d; want 42", value)
+func TestLinuxFreeMemory(t *testing.T) {
+	for _, sample := range []struct {
+		meminfo        string
+		headroom, want uint64
+	}{
+		{"MemTotal: 100 kB\nMemAvailable:    42 kB\n", unlimited, 42 * 1024},
+		{"MemAvailable: 0 kB", unlimited, 1},
+		{"MemAvailable: 10 kB", 0, 1},
+		{"MemAvailable: 10 kB", 512, 512},
+		{"MemTotal: 100 kB", 512, 512},
+		{"MemAvailable: invalid", unlimited, 0},
+		{"MemAvailable: ", unlimited, 0},
+	} {
+		proc := fstest.MapFS{"meminfo": file(sample.meminfo)}
+		if got := linuxFreeMemory(proc, sample.headroom); got != sample.want {
+			t.Errorf("meminfo %q with headroom %d: got %d, want %d", sample.meminfo, sample.headroom, got, sample.want)
+		}
 	}
 }

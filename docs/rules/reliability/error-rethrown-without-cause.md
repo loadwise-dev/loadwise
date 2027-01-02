@@ -10,7 +10,11 @@ fixable: inline
 
 ## What it flags
 
-A `catch (err)` block throws `new SomeError(...)` while the block never mentions `err`, so the original message and stack are lost.
+A `catch (err)` block does nothing except throw a new built-in error without using `err`, so the replacement loses the original message and stack.
+
+For a `confirmed` finding, Loadwise must resolve the caught variable and identify a one-argument call to the built-in `Error`, with or without `new`. The corresponding `try` must use the result of an awaited call, call `JSON.parse` or `readFile`, or be nested inside another `catch`. For example, `return await read()` uses the result. A standalone `await write()` does not qualify on its own.
+
+If the `try` block checks an awaited result and throws an `Error` with the same literal message, Loadwise keeps the finding for review. A caller may intentionally receive the same message for an invalid result and a failed request.
 
 This rule is hidden by default except when Loadwise confirms the following behavior. This catch throws a new Error without passing on the caught exception. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

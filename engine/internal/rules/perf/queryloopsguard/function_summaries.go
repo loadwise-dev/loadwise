@@ -234,7 +234,7 @@ func (reader *functionSummaries) ownFacts(declaration model.FunctionWithBody) *o
 			kind = operation.family
 		}
 		facts.queries = append(facts.queries, model.QueryFact{
-			EffectSite: operation.EffectSite, Kind: kind, Family: operation.family, Label: operation.label,
+			EffectSite: operation.EffectSite, Kind: kind, Family: operation.family, Label: operation.label, QueryBehavior: operation.QueryBehavior,
 		})
 	}
 	seen := make(map[model.FunctionWithBody]bool)
@@ -387,6 +387,9 @@ func (reader *functionSummaries) reachableEffects(summary *model.FunctionSummary
 	expandEntry := func(entry frontierEntry, depth int) []frontierEntry {
 		facts := reader.ownFacts(entry.declaration)
 		for _, query := range facts.queries {
+			if depth != 0 {
+				query.IDParameter = nil
+			}
 			summary.Queries = append(summary.Queries, model.Reached[model.QueryFact]{Fact: query, Via: entry.via})
 		}
 		for _, blocking := range facts.blocking {

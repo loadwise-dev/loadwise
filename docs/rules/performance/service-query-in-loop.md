@@ -12,6 +12,8 @@ fixable: inline
 
 A project function called in a loop can run database, cache, or queue operations while processing an item. The diagnostic lists operations it can verify and flags incomplete inspection. The branches taken at runtime determine which calls actually run.
 
+For example, a `for (const row of rows)` loop can trigger a default finding when it awaits `this.users.lookup(row.userId)` on a readonly injected service. Loadwise checks for an undecorated async method that directly returns a Prisma `findUnique({ where: { id: userId } })` call using the supplied key. The await prevents successive iterations from sharing a batch in the same tick. Other unique fields and additional query options need separate review.
+
 If Mongoose declarations are unavailable, Loadwise can still follow a model field declared with a Mongoose import. It checks whether the query is consumed, for example with `await` or `.exec()`. Building a lazy query alone does not count as a database call.
 
 The operations are recognized from the package that declares the method: Prisma, TypeORM, Sequelize, Mongoose, Drizzle, MikroORM, Payload, Knex, Kysely, Objection, pg, postgres.js tagged templates, mysql2, the MongoDB driver, Redis (ioredis and node-redis) and BullMQ queues. A Knex or Objection chain counts once, at the step that ends it, so a builder that is only turned into SQL (`toSQL()`) is not an operation. A MongoDB `find()` or `aggregate()` costs its round trip when the cursor is read with `toArray()`. better-sqlite3 is left out because it runs in process and synchronously, with no round trip to save.
@@ -26,7 +28,7 @@ The rule treats an imported Medusa `IMedusaInternalService` annotation alone as 
 
 For Payload source projects, the checker can follow `BasePayload.findByID` through its local wrapper to a collection operation. When the caller supplies no document and both the draft and regular branches await database adapter reads, the loop can issue a query per eligible ID. Check access rules and hooks before batching. A supplied document, unresolved options spread or early cache return in the wrapper keeps this path contextual.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. Each matching iteration awaits a database read keyed by the current row before the loop can advance. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

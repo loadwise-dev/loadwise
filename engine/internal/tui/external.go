@@ -28,8 +28,11 @@ func isDriveName(part string) bool {
 	return len(part) == 2 && part[1] == ':' && (part[0]|0x20) >= 'a' && (part[0]|0x20) <= 'z'
 }
 
-func editorURI(path string, line, column *float64, getenv func(string) string) string {
-	slashed := strings.ReplaceAll(path, `\`, "/")
+func editorURI(path string, line, column *float64, getenv func(string) string, windows bool) string {
+	slashed := path
+	if windows {
+		slashed = strings.ReplaceAll(path, `\`, "/")
+	}
 	if !strings.HasPrefix(slashed, "/") {
 		slashed = "/" + slashed
 	}
@@ -68,7 +71,7 @@ func editorCommand(uri string) []string {
 }
 
 func openInEditor(path string, line, column *float64) bool {
-	argv := editorCommand(editorURI(path, line, column, os.Getenv))
+	argv := editorCommand(editorURI(path, line, column, os.Getenv, isWindows))
 	command := exec.Command(argv[0], argv[1:]...)
 	detach(command)
 	return command.Run() == nil

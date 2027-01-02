@@ -12,7 +12,9 @@ fixable: manual
 
 `filter`, `some`, `every`, `find`, `findIndex`, `findLast` and `findLastIndex` test the result of each native array predicate immediately. A promise is truthy even if the operation later fulfills with `false`. Without `strictNullChecks` an optional promise field reads as always present, so only async function predicates are reported there.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+The default check looks for a directly supplied async function or a local async `const` used to filter a fresh array literal or the awaited result of `Promise.all`. Reused arrays and discarded filter results stay available for review with `--all-findings`.
+
+This rule is hidden by default except when Loadwise confirms the following behavior. A native array filter uses an async predicate, so every visited element passes because the returned promise is truthy. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/queryloopsrequest"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
@@ -640,7 +641,9 @@ func checkSequentialHttp(call *ast.Node, context *rule.Context) {
 	}
 	// Evidence alone decides confirmation; settings withdraw it when a contextual reason survives.
 	var details *rule.Object
-	if confirmed := ormprisma.ConfirmedSourceDetails(domain); confirmed != nil {
+	if reviewReason == "" && readsExternalList(call, loop, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.ExternalListReads)
+	} else if confirmed := ormprisma.ConfirmedSourceDetails(domain); confirmed != nil {
 		details = confirmed.Extra
 	}
 	context.Report(call, ruleID,

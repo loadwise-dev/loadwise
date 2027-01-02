@@ -2,6 +2,7 @@ package analysismodule
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintinputs"
@@ -71,6 +72,36 @@ import.meta.glob(["./views/*.ts", "!./views/old*.ts"])`)
 	}
 	if want := []string{"server/entity/**/*.ts", "./entity/*{.ts,.js}", "/../**/*.worker{.ts,.js}", "/jobs/*.js", "*.worker.js"}; !slices.Equal(patterns, want) {
 		t.Errorf("patterns = %q, want %q", patterns, want)
+	}
+}
+
+func TestLibraryGlobsUseIndexFilenameDuringScan(t *testing.T) {
+	const entity = "server/entity/order.entity/index.ts"
+	const indexPattern = "server/entity/**/index.js"
+	for source, wantReason := range map[string]string{
+		"register({ entities: ['" + indexPattern + "'] });":      "The pattern `" + indexPattern + "` in server/data.ts:1",
+		"register({ entities: ['server/entity/*.entity.ts'] });": "",
+		"register({ entities: ['server/other/**/index.js'] });":  "",
+		"import './other/missing.js';":                           "",
+	} {
+		inputs := map[string]string{
+			"/repo/package.json":   `{"name":"app","private":true,"main":"server/data.ts"}`,
+			"/repo/server/data.ts": source,
+			"/repo/" + entity:      "export class PurchaseOrderRecord {}",
+		}
+		result := scanSourceFixture(t, inputs, 1, ScanHost{})
+		if len(result.SkippedFiles) != 0 || len(result.Defects) != 0 {
+			t.Fatalf("%s: skipped %v, defects %v", source, result.SkippedFiles, result.Defects)
+		}
+		var reasons []string
+		for _, finding := range result.Findings {
+			if finding.RuleID() == "unreferenced-file" && finding.File() == entity {
+				reasons = append(reasons, finding.String("contextualReason"))
+			}
+		}
+		if len(reasons) != 1 || (wantReason == "") != (reasons[0] == "") || !strings.HasPrefix(reasons[0], wantReason) {
+			t.Errorf("%s: expected one unreferenced file with reason prefix %q, got %q", source, wantReason, reasons)
+		}
 	}
 }
 

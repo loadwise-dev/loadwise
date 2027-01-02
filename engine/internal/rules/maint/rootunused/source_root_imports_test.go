@@ -20,9 +20,11 @@ func TestImportsFromASourceFolder(t *testing.T) {
 		Files: []string{
 			"web/src/main.ts", "web/src/common/form/index.ts", "web/src/common/store.ts", "web/src/pages/form.ts",
 			"web/src/common/charts.ts", "web/src/common/events.ts", "admin/src/common/store.ts", "web/src/common/lost-form.ts",
+			"web/src/common/card.ts", "web/src/common/other/index.ts", "web/src/common/card/index.ts",
 		},
 		Usages: []model.ModuleUsage{
-			unresolved("form", "store.js", "charts", "events", "absent/lost-form"), exports, exports, exports, exports, exports, exports, exports,
+			unresolved("form", "store.js", "charts", "events", "absent/lost-form", "card/index.js", "index"), exports, exports, exports, exports, exports, exports, exports,
+			exports, exports, exports,
 		},
 		IsEntryPoint:  func(file string) bool { return file == "web/src/main.ts" },
 		IsToolingFile: func(string) bool { return false },
@@ -39,8 +41,11 @@ func TestImportsFromASourceFolder(t *testing.T) {
 		reported[finding.File()] = append(reported[finding.File()], finding.String("exportName"))
 	}
 	for file, want := range map[string]string{
-		"web/src/common/form/index.ts": "spare",
-		"web/src/common/store.ts":      "spare",
+		"web/src/common/form/index.ts":  "spare",
+		"web/src/common/store.ts":       "spare",
+		"web/src/common/card/index.ts":  "spare",
+		"web/src/common/card.ts":        "",
+		"web/src/common/other/index.ts": "",
 		// Not from the folder the other imports use, a dependency, a Node module, another package and half a path.
 		"web/src/pages/form.ts":       "",
 		"web/src/common/charts.ts":    "",

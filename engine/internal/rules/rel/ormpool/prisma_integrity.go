@@ -336,6 +336,14 @@ func stockComparison(condition, binding *ast.Node, field string, typeChecker *ch
 		sameReference(access.Expression(), binding, typeChecker) && (ast.IsIdentifier(amount) || ast.IsNumericLiteral(amount))
 }
 
+// Keep the name node so the checker can verify the method's generated declaration.
+func prismaAccessName(access *ast.Node) *ast.Node {
+	if !ast.IsAccessExpression(access) {
+		return nil
+	}
+	return ast.GetElementOrPropertyAccessName(access)
+}
+
 func guardedBySerializable(update *ast.Node, delegate *ast.Node, typeChecker *checker.Checker) bool {
 	callback := tsx.FindAncestor(update, ast.IsFunctionLike)
 	if callback == nil || (!ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback)) {
@@ -348,9 +356,12 @@ func guardedBySerializable(update *ast.Node, delegate *ast.Node, typeChecker *ch
 	transaction := callbackExpression.Parent
 	if !ast.IsCallExpression(transaction) ||
 		astkit.Argument(transaction, 0) != tsx.Unreparse(callbackExpression) ||
-		!ast.IsPropertyAccessExpression(tsx.Unreparse(transaction.Expression())) ||
 		len(tsx.Parameters(callback)) == 0 ||
 		!sameReference(delegate.Expression(), tsx.Parameters(callback)[0].Name(), typeChecker) {
+		return false
+	}
+	method := prismaAccessName(tsx.Unreparse(transaction.Expression()))
+	if method == nil {
 		return false
 	}
 	isolation := fieldInitializer(ObjectField(astkit.Argument(transaction, 1), "isolationLevel"))
@@ -366,7 +377,7 @@ func guardedBySerializable(update *ast.Node, delegate *ast.Node, typeChecker *ch
 			ast.IsPropertyAccessExpression(tsx.Unreparse(isolation.Expression())) &&
 			tsx.Unreparse(isolation.Expression()).Name().Text() == "TransactionIsolationLevel"
 	}
-	return serializable && IsPrismaTransactionMethod(tsx.Unreparse(transaction.Expression()).Name(), typeChecker)
+	return serializable && IsPrismaTransactionMethod(method, typeChecker)
 }
 
 // The statements of a block-like container, if the node is one. The second result is false where TypeScript returns
@@ -434,10 +445,9 @@ func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Conte
 			continue
 		}
 		read := skipOuterExpressions(initializer.Expression())
-		if !ast.IsCallExpression(read) || !ast.IsPropertyAccessExpression(tsx.Unreparse(read.Expression())) {
+		if !ast.IsCallExpression(read) {
 			continue
 		}
-		readMethod := tsx.Unreparse(read.Expression())
 		var original *rowKey
 		if update.prisma8 {
 			query, ok := perfanalysis.Prisma8Call(read, typeChecker)
@@ -447,8 +457,10 @@ func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Conte
 			}
 			original = rowKeyFromFilter(query.Filter, typeChecker)
 		} else {
-			if (readMethod.Name().Text() != "findUnique" && readMethod.Name().Text() != "findUniqueOrThrow") ||
-				!sameReference(readMethod.Expression(), update.delegate, typeChecker) || !hasPrismaModelName(context, readMethod.Name()) {
+			readMethod := tsx.Unreparse(read.Expression())
+			name := prismaAccessName(readMethod)
+			if name == nil || (name.Text() != "findUnique" && name.Text() != "findUniqueOrThrow") ||
+				!sameReference(readMethod.Expression(), update.delegate, typeChecker) || !hasPrismaModelName(context, name) {
 				continue
 			}
 			original = rowKeyOf(astkit.Argument(read, 0), typeChecker)
@@ -465,16 +477,17 @@ func (update prismaUpdate) readThatSupplied(field *ast.Node, context *rule.Conte
 
 func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 	method := tsx.Unreparse(call.Expression())
-	if !ast.IsPropertyAccessExpression(method) {
+	name := prismaAccessName(method)
+	if name == nil {
 		return
 	}
-	if method.Name().Text() == "$transaction" || method.Name().Text() == "transaction" {
+	if ast.IsPropertyAccessExpression(method) && (name.Text() == "$transaction" || name.Text() == "transaction") {
 		checkTransaction(call, method, context)
 		return
 	}
-	modern := method.Name().Text() == "updateFirst"
+	modern := name.Text() == "updateFirst"
 	delegate := tsx.Unreparse(method.Expression())
-	if !modern && (method.Name().Text() != "update" || !ast.IsPropertyAccessExpression(delegate)) {
+	if !modern && (name.Text() != "update" || !ast.IsPropertyAccessExpression(delegate)) {
 		return
 	}
 	options := astkit.Argument(call, 0)
@@ -519,7 +532,7 @@ func CheckPrismaIntegrity(call *ast.Node, context *rule.Context) {
 	} else {
 		key = rowKeyOf(options, typeChecker)
 		if key == nil || !ormprisma.ConsumesPrismaQuery(call, typeChecker) ||
-			!hasPrismaModelName(context, method.Name()) || guardedBySerializable(call, delegate, typeChecker) {
+			!hasPrismaModelName(context, name) || guardedBySerializable(call, delegate, typeChecker) {
 			return
 		}
 	}

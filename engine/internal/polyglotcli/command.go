@@ -191,8 +191,10 @@ func (c *command) scan(env *finish.Env, settings *lwconfig.Settings, read values
 		PackageRoot: packageRoot,
 		Config:      filepath.Join(packageRoot, "polyglot", c.Pillar, "sgconfig.yml"),
 		Paths:       read.paths,
-		IsIgnored:   func(file string, subtree bool) bool { return settings.IsIgnored(c.Cwd, file, subtree) },
 		Note:        c.note,
+	}
+	if settings.HasIgnore() {
+		request.IsIgnored = func(file string, subtree bool) bool { return settings.IsIgnored(c.Cwd, file, subtree) }
 	}
 	switch c.Pillar {
 	case Performance:

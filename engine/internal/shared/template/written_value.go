@@ -2,7 +2,9 @@ package template
 
 import (
 	"strings"
+	"sync"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
@@ -37,11 +39,73 @@ func Lines(document *MarkupDocument) []string {
 // TextFrom is the document from a position to its end; "" when the line does not exist. The column counts UTF-16 units
 // from 1, as findings do.
 func TextFrom(document *MarkupDocument, line int, column int) string {
+	remaining, _ := textAtColumn(document, line, column)
+	return remaining
+}
+
+type lineMarksKey int
+
+type lineIndex struct {
+	mu           sync.Mutex
+	asciiStrides int
+	marks        []unitMark
+}
+
+// Record the first rune boundary at or after each stride of UTF-16 units.
+// A stride inside a surrogate pair rounds forward, just like byteOffsetOfColumn.
+func (index *lineIndex) markAt(text string, stride int) unitMark {
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	for index.asciiStrides+len(index.marks) < stride {
+		mark := unitMark{offset: index.asciiStrides * unitMarkStride, units: index.asciiStrides * unitMarkStride}
+		if len(index.marks) != 0 {
+			mark = index.marks[len(index.marks)-1]
+		}
+		target := (index.asciiStrides + len(index.marks) + 1) * unitMarkStride
+		for mark.units < target {
+			if mark.offset == len(text) {
+				return mark
+			}
+			character, width := utf8.DecodeRuneInString(text[mark.offset:])
+			mark.offset += width
+			mark.units += utf16.RuneLen(character)
+		}
+		if mark.offset == mark.units {
+			index.asciiStrides++
+		} else {
+			index.marks = append(index.marks, mark)
+		}
+	}
+	if stride <= index.asciiStrides {
+		return unitMark{offset: stride * unitMarkStride, units: stride * unitMarkStride}
+	}
+	return index.marks[stride-index.asciiStrides-1]
+}
+
+// Return both suffixes so attribute reads never search the rest of a long line for a newline.
+func textAtColumn(document *MarkupDocument, line, column int) (remaining, firstLine string) {
 	split := linesOf(document)
 	if line < 1 || line > len(split.lines) {
-		return ""
+		return "", ""
 	}
-	return document.Text[split.starts[line-1]+byteOffsetOfColumn(split.lines[line-1], column):]
+	text := split.lines[line-1]
+	offset := lineColumnOffset(document, text, line, column)
+	return document.Text[split.starts[line-1]+offset:], text[offset:]
+}
+
+// A short prefix costs less to decode directly than to allocate an index.
+// Rules may read later columns out of order or concurrently.
+func lineColumnOffset(document *MarkupDocument, text string, line, column int) int {
+	const directColumns = 2 * unitMarkStride
+	if column <= directColumns {
+		return byteOffsetOfColumn(text, column)
+	}
+	if column > len(text) {
+		return len(text)
+	}
+	index := document.Memo(lineMarksKey(line), func() any { return &lineIndex{} }).(*lineIndex)
+	mark := index.markAt(text, (column-1)/unitMarkStride)
+	return mark.offset + byteOffsetOfColumn(text[mark.offset:], column-mark.units)
 }
 
 func byteOffsetOfColumn(line string, column int) int {
@@ -61,9 +125,8 @@ func WrittenValue(document *MarkupDocument, attribute *MarkupAttribute) string {
 	if attribute == nil {
 		return ""
 	}
-	written := TextFrom(document, attribute.Line, attribute.Column)
 	// The name and the `=` stand on the attribute's own line.
-	firstLine, _, _ := strings.Cut(written, "\n")
+	written, firstLine := textAtColumn(document, attribute.Line, attribute.Column)
 	start := writtenAttributeStart.FindString(firstLine)
 	if start == "" || start == firstLine {
 		return ""

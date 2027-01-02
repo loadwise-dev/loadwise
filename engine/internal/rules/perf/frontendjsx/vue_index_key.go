@@ -71,8 +71,6 @@ var modelBinding = jsre.MustCompile(`^v-model(?:[:.]|$)`, "")
 var statefulBuiltIns = jskit.NewSet("transition", "Transition", "keep-alive", "KeepAlive")
 var transitionGroups = jskit.NewSet("transition-group", "TransitionGroup")
 
-var whitespaceCharacters = jsre.MustCompile(`\s`, "g")
-
 const vueIndexKeyRule = "vue-index-as-key"
 
 // parseSnippet is `ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest)`. typescript-go requires an absolute
@@ -204,11 +202,7 @@ func loopAliasesOf(loop *string, numeric *jskit.Set[string], ancestors []*jskit.
 
 // A `v-model` on state indexed by the position, such as `v-model="open[index]"`, follows the index on purpose.
 func bindsPositionState(value *string, aliases loopAliases) bool {
-	if value == nil {
-		return false
-	}
-	stripped := whitespaceCharacters.Replace(*value, func(match *jsre.Match) string { return "" })
-	if !strings.Contains(stripped, "["+aliases.index+"]") {
+	if value == nil || !strings.Contains(*value, "[") || !strings.Contains(*value, aliases.index) {
 		return false
 	}
 	parsed := parseSnippet("v-model.js", "("+*value+")", core.ScriptKindJS)
@@ -320,7 +314,7 @@ func indexKeys(elements []*template.MarkupElement, inTransitionGroup bool, searc
 			aliases = loopAliasesOf(loops[0].Value, search.numeric, ancestors, hasAncestors)
 		}
 		if aliases != nil &&
-			keys[0].Value != nil && jskit.Trim(*keys[0].Value) == aliases.index &&
+			keys[0].Value != nil && collections.IsIndexKey(*keys[0].Value, aliases.index) &&
 			(inTransitionGroup || vueIndexKeyHoldsRowState(element, search.readAttributes, *aliases)) {
 			search.found = append(search.found, indexKey{element: element, key: keys[0], index: aliases.index, source: loopSourceOf(*loops[0].Value)})
 		}

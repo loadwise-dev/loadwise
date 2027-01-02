@@ -29,6 +29,35 @@ const remove = (index) => params.value.splice(index, 1)
 	}
 }
 
+func TestVueParenthesizedIndexKeys(t *testing.T) {
+	for key, want := range map[string]int{
+		"( (index) )":      1,
+		"(row.id)":         0,
+		"(index + row.id)": 0,
+		"((index)":         0,
+		"(index))":         0,
+	} {
+		source := `<template><div v-for="(row, index) in rows" :key="` + key + `"><input /></div></template>`
+		findings, _ := ScanVueTracking("/App.vue", source)
+		if len(findings) != want || want == 1 && findings[0].RuleID() != "vue-index-as-key" {
+			t.Errorf("key %q: got %v, want %d index findings", key, findings, want)
+		}
+	}
+}
+
+func TestVueParenthesizedPositionState(t *testing.T) {
+	for model, want := range map[string]int{
+		"open[(index)]":     0,
+		"row.open[(index)]": 1,
+	} {
+		source := `<template><input v-for="(row, index) in rows" :key="(index)" v-model="` + model + `" /></template>`
+		findings, _ := ScanVueTracking("/App.vue", source)
+		if len(findings) != want || want == 1 && findings[0].RuleID() != "vue-index-as-key" {
+			t.Errorf("model %q: got %v, want %d index findings", model, findings, want)
+		}
+	}
+}
+
 func TestMovedRowsNeedTheSameList(t *testing.T) {
 	const row = `<template><div v-for="(row, index) in form.items" :key="index"><input /></div></template>
 <script setup>

@@ -359,9 +359,8 @@ func limitCallsIn(method model.FunctionWithBody, context *rule.Context) []limitC
 
 // CheckLimitOneHop is checkLimitOneHop: one hop, a service method that sets its page size from a parameter, called with
 // request input. call is a CallExpression.
-func CheckLimitOneHop(call *ast.Node, handler model.RequestHandlerFunction, context *rule.Context) bool {
-	method := CalledProjectMethod(call, context.Checker)
-	if method == nil {
+func CheckLimitOneHop(call *ast.Node, method model.FunctionWithBody, handler model.RequestHandlerFunction, context *rule.Context) bool {
+	if method == nil || len(call.Arguments()) == 0 || len(tsx.Parameters(method)) == 0 {
 		return false
 	}
 	parameterInput := func(parameter, _ *ast.Node) (int, model.InputSchema, bool) {

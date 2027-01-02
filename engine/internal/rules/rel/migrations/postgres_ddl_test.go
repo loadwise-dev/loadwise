@@ -42,6 +42,40 @@ func TestConcurrentPartitionDetachRequiresOwnTransaction(t *testing.T) {
 	}
 }
 
+func TestConcurrentIndexAdviceMatchesCommand(t *testing.T) {
+	for _, sample := range []struct {
+		query, clause string
+	}{
+		{"CREATE INDEX CONCURRENTLY orders_idx ON orders(total)", "IF NOT EXISTS"},
+		{"DROP INDEX CONCURRENTLY orders_idx", "IF EXISTS"},
+		{"REINDEX INDEX CONCURRENTLY orders_idx", ""},
+	} {
+		extracted, err := extractSQLText("BEGIN; "+sample.query+"; COMMIT;", "postgres", "indexes.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		annotateUnit(extracted.operations, false, "postgres")
+		migration := &unit{framework: "sql", dialect: "postgres", operations: extracted.operations}
+		findings := checkPostgresUnit(migration, newPostgresRegistry())
+		found := false
+		for _, finding := range findings {
+			if finding.RuleID() != "migration-concurrent-in-transaction" {
+				continue
+			}
+			found = true
+			message := finding.String("message")
+			for _, clause := range []string{"IF NOT EXISTS", "IF EXISTS"} {
+				if strings.Contains(message, clause) != (clause == sample.clause) {
+					t.Errorf("%s: wrong advice %q", sample.query, message)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: missing transaction warning, got %v", sample.query, ruleIDs(findings))
+		}
+	}
+}
+
 func TestTruncateRollbackEvidence(t *testing.T) {
 	for _, sample := range []struct {
 		query    string

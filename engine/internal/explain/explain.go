@@ -37,7 +37,7 @@ var options = []lwconfig.Option{
 	{Name: "search", Type: "string"},
 }
 
-var languagePrefix = regexp.MustCompile(`^(python|csharp|java|go|rust|php|ruby)-`)
+var languagePrefix = regexp.MustCompile(`^(python|csharp|java|kotlin|go|rust|php|ruby)-`)
 
 // Run is runExplain: what the command prints, or the failure it ends with.
 func Run(args []string) (string, error) {
@@ -99,7 +99,7 @@ func explainRule(ruleID string) (string, error) {
 			lines = append(lines, "", *example.Note)
 		}
 	}
-	if slices.Contains(tables.KnownRules, ruleID) && !slices.Contains(rules.SubcommandScanRules, ruleID) {
+	if slices.Contains(rules.ConfiguredRuleIDs, ruleID) && !slices.Contains(rules.SubcommandScanRules, ruleID) {
 		if finish.CanDismiss(ruleID) && (language == "typescript" || language == "html") {
 			lines = append(lines, "",
 				`To accept one JS, TS, JSX or TSX finding, add "// loadwise-reviewed `+ruleID+` -- <reason>" on the line above.`,

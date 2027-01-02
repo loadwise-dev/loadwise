@@ -5,6 +5,28 @@ import (
 	"testing"
 )
 
+func TestConfiglessWorkspaceIncludesJSXWithDeclarationLikeNames(t *testing.T) {
+	root := monorepo(t, map[string]string{
+		"pnpm-workspace.yaml":         "packages:\n- 'packages/*'\n",
+		"packages/ui/package.json":    `{"name":"ui"}`,
+		"packages/ui/src/Card.d.tsx":  "export const Card = () => <div/>",
+		"packages/ui/src/Label.d.jsx": "export const Label = () => <label/>",
+		"packages/ui/src/types.d.ts":  "",
+		"packages/ui/src/types.d.cts": "",
+		"packages/ui/src/types.d.mts": "",
+	})
+	options := Options{Project: ".", Workspaces: []string{"ui"}, Lister: newSystemLister(root)}
+	source, err := DiscoverSource(root, options, []string{"perf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := relativeTo(root, source.StandaloneFiles)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"packages/ui/src/Card.d.tsx", "packages/ui/src/Label.d.jsx"}) {
+		t.Errorf("standalone sources = %v", got)
+	}
+}
+
 func TestPerformanceIncludesConfiglessSiblingPackage(t *testing.T) {
 	root := monorepo(t, map[string]string{
 		"client/tsconfig.json":  strictTsconfig,

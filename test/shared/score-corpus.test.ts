@@ -35,6 +35,7 @@ import {
   scoreUnits,
 } from '../../scripts/score-corpus.js';
 import {
+  createGitTimeoutDetector,
   readFromDirectory,
   runLoadwiseCombinedAsync,
   runLoadwisePillarAsync,
@@ -147,6 +148,21 @@ test('findRegressions reports a precision or recall drop below the baseline', ()
   assert.deepEqual(findRegressions(baseline, current, { compareMetrics: true }), []);
 });
 
+test('findRegressions detects precision and recall declines hidden by four-place rounding', () => {
+  const findings = Array.from({ length: 201 }, (_, index) => finding(index + 1));
+  const labels = [label(1, 'fp'), ...findings.slice(1).map(({ line }) => label(line, 'tp')), label(202, 'missed')];
+  const baseline = score(findings, labels);
+  const current = score(
+    findings.slice(0, -1),
+    labels.filter(({ line }) => line !== 201),
+  );
+  const regressions = findRegressions(current, baseline, { compareMetrics: true });
+  assert.deepEqual(regressions, [
+    `perf/floating-promise precision dropped ${200 / 201} -> ${199 / 200}`,
+    `perf/floating-promise recall dropped ${200 / 201} -> ${199 / 200}`,
+  ]);
+});
+
 test('findRegressions skips the precision comparison for a reviewed corpus change but keeps label checks', () => {
   const labels = [label(1, 'tp'), label(2, 'fp'), label(6, 'tp')];
   const baseline = score([finding(1)], labels);
@@ -256,6 +272,14 @@ test('findBelowMinPrecision flags rules and overall precision below the threshol
   assert.deepEqual(findBelowMinPrecision(rules, 0.75), []);
   assert.deepEqual(findBelowMinPrecision(rules, 0.8), ['perf/b']);
   assert.deepEqual(findBelowMinPrecision(rules, 0.88), ['perf/b', 'overall']);
+});
+
+test('minimum precision uses unrounded rule and overall counts on either side of the threshold', () => {
+  const findings = [finding(1), finding(2), finding(3)];
+  const twoThirds = score(findings, [label(1, 'tp'), label(2, 'tp'), label(3, 'fp')]);
+  const oneThird = score(findings, [label(1, 'tp'), label(2, 'fp'), label(3, 'fp')]);
+  assert.deepEqual(findBelowMinPrecision(twoThirds.rules, 0.6667), ['perf/floating-promise', 'overall']);
+  assert.deepEqual(findBelowMinPrecision(oneThird.rules, 0.33332), []);
 });
 
 test('buildScorecard aligns active TP/FP/Missed with stored precision and marks not-scanned pillars', () => {
@@ -683,6 +707,104 @@ test('a known parse skip does not make an interrupted scan scoreable', () => {
   report._coverage.reliability.exitCode = 2;
   report.reliability.skippedFiles.push({ file: '.', reason: 'No project could be loaded.' });
   assert.equal(parseCombinedScan(JSON.stringify(report), 2).rel?.unparsedFiles, undefined);
+});
+
+test('the scorer recognizes the Git timeout notice at any output boundary', () => {
+  const suffix = 'The scan is incomplete, so findings may be missing. Run it again.';
+  const message = Buffer.from(`Git timed out: it gave no answer within 30s. ${suffix}`);
+  for (let split = 1; split < message.length; split++) {
+    const detect = createGitTimeoutDetector();
+    assert.equal(detect(message.subarray(0, split)), undefined);
+    assert.equal(detect(message.subarray(split)), 'incomplete scan (Git timed out)');
+  }
+  assert.equal(createGitTimeoutDetector()(Buffer.from(suffix)), undefined);
+  for (const lineEnd of ['\n', '\r\n']) {
+    const detect = createGitTimeoutDetector();
+    assert.equal(detect(Buffer.from(`Git timed out: another operation.${lineEnd}`)), undefined);
+    assert.equal(detect(Buffer.from(suffix)), undefined);
+  }
+});
+
+test('the Git timeout detector keeps a complete notice across many short writes', () => {
+  const detect = createGitTimeoutDetector();
+  const notice = Buffer.from(
+    'Git timed out: it gave no answer within 30s. The scan is incomplete, so findings may be missing. Run it again.',
+  );
+  assert.equal(detect(Buffer.from('unrelated output\r\n'.repeat(100))), undefined);
+  for (const byte of notice.subarray(0, -1)) {
+    assert.equal(detect(Buffer.from([byte])), undefined);
+  }
+  assert.equal(detect(notice.subarray(-1)), 'incomplete scan (Git timed out)');
+});
+
+test('failed captures save the timeout cause without the stderr preamble', async () => {
+  for (const stdout of ['', 'too long']) {
+    const child = `console.error('local note\\nGit timed out: it gave no answer within 30s. The scan is incomplete, so findings may be missing. Run it again.');
+      process.stdout.write(${JSON.stringify(stdout)}); process.exitCode = 2;`;
+    await assert.rejects(
+      spawnCaptured(process.execPath, ['-e', child], process.cwd(), 'fixture', {
+        detectNotice: createGitTimeoutDetector(),
+        maxOutputBytes: 2,
+      }),
+      (error: Error) => {
+        assert.match(error.message, /incomplete scan \(Git timed out\)/);
+        assert.doesNotMatch(error.message, /local note/);
+        return true;
+      },
+    );
+  }
+});
+
+test('a shared Git timeout overrides a recoverable parse skip in live and replayed scores', async (context) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-corpus-git-timeout-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const reports = path.join(root, 'reports');
+  const cli = path.join(root, 'dist', 'bin', 'loadwise.js');
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  const report = {
+    performance: { findings: [{ file: 'ok.ts', line: 1, ruleId: 'query-in-loop' }] },
+    reliability: {
+      scannedFiles: 1,
+      findings: [],
+      skippedFiles: [{ file: 'src/broken.ts', reason: 'src/broken.ts(1,2) Expression expected.' }],
+    },
+    _coverage: {
+      performance: { status: 'incomplete', exitCode: 2 },
+      reliability: { status: 'incomplete', exitCode: 2 },
+    },
+  };
+  const run = async (note: string) => {
+    const output = JSON.stringify(report);
+    fs.writeFileSync(
+      cli,
+      `console.error(${JSON.stringify(note)}); console.log(${JSON.stringify(output)}); process.exitCode = 2;`,
+    );
+    const { outputs } = await runLoadwiseCombinedAsync({
+      loadwiseDir: root,
+      repoDir: root,
+      repoName: 'example',
+      pillars: ['perf', 'rel'],
+      saveReportsDir: reports,
+    });
+    return outputs;
+  };
+  const preamble = 'local note\n'.repeat(500);
+  for (const cause of ['it gave no answer within 30s', 'it ended, but its output was still open 1s later']) {
+    const timedOut = await run(
+      `${preamble}Git timed out: ${cause}. The scan is incomplete, so findings may be missing. Run it again.`,
+    );
+    assert.equal(timedOut[0].scan?.findings.length, 1);
+    assert.equal(timedOut[1].scan?.skippedFiles, 1);
+    for (const { pillar, scan } of timedOut) {
+      assert.equal(scan?.incompleteReason, 'incomplete scan (Git timed out)');
+      assert.deepEqual(readFromDirectory(reports, 'example', pillar), scan);
+      const saved = fs.readFileSync(path.join(reports, `example.${pillar}.failed.json`), 'utf8');
+      assert.doesNotMatch(saved, /local note/);
+    }
+  }
+  const repeated = await run('Git timed out: unrelated example without the incomplete scan notice');
+  assert.equal(repeated[1].scan?.incompleteReason, undefined);
+  assert.deepEqual(readFromDirectory(reports, 'example', 'rel')?.unparsedFiles, ['src/broken.ts']);
 });
 
 test('a failed corpus child preserves evidence and does not reject the pool', async (context) => {

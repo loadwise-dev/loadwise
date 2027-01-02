@@ -72,6 +72,12 @@ func receiverFromModel(fileSystem vfs.FS, access *ast.Node, typeChecker *checker
 // CreatePackageTypeChecker: the returned function is `(node, packages, typeNames?) => boolean`.
 func CreatePackageTypeChecker(fileSystem vfs.FS, typeChecker *checker.Checker) func(node *ast.Node, packages []string, typeNames []string) bool {
 	nodeTypes := map[*ast.Node]*checker.Type{}
+	// Client and builder probes can inspect the same unresolved receiver.
+	// Cache its source identity, never the result of a package/name test.
+	var lastFallback struct {
+		node   *ast.Node
+		client *importedClientResult
+	}
 	return func(node *ast.Node, packages []string, typeNames []string) bool {
 		typ, known := nodeTypes[node]
 		if !known {
@@ -85,7 +91,11 @@ func CreatePackageTypeChecker(fileSystem vfs.FS, typeChecker *checker.Checker) f
 		if typ.Flags()&checker.TypeFlagsAny == 0 {
 			return false
 		}
-		client := ImportedClient(fileSystem, node, typeChecker)
+		if lastFallback.node != node {
+			lastFallback.client = importedClientForType(fileSystem, node, typeChecker, typ)
+			lastFallback.node = node
+		}
+		client := lastFallback.client
 		return client != nil && containsString(packages, client.PackageName) &&
 			(typeNames == nil || containsString(typeNames, client.TypeName))
 	}

@@ -123,6 +123,21 @@ func TestTriageCoverage(t *testing.T) {
 	}
 }
 
+func TestTriageKeepsValidFindingsButMarksDroppedRowsIncomplete(t *testing.T) {
+	project := isolatedProject(t, map[string]string{"src/a.ts": numberedLines(3)})
+	report := `{"performance":{"findings":[
+		{"ruleId":"array-repeated-find","file":"src/a.ts","line":1},
+		{"id":"missing-file","ruleId":"array-repeated-find","line":2},
+		{"id":"valid","ruleId":"array-repeated-find","file":"src/a.ts","line":3}
+	]},"reliability":{"findings":[
+		{"id":"invalid-line","ruleId":"floating-promise","file":"src/a.ts","line":-1}
+	]}}`
+	triage := build(t, report, triageOptions{checkers: []string{"perf", "rel"}, fileBase: project})
+	if ids(triage) != "valid" || strings.Join(triage.incomplete, ",") != "perf,rel" {
+		t.Error(ids(triage), triage.incomplete)
+	}
+}
+
 func TestTriageSelectionAndRoots(t *testing.T) {
 	if names, err := selectedCheckers(nil); err != nil || strings.Join(names, ",") != "perf,rel,maint,sec,a11y" {
 		t.Error(names, err)

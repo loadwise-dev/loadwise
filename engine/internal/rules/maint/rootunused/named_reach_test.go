@@ -215,6 +215,26 @@ func TestPatternOfALibraryNamesItsFiles(t *testing.T) {
 	}
 }
 
+func TestLibraryPatternsMatchIndexFilenames(t *testing.T) {
+	const importer = "server/data.ts"
+	const file = "server/entity/order.entity/index.ts"
+	for pattern, matches := range map[string]bool{
+		"server/entity/**/index.ts": true,
+		"server/entity/**/index.js": true,
+		"server/entity/*.entity.ts": false,
+	} {
+		findings := CheckUnusedModules(UnusedModulesInput{
+			Files:         []string{importer, file},
+			Usages:        []model.ModuleUsage{{FilePatterns: []model.FilePattern{{Line: 3, Pattern: pattern}}}, {}},
+			IsEntryPoint:  func(name string) bool { return name == importer },
+			IsToolingFile: func(string) bool { return false },
+		})
+		if len(findings) != 1 || findings[0].File() != file || (findings[0].String("contextualReason") != "") != matches {
+			t.Errorf("pattern %q: expected match %t for %s, got %v", pattern, matches, file, findings)
+		}
+	}
+}
+
 func TestImportThroughTheNameOfAFolderCoversAFileWithItsNames(t *testing.T) {
 	const file = "app/src/utils/query.ts"
 	for _, example := range []struct {

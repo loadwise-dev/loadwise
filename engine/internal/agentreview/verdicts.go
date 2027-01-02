@@ -80,12 +80,10 @@ func (stats ruleStats) value() *jsv.Object {
 }
 
 func verdictStats(recorded []checkrun.SavedOutcome) []ruleStats {
-	latest := map[string]checkrun.SavedOutcome{}
-	for _, outcome := range recorded {
-		if outcome.RuleID != "" {
-			latest[outcome.Checker+"/"+outcome.ID] = outcome
-		}
-	}
+	recorded = slices.DeleteFunc(recorded, func(outcome checkrun.SavedOutcome) bool { return outcome.RuleID == "" })
+	latest := fixhistory.LatestByReviewKey(recorded, func(outcome checkrun.SavedOutcome) fixhistory.ReviewKey {
+		return fixhistory.ReviewKey{Checker: outcome.Checker, ID: outcome.ID, RootFile: outcome.RootFile}
+	})
 	byRule := map[string]*ruleStats{}
 	for _, outcome := range latest {
 		if outcome.Status == "deferred" {

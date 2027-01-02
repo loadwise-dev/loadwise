@@ -21,6 +21,16 @@ valid:
   - |
     out = []
     for item in items:
+        del out[:1]
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        out[:] = []
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
         for out in groups:
             use(out)
         out = out + [item]
@@ -42,9 +52,46 @@ invalid:
     for item in items:
         log(item)
         out = out + [item]
+  - |
+    out = []
+    for item in items:
+        out[:0] = []
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        out[:] = out
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        del out[:0]
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        del out[0 : 0]
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        def reset():
+            out.clear()
+        out = out + [item]
+  - |
+    out = []
+    for item in items:
+        def local():
+            out = []
+            return out
+        out = out + [item]
 ---
 id: python-sync-requests-in-async
 valid:
+  - |
+    import requests
+    async def read(response=requests.get("https://example.org")):
+        return response
   - |
     import requests
     def read(url):
@@ -60,9 +107,18 @@ invalid:
     import requests
     async def read(url):
         return requests.get(url)
+  - |
+    import requests as http
+    async def read(url=None):
+        if url:
+            return http.get(url)
 ---
 id: python-blocking-sleep-in-async
 valid:
+  - |
+    import time
+    async def wait(delay=time.sleep(1)):
+        return delay
   - |
     import time
     def wait():
@@ -76,6 +132,11 @@ invalid:
     import time
     async def wait():
         time.sleep(1)
+  - |
+    import time as clock
+    async def wait(delay=1):
+        if delay:
+            clock.sleep(delay)
 ---
 id: python-fixed-regex-in-loop
 valid:

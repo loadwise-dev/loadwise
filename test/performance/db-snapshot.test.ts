@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { tempDirectory } from '../shared/temp-project.js';
-import { buildPostgresModel } from '../../lib/performance/db/checks.js';
+import { buildMysqlModel, buildPostgresModel } from '../../lib/performance/db/checks.js';
 import { measureRoundTrip, snapshotTables, buildSnapshot, writeSnapshot } from '../../lib/performance/db/snapshot.js';
 import type { SchemaSnapshot } from '../../lib/performance/types/db-snapshot.js';
 import { spawnSync } from 'node:child_process';
@@ -92,6 +92,41 @@ test('snapshot replacement preserves the prior file on failure and refuses linke
   if (process.platform === 'win32') fs.symlinkSync(tempDirectory(context), link, 'junction');
   else fs.symlinkSync(filename, link);
   assert.throws(() => writeSnapshot(link, snapshot), /symbolic link/);
+});
+
+test('MySQL snapshots distinguish full columns, truncated prefixes and unknown legacy widths', (context) => {
+  const directory = tempDirectory(context, 'mysql-snapshot-');
+  const table = { schema_name: 'shop', table_name: 'orders' };
+  const index = { ...table, index_name: 'by_owner_code', index_type: 'BTREE', non_unique: 1 };
+  const owner = { ...index, column_name: 'owner' };
+  const code = { ...index, column_name: 'code', collation: 'D' };
+  for (const legacy of [false, true]) {
+    const filename = path.join(directory, legacy ? 'legacy.json' : 'current.json');
+    const model = buildMysqlModel({
+      tables: [table],
+      indexes: legacy
+        ? [owner, code]
+        : [
+            { ...owner, sub_part: null },
+            { ...code, sub_part: '12' },
+          ],
+    });
+    writeSnapshot(
+      filename,
+      buildSnapshot({ dialect: 'mysql', serverVersion: '8.0.36', tables: snapshotTables(model) }),
+    );
+    const loaded: SchemaSnapshot = JSON.parse(fs.readFileSync(filename, 'utf8'));
+    assert.equal(loaded.version, 1);
+    assert.deepEqual(
+      loaded.tables['shop.orders'].indexes[0].keys,
+      legacy
+        ? [{ column: 'owner' }, { column: 'code', direction: 'desc' }]
+        : [
+            { column: 'owner', prefixLength: null },
+            { column: 'code', prefixLength: 12, direction: 'desc' },
+          ],
+    );
+  }
 });
 
 test('a snapshot written by db is accepted by --schema', (t) => {

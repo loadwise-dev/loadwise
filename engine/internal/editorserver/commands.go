@@ -341,7 +341,12 @@ func (s *server) saveDismissals(store *dismissals, transform func([]dismissalEnt
 		s.show(messageError, "Loadwise could not update the dismissed findings: "+err.Error())
 		return false
 	}
-	s.loop.do(func() { store.replace(entries) })
+	s.loop.do(func() {
+		// A rescan or folder change can replace a nested store while the restore picker is open.
+		if current := s.dismissalStoreFor(store.filename); current != nil {
+			current.replace(entries)
+		}
+	})
 	return true
 }
 

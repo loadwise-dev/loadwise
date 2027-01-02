@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { engineStartFailure, goCheck, runGoCheck } from '../../bin/go-check.js';
 import { platformPackages } from '../../lib/shared/system/ast-grep-binary.js';
 import { engineBinary } from '../../lib/shared/system/go-binary.js';
-import { cliEntryPath, packageRoot } from '../../lib/shared/package-root.js';
+import { cliEntryPath, packageManifest, packageRoot } from '../../lib/shared/package-root.js';
 import { EngineInstallError } from '../../lib/shared/system/engine-binary.js';
 import { withLauncherRequest } from '../../lib/shared/system/launcher-request.js';
 import { CliUsageError } from '../../lib/shared/system/sentry.js';
@@ -178,6 +178,13 @@ test('standalone evidence files go straight to the engine with original options 
     assert.deepEqual(decide(['perf', command, '--help'])?.args, [route, '--help']);
     assert.deepEqual(decide(['perf', '--', command])?.args, ['checker', 'perf', '--', command]);
   }
+});
+
+test('the Node CLI recognizes the crash flag after global concurrency options', async () => {
+  const args = [cliEntryPath, '--concurrency', '2', '--report-crashes', '--version'];
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, args, { env: {} });
+  assert.equal(stdout.trim(), packageManifest.version);
+  assert.equal(stderr, '');
 });
 
 test('the Node CLI keeps every other command line', () => {

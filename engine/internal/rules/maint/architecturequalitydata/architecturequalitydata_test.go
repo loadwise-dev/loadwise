@@ -178,9 +178,15 @@ func TestCheckDataAccessWrappedLoads(test *testing.T) {
 require(('pg/lib/client' as const));
 import('pg' satisfies string);
 (module!).require(('pg'));
+module['require']('pg');
+(module!)?.['require' as const]('pg/lib/client');
+module[method]('pg');
+module['require']('pg-extra');
+other['require']('pg');
 function shadowed(require, module) {
   (require)('pg');
   (module).require('pg');
+  module['require']('pg');
 }
 require(prefix + 'pg');
 import(loadName as string);
@@ -192,7 +198,7 @@ require('pg-extra');`
 	for _, finding := range CheckDataAccess(source, "src/service.ts", nil, policy, nil) {
 		reported = append(reported, finding.Line())
 	}
-	if expected := []int{1, 2, 3, 4}; !slices.Equal(reported, expected) {
+	if expected := []int{1, 2, 3, 4, 5, 6}; !slices.Equal(reported, expected) {
 		test.Fatalf("reported loads on lines %v, want %v", reported, expected)
 	}
 }

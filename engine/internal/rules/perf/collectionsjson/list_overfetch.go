@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionslist"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
@@ -41,8 +42,9 @@ const noSchemaReason = "No schema was found for this model, so the loaded column
 // unreadColumns holds the large columns the code never reads, and whether the rows were followed far enough to say
 // so.
 type unreadColumns struct {
-	columns  []*model.SchemaColumn
-	followed bool
+	columns      []*model.SchemaColumn
+	followed     bool
+	mappedFields map[string]bool
 }
 
 func objectArgument(call *ast.Node) *ast.Node {
@@ -249,35 +251,54 @@ func followRowUse(use *ast.Node, fields map[string]bool) bool {
 	return len(parameters) == 0 || bodyUsesOnlyFields(parameters[0].Name(), callback.Body(), fields)
 }
 
-// fieldsRead is the row fields read from the awaited result, or nil when the rows are used in a way that cannot be
-// followed.
-func fieldsRead(call *ast.Node) map[string]bool {
+// After followRowUse checks the row reads, exclude callbacks that could access
+// the original array through arguments, a rest parameter or the third parameter.
+func directRowMap(use *ast.Node) bool {
+	access := tsx.Parent(use)
+	if !ast.IsPropertyAccessExpression(access) || access.Name().Text() != "map" {
+		return false
+	}
+	callback := sharedmisc.UnwrapExpression(argumentAt(tsx.Parent(access), 0))
+	if !ast.IsArrowFunction(callback) {
+		return false
+	}
+	parameters := tsx.Parameters(callback)
+	return len(parameters) == 1 && ast.IsIdentifier(parameters[0].Name()) &&
+		parameters[0].Initializer() == nil && parameters[0].AsParameterDeclaration().DotDotDotToken == nil
+}
+
+// fieldsRead returns nil for untraceable rows. The second result distinguishes
+// projections from methods such as filter and find that can return whole rows.
+func fieldsRead(call *ast.Node) (map[string]bool, bool) {
 	awaited := queryloopsquery.AwaitedResult(call)
 	var declaration *ast.Node
 	if awaited != nil && !ast.IsParenthesizedExpression(tsx.Parent(awaited)) {
 		declaration = tsx.Parent(awaited)
 	}
 	if declaration == nil || !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
-		return nil
+		return nil, false
 	}
 	functionWithBody := tsx.FindAncestor(call, coresyntaxast.HasFunctionBody)
 	if functionWithBody == nil {
-		return nil
+		return nil, false
 	}
 	scope := functionWithBody.Body()
 	fields := map[string]bool{}
+	list := tsx.Parent(declaration)
+	mapOnly := ast.IsVariableDeclarationList(list) && list.Flags&ast.NodeFlagsConst != 0
 	for _, use := range IdentifierUses(scope, declaration.Name().Text(), declaration.Name()) {
 		if !followRowUse(use, fields) {
-			return nil
+			return nil, false
 		}
+		mapOnly = mapOnly && directRowMap(use)
 	}
-	return fields
+	return fields, mapOnly
 }
 
 // Large columns the code provably never reads, and whether the rows were followed far enough to say
 // so.
 func unreadWide(call *ast.Node, wide []*model.SchemaColumn) unreadColumns {
-	read := fieldsRead(call)
+	read, mapOnly := fieldsRead(call)
 	if read == nil {
 		return unreadColumns{columns: wide}
 	}
@@ -287,7 +308,11 @@ func unreadWide(call *ast.Node, wide []*model.SchemaColumn) unreadColumns {
 			unread = append(unread, column)
 		}
 	}
-	return unreadColumns{columns: unread, followed: true}
+	result := unreadColumns{columns: unread, followed: true}
+	if mapOnly {
+		result.mappedFields = read
+	}
+	return result
 }
 
 func describe(wide []*model.SchemaColumn, depth int, relationNoun string) string {
@@ -305,13 +330,14 @@ func describe(wide []*model.SchemaColumn, depth int, relationNoun string) string
 	return strings.Join(parts, " and ")
 }
 
-func report(context *rule.Context, node *ast.Node, label string, problem string, contextualReason string) {
+func report(context *rule.Context, node *ast.Node, problem string, contextualReason string, details *rule.Object) {
+	label := node.Text() + "()"
 	context.Report(
 		node,
 		listOverfetchRuleID,
 		label+" has no projection and "+problem+". Select only the fields the list needs (`select`, or `omit` for the large ones) and load details when one row is opened. Ignore if every field is shown.",
 		contextualReason,
-		nil,
+		details,
 	)
 }
 
@@ -338,6 +364,67 @@ func isExportFunction(call *ast.Node) bool {
 		name = function.Name().Text()
 	}
 	return exportFunctionName.Test(name)
+}
+
+// Methods like valueOf can expose the whole row, and computed fields can read other columns.
+func mapsOnlyColumns(fields map[string]bool, table *model.SchemaTable) bool {
+	for field := range fields {
+		if _, found := table.Columns.Get(field); !found {
+			return false
+		}
+	}
+	return len(fields) > 0
+}
+
+// Even without take, a filter covering every column of one unique key can
+// reduce the list to a single row. A partial compound key cannot ensure that.
+func filterExcludesUniqueLookup(where *ast.Node, table *model.SchemaTable) bool {
+	if !ast.IsObjectLiteralExpression(where) {
+		return false
+	}
+	fields := map[string]bool{}
+	for _, filter := range where.Properties() {
+		if !ast.IsPropertyAssignment(filter) && !ast.IsShorthandPropertyAssignment(filter) {
+			return false
+		}
+		field, _ := perfanalysis.PropertyName(filter)
+		if _, found := table.Columns.Get(field); !found {
+			return false
+		}
+		fields[field] = true
+	}
+	for _, index := range table.Indexes {
+		if (index.Primary || index.Unique) && !slices.ContainsFunc(index.Keys, func(key model.SchemaIndexKey) bool {
+			return !fields[key.Column]
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// Only literal options establish the absence of a projection or page limit.
+func unpaginatedList(call, options *ast.Node, table *model.SchemaTable) bool {
+	if len(tsx.Arguments(call)) == 0 {
+		return true
+	}
+	if options == nil || len(tsx.Arguments(call)) != 1 {
+		return false
+	}
+	for _, property := range options.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			return false
+		}
+		name, _ := perfanalysis.PropertyName(property)
+		if name == "orderBy" {
+			continue
+		}
+		where := sharedmisc.UnwrapExpression(property.Initializer())
+		if name != "where" || !filterExcludesUniqueLookup(where, table) {
+			return false
+		}
+	}
+	return true
 }
 
 func checkPrisma(call *ast.Node, access *ast.Node, context *rule.Context) {
@@ -371,7 +458,11 @@ func checkPrisma(call *ast.Node, access *ast.Node, context *rule.Context) {
 	} else {
 		reason = prismaContextualReason(table, wide, depth, onlyUnfollowedColumns)
 	}
-	report(context, access.Name(), "findMany()", describe(wide, depth, "includes"), reason)
+	var details *rule.Object
+	if reason == "" && len(wide) > 0 && mapsOnlyColumns(unread.mappedFields, table) && unpaginatedList(call, options, table) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.UnusedListColumn)
+	}
+	report(context, access.Name(), describe(wide, depth, "includes"), reason, details)
 }
 
 func checkTypeorm(call *ast.Node, access *ast.Node, context *rule.Context) {
@@ -408,7 +499,7 @@ func checkTypeorm(call *ast.Node, access *ast.Node, context *rule.Context) {
 	if onlyUnfollowedColumns {
 		reason = unfollowedRowsReason
 	}
-	report(context, access.Name(), "find()", describe(wide, depth, "loads"), reason)
+	report(context, access.Name(), describe(wide, depth, "loads"), reason, nil)
 }
 
 // Drizzle and MikroORM reads found by their own files; only columns the code may read are reported.

@@ -12,12 +12,14 @@ import (
 // Check facts in parallel. Only the ordered pass needs to group files and plan batches.
 func (run *sourceRun) factFileMatcher(inputs []string) func(file string) bool {
 	workers := min(runtime.GOMAXPROCS(0), 16, max(1, len(inputs)/64))
-	chunk := (len(inputs) + workers - 1) / workers
+	// Large sources often cluster in one package. Share the remaining work
+	// as readers finish instead of assigning a whole directory to one reader.
+	const chunkSize = 32
+	var next atomic.Int64
 	facts := make([][]string, workers)
 	var group sync.WaitGroup
 	var failed atomic.Value
 	for worker := range workers {
-		part := inputs[min(len(inputs), worker*chunk):min(len(inputs), (worker+1)*chunk)]
 		group.Go(func() {
 			// A panic here would end the process; the caller raises it again, where it is contained.
 			defer func() {
@@ -27,9 +29,15 @@ func (run *sourceRun) factFileMatcher(inputs []string) func(file string) bool {
 				}
 			}()
 			var matches []string
-			for _, file := range part {
-				if perfcore.IsProjectFactFile(file, run.readFile) {
-					matches = append(matches, file)
+			for {
+				start := int(next.Add(chunkSize)) - chunkSize
+				if start >= len(inputs) {
+					break
+				}
+				for _, file := range inputs[start:min(start+chunkSize, len(inputs))] {
+					if perfcore.IsProjectFactFile(file, run.readFile) {
+						matches = append(matches, file)
+					}
 				}
 			}
 			facts[worker] = matches

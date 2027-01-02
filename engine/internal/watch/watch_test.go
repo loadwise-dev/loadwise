@@ -443,6 +443,65 @@ func TestIgnoredPaths(t *testing.T) {
 	}
 }
 
+func TestReplacementBeforeFirstPoll(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, "config.json")
+	replacement := filepath.Join(root, "replacement.json")
+	modified := time.Unix(1700000000, 0)
+	for path, contents := range map[string]string{config: "[1]", replacement: "[2]"} {
+		write(t, path, contents)
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	watched := &inputs{polls: map[string]*polledFile{}}
+	watched.update([]string{config})
+	if err := os.Rename(replacement, config); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed config replacement with unchanged size and timestamp")
+	}
+	if watched.pollFiles() {
+		t.Fatal("reported the same replacement twice")
+	}
+}
+
+func TestNativeProjectEditWithUnchangedMetadata(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, "shared", "tsconfig.json")
+	modified := time.Unix(1700000000, 0)
+	rewrite := func(contents string) {
+		t.Helper()
+		write(t, config, contents)
+		if err := os.Chtimes(config, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rewrite(`{"files":["a.ts"]}`)
+	changes := 0
+	watched := &inputs{root: root, polls: map[string]*polledFile{}, rerun: func() { changes++ }}
+	watched.update([]string{config})
+	rewrite(`{"files":["b.ts"]}`)
+	if watched.pollFiles() {
+		t.Fatal("expected unchanged size, timestamp and file identity")
+	}
+	watched.changed(config)
+	if changes != 1 || watched.pollFiles() {
+		t.Fatal("native event must report the same-size edit exactly once")
+	}
+	rewrite(`{"files":[]}`)
+	watched.changed(config)
+	if changes != 2 || watched.pollFiles() {
+		t.Fatal("the next poll repeated the native update")
+	}
+	watched.sayPolling()
+	watched.changed(config)
+	if changes != 2 {
+		t.Fatal("fallback tree polling repeated the file notification")
+	}
+}
+
 func TestOutputFilesAreIgnored(t *testing.T) {
 	root := t.TempDir()
 	output, err := os.Create(filepath.Join(root, "report.jsonl"))
@@ -453,6 +512,7 @@ func TestOutputFilesAreIgnored(t *testing.T) {
 	changes := 0
 	watched := &inputs{root: root, outputs: outputFiles(output, nil), polls: map[string]*polledFile{},
 		rerun: func() { changes++ }}
+	watched.update([]string{output.Name()})
 	write(t, filepath.Join(root, "a.ts"), "")
 	watched.changed(output.Name())
 	watched.changed(filepath.Join(root, "a.ts"))
@@ -566,6 +626,51 @@ func (b fullBackend) WatchDirectory(_ string, fn fswatch.WatchCallback, _ ...fsw
 	*b.room--
 	*b.deliver = fn
 	return heldWatch{}, nil
+}
+
+func TestQueuedTerminationBelongsToOriginalFolderWatch(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "src")
+	nested := filepath.Join(source, "nested")
+	var deliver fswatch.WatchCallback
+	var failure error
+	var changes []string
+	room := 4 // root, original src, replacement src and its child
+	watched := &folderWatch{
+		root: root, backend: fullBackend{room: &room, deliver: &deliver},
+		watches: map[string]*folderRegistration{},
+		listener: treeListener{
+			changed: func(path string) { changes = append(changes, path) },
+			failed:  func(err error) { failure = err },
+		},
+	}
+	defer watched.remove(root)
+	if err := watched.add(root); err != nil {
+		t.Fatal(err)
+	}
+	deliverRoot := deliver
+	write(t, filepath.Join(source, "original.ts"), "")
+	if err := watched.add(source); err != nil {
+		t.Fatal(err)
+	}
+	// Deliver the old folder's self-delete and termination together, after its replacement already exists.
+	write(t, filepath.Join(nested, "new.ts"), "")
+	deliver([]fswatch.Event{{Path: source, Kind: fswatch.EventDelete}}, fswatch.ErrWatchTerminated)
+	for _, event := range watched.take() {
+		watched.handle(event)
+	}
+	if watched.watches[source] == nil || watched.watches[nested] == nil || failure != nil {
+		t.Fatalf("lost replacement watches: %v, failure: %v", watched.watches, failure)
+	}
+	edited := filepath.Join(nested, "new.ts")
+	deliver([]fswatch.Event{{Path: edited, Kind: fswatch.EventUpdate}}, nil)
+	deliverRoot(nil, fswatch.ErrWatchTerminated)
+	for _, event := range watched.take() {
+		watched.handle(event)
+	}
+	if !slices.Equal(changes, []string{source, edited}) || failure != fswatch.ErrWatchTerminated {
+		t.Fatalf("changes %v, root failure %v", changes, failure)
+	}
 }
 
 func TestOutOfWatchesPollsTheTree(t *testing.T) {
@@ -718,6 +823,180 @@ func TestCheckDependencies(t *testing.T) {
 		}) {
 			t.Errorf("%s is not among %v", name, got)
 		}
+	}
+}
+
+func TestRestoringAnExternalTsconfigBase(t *testing.T) {
+	checkConfigRestoration(t, `{"extends":["../base","@missing/package"],"files":["a.ts"]}`, "base.json", `{"compilerOptions":{"strict":true}}`)
+}
+
+func TestRestoringExactBaseWhileJSONFallbackExists(t *testing.T) {
+	root := realTemp(t)
+	config := filepath.Join(root, "app", "tsconfig.json")
+	base := filepath.Join(root, "base")
+	write(t, config, `{"extends":"../base"}`)
+	write(t, base, `{"files":["app/active.ts"]}`)
+	write(t, base+".json", `{"files":["app/fallback.ts"]}`)
+	write(t, filepath.Join(root, "app", "active.ts"), "export const value = 1")
+	write(t, filepath.Join(root, "app", "fallback.ts"), "export {}")
+	watched := &inputs{polls: map[string]*polledFile{}}
+	refresh := func(want string) {
+		t.Helper()
+		files, dependencies, err := readTsconfig(config)
+		if err != nil || !slices.Equal(relativeTo(t, root, files), []string{want}) {
+			t.Fatalf("compiler selected %v, want %s: %v", files, want, err)
+		}
+		watched.update(dependencies)
+	}
+	refresh("app/active.ts")
+	if err := os.Rename(base, base+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed removal of the preferred base")
+	}
+	refresh("app/fallback.ts")
+	if err := os.Rename(base+".saved", base); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed restoration of the preferred base")
+	}
+	refresh("app/active.ts")
+	if watched.polls[inputKey(base+".json")] != nil {
+		t.Fatal("kept polling a fallback shadowed by the preferred base")
+	}
+	write(t, config, `{"extends":"../base.json"}`)
+	refresh("app/fallback.ts")
+	if watched.polls[inputKey(base)] != nil {
+		t.Fatal("an explicit .json base should not track the extensionless sibling")
+	}
+}
+
+func TestCompilerDependencyFastPath(t *testing.T) {
+	for contents, want := range map[string]bool{
+		`{"include":["src/preferences/*.ts"],"compilerOptions":{"baseUrl":"./extendsHelper"}}`: false,
+		`{ /* shared */ "references" /* project */ : [] }`:                                     true,
+		`{ "refer\u0065nces": [] }`:                                                            true,
+		`{ extends: "./base" }`:                                                                true,
+		`{ 'references': [] }`:                                                                 true,
+		"{\x00":                                                                                true,
+	} {
+		if configWithDependencies.Match([]byte(contents)) != want {
+			t.Errorf("compiler lookup for %q: want %v", contents, want)
+		}
+	}
+}
+
+func TestProjectReferenceCycleThroughDirectoryAlias(t *testing.T) {
+	root := realTemp(t)
+	app := filepath.Join(root, "app")
+	config := filepath.Join(app, "tsconfig.json")
+	write(t, config, `{"files":[],"references":[{"path":"./alias"},{"path":"../missing"}]}`)
+	linkFolder(t, app, filepath.Join(app, "alias"))
+	files, err := compilerDependencies(config)
+	want := []string{"app/alias/tsconfig.json", "missing/tsconfig.json"}
+	if err != nil || !slices.Equal(relativeTo(t, root, files), want) {
+		t.Fatalf("linked cycle: %v %v, want %v", files, err, want)
+	}
+	watched := &inputs{polls: map[string]*polledFile{}}
+	watched.update(files)
+	write(t, filepath.Join(root, "missing", "tsconfig.json"), `{"files":[],"references":[{"path":"../app"}]}`)
+	if !watched.pollFiles() {
+		t.Fatal("missed creation of the referenced project")
+	}
+	files, err = compilerDependencies(config)
+	if err != nil || !slices.Equal(relativeTo(t, root, files), want) {
+		t.Fatalf("restored cycle: %v %v, want %v", files, err, want)
+	}
+}
+
+func TestTransitiveProjectReferenceRestoration(t *testing.T) {
+	root := realTemp(t)
+	app := filepath.Join(root, "app", "tsconfig.json")
+	leaf := filepath.Join(root, "leaf", "build.json")
+	write(t, app, `{"files":[],"references":[{"path":"../shared"}]}`)
+	write(t, filepath.Join(root, "shared", "tsconfig.json"), `{
+		/* escape in the key */ "refer\u0065nces": [{"path":"../leaf/build.json"},{"path":"../app"}],
+	}`)
+	write(t, leaf, `{"extends":"../base.json","files":["../app/main.ts"]}`)
+	write(t, filepath.Join(root, "base.json"), `{}`)
+	write(t, filepath.Join(root, "app", "main.ts"), "export const value = 1")
+	watched := &inputs{polls: map[string]*polledFile{}}
+	refresh := func(want ...string) {
+		t.Helper()
+		files, err := compilerDependencies(app)
+		if err != nil || !slices.Equal(relativeTo(t, root, files), want) {
+			t.Fatalf("compiler dependencies: %v %v, want %v", files, err, want)
+		}
+		watched.update(files)
+	}
+	refresh("base.json", "leaf/build.json", "shared/tsconfig.json")
+	if err := os.Rename(leaf, leaf+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed transitive project deletion")
+	}
+	refresh("leaf/build.json", "shared/tsconfig.json")
+	if err := os.Rename(leaf+".saved", leaf); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed transitive project restoration")
+	}
+	refresh("base.json", "leaf/build.json", "shared/tsconfig.json")
+}
+
+func TestRestoringAnExternalProjectReference(t *testing.T) {
+	// A referenced project can own sources inside the watched directory.
+	const project = `{"compilerOptions":{"composite":true,"rootDir":".."},"files":["../app/a.ts"]}`
+	t.Run("directory", func(t *testing.T) {
+		checkConfigRestoration(t, `{"files":[],"references":[{"path":"../shared"}]}`, "shared/tsconfig.json", project)
+	})
+	t.Run("named config", func(t *testing.T) {
+		checkConfigRestoration(t, `{"files":[],"references":[{"path":"../shared/build.json"}]}`, "shared/build.json", project)
+	})
+}
+
+func checkConfigRestoration(t *testing.T, contents, dependency, externalContents string) {
+	t.Helper()
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	external := filepath.Join(root, dependency)
+	write(t, external, externalContents)
+	write(t, filepath.Join(app, "tsconfig.json"), contents)
+	write(t, filepath.Join(app, "a.ts"), "export const value = 1")
+	config := newWatchConfig(app, nil, Options{Cwd: app, Getenv: os.Getenv})
+	watched := &inputs{polls: map[string]*polledFile{}}
+	refresh := func() {
+		t.Helper()
+		files, err := config.dependenciesForCheck()
+		if err != nil {
+			t.Fatal(err)
+		}
+		watched.update(files)
+	}
+	refresh()
+	if err := os.Rename(external, external+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed removal of external config")
+	}
+	refresh()
+	if watched.polls[inputKey(filepath.Join(app, "@missing", "package.json"))] != nil {
+		t.Fatal("treated an unresolved package as a relative base")
+	}
+	if err := os.Rename(external+".saved", external); err != nil {
+		t.Fatal(err)
+	}
+	if !watched.pollFiles() {
+		t.Fatal("missed restoration of external config after reloading the broken project")
+	}
+	refresh()
+	if watched.polls[inputKey(external)] == nil || watched.pollFiles() {
+		t.Fatal("restored config should be tracked and stable")
 	}
 }
 

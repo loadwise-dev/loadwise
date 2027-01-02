@@ -306,7 +306,11 @@ func CheckMembership(call model.MethodCall, context *rule.Context) {
 	if copiedFromSet(context, tsx.Unreparse(call.Expression().Expression())) {
 		message = fmt.Sprintf("This array was copied from a Set and is then searched with %s() repeatedly, scanning it each time. Keep the original Set and call `%sset.has(value)`; keep the array only where order matters.%s", method, negation, nanNote)
 	}
-	context.Report(call.Expression().Name(), membershipRuleID, message, reason, nil)
+	var details *rule.Object
+	if reason == "" && method == "includes" && comparesQueryPartitions(call, owner, input, context.Checker) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PartitionMembership)
+	}
+	context.Report(call.Expression().Name(), membershipRuleID, message, reason, details)
 }
 
 // mayBeNaN is `collections.TypeParts(searched).some((part) => !(part.flags & neverNaNFlags))`.
@@ -420,6 +424,18 @@ func comparesLookupProperty(parameter *ast.Node, comparison *ast.BinaryExpressio
 		ast.IsPropertyAccessExpression(probe) && probe.Name().Text() == key.Text()
 }
 
+func lookupReturn(predicate *ast.Node) *ast.Node {
+	result := tsx.Unreparse(predicate.Body())
+	if ast.IsBlock(result) {
+		statements := tsx.Statements(result)
+		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
+			return nil
+		}
+		result = statements[0].Expression()
+	}
+	return callsyntax.SkipOuterExpressions(result)
+}
+
 // The `===` comparison a find() predicate returns, with the predicate's single item parameter.
 func findComparison(call *ast.Node) *model.FindComparison {
 	arguments := tsx.Arguments(call)
@@ -435,16 +451,8 @@ func findComparison(call *ast.Node) *model.FindComparison {
 	if len(parameters) == 0 {
 		return nil
 	}
-	result := tsx.Unreparse(predicate.Body())
-	if ast.IsBlock(result) {
-		statements := tsx.Statements(result)
-		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
-			return nil
-		}
-		result = statements[0].Expression()
-	}
-	comparison := callsyntax.SkipOuterExpressions(result)
-	if !ast.IsBinaryExpression(comparison) || comparison.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken {
+	comparison := lookupReturn(predicate)
+	if comparison == nil || !ast.IsBinaryExpression(comparison) || comparison.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken {
 		return nil
 	}
 	if !collections.HasIdentifierName(parameters[0]) && !comparesLookupProperty(parameters[0], comparison.AsBinaryExpression()) {
@@ -521,8 +529,9 @@ type findProbe struct {
 }
 
 type lookupGroup struct {
-	pending []findProbe
-	types   []*checker.Type
+	pending       []findProbe
+	types         []*checker.Type
+	optionalProbe bool
 }
 
 type lookupGroups map[lookupKey]*lookupGroup
@@ -567,23 +576,59 @@ func indexFindProbes(context *rule.Context, knownKey lookupKey, known findProbe)
 	return groups
 }
 
-func (group *lookupGroup) probeTypes(typeChecker *checker.Checker) []*checker.Type {
+func (group *lookupGroup) probeTypes(context *rule.Context) []*checker.Type {
 	if group == nil {
 		return nil
 	}
 	if group.pending == nil {
 		return group.types
 	}
+	typeChecker := context.Checker
 	group.types = make([]*checker.Type, 0, len(group.pending))
+	seen := make(map[*checker.Type]bool)
 	for _, probe := range group.pending {
 		if narrowsFindResult(probe.call, typeChecker) {
 			group.types = nil
 			break
 		}
-		group.types = append(group.types, typeChecker.GetTypeAtLocation(probe.value))
+		// The overload belongs to the call. Only the later assignability
+		// checks can share a type, in first-seen order for the covering key.
+		probeType := typeChecker.GetTypeAtLocation(probe.value)
+		// A loose root config erases undefined even when a stricter package checks
+		// this edit. Inspect each probe before deduplicating its apparent type.
+		if !group.optionalProbe && !context.StrictNullChecks() && ast.IsPropertyAccessExpression(probe.value) {
+			property := typeChecker.GetSymbolAtLocation(probe.value.Name())
+			group.optionalProbe = ast.IsOptionalChain(probe.value) || property != nil && property.Flags&ast.SymbolFlagsOptional != 0
+		}
+		if len(group.pending) > 1 {
+			if seen[probeType] {
+				continue
+			}
+			seen[probeType] = true
+		}
+		group.types = append(group.types, probeType)
 	}
 	group.pending = nil
 	return group.types
+}
+
+func lookupKeyText(typeChecker *checker.Checker, covering *checker.Type, optionalProbe bool) string {
+	if covering == nil {
+		return "unknown"
+	}
+	// The native checker can truncate long unions with "...".
+	text := typeChecker.TypeToString(covering)
+	if text == "" || strings.Contains(text, "...") {
+		return "unknown"
+	}
+	// Check constituents rather than spelling. An alias may include undefined,
+	// while the string literal "undefined" cannot accept a missing property.
+	if optionalProbe && !slices.ContainsFunc(collections.TypeParts(covering), func(part *checker.Type) bool {
+		return part.Flags()&(checker.TypeFlagsUndefined|checker.TypeFlagsVoid) != 0
+	}) {
+		return text + " | undefined"
+	}
+	return text
 }
 
 // Only share probes. Each use may narrow its receiver differently.
@@ -603,7 +648,8 @@ func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *
 	groups := probeCache.InFile(context, func() lookupGroups {
 		return indexFindProbes(context, key, findProbe{call: call, value: sides.Probe})
 	})
-	probeTypes := groups[key].probeTypes(context.Checker)
+	group := groups[key]
+	probeTypes := group.probeTypes(context)
 	if probeTypes == nil {
 		return nil
 	}
@@ -632,15 +678,9 @@ func findLookupFacts(call model.MethodCall, sides *model.FindKeySides, context *
 	if property := context.Checker.GetSymbolAtLocation(sides.Item.Name()); property != nil {
 		declarations = property.Declarations
 	}
-	// The native checker has no format flags, so a long union may come back truncated with "...".
-	keyText := "unknown"
-	if covering != nil {
-		if text := context.Checker.TypeToString(covering); text != "" && !strings.Contains(text, "...") {
-			keyText = text
-		}
-	}
+	keyText := lookupKeyText(context.Checker, covering, group.optionalProbe)
 	return &model.FindLookupFacts{
-		KeyType: keyText, InferKey: inferKey, NumericKey: mayBeNaN(keyType),
+		KeyType: keyText, InferKey: inferKey && !group.optionalProbe, NumericKey: mayBeNaN(keyType),
 		Eager: ast.IsIdentifier(tsx.Unreparse(sides.Item.Expression())) &&
 			!slices.ContainsFunc(collections.TypeParts(elementType), func(part *checker.Type) bool {
 				return part.Flags()&(nullishFlags|checker.TypeFlagsAny|checker.TypeFlagsUnknown) != 0
@@ -757,7 +797,9 @@ func findCollectionEvidence(reason string, domain ormprisma.LoopDomain, receiver
 		if size == collectionanalysis.CollectionSizeBounded {
 			return collectionanalysis.BOUNDED_COLLECTION_REASON, nil
 		}
-		reason, _ = ormprisma.BoundedDomainReason(domain)
+		// An uncertain page override still warrants review even though
+		// it cannot establish a numeric upper bound.
+		reason = domain.Reason
 	}
 	if details != nil && size == collectionanalysis.CollectionSizeLarge {
 		return reason, details.Extra
@@ -782,15 +824,413 @@ func findExitsLoop(call model.MethodCall, owner model.RepeatOwner) bool {
 	return parent == owner
 }
 
+var joinLimitKey = rule.NewKey[map[*ast.Node]int]("R-perf-collections-collection.joinLimit")
+
+// Multiple joins in one loop share a control-flow check. An early exit can
+// truncate the whole traversal. A plain continue only skips later lookups.
+func joinLimit(loop *ast.Node, context *rule.Context) int {
+	limits := joinLimitKey.InChecker(context.Checker, func() map[*ast.Node]int { return map[*ast.Node]int{} })
+	if limit, known := limits[loop]; known {
+		return limit
+	}
+	limit := loop.End()
+	var exits func(*ast.Node) bool
+	exits = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
+		}
+		if ast.IsContinueStatement(node) {
+			limit = min(limit, node.Pos())
+			return node.AsContinueStatement().Label != nil
+		}
+		return isImmediateExit(node, loop) || node.ForEachChild(exits)
+	}
+	if exits(loop.AsForInOrOfStatement().Statement) {
+		limit = loop.Pos()
+	}
+	limits[loop] = limit
+	return limit
+}
+
+// A direct lookup in a for-of join of two caller-supplied arrays.
+func joinsRecordArrays(call, loop *ast.Node, context *rule.Context) bool {
+	body := loop.AsForInOrOfStatement().Statement
+	if !ast.IsBlock(body) || !ast.IsVariableDeclarationList(loop.Initializer()) || loop.Initializer().Flags&ast.NodeFlagsConst == 0 {
+		return false
+	}
+	value := sharedmisc.OutermostExpression(call)
+	for ast.IsPropertyAccessExpression(tsx.Parent(value)) {
+		value = sharedmisc.OutermostExpression(tsx.Parent(value))
+	}
+	declaration := tsx.Parent(value)
+	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() != value || declaration.Parent.Parent.Parent != body {
+		return false
+	}
+	receiver := callsyntax.SkipOuterExpressions(call.Expression().Expression())
+	input := callsyntax.SkipOuterExpressions(collections.IterationInput(loop))
+	if !ast.IsIdentifier(input) || !ast.IsIdentifier(receiver) {
+		return false
+	}
+	sides := findKeySides(call)
+	if sides == nil {
+		return false
+	}
+	if ast.IsIdentifier(sides.Probe) {
+		match := firstLookupBinding(body, call)
+		if match == nil || !joinsExcludedKeys(input, receiver, loop, sides.Probe, context) || call.Pos() >= joinLimit(loop, context) {
+			return false
+		}
+		writes := collections.WrittenBindings(loop, context.Checker)
+		return !writes.Mutated.Has(context.Checker.GetSymbolAtLocation(match)) && !writes.Aliases.Has(match.Text())
+	}
+	return ast.IsPropertyAccessExpression(sides.Probe) && independentLookupInputs(context, receiver, input) &&
+		call.Pos() < joinLimit(loop, context) && stableLookupParameters(receiver, input, tsx.FindAncestor(loop, ast.IsFunctionLike), context)
+}
+
+// Excluding known keys does not cap the remaining batch. Require a fresh
+// snapshot consumed only by this loop and an independent array of records.
+func joinsExcludedKeys(input, receiver, loop, probe *ast.Node, context *rule.Context) bool {
+	typeChecker := context.Checker
+	filter := sharedmisc.ConstInitializer(input, typeChecker)
+	if filter == nil || !ast.IsCallExpression(filter) || !ast.IsPropertyAccessExpression(filter.Expression()) ||
+		filter.Expression().Name().Text() != "filter" || len(filter.Arguments()) != 1 {
+		return false
+	}
+	keys := filter.Expression().Expression()
+	scope := tsx.FindAncestor(loop, ast.IsFunctionLike)
+	if scope == nil || loop.Parent != scope.Body() || !ast.IsIdentifier(keys) || !independentLookupInputs(context, receiver, keys) ||
+		sharedmisc.SingleUseConstValue(input, typeChecker, nil) != filter ||
+		typeChecker.GetTypeAtLocation(probe).Flags()&(checker.TypeFlagsString|checker.TypeFlagsNumber) == 0 ||
+		!collections.IsStandardArrayCall(filter, typeChecker) || !excludesSetMember(filter.Arguments()[0], typeChecker) {
+		return false
+	}
+	for _, array := range []*ast.Node{receiver, keys} {
+		parameter := astkit.ValueDeclaration(array, typeChecker)
+		if parameter.Parent != scope || parameter.Initializer() != nil || !typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(array)) ||
+			hasShortListCallers(array, context) {
+			return false
+		}
+		for _, reference := range coresyntaxast.ReferencesOf(array, scope.Body(), typeChecker) {
+			if array != keys || reference.Pos() >= filter.Pos() || !inlineReadArgument(reference) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func excludesSetMember(predicate *ast.Node, typeChecker *checker.Checker) bool {
+	callback := collections.SyncCallback(predicate)
+	if callback == nil || len(tsx.Parameters(callback)) != 1 || !ast.IsIdentifier(tsx.Parameters(callback)[0].Name()) ||
+		!ast.IsPrefixUnaryExpression(callback.Body()) {
+		return false
+	}
+	test := callback.Body().AsPrefixUnaryExpression()
+	call := test.Operand
+	if test.Operator != ast.KindExclamationToken || !ast.IsCallExpression(call) || !ast.IsPropertyAccessExpression(call.Expression()) ||
+		call.Expression().Name().Text() != "has" || len(call.Arguments()) != 1 || !ast.IsIdentifier(call.Arguments()[0]) ||
+		astkit.ValueDeclaration(call.Arguments()[0], typeChecker) != tsx.Parameters(callback)[0] {
+		return false
+	}
+	name, _ := collections.StandardInterface(call, typeChecker)
+	return name == "Set" || name == "ReadonlySet"
+}
+
+// Permit the keys in an inline query object, but reject aliases, length
+// guards and mutations that could limit either list.
+func inlineReadArgument(reference *ast.Node) bool {
+	value := reference
+	for ast.IsPropertyAssignment(value.Parent) && value.Parent.Initializer() == value && ast.IsObjectLiteralExpression(value.Parent.Parent) {
+		value = value.Parent.Parent
+	}
+	call := value.Parent
+	return value != reference && ast.IsCallExpression(call) && ast.IsPropertyAccessExpression(call.Expression()) &&
+		databaseReadMethods[call.Expression().Name().Text()]
+}
+
+func stableLookupParameters(receiver, input, scope *ast.Node, context *rule.Context) bool {
+	for _, array := range []*ast.Node{receiver, input} {
+		symbol := context.Checker.GetSymbolAtLocation(array)
+		if symbol == nil || symbol.ValueDeclaration == nil || symbol.ValueDeclaration.Parent != scope ||
+			startsAsShortList(array, context.Checker) ||
+			!context.Checker.IsArrayType(context.Checker.GetTypeAtLocation(array)) ||
+			collections.MayChange(symbol, scope, context.Checker) ||
+			collections.WrittenBindings(scope, context.Checker).Aliases.Has(array.Text()) {
+			return false
+		}
+	}
+	return true
+}
+
+func firstLookupBinding(body, expression *ast.Node) *ast.Node {
+	if !ast.IsBlock(body) {
+		return nil
+	}
+	statements := tsx.Statements(body)
+	if len(statements) == 0 || !ast.IsVariableStatement(statements[0]) {
+		return nil
+	}
+	list := statements[0].AsVariableStatement().DeclarationList
+	declarations := list.AsVariableDeclarationList().Declarations.Nodes
+	if list.Flags&ast.NodeFlagsConst == 0 || len(declarations) != 1 || !ast.IsIdentifier(declarations[0].Name()) ||
+		declarations[0].Initializer() != sharedmisc.OutermostExpression(expression) {
+		return nil
+	}
+	return declarations[0].Name()
+}
+
+// A filter visits the input without short-circuiting. Require the lookup
+// before any callback guard and the filter before any input-length guard.
+func filterStartsWithLookup(call, owner, filter *ast.Node, context *rule.Context) bool {
+	parameters := tsx.Parameters(owner)
+	if len(parameters) != 1 || !ast.IsIdentifier(parameters[0].Name()) || parameters[0].Initializer() != nil ||
+		collections.SyncCallback(owner) == nil || len(tsx.Arguments(filter)) != 1 ||
+		!collections.IsStandardArrayCall(filter, context.Checker) {
+		return false
+	}
+	match := firstLookupBinding(owner.Body(), call)
+	if match == nil && ast.IsReturnStatement(filter.Parent) {
+		return searchesFilteredSubset(call, owner, filter, context)
+	}
+	scope := tsx.FindAncestor(filter, ast.IsFunctionLike)
+	if match == nil || scope == nil || !startsWithFilter(scope.Body(), filter) {
+		return false
+	}
+	writes := collections.WrittenBindings(owner, context.Checker)
+	if writes.Mutated.Has(context.Checker.GetSymbolAtLocation(match)) || writes.Aliases.Has(match.Text()) {
+		return false
+	}
+	// Require a lookup keyed by the filter item itself. A property of an
+	// arbitrary record can repeat or have a small, fixed set of values.
+	sides := findKeySides(call)
+	return sides != nil && ast.IsIdentifier(sides.Probe) && keyBinding(context, sides.Probe) == parameters[0] &&
+		unboundedFilterArrays(call, filter, scope, context)
+}
+
+// A discriminator selects a subset, then a second filter probes it for every
+// original record. A different field must supply the lookup key.
+func searchesFilteredSubset(call, owner, filter *ast.Node, context *rule.Context) bool {
+	test := call.Parent
+	if !ast.IsPrefixUnaryExpression(test) || test.AsPrefixUnaryExpression().Operator != ast.KindExclamationToken {
+		return false
+	}
+	if ast.IsPrefixUnaryExpression(test.Parent) && test.Parent.AsPrefixUnaryExpression().Operator == ast.KindExclamationToken {
+		test = test.Parent
+	}
+	block := filter.Parent.Parent
+	if firstLookupBinding(owner.Body(), test) == nil || !ast.IsBlock(block) || !ast.IsFunctionLike(block.Parent) {
+		return false
+	}
+	typeChecker := context.Checker
+	rows, subset := filter.Expression().Expression(), call.Expression().Expression()
+	if !ast.IsIdentifier(rows) || !ast.IsIdentifier(subset) {
+		return false
+	}
+	selection := sharedmisc.ConstInitializer(subset, typeChecker)
+	selectRow := partitionCallback(selection, "filter")
+	findRow := partitionCallback(call, "find")
+	if selectRow == nil || findRow == nil || !ast.IsBinaryExpression(selectRow.Body()) ||
+		!ast.IsIdentifier(selection.Expression().Expression()) ||
+		typeChecker.GetSymbolAtLocation(selection.Expression().Expression()) != typeChecker.GetSymbolAtLocation(rows) {
+		return false
+	}
+	condition := selectRow.Body().AsBinaryExpression()
+	group := partitionField(condition.Left, selectRow, typeChecker)
+	if group == "" || condition.OperatorToken.Kind != ast.KindExclamationEqualsEqualsToken || !ast.IsStringLiteral(condition.Right) {
+		return false
+	}
+	sides := findKeySides(call)
+	if sides == nil {
+		return false
+	}
+	key := partitionField(sides.Item, findRow, typeChecker)
+	if key == "" || key == group || key != partitionField(sides.Probe, owner, typeChecker) {
+		return false
+	}
+	if !adjacentSubsetFilters(rows, selection, filter, block, typeChecker) {
+		return false
+	}
+	for _, value := range []*ast.Node{rows, subset, tsx.Parameters(owner)[0].Name()} {
+		if collections.MayChange(typeChecker.GetSymbolAtLocation(value), owner, typeChecker) || collections.WrittenBindings(owner, typeChecker).Aliases.Has(value.Text()) {
+			return false
+		}
+	}
+	return true
+}
+
+func adjacentSubsetFilters(rows, selection, filter, block *ast.Node, typeChecker *checker.Checker) bool {
+	statements := tsx.Statements(block)
+	count := len(statements)
+	if count < 2 || statements[count-1] != filter.Parent ||
+		tsx.FindAncestor(selection, ast.IsVariableStatement) != statements[count-2] ||
+		len(statements[count-2].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes) != 1 ||
+		!collections.IsStandardArrayCall(selection, typeChecker) ||
+		collections.ArraySizeBound(rows, typeChecker, 0, true) <= collections.SmallLiteralLimit {
+		return false
+	}
+	// Accept an untouched input parameter or a local array populated by a loop.
+	binding := astkit.ValueDeclaration(rows, typeChecker)
+	if binding == nil {
+		return false
+	}
+	if ast.IsParameterDeclaration(binding) {
+		return binding.Parent == block.Parent && count == 2 && binding.Initializer() == nil
+	}
+	seed := sharedmisc.ConstInitializer(rows, typeChecker)
+	if count < 3 || !ast.IsForOfStatement(statements[count-3]) || seed == nil || !ast.IsArrayLiteralExpression(seed) || len(seed.Elements()) != 0 {
+		return false
+	}
+	loop := statements[count-3]
+	if collections.ArraySizeBound(loop.Expression(), typeChecker, 0, true) <= collections.SmallLiteralLimit {
+		return false
+	}
+	// A length guard, a reset or an escaping alias can keep the result small
+	// even if an individual write uses a key from the current row.
+	references := coresyntaxast.ReferencesOf(rows, loop, typeChecker)
+	for _, reference := range references {
+		access := reference.Parent
+		if !ast.IsElementAccessExpression(access) || access.Expression() != reference || !ast.IsBinaryExpression(access.Parent) {
+			return false
+		}
+		write := access.Parent.AsBinaryExpression()
+		if write.OperatorToken.Kind != ast.KindEqualsToken || write.Left != access ||
+			!subsetRowIndex(access.AsElementAccessExpression().ArgumentExpression, loop, typeChecker) {
+			return false
+		}
+	}
+	return len(references) > 0
+}
+
+func unboundedFilterArrays(call, filter, scope *ast.Node, context *rule.Context) bool {
+	receiver := callsyntax.SkipOuterExpressions(call.Expression().Expression())
+	input := callsyntax.SkipOuterExpressions(filter.Expression().Expression())
+	if !independentLookupInputs(context, receiver, input) || !stableLookupParameters(receiver, input, scope, context) {
+		return false
+	}
+	for _, array := range []*ast.Node{receiver, input} {
+		parameter := astkit.ValueDeclaration(array, context.Checker)
+		if parameter.Initializer() != nil || hasShortListCallers(array, context) {
+			return false
+		}
+	}
+	return true
+}
+
+func startsWithFilter(body, filter *ast.Node) bool {
+	if body == nil {
+		return false
+	}
+	result := sharedmisc.OutermostExpression(filter)
+	if !ast.IsBlock(body) {
+		return body == result
+	}
+	statements := tsx.Statements(body)
+	return firstLookupBinding(body, filter) != nil ||
+		len(statements) > 0 && ast.IsReturnStatement(statements[0]) && statements[0].Expression() == result
+}
+
+// Tree builders probe the same input once per non-root record. Require the
+// found parent to receive that record, not just an arbitrary self-lookup.
+func buildsParentTree(call, owner, iteration *ast.Node, context *rule.Context) bool {
+	parameters := tsx.Parameters(owner)
+	if len(parameters) != 1 || !ast.IsIdentifier(parameters[0].Name()) || collections.SyncCallback(owner) == nil ||
+		len(tsx.Arguments(iteration)) != 1 || !collections.IsStandardArrayCall(iteration, context.Checker) {
+		return false
+	}
+	lookup := tsx.Parent(call)
+	if !ast.IsConditionalExpression(lookup) || lookup.AsConditionalExpression().WhenTrue != call ||
+		lookup.AsConditionalExpression().WhenFalse.Kind != ast.KindNullKeyword {
+		return false
+	}
+	parent := firstLookupBinding(owner.Body(), lookup)
+	sides := findKeySides(call)
+	guard := lookup.AsConditionalExpression().Condition
+	if parent == nil || sides == nil || !ast.IsPropertyAccessExpression(guard) || !ast.IsPropertyAccessExpression(sides.Probe) ||
+		!ast.IsIdentifier(sides.Item.Expression()) || !ast.IsIdentifier(sides.Probe.Expression()) || !ast.IsIdentifier(guard.Expression()) ||
+		guard.Name().Text() != sides.Probe.Name().Text() || sides.Item.Name().Text() == sides.Probe.Name().Text() ||
+		keyBinding(context, guard) != parameters[0] || keyBinding(context, sides.Probe) != parameters[0] {
+		return false
+	}
+	input, receiver := iteration.Expression().Expression(), call.Expression().Expression()
+	scope := tsx.FindAncestor(iteration, ast.IsFunctionLike)
+	if scope == nil || !ast.IsIdentifier(input) || !ast.IsIdentifier(receiver) ||
+		astkit.ValueDeclaration(input, context.Checker) != astkit.ValueDeclaration(receiver, context.Checker) ||
+		!stableLookupParameters(receiver, input, scope, context) {
+		return false
+	}
+	// Only allow empty output lists before traversal. Even a declaration
+	// can enforce a size cap by throwing from its initializer.
+	statement := tsx.Parent(iteration)
+	if !ast.IsExpressionStatement(statement) || tsx.Parent(statement) != scope.Body() {
+		return false
+	}
+	for _, preceding := range tsx.Statements(scope.Body()) {
+		if preceding == statement {
+			break
+		}
+		if !ast.IsVariableStatement(preceding) {
+			return false
+		}
+		list := preceding.AsVariableStatement().DeclarationList.AsVariableDeclarationList()
+		for _, declaration := range list.Declarations.Nodes {
+			initial := declaration.Initializer()
+			if initial == nil || !ast.IsArrayLiteralExpression(initial) || len(initial.Elements()) != 0 {
+				return false
+			}
+		}
+	}
+	return attachesChild(owner, parent, parameters[0], sides, context) && !hasShortListCallers(input, context)
+}
+
+func attachesChild(owner, parent, child *ast.Node, sides *model.FindKeySides, context *rule.Context) bool {
+	attached, uncertain := false, false
+	tsx.ForEachDescendant(owner.Body(), func(node *ast.Node) {
+		if ast.IsDeleteExpression(node) || ast.IsAssignmentTarget(node) && (!ast.IsPropertyAccessExpression(node) ||
+			node.Name().Text() == sides.Item.Name().Text() || node.Name().Text() == sides.Probe.Name().Text()) {
+			uncertain = true
+		}
+		if !ast.IsCallExpression(node) {
+			return
+		}
+		method := node.Expression()
+		if !ast.IsPropertyAccessExpression(method) || method.Name().Text() != "find" && method.Name().Text() != "push" {
+			uncertain = true
+			return
+		}
+		list, args := method.Expression(), tsx.Arguments(node)
+		if method.Name().Text() == "push" && ast.IsPropertyAccessExpression(list) && ast.IsIdentifier(list.Expression()) &&
+			astkit.ValueDeclaration(list.Expression(), context.Checker) == tsx.Parent(parent) &&
+			len(args) == 1 && ast.IsIdentifier(args[0]) && keyBinding(context, args[0]) == child &&
+			tsx.FindAncestor(node, ast.IsFunctionLike) == owner {
+			attached = true
+		}
+	})
+	return attached && !uncertain
+}
+
 // A returned map over two caller-supplied arrays has no internal size limit.
 // Require a direct projection so short-circuit searches or guarded calls don't qualify.
 func projectsLookupInputs(call model.MethodCall, owner model.RepeatOwner, context *rule.Context) bool {
+	if ast.IsForOfStatement(owner) {
+		return joinsRecordArrays(call, owner, context)
+	}
 	if !ast.IsArrowFunction(owner) {
 		return false
 	}
 	mapping := tsx.Parent(sharedmisc.OutermostExpression(owner))
-	if !ast.IsCallExpression(mapping) || !ast.IsPropertyAccessExpression(mapping.Expression()) ||
-		mapping.Expression().Name().Text() != "map" {
+	if !ast.IsCallExpression(mapping) || !ast.IsPropertyAccessExpression(mapping.Expression()) {
+		return false
+	}
+	if mapping.Expression().Name().Text() == "sort" {
+		return pairedSortLookups(call, owner, mapping, context)
+	}
+	if mapping.Expression().Name().Text() == "filter" {
+		return filterStartsWithLookup(call, owner, mapping, context)
+	}
+	if mapping.Expression().Name().Text() == "forEach" {
+		return buildsParentTree(call, owner, mapping, context)
+	}
+	if mapping.Expression().Name().Text() != "map" {
 		return false
 	}
 	result := sharedmisc.OutermostExpression(mapping)
@@ -892,6 +1332,70 @@ func declaresRowCap(options *ast.Node, typeChecker *checker.Checker) bool {
 	})
 }
 
+// A const array spread preserves all queried rows. Do not follow transforms
+// or arbitrary query chains, which can filter or page the table.
+func searchesKnexTable(receiver, receiverValue *ast.Node, typeChecker *checker.Checker) bool {
+	rows, initial := receiver, receiverValue
+	if ast.IsArrayLiteralExpression(initial) {
+		elements := initial.Elements()
+		if len(elements) == 0 || !ast.IsSpreadElement(elements[0]) || !ast.IsIdentifier(elements[0].Expression()) {
+			return false
+		}
+		rows = elements[0].Expression()
+		initial = sharedmisc.ConstInitializer(rows, typeChecker)
+	}
+	if initial == nil || !ast.IsAwaitExpression(initial) {
+		return false
+	}
+	from := initial.Expression()
+	if !singleKnexArgument(from, "from") || tsx.Arguments(from)[0].Text() == "" {
+		return false
+	}
+	selection := from.Expression().Expression()
+	if !singleKnexArgument(selection, "select") || tsx.Arguments(selection)[0].Text() != "*" {
+		return false
+	}
+	scope := knexParameterScope(selection.Expression().Expression(), typeChecker)
+	if scope == nil || tsx.FindAncestor(initial, ast.IsFunctionLike) != scope {
+		return false
+	}
+	// Check single use only after matching the query. An alias can truncate
+	// the source before spreading it or the result before the lookup.
+	if rows != receiver && (tsx.FindAncestor(receiverValue, ast.IsFunctionLike) != scope ||
+		sharedmisc.SingleUseConstValue(rows, typeChecker, nil) != initial) {
+		return false
+	}
+	return sharedmisc.SingleUseConstValue(receiver, typeChecker, nil) == receiverValue &&
+		!collections.WrittenBindings(scope, typeChecker).Aliases.Has(receiver.Text())
+}
+
+func knexParameterScope(client *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if !ast.IsIdentifier(client) {
+		return nil
+	}
+	parameter := astkit.ValueDeclaration(client, typeChecker)
+	if parameter == nil || parameter.Kind != ast.KindParameter || !ast.IsIdentifier(parameter.Name()) {
+		return nil
+	}
+	typeNode := collections.DeclaredTypeNode(parameter)
+	if typeNode == nil || !ast.IsTypeReferenceNode(typeNode) {
+		return nil
+	}
+	binding := coresyntaxast.ResolveImportedBinding(typeNode.AsTypeReferenceNode().TypeName, typeChecker, nil)
+	if binding == nil || binding.Module != "knex" || binding.Exported == nil || *binding.Exported != "Knex" {
+		return nil
+	}
+	if collections.MayChangeBefore(typeChecker.GetSymbolAtLocation(client), parameter.Parent, client.Pos(), typeChecker) {
+		return nil
+	}
+	return parameter.Parent
+}
+
+func singleKnexArgument(call *ast.Node, method string) bool {
+	return ast.IsCallExpression(call) && ast.IsPropertyAccessExpression(call.Expression()) &&
+		call.Expression().Name().Text() == method && len(tsx.Arguments(call)) == 1 && ast.IsStringLiteral(tsx.Arguments(call)[0])
+}
+
 // `const orders = await service.listOrders(filter)`: the searched array holds every stored record that
 // matched, so its length follows the data rather than the code.
 func searchesQueriedRecords(call model.MethodCall, context *rule.Context) bool {
@@ -904,6 +1408,9 @@ func searchesQueriedRecords(call model.MethodCall, context *rule.Context) bool {
 		return false
 	}
 	awaited := callsyntax.SkipOuterExpressions(declaration.Initializer())
+	if ast.IsArrayLiteralExpression(awaited) {
+		return searchesKnexTable(receiver, awaited, context.Checker)
+	}
 	if !ast.IsAwaitExpression(awaited) {
 		return false
 	}
@@ -912,6 +1419,9 @@ func searchesQueriedRecords(call model.MethodCall, context *rule.Context) bool {
 		return false
 	}
 	method := tsx.Unreparse(read.Expression())
+	if ast.IsPropertyAccessExpression(method) && method.Name().Text() == "from" {
+		return searchesKnexTable(receiver, awaited, context.Checker)
+	}
 	return ast.IsPropertyAccessExpression(method) && recordReadPattern.Test(method.Name().Text()) &&
 		!slices.ContainsFunc(tsx.Arguments(read), func(argument *ast.Node) bool { return boundsRows(argument, context.Checker, 0) })
 }
@@ -923,15 +1433,18 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	}
 	proofOnly := context.Scan.ProofOnly(findRuleID)
 	var projectedOwner *ast.Node
+	reverse := searchesMappedReferences(call, context)
 	queried := false
-	if proofOnly {
+	if proofOnly && !reverse {
 		if call.Expression().Name().Text() != "find" {
 			return
 		}
 		// A direct projection cannot cross a function boundary. Rule out other
 		// shapes before tracing array provenance and scanning for writes.
 		if queried = searchesQueriedRecords(call, context); !queried {
-			projectedOwner = tsx.FindAncestor(call, ast.IsFunctionLike)
+			projectedOwner = tsx.FindAncestor(call, func(node *ast.Node) bool {
+				return ast.IsFunctionLike(node) || ast.IsForOfStatement(node)
+			})
 			if projectedOwner == nil || !projectsLookupInputs(call, projectedOwner, context) {
 				return
 			}
@@ -967,7 +1480,7 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	method := call.Expression().Name().Text()
 	// The find details describe a row lookup; a findIndex lookup needs a Map to the index, so it is left manual.
 	var details *rule.Object
-	if method == "find" {
+	if method == "find" && !reverse {
 		details = findDetails(call, projections, context)
 	}
 	contextReason := findReviewReason(call, owner, projections, context)
@@ -979,7 +1492,7 @@ func CheckFind(call model.MethodCall, context *rule.Context) {
 	if confirmed != nil {
 		details = rule.NewObject().Assign(details).Assign(confirmed)
 	}
-	if reviewReason == "" && method == "find" && (queried || projectedOwner != nil ||
+	if reviewReason == "" && method == "find" && (reverse || queried || projectedOwner != nil ||
 		!proofOnly && (searchesQueriedRecords(call, context) || projectsLookupInputs(call, owner, context))) {
 		details = rule.NewObject().Assign(details).Set("confidence", "confirmed").Set("confidenceReason", evidence.RepeatedSearch)
 	} else if proofOnly {

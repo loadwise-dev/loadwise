@@ -44,11 +44,23 @@ func TestEvidenceCatalogPostgresKeepsOrder(t *testing.T) {
 
 func TestEvidenceCatalogMysqlUsesUptime(t *testing.T) {
 	findings := catalogEvidence(t, `{"engine":"mysql","uptimeDays":1,
-		"tables":{"shop.items":{"schema":"shop","name":"items","indexes":[{"name":"region_idx"}]}},
+		"tables":{"shop.items":{"schema":"shop","name":"items","indexes":[{"name":"region_idx","usable":true}]}},
 		"unusedIndexes":[{"schema_name":"shop","table_name":"items","index_name":"region_idx"}]
 	}`)
 	if len(findings) != 1 || findings[0].String("contextualReason") != "The server has run for 1 day, less than 7 days; weekly or monthly jobs may still use this index." {
 		t.Fatalf("expected one contextual index finding, got %v", findings)
+	}
+}
+
+func TestEvidenceCatalogMysqlRequiresVisibleIndex(t *testing.T) {
+	for _, visibility := range []string{"", `,"usable":false`} {
+		findings := catalogEvidence(t, `{"engine":"mysql","uptimeDays":1,
+			"tables":{"shop.items":{"schema":"shop","name":"items","indexes":[{"name":"region_idx"`+visibility+`}]}},
+			"unusedIndexes":[{"schema_name":"shop","table_name":"items","index_name":"region_idx"}]
+		}`)
+		if len(findings) != 0 {
+			t.Errorf("unexpected index finding with visibility %q: %v", visibility, findings)
+		}
 	}
 }
 

@@ -71,6 +71,71 @@ func TestChangedLineScopes(t *testing.T) {
 	}
 }
 
+func TestCallerRelativeWorkspaceKeepsProjectGitScope(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := project(t, map[string]string{
+		"package.json":                `{"workspaces":["packages/*","shared"]}`,
+		"packages/app/package.json":   `{"name":"client"}`,
+		"packages/other/package.json": `{"name":"other"}`,
+		"shared/package.json":         `{"name":"library"}`,
+	})
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "base")
+	before, after := "old\n", "new\n"
+	for _, folder := range []string{"packages/app", "packages/other", "shared"} {
+		put(t, before, root, folder, "index.ts")
+	}
+	gitIn(t, root, "add", "-A")
+	put(t, before, root, "packages/app", "untracked.ts")
+	caller := filepath.Join(root, "packages")
+	request, err := parsedCommand(t, caller, false, "..", "--workspace", "./app", "--workspace", "./shared", "--staged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard, err := NewGuard(request.scope, func(note string) { t.Log(note) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]bool{
+		"packages/app/index.ts": true, "shared/index.ts": true,
+		"packages/other/index.ts": false, "packages/app/untracked.ts": false,
+	} {
+		if allowed, err := guard.allows([]edit.Change{replace(file, 1, "old", "new")}); err != nil || allowed != want {
+			t.Errorf("selection of %s: allowed=%t, err=%v", file, allowed, err)
+		}
+		update := fixwrite.Edit{File: filepath.Join(root, filepath.FromSlash(file)), Before: &before, After: &after}
+		if err := guard.Validate([]fixwrite.Edit{update}); (err == nil) != want {
+			t.Errorf("final check of %s: %v", file, err)
+		}
+	}
+}
+
+func TestMaintWorkspaceGuardKeepsBothRelativeMatches(t *testing.T) {
+	root := project(t, map[string]string{
+		"package.json":                `{"workspaces":["packages/*","app"]}`,
+		"packages/app/package.json":   `{"name":"client"}`,
+		"packages/other/package.json": `{"name":"other"}`,
+		"app/package.json":            `{"name":"server"}`,
+	})
+	options := jsv.NewObject()
+	options.Set("workspace", []any{"./app"})
+	run := checkerFix{Session: &Session{Cwd: filepath.Join(root, "packages")}, project: root, scan: jsv.NewObject()}
+	run.scan.Set("options", options)
+	guard, err := run.maintGuard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for folder, want := range map[string]bool{"packages/app": true, "app": true, "packages/other": false} {
+		file := put(t, "old\n", root, folder, "index.ts")
+		if allowed, err := guard.allows([]edit.Change{replace(file, 1, "old", "new")}); err != nil || allowed != want {
+			t.Errorf("selection of %s: allowed=%t, err=%v", file, allowed, err)
+		}
+	}
+}
+
 func TestWorkspaceScope(t *testing.T) {
 	outside := realFolder(t)
 	put(t, `{"name":"outside"}`, outside, "package.json")

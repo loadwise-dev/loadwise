@@ -165,6 +165,120 @@ export function registered() { const peer = net.connect(2).on("error", console.e
 	}
 }
 
+func TestPipeResolvesFinishedBindings(t *testing.T) {
+	got := pipeReports(t, `
+import { PassThrough, finished as observe, isReadable as finished } from "node:stream";
+import { finished as monitor } from "node:stream/promises";
+async function promises() {
+  const input = new PassThrough(), output = new PassThrough();
+  input.pipe(output);
+  await Promise.all([monitor(input), monitor(output)]);
+}
+function callbacks() {
+  const source = new PassThrough(), target = new PassThrough();
+  observe(source, console.log);
+  observe(target, console.log);
+  source.pipe(target);
+}
+async function partial() {
+  const start = new PassThrough(), end = new PassThrough();
+  start.pipe(end);
+  await monitor(start);
+}
+function external(finished: any) {
+  const incoming = new PassThrough(), outgoing = new PassThrough();
+  finished(incoming);
+  finished(outgoing);
+  incoming.pipe(outgoing);
+}
+function wrongExport() {
+  const first = new PassThrough(), second = new PassThrough();
+  finished(first);
+  finished(second);
+  first.pipe(second);
+}
+function status() {
+  function finished(stream: any) { return stream.closed }
+  const reader = new PassThrough(), writer = new PassThrough();
+  finished(reader);
+  finished(writer);
+  reader.pipe(writer);
+}
+async function wrapper() {
+  const finished = (stream: any) => monitor(stream);
+  const upstream = new PassThrough(), downstream = new PassThrough();
+  upstream.pipe(downstream);
+  await Promise.all([finished(upstream), finished(downstream)]);
+}
+async function aliasWrapper() {
+  function finished(stream: any) { const target = stream; return monitor(target) }
+  const feed = new PassThrough(), sink = new PassThrough();
+  feed.pipe(sink);
+  await Promise.all([finished(feed), finished(sink)]);
+}
+async function unrelatedWrapper() {
+  function finished(stream: any) { const target = new PassThrough(); return monitor(target) }
+  const origin = new PassThrough(), destination = new PassThrough();
+  origin.pipe(destination);
+  await Promise.all([finished(origin), finished(destination)]);
+}
+function listeners() {
+  function finished(stream: any) { stream.once("error", console.error) }
+  const left = new PassThrough(), right = new PassThrough();
+  finished(left);
+  finished(right);
+  left.pipe(right);
+}
+`)
+	want := map[string]string{
+		"first.pipe(second)":       "plain",
+		"reader.pipe(writer)":      "plain",
+		"start.pipe(end)":          "plain",
+		"origin.pipe(destination)": "plain",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reports = %v, want %v", got, want)
+	}
+}
+
+func TestFinishedWrapperOnlyHandlesExecutedStreamReferences(t *testing.T) {
+	for _, sample := range []struct {
+		name, body string
+		handled    bool
+	}{
+		{"uncalled completion", "const later = () => monitor(stream); return stream.closed", false},
+		{"called completion", "const later = () => monitor(stream); return later()", true},
+		{"recursive closure", "const later = () => later(); return later()", false},
+		{"uncalled listener", "return () => stream.once('error', console.error)", false},
+		{"shadowed listener", "{ const stream = new PassThrough(); stream.once('error', console.error) }", false},
+		{"shadowed completion", "{ const stream = new PassThrough(); return monitor(stream) }", false},
+		{"generator body", "return (function* () { yield monitor(stream) })()", false},
+		{"immediate completion", "return (() => monitor(stream))()", true},
+		{"listener through alias", "const current = stream; current.once('error', console.error)", true},
+		{"executor listener", "return new Promise((resolve, reject) => stream.once('error', reject))", true},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			got := pipeReports(t, `
+import { PassThrough } from "node:stream";
+import { finished as monitor } from "node:stream/promises";
+function finished(stream: any) { `+sample.body+` }
+function transfer() {
+  const source = new PassThrough(), target = new PassThrough();
+  finished(source);
+  finished(target);
+  source.pipe(target);
+}`)
+			want := map[string]string{}
+			if !sample.handled {
+				want["source.pipe(target)"] = "plain"
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("reports = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestStreamCompletionTracksDestructuredBindings(t *testing.T) {
 	const source = `async function run() {
   { const { archive, done } = await build(); }

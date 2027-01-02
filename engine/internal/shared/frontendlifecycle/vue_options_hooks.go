@@ -291,7 +291,8 @@ type Teardowns struct {
 	// unknown marks a body or a call that the rule cannot read.
 	unknown bool
 	// calls holds the calls by the release they are named after.
-	calls map[string][]*ast.Node
+	calls      map[string][]*ast.Node
+	timerCalls map[*ast.Symbol][]*ast.Node
 	// helpers names the calls that are no known release.
 	helpers map[string]bool
 }
@@ -325,11 +326,43 @@ func ReadTeardowns(bodies []TeardownBody, checkerAdapter *checker.Checker) *Tear
 
 // MayRelease: a teardown may release the resource when it calls that release or any helper whose effect is not known
 // (`this.stopPolling()`); one that only releases other kinds of resource, or calls nothing, leaves it running.
-func (teardowns *Teardowns) MayRelease(release string, matches func(call *ast.Node) bool) bool {
+func (teardowns *Teardowns) MayRelease(release string, target *ast.Node, checkerAdapter *checker.Checker, matches func(call *ast.Node) bool) bool {
 	if teardowns.unknown || len(teardowns.helpers) > 1 || len(teardowns.helpers) == 1 && !teardowns.helpers[release] {
 		return true
 	}
-	return slices.ContainsFunc(teardowns.calls[release], matches)
+	calls := teardowns.calls[release]
+	if release == "clearInterval" && len(calls) > 1 {
+		if binding := timerBinding(target, checkerAdapter); binding != nil {
+			calls = teardowns.timerCandidates(calls, binding, checkerAdapter)
+		}
+	}
+	return slices.ContainsFunc(calls, matches)
+}
+
+func timerBinding(handle *ast.Node, checkerAdapter *checker.Checker) *ast.Symbol {
+	target := AliasTarget(handle, checkerAdapter)
+	if target == nil || !ast.IsIdentifier(target) {
+		return nil
+	}
+	return checkerAdapter.GetSymbolAtLocation(target)
+}
+
+// SameSnapshot requires identical symbols for identifiers. Narrow the candidates
+// once per scope, leaving the exact snapshot and global timer checks to matches.
+func (teardowns *Teardowns) timerCandidates(calls []*ast.Node, binding *ast.Symbol, checkerAdapter *checker.Checker) []*ast.Node {
+	if teardowns.timerCalls == nil {
+		teardowns.timerCalls = make(map[*ast.Symbol][]*ast.Node)
+		for _, call := range calls {
+			args := tsx.Arguments(call)
+			if len(args) == 0 {
+				continue
+			}
+			if symbol := timerBinding(args[0], checkerAdapter); symbol != nil {
+				teardowns.timerCalls[symbol] = append(teardowns.timerCalls[symbol], call)
+			}
+		}
+	}
+	return teardowns.timerCalls[binding]
 }
 
 // The bodies of the teardown hooks in effect.

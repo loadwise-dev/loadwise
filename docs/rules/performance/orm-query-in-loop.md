@@ -42,7 +42,7 @@ In JavaScript and TypeScript, `orm-query-in-loop` also reports these datastore r
 
 A Supabase read whose `.in()` filter already receives the loop's whole collection is skipped. A loop that passes the previous result back into the next call as a cursor (pagination continuation) is skipped too. Wrappers and custom clients with the same method names are not recognized.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. Each matching iteration awaits an ORM read keyed by the current row before the loop can advance. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

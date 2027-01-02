@@ -2,8 +2,14 @@ id: rust-fixed-regex-in-loop
 valid:
   - 'fn run() { regex::Regex::new("fixed"); }'
   - 'fn run<T>() { for pattern in patterns { /* fixed? */ regex::Regex::new(pattern); } }'
+  - 'fn run(text: &str) { for part in regex::Regex::new("x").unwrap().split(text) { consume(part); } }'
+  - 'fn run() { while regex::Regex::new(pattern()).is_ok() { advance(); } }'
+  - 'fn run() { while should_run(|| regex::Regex::new("x")) { advance(); } }'
+  - 'fn run() { while should_run(async { regex::Regex::new("x") }) { advance(); } }'
 invalid:
   - 'fn run() { for item in items { regex::Regex::new("fixed"); } }'
+  - 'fn run(mut line: String) { while regex::Regex::new("^x").unwrap().is_match(&line) { line.remove(0); } }'
+  - 'use regex::Regex; fn run() { while let Some(hit) = Regex::new(r"fixed").unwrap().find(next()) { consume(hit); } }'
 ---
 id: rust-clone-in-loop
 valid:
@@ -15,6 +21,12 @@ invalid:
 id: rust-format-in-loop
 valid:
   - 'fn run() { let s = format!("{}", item); }'
+  - 'fn run() { for ch in format!("{}", item).chars() { consume(ch); } }'
+  - 'fn run() { while should_run(|| format!("{}", item)) { advance(); } }'
+  - 'fn run() { while should_run(async { format!("{}", item) }) { advance(); } }'
+  - 'fn run() { loop { fn label(i: usize) -> String { format!("key-{i}") } break; } }'
 invalid:
   - 'fn run() { for item in items { let s = format!("{}", item); } }'
   - 'fn run<T: Display>(items: &[T]) { for item in items { /* output */ let s = format!("{}", item); } }'
+  - 'fn run() { while seen.contains(&format!("key-{i}")) { i += 1; } }'
+  - 'fn run() { while let Some(item) = next(format!("key-{i}")) { consume(item); } }'

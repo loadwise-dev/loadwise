@@ -234,6 +234,29 @@ func TestApply(t *testing.T) {
 	}
 }
 
+func TestRequireAllRefusesInvalidTextBeforeWritingSiblings(t *testing.T) {
+	files := map[string]string{"a.ts": "one();\n", "latin.ts": "// \xe9\n"}
+	root := project(t, files)
+	findings := []*jsv.Object{
+		fixOf("good", replace("a.ts", 1, "one();", "two();")),
+		fixOf("bad", replace("latin.ts", 1, "x", "y")),
+	}
+	for _, dryRun := range []bool{true, false} {
+		written, err := Apply(findings, Options{Directory: root, RequireAll: true, DryRun: dryRun})
+		if written == nil || err == nil || !strings.Contains(err.Error(), "#bad:") || !strings.Contains(err.Error(), "latin.ts") {
+			t.Fatalf("dry run %v: %v, %v", dryRun, written, err)
+		}
+		if len(written.Applied) != 0 || len(written.Updates) != 0 || len(written.Skipped) != 1 || len(written.Refused) != 2 {
+			t.Errorf("dry run %v: %+v", dryRun, written)
+		}
+		for file, before := range files {
+			if text := textOf(t, root, file); text != before {
+				t.Errorf("%s changed to %q", file, text)
+			}
+		}
+	}
+}
+
 func TestApplyWritesNothingWhenItStops(t *testing.T) {
 	source := "export const a = 1;\n"
 	good := func() *jsv.Object {

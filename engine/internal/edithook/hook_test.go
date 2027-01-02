@@ -136,9 +136,19 @@ func TestEveryAgentGetsItsOwnEnvelope(t *testing.T) {
 func TestChecksForEdit(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "component.ts", "@Component({template: ''})")
+	writeFile(t, root, "alias.ts", "import {Component as View} from '@angular/core'; @View({'template': '<img>'}) class App {}")
+	writeFile(t, root, "external.ts", "import {Component as View} from '@angular/core'; @View({templateUrl: 'page.html'}) class App {}")
+	writeFile(t, root, "view.js", "export const image = <img / >")
+	writeFile(t, root, "view.mjs", "export const image = <img /\n>")
+	writeFile(t, root, "plain.js", "const smaller = a < b")
 	cases := map[string]string{
 		"plain.ts":            "perf,sec,rel,maint",
 		"component.ts":        "perf,sec,a11y,rel,maint",
+		"alias.ts":            "perf,sec,a11y,rel,maint",
+		"external.ts":         "perf,sec,rel,maint",
+		"view.js":             "perf,sec,a11y,rel,maint",
+		"view.mjs":            "perf,sec,a11y,rel,maint",
+		"plain.js":            "perf,sec,rel,maint",
 		"view.tsx":            "perf,sec,a11y,rel,maint",
 		"page.html.j2":        "a11y",
 		"main.py":             "perf,rel,sec",
@@ -328,14 +338,24 @@ func TestNativeHookAnswersForItsHost(t *testing.T) {
 	}
 }
 
+func TestDependencyDirectorySpelling(t *testing.T) {
+	if hasNodeModules(filepath.Join("src", "node_modules_backup", "a.ts")) {
+		t.Error("a partial directory name was treated as a dependency")
+	}
+	if hasNodeModules(filepath.Join("src", "NODE_MODULES", "a.ts")) != (runtime.GOOS == "windows") {
+		t.Error("dependency matching disagrees with platform case handling")
+	}
+}
+
 func TestWhichFilesAreChecked(t *testing.T) {
 	root := project(t, findingScript)
 	writeFile(t, root, "node_modules/dep/a.ts", "")
+	writeFile(t, root, "folder.ts/child.ts", "")
 	writeFile(t, root, "notes.md", "")
 	writeFile(t, root, "schema.sql", "")
 	outside := t.TempDir()
 	writeFile(t, outside, "a.ts", "")
-	for _, file := range []string{filepath.Join("node_modules", "dep", "a.ts"), "notes.md", "schema.sql", "gone.ts", filepath.Join(outside, "a.ts")} {
+	for _, file := range []string{filepath.Join("node_modules", "dep", "a.ts"), "folder.ts", "notes.md", "schema.sql", "gone.ts", filepath.Join(outside, "a.ts")} {
 		input := map[string]any{"cwd": root, "tool_input": map[string]any{"file_path": file}}
 		if got := runHook(t, root, "claude", input, map[string]string{}, nil); got.stdout != "" {
 			t.Error(file, got.stdout)

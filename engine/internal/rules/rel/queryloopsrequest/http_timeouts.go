@@ -38,6 +38,7 @@ const (
 type timeoutEvidence struct {
 	raced          bool
 	browserOptions bool
+	loopbackConfig bool
 }
 
 // A URL spelled as a string, template or concatenation, as opposed to a config object.
@@ -543,7 +544,7 @@ func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Co
 		return "The surrounding Promise.race stops the caller waiting, but the request itself is not aborted and keeps its socket until the upstream answers."
 	case evidence.browserOptions:
 		return "The fetch options (mode or credentials) suggest browser code, though Node accepts them; assess only if this also runs on a server."
-	case loopbackUrl.Test(firstUrlText(call)):
+	case evidence.loopbackConfig || loopbackUrl.Test(firstUrlText(call)):
 		return "Calls a service on this machine (loopback address); assess only if that service can hang."
 	}
 	return ""
@@ -553,6 +554,9 @@ func contextualReason(call *ast.Node, evidence timeoutEvidence, context *rule.Co
 // templates whose first substitution supplies the origin.
 func possibleRemoteURL(argument *ast.Node) bool {
 	url := sharedmisc.UnwrapExpression(argument)
+	if ast.IsObjectLiteralExpression(url) {
+		return axiosLiteralURL(url) != nil
+	}
 	return ast.IsIdentifier(url) || ast.IsTemplateExpression(url) || ast.IsPropertyAccessExpression(url) || ast.IsNewExpression(url) ||
 		(ast.IsStringLiteralLike(url) && strings.Contains(url.Text(), "://"))
 }
@@ -623,6 +627,11 @@ func HttpTimeoutsCheck(node *ast.Node, context *rule.Context) {
 			return
 		}
 		evidence.browserOptions = fetch && hasBrowserOnlyOption(literal)
+		if !fetch && target.OptionsIndex == 0 {
+			if url := axiosLiteralURL(literal); url != nil {
+				evidence.loopbackConfig = loopbackUrl.Test(url.Text())
+			}
+		}
 	}
 	reason := contextualReason(node, evidence, context)
 	var details *rule.Object

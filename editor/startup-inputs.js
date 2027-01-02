@@ -38,6 +38,14 @@ export const inputGlob =
   '**/{' +
   startupInputs.join(',').replaceAll(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`) +
   '}';
-// The folders the server's workspace probe skips; test/editor/startup-inputs.test.ts pins both lists to the server.
+// Build output names can also be source folders, such as src/vendor. The server
+// checks nested package manifests after startup, which a discovery glob cannot do.
 export const ignoredFolders = '.git node_modules dist build coverage .next .nuxt .venv venv __pycache__ target vendor';
-export const ignoredInputGlob = '**/{' + ignoredFolders.split(' ').join(',') + '}/**';
+const rootOutputs = new Set(['build', 'coverage', 'dist', 'target', 'vendor']);
+const ignoredNames = new Set(ignoredFolders.split(' '));
+const ignoredPaths = [...ignoredNames].map((name) => (rootOutputs.has(name) ? name : '**/' + name) + '/**');
+export const ignoredInputGlob = '{' + ignoredPaths.join(',') + '}';
+
+export function ignoredCreation(segments) {
+  return segments.some((name, index) => ignoredNames.has(name) && (index === 0 || !rootOutputs.has(name)));
+}

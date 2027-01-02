@@ -28,7 +28,9 @@ func TestModelFromHelpTexts(t *testing.T) {
 		{"perf", "-p", "traces", "file", "--schema"},
 		{"agent verdicts", "--json", "revoke", "", ""},
 		{"completion", "--help", "powershell", "", ""},
-		{"rel migrations", "--dialect", "", "", "--baseline"},
+		{"rel migrations", "--dialect", "", "file", "--baseline"},
+		{"rel polyglot", "--json", "", "file", "--loadwise-config"},
+		{"rel contracts", "--json", "", "", "--loadwise-config"},
 		{"fix", "--unsafe-fixes", "", "directory", "--recipe"},
 		{"perf plan", "--json", "", "file", ""},
 	}

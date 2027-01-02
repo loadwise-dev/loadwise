@@ -46,6 +46,103 @@ async function multipleRequests() {
 `, []string{"labeledExit", "unusedDeclaration", "unusedArrow", "multipleRequests", "multipleRequests"})
 }
 
+func TestRetryWaitOnSuccessOnly(t *testing.T) {
+	checkAsyncReports(t, RetryBackoffCheck, `
+declare function sleep(ms: number): Promise<void>;
+async function successOnly() {
+  for (;;) {
+    try {
+      const result = await fetch("/jobs");
+      await sleep(100);
+      return result;
+    } catch { continue; }
+  }
+}
+async function betweenRequests() {
+  while (true) { try { await fetch("/first"); await sleep(100); return await fetch("/second") } catch {} }
+}
+async function beforeRequest() {
+  while (true) { try { await sleep(100); return await fetch("/jobs") } catch {} }
+}
+async function catchDelay() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); break } catch { await sleep(100) } }
+}
+async function finallyDelay() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); break } catch {} finally { await sleep(100) } }
+}
+async function loopDelay() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); break } catch {} await sleep(100) }
+}
+async function deferredRequest() {
+  while (true) { try { const pending = fetch("/jobs"); await sleep(100); return await pending } catch {} }
+}
+`, []string{"successOnly", "betweenRequests"})
+}
+
+func TestRetryFinallyControlsNextAttempt(t *testing.T) {
+	checkAsyncReports(t, RetryBackoffCheck, `
+declare function sleep(ms: number): Promise<void>;
+declare function cleanup(): void;
+async function finalBreak() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch { continue } finally { break } }
+}
+async function finalReturn() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch {} finally { cleanup(); return } }
+}
+async function finalThrow() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch { continue } finally { throw Error() } }
+}
+async function outerFinally() {
+  while (true) {
+    try { try { await fetch("/jobs"); await sleep(100); return } catch { continue } }
+    finally { break }
+  }
+}
+async function finalCleanup() {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch { continue } finally { cleanup() } }
+}
+async function finalConditionalExit(stop: boolean) {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch {} finally { if (stop) break } }
+}
+async function finalRetry(retry: boolean) {
+  while (true) { try { await fetch("/jobs"); await sleep(100); return } catch {} finally { if (retry) continue; break } }
+}
+`, []string{"finalCleanup", "finalConditionalExit", "finalRetry"})
+}
+
+func TestRetryDelayInForIncrementor(t *testing.T) {
+	checkAsyncReports(t, RetryBackoffCheck, `
+declare function sleep(ms: number): Promise<void>;
+async function incrementDelay() {
+  for (let attempt = 0; attempt < 3; attempt++, await sleep(100)) {
+    try { const result = await fetch("/jobs"); await sleep(100); return result } catch { continue }
+  }
+}
+async function directDelay() {
+  for (;; await sleep(100)) { try { return await fetch("/jobs") } catch {} }
+}
+async function delayBeforeIncrement() {
+  for (let attempt = 0; attempt < 3; await sleep(100), attempt++) {
+    try { await fetch("/jobs"); await sleep(100); return } catch { continue }
+  }
+}
+async function plainIncrement() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { const result = await fetch("/jobs"); await sleep(100); return result } catch { continue }
+  }
+}
+async function conditionalDelay(pause: boolean) {
+  for (;; pause && await sleep(100)) { try { return await fetch("/jobs") } catch {} }
+}
+async function dormantDelay() {
+  for (;; async () => await sleep(100)) { try { return await fetch("/jobs") } catch {} }
+}
+async function detachedIncrementDelay() {
+  for (let attempt = 0; attempt < 3; attempt++, sleep(100)) { try { return await fetch("/jobs") } catch {} }
+}
+`, []string{"plainIncrement", "conditionalDelay", "dormantDelay", "detachedIncrementDelay"})
+}
+
 func TestDiscardedPromiseDelay(t *testing.T) {
 	checkAsyncReports(t, RetryBackoffCheck, `
 declare function sleep(ms: number): Promise<void>;

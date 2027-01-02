@@ -778,53 +778,63 @@ func zodArgument(value *ast.Node, name string, context *rule.Context) *ast.Node 
 // IsUnboundedTrpcArray: source-only tRPC projects can lose their inferred handler input type. Recover only a direct
 // destructured field of an imported or inline Zod object whose array is written without a bound.
 func IsUnboundedTrpcArray(collection *ast.Node, context *rule.Context) bool {
+	_, ok := resolveTrpcArray(collection, false, context)
+	return ok
+}
+
+// UnboundedTrpcObjectFields also requires one direct use of both bindings and
+// an inline object item, so the write proof can rely on the schema fields.
+func UnboundedTrpcObjectFields(collection *ast.Node, context *rule.Context) map[string]*ast.Node {
+	fields, ok := resolveTrpcArray(collection, true, context)
+	if !ok {
+		return nil
+	}
+	return fields
+}
+
+func directTrpcBinding(use *ast.Node, context *rule.Context) (*ast.Node, *ast.Symbol) {
+	if use == nil || !ast.IsIdentifier(use) {
+		return nil, nil
+	}
+	symbol := perfanalysis.ResolvedSymbol(use, context.Checker)
+	if symbol == nil || symbol.ValueDeclaration == nil || !ast.IsBindingElement(symbol.ValueDeclaration) {
+		return nil, nil
+	}
+	field := symbol.ValueDeclaration
+	if field.AsBindingElement().DotDotDotToken != nil || field.Initializer() != nil ||
+		!ast.IsObjectBindingPattern(tsx.Parent(field)) || !ast.IsIdentifier(field.PropertyNameOrName()) {
+		return nil, nil
+	}
+	return field, symbol
+}
+
+func resolveTrpcArray(collection *ast.Node, requireObject bool, context *rule.Context) (map[string]*ast.Node, bool) {
 	typeChecker := context.Checker
-	if !ast.IsIdentifier(collection) {
-		return false
+	field, collectionBinding := directTrpcBinding(collection, context)
+	if field == nil {
+		return nil, false
 	}
-	collectionBinding := perfanalysis.ResolvedSymbol(collection, typeChecker)
-	var field *ast.Node
-	if collectionBinding != nil {
-		field = collectionBinding.ValueDeclaration
-	}
-	if field == nil || !ast.IsBindingElement(field) || field.AsBindingElement().DotDotDotToken != nil || field.Initializer() != nil {
-		return false
-	}
-	fieldNamePointer := bindingFieldName(field)
+	fieldName := field.PropertyNameOrName().Text()
 	local := tsx.Parent(tsx.Parent(field))
-	if fieldNamePointer == nil || !ast.IsObjectBindingPattern(tsx.Parent(field)) || !ast.IsVariableDeclaration(local) {
-		return false
-	}
-	fieldName := *fieldNamePointer
-	if !coresyntaxast.IsConstDeclaration(local) {
-		return false
+	if !ast.IsVariableDeclaration(local) || !coresyntaxast.IsConstDeclaration(local) {
+		return nil, false
 	}
 	input := sharedmisc.UnwrapExpression(local.Initializer())
-	if input == nil || !ast.IsIdentifier(input) {
-		return false
-	}
-	inputBinding := perfanalysis.ResolvedSymbol(input, typeChecker)
-	var origin *ast.Node
-	if inputBinding != nil {
-		origin = inputBinding.ValueDeclaration
-	}
-	if origin == nil || !ast.IsBindingElement(origin) || origin.AsBindingElement().DotDotDotToken != nil || origin.Initializer() != nil {
-		return false
-	}
-	if originName := bindingFieldName(origin); originName == nil || *originName != trpcInput || !ast.IsObjectBindingPattern(tsx.Parent(origin)) {
-		return false
+	origin, inputBinding := directTrpcBinding(input, context)
+	if origin == nil || origin.PropertyNameOrName().Text() != trpcInput {
+		return nil, false
 	}
 	parameter := tsx.Parent(tsx.Parent(origin))
 	handler := tsx.Parent(parameter)
 	if !ast.IsParameterDeclaration(parameter) || !requestsources.IsFunctionLikeDeclaration(handler) || tsx.Parameters(handler)[0] != parameter {
-		return false
+		return nil, false
 	}
 	resolver := memberCall(tsx.Parent(handler), "mutation")
 	if resolver == nil {
 		resolver = memberCall(tsx.Parent(handler), "query")
 	}
 	if resolver == nil || len(resolver.args) != 1 || resolver.args[0] != handler {
-		return false
+		return nil, false
 	}
 	inputSource := resolver.receiver
 	if output := memberCall(resolver.receiver, "output"); output != nil {
@@ -832,12 +842,33 @@ func IsUnboundedTrpcArray(collection *ast.Node, context *rule.Context) bool {
 	}
 	inputCall := memberCall(inputSource, trpcInput)
 	if inputCall == nil || len(inputCall.args) != 1 || !isTrpcProcedure(inputCall.receiver, context) {
-		return false
+		return nil, false
 	}
-	schema := sharedmisc.UnwrapExpression(inputCall.args[0])
+	var fields map[string]*ast.Node
+	if requireObject {
+		if input != local.Initializer() || parameter.Initializer() != nil || len(tsx.Parameters(handler)) != 1 ||
+			coresyntaxast.EnclosingFunction(collection) != handler ||
+			!soleInputUse(field, collection, handler, context) || !soleInputUse(origin, input, handler, context) {
+			return nil, false
+		}
+		fields = TrpcArrayFields(handler, fieldName, context)
+		if fields == nil {
+			return nil, false
+		}
+	} else if !trpcArraySchema(inputCall.args[0], fieldName, context) {
+		return nil, false
+	}
+	return fields, !hasTrpcLengthGuard(collection, handler, context) &&
+		!collections.WrittenBindings(handler, typeChecker).Aliases.Has(collection.Text()) &&
+		!collections.MayChangeBefore(inputBinding, handler, collection.Pos(), typeChecker) &&
+		!collections.MayChangeBefore(collectionBinding, handler, collection.Pos(), typeChecker)
+}
+
+func trpcArraySchema(value *ast.Node, fieldName string, context *rule.Context) bool {
+	schema := sharedmisc.UnwrapExpression(value)
 	definition := schema
 	if ast.IsIdentifier(schema) {
-		definition = perfanalysis.InitializerOf(schema, typeChecker)
+		definition = perfanalysis.InitializerOf(schema, context.Checker)
 	}
 	shape := zodArgument(definition, "object", context)
 	if shape == nil || !ast.IsObjectLiteralExpression(shape) {
@@ -847,11 +878,7 @@ func IsUnboundedTrpcArray(collection *ast.Node, context *rule.Context) bool {
 	if property == nil || unknown || !ast.IsPropertyAssignment(property) {
 		return false
 	}
-	return zodArgument(property.Initializer(), "array", context) != nil &&
-		!hasTrpcLengthGuard(collection, handler, context) &&
-		!collections.WrittenBindings(handler, typeChecker).Aliases.Has(collection.Text()) &&
-		!collections.MayChangeBefore(inputBinding, handler, collection.Pos(), typeChecker) &&
-		!collections.MayChangeBefore(collectionBinding, handler, collection.Pos(), typeChecker)
+	return zodArgument(property.Initializer(), "array", context) != nil
 }
 
 func isTrpcInput(handler model.FunctionWithBody, parameter *ast.Node, node *ast.Node) bool {

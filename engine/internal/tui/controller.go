@@ -86,8 +86,12 @@ func parseScan(result Result, directory, cwd string) (*Report, error) {
 		return nil, err
 	}
 	showTogether(report, result.Together)
-	if result.Code >= firstFailureExitCode && len(report.Coverage) == 0 {
-		report.Coverage = append(report.Coverage, "Scan incomplete (exit "+strconv.Itoa(result.Code)+")")
+	if result.Code >= firstFailureExitCode {
+		// Keep an explicit checker failure first, but don't let an inapplicable checker hide a failed scan.
+		if len(report.Coverage) == 0 || strings.Contains(report.Coverage[0], " not-applicable") {
+			message := "Scan incomplete (exit " + strconv.Itoa(result.Code) + ")"
+			report.Coverage = append([]string{message}, report.Coverage...)
+		}
 	}
 	return report, nil
 }
@@ -153,9 +157,12 @@ func (c *controller) awaitStopped() {
 	}
 }
 
-// Key row caching on row-affecting fields so cursor moves, detail toggles and status updates stay O(1).
 func (c *controller) getRows() []row {
-	s := c.state
+	return c.rowsFor(c.state)
+}
+
+// Selection restoration and rendering share the same prepared rows, even during a view switch.
+func (c *controller) rowsFor(s *state) []row {
 	key := s.mode + "\x00" + s.sevFilter + "\x00" + s.checkerFilter + "\x00" + strconv.FormatBool(s.fixableOnly) +
 		"\x00" + s.query
 	var first **Finding
@@ -224,15 +231,17 @@ func (c *controller) render() {
 	}
 }
 
-func (c *controller) listHeight() int {
-	rows := c.getRows()
+func (c *controller) paneHeights(rows []row) (listHeight, detailHeight int) {
 	detail := !c.state.helpOpen && c.state.detailOpen && findingAt(rows, c.state.cursor) != nil
 	_, height := c.size()
-	listHeight, _ := layoutHeights(height, detail)
-	return listHeight
+	return layoutHeights(height, detail)
 }
 
-func (c *controller) apply(act action) { c.state = applyAction(c.state, act, 20, nil) }
+func (c *controller) apply(act action) {
+	rows := c.getRows()
+	listHeight, _ := c.paneHeights(rows)
+	c.state = applyAction(c.state, act, listHeight, c.rowsFor)
+}
 
 func (c *controller) setStatus(message string) {
 	c.apply(action{kind: actionSetStatus, text: message})
@@ -427,6 +436,10 @@ func (c *controller) rescan() {
 				detail = "invalid scan report"
 			}
 			c.apply(action{kind: actionSetStatus, text: "Rescan failed: " + detail + ". Showing previous scan."})
+			const warning = "Rescan failed. Showing previous scan."
+			if !slices.Contains(c.state.coverage, warning) {
+				c.state.coverage = append([]string{warning}, c.state.coverage...)
+			}
 			return
 		}
 		c.replaceReport(report, result.Code, previous, selection, selected)
@@ -545,10 +558,11 @@ func (c *controller) confirmFix(text string) {
 }
 
 func (c *controller) escapeKey() {
+	_, detailHeight := c.paneHeights(c.getRows())
 	switch {
 	case c.state.helpOpen:
 		c.apply(action{kind: actionToggleHelp})
-	case c.state.detailOpen:
+	case detailHeight > 0:
 		closed := *c.state
 		closed.detailOpen = false
 		c.state = &closed
@@ -577,24 +591,24 @@ func (c *controller) scrollHelp(act action, pressed key) {
 }
 
 func (c *controller) command(text string, pressed key) {
-	listHeight := c.listHeight()
+	rows := c.getRows()
+	listHeight, _ := c.paneHeights(rows)
 	act := navigationAction(text, pressed, listHeight)
 	if c.state.helpOpen && act.kind != actionToggleHelp {
 		c.scrollHelp(act, pressed)
 		return
 	}
-	if text == "f" || text == "F" {
-		if c.waitingForDrain {
-			return
-		}
-		if c.stale {
-			c.setStatus("Fixes paused. Press r to rescan successfully before applying fixes.")
-			return
-		}
+	fixRequested := text == "f" || text == "F"
+	// Navigation can run ahead of a stalled screen. Don't act on an unseen selection.
+	if c.waitingForDrain && (fixRequested || text == "o" || text == "y") {
+		return
 	}
-	rows := c.getRows()
+	if fixRequested && c.stale {
+		c.setStatus("Fixes paused. Press r to rescan successfully before applying fixes.")
+		return
+	}
 	if act.kind != actionNone {
-		c.state = applyAction(c.state, act, listHeight, rows)
+		c.state = applyAction(c.state, act, listHeight, c.rowsFor)
 		c.render()
 		return
 	}

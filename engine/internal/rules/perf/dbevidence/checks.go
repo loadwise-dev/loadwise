@@ -26,6 +26,7 @@ const partitionedBuildNote = " The table is partitioned, so the index cannot be 
 // indexKey is one IndexKey; nil fields are absent.
 type indexKey struct {
 	column, expression, opclass, direction, semantics *string
+	fullMysqlColumn                                   bool
 }
 
 type indexModel struct {
@@ -36,6 +37,7 @@ type indexModel struct {
 	backsConstraint bool
 	protected       bool
 	notUsable       bool // usable === false
+	mysqlVisible    bool // Only explicit visibility proves that MySQL can use this index.
 	notComparable   bool // duplicateComparable === false
 	neverScanned    bool // scans === 0
 	sizeBytes       *float64
@@ -123,6 +125,7 @@ func decodeIndex(value any) *indexModel {
 		backsConstraint: truthy(memberOf(object, "backsConstraint")),
 		protected:       truthy(memberOf(object, "protected")),
 		notUsable:       memberOf(object, "usable") == false,
+		mysqlVisible:    memberOf(object, "usable") == true,
 		notComparable:   memberOf(object, "duplicateComparable") == false,
 		neverScanned:    strictEqual(memberOf(object, "scans"), 0.0),
 		sizeBytes:       optionalNumber(member(object, "sizeBytes")),
@@ -132,12 +135,14 @@ func decodeIndex(value any) *indexModel {
 	}
 	keys, _ := memberOf(object, "keys").([]any)
 	for _, raw := range keys {
+		prefixLength, recorded := member(raw, "prefixLength")
 		index.keys = append(index.keys, indexKey{
-			column:     optionalString(member(raw, "column")),
-			expression: optionalString(member(raw, "expression")),
-			opclass:    optionalString(member(raw, "opclass")),
-			direction:  optionalString(member(raw, "direction")),
-			semantics:  optionalString(member(raw, "semantics")),
+			fullMysqlColumn: recorded && prefixLength == nil,
+			column:          optionalString(member(raw, "column")),
+			expression:      optionalString(member(raw, "expression")),
+			opclass:         optionalString(member(raw, "opclass")),
+			direction:       optionalString(member(raw, "direction")),
+			semantics:       optionalString(member(raw, "semantics")),
 		})
 	}
 	return index
@@ -642,7 +647,7 @@ func removableMysqlIndex(tables map[string]*tableModel, row record, nameKey stri
 	wanted := memberOf(row, nameKey)
 	for _, index := range table.indexes {
 		if strictEqual(index.name, wanted) {
-			if index.unique || index.primary {
+			if index.unique || index.primary || !index.mysqlVisible {
 				return nil, nil
 			}
 			return table, index
@@ -651,36 +656,129 @@ func removableMysqlIndex(tables map[string]*tableModel, row record, nameKey stri
 	return nil, nil
 }
 
-// backsForeignKeyAlone: InnoDB needs an index starting with a foreign key's columns and does not count its key
-// checks as reads, so the only such index looks unused yet cannot be dropped (error 1553).
-func backsForeignKeyAlone(table *tableModel, index *indexModel) bool {
-	supports := func(candidate *indexModel, columns []string) bool {
-		if !servesLookupsOn(candidate, columns) {
+// Only an explicit SQL NULL in SUB_PART proves a full column. A truncated
+// trailing column is irrelevant to the coverage of earlier columns.
+func fullMysqlPrefix(index *indexModel, count int) bool {
+	if count == 0 || len(index.keys) < count || index.method != "btree" || !index.mysqlVisible {
+		return false
+	}
+	for _, key := range index.keys[:count] {
+		if key.column == nil || !key.fullMysqlColumn {
 			return false
 		}
-		for position, column := range columns {
-			if key := candidate.keys[position]; key.column == nil || *key.column != column {
-				return false
-			}
-		}
-		return true
 	}
-	for _, foreignKey := range table.foreignKeys {
-		if !supports(index, foreignKey.columns) {
+	return true
+}
+
+func mysqlCovers(candidate, dominant *indexModel) bool {
+	return dominant != candidate && !dominant.notComparable && dominant.predicate == "" &&
+		fullMysqlPrefix(dominant, len(candidate.keys)) && isPrefix(candidate, dominant)
+}
+
+func mysqlDominant(table *tableModel, candidate *indexModel, name any) *indexModel {
+	for _, dominant := range table.indexes {
+		if strictEqual(dominant.name, name) && mysqlCovers(candidate, dominant) {
+			return dominant
+		}
+	}
+	return nil
+}
+
+// InnoDB requires the foreign key columns in order at the start of an index.
+// Its key checks do not count as reads, so every supporting index may look unused.
+func matchesMysqlForeignKey(index *indexModel, columns []string) bool {
+	if !servesLookupsOn(index, columns) {
+		return false
+	}
+	for position, column := range columns {
+		if key := index.keys[position]; key.column == nil || *key.column != column {
+			return false
+		}
+	}
+	return true
+}
+
+func mysqlIndexDrops(tables map[string]*tableModel, unusedRows, redundantRows []record) (map[*indexModel]bool, map[*indexModel]*indexModel) {
+	drops := make(map[*indexModel]bool)
+	for _, row := range unusedRows {
+		if _, index := removableMysqlIndex(tables, row, "index_name"); index != nil {
+			drops[index] = true
+		}
+	}
+	covers := make(map[*indexModel]*indexModel)
+	dominants := make(map[*indexModel]bool)
+	for _, row := range redundantRows {
+		table, index := removableMysqlIndex(tables, row, "redundant_index_name")
+		if index == nil {
 			continue
 		}
-		alone := true
-		for _, other := range table.indexes {
-			if other != index && supports(other, foreignKey.columns) {
-				alone = false
-				break
-			}
-		}
-		if alone {
-			return true
+		if dominant := mysqlDominant(table, index, memberOf(row, "dominant_index_name")); dominant != nil {
+			drops[index] = true
+			covers[index] = dominant
+			dominants[dominant] = true
 		}
 	}
-	return false
+
+	// A drop from either list cannot serve as another drop's replacement.
+	for _, table := range tables {
+		for _, foreignKey := range table.foreignKeys {
+			keepMysqlForeignKeyIndex(table, foreignKey.columns, drops)
+		}
+	}
+	// A dominant index can itself be unused or redundant. For a chain of
+	// prefixes, retain a verified cover and cite the index that will remain.
+	for _, row := range redundantRows {
+		table, index := removableMysqlIndex(tables, row, "redundant_index_name")
+		keep := covers[index]
+		if !drops[index] || !drops[keep] {
+			continue
+		}
+		for _, other := range table.indexes {
+			if (!other.primary && !dominants[other]) || !mysqlCovers(index, other) {
+				continue
+			}
+			if !drops[other] {
+				keep = other
+				break
+			}
+			if len(other.keys) > len(keep.keys) || len(other.keys) == len(keep.keys) && other.name < keep.name {
+				keep = other
+			}
+		}
+		delete(drops, keep)
+		covers[index] = keep
+	}
+	return drops, covers
+}
+
+func keepMysqlForeignKeyIndex(table *tableModel, columns []string, drops map[*indexModel]bool) {
+	var keep *indexModel
+	var unverified []*indexModel
+	for _, index := range table.indexes {
+		if !matchesMysqlForeignKey(index, columns) {
+			continue
+		}
+		if !fullMysqlPrefix(index, len(columns)) {
+			unverified = append(unverified, index)
+			continue
+		}
+		if !drops[index] {
+			return
+		}
+		// Keep the wider index that also serves shorter prefixes. Break ties by name.
+		if keep == nil || len(index.keys) > len(keep.keys) ||
+			(len(index.keys) == len(keep.keys) && index.name < keep.name) {
+			keep = index
+		}
+	}
+	if keep != nil {
+		delete(drops, keep)
+		return
+	}
+	// A legacy snapshot cannot say which of the matching indexes backs the constraint.
+	for _, index := range unverified {
+		delete(drops, index)
+	}
 }
 
 func recordRows(value any) []record {
@@ -702,9 +800,10 @@ func mysqlCatalogFindings(model schemaModel, unusedRows []record, redundantRows 
 	for _, table := range model {
 		tables[table.key] = table
 	}
+	drops, covers := mysqlIndexDrops(tables, unusedRows, redundantRows)
 	for _, row := range unusedRows {
 		table, index := removableMysqlIndex(tables, row, "index_name")
-		if table == nil || backsForeignKeyAlone(table, index) {
+		if !drops[index] || covers[index] != nil {
 			continue
 		}
 		fix := mysqlDropIndexSql(table, index.name)
@@ -724,37 +823,50 @@ func mysqlCatalogFindings(model schemaModel, unusedRows []record, redundantRows 
 	}
 	for _, row := range redundantRows {
 		table, index := removableMysqlIndex(tables, row, "redundant_index_name")
-		if table == nil || backsForeignKeyAlone(table, index) {
+		keep := covers[index]
+		if !drops[index] || keep == nil {
 			continue
+		}
+		delete(covers, index)
+		coverage := "`" + keep.name + "`"
+		if strictEqual(keep.name, memberOf(row, "dominant_index_name")) {
+			coverage += " (" + jsString(member(row, "dominant_index_columns")) + ")"
 		}
 		fix := mysqlDropIndexSql(table, index.name)
 		findings = append(findings, rule.EmptyFinding().
 			Set("target", table.schema+"."+table.name).
 			Set("ruleId", "db-duplicate-index").
 			Set("message", "Index `"+jsString(member(row, "redundant_index_name"))+"` ("+jsString(member(row, "redundant_index_columns"))+") is covered by "+
-				"`"+jsString(member(row, "dominant_index_name"))+"` ("+jsString(member(row, "dominant_index_columns"))+"), which serves the same lookups, so it "+
+				coverage+", which serves the same lookups, so it "+
 				"only slows writes. Drop it: `"+fix+"`").
 			Set("suggestion", fix))
 	}
 	return findings
 }
 
-// formatCost is (cost ?? NaN).toLocaleString('en-US', { maximumFractionDigits: 0 }).
-func formatCost(cost any, present bool) string {
-	switch typed := cost.(type) {
-	case float64:
-		return jskit.ToLocaleStringMax(typed, 0)
-	case nil:
-		return jskit.ToLocaleStringMax(math.NaN(), 0)
+func plannerCost(value any) float64 {
+	cost, ok := numberOf(value)
+	if !ok || cost < 0 || math.IsInf(cost, 0) {
+		return math.NaN()
 	}
-	return jsString(cost, present)
+	return cost
 }
 
-func roundedOrNaN(value any, present bool) any {
-	if !present || value == nil {
-		return nil
+// Preserve a small difference when rounding would display equal costs.
+func estimatedCosts(hypothetical any) (float64, float64) {
+	before := plannerCost(memberOf(hypothetical, "before"))
+	after := plannerCost(memberOf(hypothetical, "after"))
+	if before != after && jskit.Round(before) == jskit.Round(after) {
+		return before, after
 	}
-	return finite(jskit.Round(toNumber(value, true)))
+	return jskit.Round(before), jskit.Round(after)
+}
+
+func formatCost(cost float64) string {
+	if math.Trunc(cost) != cost {
+		return jskit.NumberToString(cost)
+	}
+	return jskit.ToLocaleStringMax(cost, 0)
 }
 
 // PlanFinding is one finding per scanned table of a statement; hypothetical is the HypoPG result and measured the
@@ -805,32 +917,43 @@ func PlanFinding(document any) (*rule.Finding, error) {
 			Set("impact", jsonValue(measured)), nil
 	}
 	var advice string
+	var estimate *rule.Object
 	switch {
 	case hasMeasured:
 		advice = " Building the index inside a rolled-back transaction on this database confirmed the gain. Add it: `" + fix + "`"
 	case used:
-		advice = " With a hypothetical `" + fix + "` the planner switches to it (cost " + formatCost(member(hypothetical, "before")) + " -> " +
-			formatCost(member(hypothetical, "after")) + ", estimated by HypoPG). Add it."
+		before, after := estimatedCosts(hypothetical)
+		estimate = rule.NewObject().
+			Set("kind", "estimated").
+			Set("before", finite(before)).
+			Set("after", finite(after)).
+			Set("unit", "planner cost").
+			Set("method", "HypoPG hypothetical index, planner cost estimate")
+		unknown := math.IsNaN(before) || math.IsNaN(after)
+		if unknown || after >= before {
+			reason := "the estimated cost did not decrease"
+			if unknown {
+				reason = "the estimated cost comparison is unavailable"
+			}
+			return finding.Set("ruleId", "db-slow-query-plan").
+				Set("message", scan+" HypoPG selected the hypothetical index, but "+reason+".").
+				Set("impact", estimate), nil
+		}
+		advice = " With a hypothetical `" + fix + "` the planner switches to it (cost " + formatCost(before) + " -> " +
+			formatCost(after) + ", estimated by HypoPG). Add it."
 	case hasHypothetical:
-		advice = " A hypothetical `" + fix + "` did not change the plan (HypoPG), so the filter is not selective enough for it; narrow the query or index a more selective column."
+		return finding.Set("ruleId", "db-slow-query-plan").
+			Set("message", scan+" The planner did not select the hypothetical index (HypoPG)."), nil
 	default:
-		advice = " Add `" + fix + "`, then confirm the plan change with HypoPG or `--measure` on staging."
+		return finding.Set("ruleId", "db-slow-query-plan").
+			Set("message", scan+" Check whether an index would help with HypoPG or `--measure` on staging."), nil
 	}
-	ruleID := "db-slow-query-plan"
-	if hasMeasured || used {
-		ruleID = "db-missing-index"
-	}
-	finding.Set("ruleId", ruleID).Set("message", scan+advice).Set("suggestion", fix)
+	finding.Set("ruleId", "db-missing-index").Set("message", scan+advice).Set("suggestion", fix)
 	switch {
 	case hasMeasured:
 		finding.Set("impact", jsonValue(measured))
 	case used:
-		finding.Set("impact", rule.NewObject().
-			Set("kind", "estimated").
-			Set("before", roundedOrNaN(member(hypothetical, "before"))).
-			Set("after", roundedOrNaN(member(hypothetical, "after"))).
-			Set("unit", "planner cost").
-			Set("method", "HypoPG hypothetical index, planner cost estimate"))
+		finding.Set("impact", estimate)
 	}
 	return finding, nil
 }

@@ -693,6 +693,16 @@ rule:
                   - kind: type_switch_statement
                     has: { field: alias, has: { kind: identifier, pattern: $PKG } }
               stopBy: { kind: function_declaration }
+    # A receive binding shadows the package only in this case's statement list.
+    - not:
+        inside:
+          kind: statement_list
+          stopBy: { kind: function_declaration }
+          inside:
+            kind: communication_case
+            has:
+              kind: receive_statement
+              has: { field: left, has: { kind: identifier, pattern: $PKG } }
     - not:
         inside:
           kind: if_statement

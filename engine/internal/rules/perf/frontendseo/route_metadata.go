@@ -3,7 +3,6 @@ package frontendseo
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
-	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -68,8 +67,17 @@ func addExportedVariables(statement *ast.Node, exported map[string]*ast.Node) {
 	}
 }
 
-// A literal names a title or description, or marks the route noindex. A spread,
-// call or imported constant is treated as describing the document.
+func spreadMayDescribeDocument(metadata *ast.Node) bool {
+	for _, key := range []string{"title", "description"} {
+		if field, unknown := configValue(metadata, key); field != nil || unknown {
+			return true
+		}
+	}
+	return false
+}
+
+// A literal names a title or description, or marks the route noindex. Unknown
+// spreads, calls and imported constants may also describe the document.
 func metadataDescribes(declaration *ast.Node) bool {
 	if !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
 		return true
@@ -80,19 +88,18 @@ func metadataDescribes(declaration *ast.Node) bool {
 	}
 	for _, property := range value.Properties() {
 		if ast.IsSpreadAssignment(property) {
-			return true
+			if spreadMayDescribeDocument(value) {
+				return true
+			}
+			break
 		}
 		name := property.Name()
 		if name != nil && (ast.IsIdentifier(name) || ast.IsStringLiteral(name)) && (name.Text() == "title" || name.Text() == "description") {
 			return true
 		}
-		if ast.IsPropertyAssignment(property) {
-			if key, _ := coresyntaxast.StaticPropertyName(name, nil); key == "robots" && robotsNoindex(sharedmisc.UnwrapExpression(property.Initializer())) {
-				return true
-			}
-		}
 	}
-	return false
+	robots, _ := configValue(value, "robots")
+	return robotsNoindex(robots)
 }
 
 // A title inside an inline SVG names the graphic, such as a logo, not the document.

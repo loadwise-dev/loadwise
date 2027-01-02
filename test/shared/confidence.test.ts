@@ -35,7 +35,7 @@ test('opting into confidence preserves findings, IDs, fixes and exit status', as
     copies.map((finding) => finding.confidence),
     ['confirmed', 'likely'],
   );
-  assert.match(copies[0].confidenceReason ?? '', /accumulated prefix/);
+  assert.match(copies[0].confidenceReason ?? '', /copies all earlier entries/);
   for (const copy of copies) assert.match(copy.verify ?? '', /iterations/);
   const original = plain.report.performance?.findings;
   assert.ok(original);

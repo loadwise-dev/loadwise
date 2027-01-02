@@ -720,6 +720,51 @@ func sequelizeReadMember(callee *ast.Node, member coresyntaxast.MemberAccessResu
 	return true
 }
 
+func expressParameter(parameter *ast.Node, name string, typeChecker *checker.Checker) bool {
+	annotation := tsx.DeclaredType(parameter)
+	if annotation == nil || annotation.Kind != ast.KindTypeReference {
+		return false
+	}
+	binding := importedBinding(annotation.AsTypeReferenceNode().TypeName, typeChecker)
+	return binding != nil && binding.module == "express" && binding.name == name
+}
+
+// Destructuring can remove the request name used by the handler classifier.
+// Require a direct JSON response on the actual Express parameter, since a
+// helper with the same signature could return instances to its caller.
+func sendsExpressResult(outer *ast.Node, typeChecker *checker.Checker) bool {
+	handler := tsx.FindAncestor(tsx.Parent(outer), requestsources.IsFunctionLikeDeclaration)
+	if handler == nil {
+		return false
+	}
+	parameters := tsx.Parameters(handler)
+	if len(parameters) < 2 || !expressParameter(parameters[0], "Request", typeChecker) ||
+		!expressParameter(parameters[1], "Response", typeChecker) || !ast.IsIdentifier(parameters[1].Name()) {
+		return false
+	}
+	value := outer
+	if declaration := requestwebhook.InitializedVariable(outer); declaration != nil {
+		if !ast.IsIdentifier(declaration.Name()) || !coresyntaxast.IsImmutableVariable(declaration) {
+			return false
+		}
+		uses := coresyntaxast.ReferencesOf(declaration.Name(), handler.Body(), typeChecker)
+		if len(uses) != 1 {
+			return false
+		}
+		value = uses[0]
+	}
+	send := tsx.FindAncestor(tsx.Parent(value), ast.IsCallExpression)
+	if send == nil || !isSerializedExpression(value) {
+		return false
+	}
+	callee := tsx.Unreparse(send.Expression())
+	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "json" || !ast.IsIdentifier(callee.Expression()) {
+		return false
+	}
+	response := typeChecker.GetSymbolAtLocation(parameters[1].Name())
+	return response != nil && response == typeChecker.GetSymbolAtLocation(callee.Expression())
+}
+
 func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, context *rule.Context) {
 	callee := ast.SkipOuterExpressions(tsx.Unreparse(call.Expression()), ast.OEKAll)
 	member, ok := coresyntaxast.MemberAccess(callee)
@@ -759,7 +804,7 @@ func checkSequelizeMissingRaw(call *ast.Node, sourceFile *ast.SourceFile, contex
 	}
 	// Outside a request handler a caller may still use the returned instances.
 	var details *rule.Object
-	if requestsources.EnclosingRequestHandler(call) != nil {
+	if requestsources.EnclosingRequestHandler(call) != nil || sendsExpressResult(outer, typeChecker) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.UnneededInstances)
 	} else if context.Scan.ProofOnly(sequelizeRawRuleID) {
 		return

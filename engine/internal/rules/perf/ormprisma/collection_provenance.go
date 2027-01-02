@@ -7,6 +7,7 @@ package ormprisma
 import (
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -14,8 +15,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -48,6 +51,38 @@ func memberName(callee *ast.Node) string {
 	return ""
 }
 
+// Only spread-free array returns have a length independent of the caller
+// and trace. Keep one recent declaration per program, never a mutable result.
+type arrayReturnBound struct {
+	helper *ast.Node
+	steps  int
+	length int
+}
+
+var recentArrayReturn = rule.NewKey[*arrayReturnBound]("ormprisma.recentArrayReturn")
+
+func literalReturnLength(returned []*ast.Node) (int, bool) {
+	longest := 0
+	for _, expression := range returned {
+		if !ast.IsArrayLiteralExpression(expression) || len(expression.Elements()) > collectionanalysis.SMALL_COLLECTION_LIMIT {
+			return 0, false
+		}
+		for _, item := range expression.Elements() {
+			if tsx.Unreparse(item).Kind == ast.KindSpreadElement {
+				return 0, false
+			}
+		}
+		longest = max(longest, len(expression.Elements()))
+	}
+	return longest, true
+}
+
+func (bound *arrayReturnBound) result(trace *collectionanalysis.Trace) *collectionanalysis.Traced {
+	trace.Steps += bound.steps
+	result := collectionanalysis.Bounded("helper returns array literal", float64(bound.length), 0)
+	return &result
+}
+
 func helperReturns(call *ast.Node, trace *collectionanalysis.Trace) *collectionanalysis.Traced {
 	if trace.HelperHops >= maxHelperHops {
 		return nil
@@ -56,9 +91,23 @@ func helperReturns(call *ast.Node, trace *collectionanalysis.Trace) *collectiona
 	if helper == nil || trace.Visiting[helper] {
 		return nil
 	}
+	var bound *arrayReturnBound
+	remaining := maxTraceSteps - trace.Steps
+	if program := trace.Context.Program; remaining > 0 && program != nil && program.Checker == trace.Context.Checker {
+		bound = recentArrayReturn.InProgram(program, func() *arrayReturnBound { return new(arrayReturnBound) })
+		if bound.helper == helper && bound.steps <= remaining {
+			return bound.result(trace)
+		}
+	}
 	returned := collectionanalysis.ReturnedExpressions(helper)
 	if len(returned) == 0 {
 		return nil
+	}
+	if bound != nil && len(returned) <= remaining {
+		if length, ok := literalReturnLength(returned); ok {
+			*bound = arrayReturnBound{helper: helper, steps: len(returned), length: length}
+			return bound.result(trace)
+		}
 	}
 	trace.Visiting[helper] = true
 	trace.HelperHops++
@@ -102,7 +151,11 @@ func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) co
 		if limit <= collectionanalysis.SMALL_COLLECTION_LIMIT {
 			return collectionanalysis.Bounded(".slice() with a small window", float64(limit), 0)
 		}
-		return classify(receiver, trace)
+		origin := classify(receiver, trace)
+		if limit != math.MaxInt && origin.Size == collectionanalysis.CollectionSizeLarge {
+			return unknownTrace(".slice() with a fixed window above the small collection limit")
+		}
+		return origin
 	}
 	origin := classify(receiver, trace)
 	if origin.Size == collectionanalysis.CollectionSizeBounded {
@@ -112,6 +165,16 @@ func classifySlice(call, receiver *ast.Node, trace *collectionanalysis.Trace) co
 }
 
 func classifyStaticCall(call *ast.Node, staticName string, trace *collectionanalysis.Trace) collectionanalysis.Traced {
+	if staticName == "Array.of" {
+		arguments := tsx.Arguments(call)
+		if slices.ContainsFunc(arguments, ast.IsSpreadElement) {
+			return collectionanalysis.UNKNOWN
+		}
+		if owner, _ := collections.StandardInterface(call, trace.Context.Checker); owner != "ArrayConstructor" {
+			return collectionanalysis.UNKNOWN
+		}
+		return collectionanalysis.Bounded("Array.of with fixed arguments", float64(len(arguments)), 0)
+	}
 	first := astkit.Argument(call, 0)
 	if first == nil {
 		return collectionanalysis.UNKNOWN
@@ -361,8 +424,79 @@ func withAdditions(initial collectionanalysis.Traced, additions []collectionanal
 	return total
 }
 
+// A fallback or conditional can return the original array. Check how that
+// result is used, so an alias can escape but a length read or slice cannot.
+func collectionReferenceValue(reference *ast.Node) *ast.Node {
+	for {
+		value := sharedmisc.OutermostExpression(reference)
+		parent := tsx.Parent(value)
+		if ast.IsConditionalExpression(parent) && tsx.Unreparse(parent.AsConditionalExpression().Condition) != value {
+			reference = parent
+			continue
+		}
+		if !ast.IsBinaryExpression(parent) {
+			return value
+		}
+		binary := parent.AsBinaryExpression()
+		operator := binary.OperatorToken.Kind
+		if operator != ast.KindQuestionQuestionToken && operator != ast.KindBarBarToken &&
+			!(operator == ast.KindAmpersandAmpersandToken && tsx.Unreparse(binary.Right) == value) {
+			return value
+		}
+		reference = parent
+	}
+}
+
+// Choosing a collection for a for-of loop does not give any other code
+// the collection itself. Any additional use of the alias can expose it.
+func iterationOnlyAlias(value, scope *ast.Node, trace *collectionanalysis.Trace) bool {
+	declaration := tsx.Parent(value)
+	if !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) ||
+		declaration.Parent.Flags&ast.NodeFlagsConst == 0 || ast.GetCombinedModifierFlags(declaration)&ast.ModifierFlagsExport != 0 {
+		return false
+	}
+	uses := coresyntaxast.ReferencesOf(declaration.Name(), scope, trace.Context.Checker)
+	if len(uses) != 1 {
+		return false
+	}
+	loop := tsx.Parent(uses[0])
+	return ast.IsForOfStatement(loop) && tsx.Unreparse(loop.AsForInOrOfStatement().Expression) == uses[0]
+}
+
+// A single index or length write can create arbitrarily many holes. For-of
+// visits those holes whether it reads the array directly or through an alias.
+func canResizeByAssignment(value *ast.Node) bool {
+	member := tsx.Parent(value)
+	if !ast.IsElementAccessExpression(member) && !(ast.IsPropertyAccessExpression(member) && member.Name().Text() == "length") {
+		return false
+	}
+	return tsx.Unreparse(member.Expression()) == value && ast.IsAssignmentTarget(sharedmisc.OutermostExpression(member))
+}
+
+// An index below the original upper bound cannot increase that bound, even
+// after truncation. Keep the original bound across a reset on only one path.
+func preservesArrayBound(member *ast.Node, bound float64) bool {
+	name, known := coresyntaxast.StaticMemberName(member)
+	if !known || name == "__proto__" {
+		return false
+	}
+	if name != "length" {
+		// Only canonical unsigned decimal property names below 2^32-1 are indices.
+		index, err := strconv.ParseUint(name, 10, 32)
+		return err != nil || index == math.MaxUint32 || strconv.FormatUint(index, 10) != name || float64(index) < bound
+	}
+	target := sharedmisc.OutermostExpression(member)
+	assignment := tsx.Parent(target)
+	if !ast.IsBinaryExpression(assignment) || assignment.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken ||
+		tsx.Unreparse(assignment.AsBinaryExpression().Left) != target {
+		return false
+	}
+	value, known := collectionanalysis.SmallLiteralValue(assignment.AsBinaryExpression().Right)
+	return known && value == 0
+}
+
 // Values added after the declaration: pushes and assignments contribute what they add times how often.
-func classifyAdditions(declaration *ast.Node, trace *collectionanalysis.Trace) []collectionanalysis.Traced {
+func classifyAdditions(declaration *ast.Node, trace *collectionanalysis.Trace, bound *float64) []collectionanalysis.Traced {
 	var scope *ast.Node
 	if ast.IsParameterDeclaration(declaration) {
 		scope = tsx.Parent(declaration)
@@ -373,8 +507,31 @@ func classifyAdditions(declaration *ast.Node, trace *collectionanalysis.Trace) [
 		return nil
 	}
 	var additions []collectionanalysis.Traced
-	for _, reference := range collectionanalysis.ReferencesIn(scope, declaration, trace) {
+	references := collectionanalysis.ReferencesIn(scope, declaration, trace)
+	iterationAlias := false
+	var resizedBinding *ast.Node
+	typeChecker := trace.Context.Checker
+	isArray := func(identifier *ast.Node) bool {
+		// A widened binding can hide the array type of the initial value.
+		if ast.IsVariableDeclaration(declaration) && declaration.Initializer() != nil &&
+			ast.IsArrayLiteralExpression(sharedmisc.UnwrapExpression(declaration.Initializer())) {
+			return true
+		}
+		return typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(identifier))
+	}
+	for _, identifier := range references {
+		reference := collectionReferenceValue(identifier)
+		if resizedBinding == nil && canResizeByAssignment(reference) {
+			if bound != nil && preservesArrayBound(tsx.Parent(reference), *bound) && isArray(identifier) {
+				continue
+			}
+			resizedBinding = identifier
+		}
 		if collectionanalysis.Escapes(reference, trace) {
+			if reference != identifier && iterationOnlyAlias(reference, scope, trace) {
+				iterationAlias = true
+				continue
+			}
 			additions = append(additions, unknownTrace("passed to other code that may fill it"))
 			continue
 		}
@@ -384,6 +541,9 @@ func classifyAdditions(declaration *ast.Node, trace *collectionanalysis.Trace) [
 		}
 		repeats := classifyRepeats(mutation, scope, trace)
 		additions = append(additions, repeatedAddition(repeats, classifyAddedEntries(mutation, reference, trace)))
+	}
+	if resizedBinding != nil && (iterationAlias || isArray(resizedBinding)) {
+		additions = append(additions, unknownTrace("an indexed or length assignment may extend the iterated array"))
 	}
 	return additions
 }
@@ -404,7 +564,7 @@ func classifyVariable(declaration *ast.Node, trace *collectionanalysis.Trace) co
 	} else {
 		initial = collectionanalysis.Bounded("declared empty", 0, 0)
 	}
-	return withAdditions(initial, classifyAdditions(declaration, trace))
+	return withAdditions(initial, classifyAdditions(declaration, trace, initial.Count))
 }
 
 // PromiseAllBinding maps one destructured result to its input. A rest binding
@@ -567,7 +727,9 @@ func callableOnlyInProgram(fn *ast.Node) bool {
 	return true
 }
 
-func classifyParameter(parameter *ast.Node, trace *collectionanalysis.Trace, property *string) collectionanalysis.Traced {
+// knownParameterInputs describes the arguments seen in this program. Exported
+// functions can also receive other inputs, so it cannot prove a public bound.
+func knownParameterInputs(parameter *ast.Node, trace *collectionanalysis.Trace, property *string) collectionanalysis.Traced {
 	if hasRequestDecorator(parameter) {
 		return collectionanalysis.Large("request payload parameter", "request")
 	}
@@ -610,14 +772,21 @@ func classifyParameter(parameter *ast.Node, trace *collectionanalysis.Trace, pro
 	if largest.Size != "bounded" {
 		return unknownTrace("callers disagree")
 	}
-	if !callableOnlyInProgram(fn) {
+	return collectionanalysis.Bounded("every caller passes a bounded collection", traceCount(largest), 0)
+}
+
+func classifyParameter(parameter *ast.Node, trace *collectionanalysis.Trace, property *string) collectionanalysis.Traced {
+	passedBound := knownParameterInputs(parameter, trace, property)
+	if passedBound.Size != collectionanalysis.CollectionSizeBounded {
+		return passedBound
+	}
+	if !callableOnlyInProgram(tsx.Parent(parameter)) {
 		return unknownTrace("callers outside the program")
 	}
-	passedBound := collectionanalysis.Bounded("every caller passes a bounded collection", traceCount(largest), 0)
 	// The function can fill or replace the parameter before using it: ids.push(...payload) or ids = payload.
 	var additions []collectionanalysis.Traced
 	if property == nil {
-		additions = classifyAdditions(parameter, trace)
+		additions = classifyAdditions(parameter, trace, passedBound.Count)
 	}
 	filled := withAdditions(passedBound, additions)
 	if filled.Size == "large" {
@@ -673,7 +842,7 @@ func literalElement(container *ast.Node, index float64, trace *collectionanalysi
 		if declaration == nil || !ast.IsVariableDeclaration(declaration) || declaration.Initializer() == nil {
 			return nil
 		}
-		if tsx.Parent(declaration).Flags&ast.NodeFlagsConst == 0 || len(classifyAdditions(declaration, trace)) > 0 {
+		if tsx.Parent(declaration).Flags&ast.NodeFlagsConst == 0 || len(classifyAdditions(declaration, trace, nil)) > 0 {
 			return nil
 		}
 		list = collectionanalysis.StripExpression(tsx.Unreparse(declaration.Initializer()))
@@ -815,12 +984,16 @@ func RepeatProvenance(node *ast.Node, context *rule.Context) collectionanalysis.
 // function that is not itself an iteration callback. Unknown when no walked collection is found, so a repeat
 // the trace cannot see never reads as bounded.
 func LoopDomainProvenance(node *ast.Node, context *rule.Context) collectionanalysis.CollectionProvenance {
+	return finish(loopDomainTrace(node, context))
+}
+
+func loopDomainTrace(node *ast.Node, context *rule.Context) collectionanalysis.Traced {
 	boundary := tsx.FindAncestor(tsx.Parent(node), func(ancestor *ast.Node) bool {
 		return ast.IsSourceFile(ancestor) || (ast.IsFunctionLike(ancestor) && !collectionanalysis.IsIterationCallback(ancestor))
 	})
 	iterables, ok := collectionanalysis.EnclosingIterables(node, boundary)
 	if !ok || len(iterables) == 0 {
-		return collectionanalysis.CollectionProvenance{Size: "unknown", Reason: "loop domain not traced"}
+		return unknownTrace("loop domain not traced")
 	}
-	return finish(classifyIterables(iterables, newTrace(context)))
+	return classifyIterables(iterables, newTrace(context))
 }

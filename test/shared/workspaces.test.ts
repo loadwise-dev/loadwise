@@ -88,6 +88,26 @@ test('workspace paths read only the selected package manifest and still reject a
   assert.throws(() => discoverWorkspaces(root, ['app', './packages/broken'], root), /Invalid JSON in .*broken/);
 });
 
+test('a short name selects every alias of one package but rejects distinct packages', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*', 'alias'] },
+    ...packageFiles('packages/app', '@org/web'),
+  });
+  fs.symlinkSync(
+    path.join(root, 'packages/app'),
+    path.join(root, 'alias'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  );
+  const { packages } = discoverWorkspaces(root, ['web'], root);
+  assert.deepEqual(
+    packages.map(({ directory }) => directory),
+    [path.join(root, 'alias'), path.join(root, 'packages/app')],
+  );
+  fs.mkdirSync(path.join(root, 'packages/other'));
+  fs.writeFileSync(path.join(root, 'packages/other/package.json'), '{"name":"@org/web"}');
+  assert.throws(() => discoverWorkspaces(root, ['web'], root), /--workspace web matches no/);
+});
+
 test('workspace paths retain declarations for each alias and relative base', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*', 'nested/packages/*', 'alias'] },
@@ -372,6 +392,17 @@ test('pnpm block lists reject missing entries and nested mappings', (context) =>
 test('pnpm block entries reject YAML scalars that are not plain string globs', (context) => {
   const root = monorepo(context, { 'pnpm-workspace.yaml': 'packages:\n  - true\n' });
   assert.throws(() => names(root), /Invalid unquoted workspace glob/);
+});
+
+test('pnpm recognizes quoted packages keys in block and flow lists', (context) => {
+  const root = monorepo(context, { ...packageFiles('apps/web', 'web') });
+  const workspace = path.join(root, 'pnpm-workspace.yaml');
+  for (const manifest of ["'packages':\n  - apps/*", '"packages": [apps/*]']) {
+    fs.writeFileSync(workspace, manifest);
+    assert.deepEqual(names(root), ['web']);
+  }
+  fs.writeFileSync(workspace, "'packages': apps/*");
+  assert.throws(() => names(root), /Unsupported packages list/);
 });
 
 test('pnpm-workspace.yaml lists quoted globs and negations', (context) => {
@@ -675,6 +706,39 @@ test('a root config checked beside its packages reports only the files inside th
   ]);
 });
 
+test('explicit nested build configs cover overlapping sources once within the selected workspace', (context) => {
+  const main = 'packages/utils/src/index.ts';
+  const node = 'packages/utils/src/node/index.ts';
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*'] },
+    'packages/utils/package.json': {
+      name: 'utils',
+      scripts: {
+        'build:main': 'tsdown src/index.ts --tsconfig src/tsconfig.json',
+        'build:node': 'tsdown src/node/index.ts --tsconfig src/node/tsconfig.json',
+      },
+    },
+    'packages/utils/src/tsconfig.json': { include: ['**/*.ts'] },
+    'packages/utils/src/node/tsconfig.json': tsconfig,
+    [main]: syncReadSource,
+    [node]: syncReadSource,
+    ...packageFiles('packages/other', 'other', syncReadSource),
+  });
+  function checkScope(expected: string[], ...args: string[]) {
+    const run = loadwise(root, 'check', '--only', 'perf', '--json', ...args);
+    assert.equal(run.code, 1, run.stderr);
+    const { performance, _coverage } = JSON.parse(run.stdout);
+    assert.equal(_coverage, undefined);
+    assert.equal(performance.scannedFiles, expected.length);
+    assert.deepEqual(
+      performance.findings.map(({ file, line, ruleId }: Finding) => `${file}:${line} ${ruleId}`).sort(),
+      expected.map((file) => `${file}:2 node-sync-fs-in-async`),
+    );
+  }
+  checkScope(['packages/other/index.ts', main, node]);
+  checkScope([main, node], '--workspace', 'utils');
+});
+
 test('a configless package split into admin and server folders is checked through their configs', (context) => {
   const root = monorepo(context, {
     'package.json': { workspaces: ['packages/*'] },
@@ -796,6 +860,27 @@ test('--workspace limits the scan to a package name or path and can repeat', (co
   const unknown = loadwise(root, 'perf', '-p', '.', '--workspace', 'missing');
   assert.equal(unknown.code, 2);
   assert.match(unknown.stderr, /--workspace missing matches no workspace package/);
+});
+
+test('check and fix resolve a caller-relative workspace inside the named project', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*'] },
+    'loadwise.config.json': reviewFirstOptInConfig,
+    ...packageFiles('packages/App UI', 'client', slowSource),
+    ...packageFiles('packages/other', 'other', slowSource),
+  });
+  const caller = path.join(root, 'packages');
+  const scope = ['..', '--only', 'perf', '--workspace', './App UI'];
+  const check = loadwiseDefault(caller, 'check', ...scope, '--json');
+  assert.equal(check.code, 1, check.stderr);
+  const { performance } = JSON.parse(check.stdout);
+  assert.equal(performance.scannedFiles, 1);
+  assert.ok(performance.findings.some(({ ruleId }: Finding) => ruleId === 'array-repeated-find'));
+
+  const fix = loadwiseDefault(caller, 'fix', ...scope, '--apply');
+  assert.equal(fix.code, 0, fix.stderr + fix.stdout);
+  assert.notEqual(fs.readFileSync(path.join(caller, 'App UI/index.ts'), 'utf8'), slowSource);
+  assert.equal(fs.readFileSync(path.join(caller, 'other/index.ts'), 'utf8'), slowSource);
 });
 
 test('a file included by two packages is reported once', (context) => {
@@ -945,6 +1030,26 @@ test('direct fixes guard incomplete configless workspaces within the selected sc
   const safe = loadwise(root, 'perf', '--workspace', 'safe', '--fix', '--yes');
   assert.equal(safe.code, 0, safe.stderr + safe.stdout);
   assert.notEqual(fs.readFileSync(path.join(root, 'packages/safe/index.ts'), 'utf8'), slowSource);
+});
+
+test('combined checks report skipped nested sources only in the selected workspace', (context) => {
+  const root = monorepo(context, {
+    'package.json': { workspaces: ['packages/*'] },
+    'packages/plain/package.json': { name: 'plain' },
+    'packages/plain/index.ts': quietSource,
+    'packages/plain/nested/tsconfig.json': tsconfig,
+    'packages/plain/nested/helper.ts': quietSource,
+    ...packageFiles('packages/configured', 'configured'),
+  });
+  const selected = loadwise(root, 'check', '--only', 'rel', '--workspace', 'plain', '--json');
+  assert.equal(selected.code, 0, selected.stderr);
+  const report = JSON.parse(selected.stdout);
+  assert.deepEqual(report.reliability.findings, []);
+  assert.deepEqual(report._coverage, { reliability: { status: 'incomplete', reason: 'no-source-config' } });
+
+  const configured = loadwise(root, 'check', '--only', 'rel', '--workspace', 'configured', '--json');
+  assert.equal(configured.code, 0, configured.stderr);
+  assert.equal(JSON.parse(configured.stdout)._coverage, undefined);
 });
 
 test('workspace reliability sweeps do not revive sources under skipped project configs', (context) => {

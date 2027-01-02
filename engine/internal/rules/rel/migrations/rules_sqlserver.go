@@ -30,6 +30,9 @@ type sqlServerName struct {
 	databaseContext int
 	schema          string
 	table           string
+	retired         bool
+	renamed         bool
+	swapPosition    int
 }
 
 type sqlServerMark struct {
@@ -114,27 +117,56 @@ func (c *sqlServerCreation) add(value string) {
 	if len(c.branches) > 0 {
 		identity.branch = c.branches[len(c.branches)-1].id
 	}
+	c.record(identity)
+}
+
+func (c *sqlServerCreation) record(identity sqlServerName) {
 	name := collationKey(identity.table)
 	c.byTable[name] = append(c.byTable[name], identity)
 	c.creations = append(c.creations, identity)
 }
 
-func (c *sqlServerCreation) match(value string) (same bool, uncertainty string) {
+// Record both ends of the rename so a rollback can restore the previous names.
+// Only an unconditional move of a known new table establishes a new identity.
+func (c *sqlServerCreation) rename(operation *migrationOperation, position int) {
+	source := c.identity(operation.Table.value)
+	created, uncertainty := c.match(operation.Table.value, false)
+	source.retired = true
+	c.record(source)
+	target := source
+	target.table = operation.NewName.value
+	target.renamed = operation.sqlServerBranch == 0 && len(c.branches) == 0
+	target.retired = !created || !target.renamed
+	// An unqualified source can suggest a rebuild, but cannot prove a new table.
+	if target.renamed && (created || uncertainty == schemaUncertain) {
+		target.swapPosition = position
+	}
+	c.record(target)
+}
+
+func (c *sqlServerCreation) match(value string, isDrop bool) (same bool, uncertainty string) {
 	target := c.identity(value)
 	possible := ""
-	for _, creation := range c.byTable[collationKey(target.table)] {
+	for _, creation := range slices.Backward(c.byTable[collationKey(target.table)]) {
 		// Switching away from the unnamed starting database loses its implicit identities.
 		if creation.database == "" && creation.databaseContext != c.databaseContext {
 			continue
 		}
 		found, reason := tableMatch(creation, target)
+		// Running app versions do not know a name this unit gave to a table.
+		if found && isDrop && creation.renamed {
+			return true, ""
+		}
+		if creation.retired && (found || reason != "") {
+			return false, possible
+		}
 		if found && (creation.branch == 0 || slices.ContainsFunc(c.branches, func(branch sqlServerBranch) bool { return branch.id == creation.branch })) {
 			return true, ""
 		}
 		if found {
 			reason = branchUncertain
 		}
-		if possible == "" {
+		if reason != "" {
 			possible = reason
 		}
 	}
@@ -248,26 +280,6 @@ func (c *sqlServerCreation) finishTransaction() {
 	c.depth = 0
 }
 
-// swappedTables maps a table name to the position of the last sp_rename that gives it to a table created in the unit.
-func swappedTables(operations []*migrationOperation) map[string]int {
-	names := &sqlServerCreation{}
-	replacements := map[string]bool{}
-	swapped := map[string]int{}
-	for position, operation := range operations {
-		if operation.Builder || !operation.Table.truthy() {
-			continue
-		}
-		table := collationKey(names.identity(operation.Table.value).table)
-		switch {
-		case operation.Kind == "create-table":
-			replacements[table] = true
-		case operation.Kind == "rename-table" && replacements[table]:
-			swapped[collationKey(operation.NewName.value)] = position
-		}
-	}
-	return swapped
-}
-
 const swappedTableReason = "This drop is part of a table rebuild: a table created in this migration takes over the name. Columns left out of the copy are discarded."
 
 func displaySqlServerTable(operation *migrationOperation) string {
@@ -310,9 +322,12 @@ func checkSqlServerUnit(unit *unit) []*rule.Finding {
 	// A table created under an IF is new only to the statements on the same path.
 	branchCreated := &sqlServerCreation{}
 	branch := 0
-	swapped := swappedTables(unit.operations)
-	// Running app versions do not know a name that this unit gave to a table.
-	renamedInto := map[string]bool{}
+	type tableDrop struct {
+		position int
+		table    sqlServerName
+		finding  *rule.Finding
+	}
+	var drops []tableDrop
 	findings := []*rule.Finding{}
 	for position, operation := range unit.operations {
 		if operation.SqlServerControl != nil {
@@ -332,7 +347,7 @@ func checkSqlServerUnit(unit *unit) []*rule.Finding {
 			continue
 		}
 		if operation.Kind == "rename-table" {
-			renamedInto[collationKey(operation.NewName.value)] = true
+			created.rename(operation, position)
 			continue
 		}
 		isDrop := operation.Kind == "drop-table" || operation.Kind == "drop-column"
@@ -353,9 +368,9 @@ func checkSqlServerUnit(unit *unit) []*rule.Finding {
 			}
 			continue
 		}
-		same, uncertainty := created.match(operation.Table.value)
+		same, uncertainty := created.match(operation.Table.value, isDrop)
 		if !same && branch != 0 {
-			same, _ = branchCreated.match(operation.Table.value)
+			same, _ = branchCreated.match(operation.Table.value, isDrop)
 		}
 		if same || operation.Online {
 			continue
@@ -365,14 +380,11 @@ func checkSqlServerUnit(unit *unit) []*rule.Finding {
 			continue
 		}
 		if isDrop {
-			name := collationKey(created.identity(operation.Table.value).table)
-			if renamedInto[name] {
-				continue
+			finding := sqlServerDrop(operation, uncertainty)
+			if operation.Kind == "drop-table" {
+				drops = append(drops, tableDrop{position, created.identity(operation.Table.value), finding})
 			}
-			if later, ok := swapped[name]; ok && operation.Kind == "drop-table" && later > position {
-				uncertainty = swappedTableReason
-			}
-			findings = append(findings, sqlServerDrop(operation, uncertainty))
+			findings = append(findings, finding)
 			continue
 		}
 		finding := createFinding(operation, "migration-sqlserver-offline-index", findingText{
@@ -385,6 +397,19 @@ func checkSqlServerUnit(unit *unit) []*rule.Finding {
 			finding.Set("contextualReason", uncertainty)
 		}
 		findings = append(findings, finding)
+	}
+	// Only renames that survive transaction and savepoint rollbacks explain a preceding drop.
+	for _, drop := range drops {
+		for _, replacement := range slices.Backward(created.byTable[collationKey(drop.table.table)]) {
+			if replacement.swapPosition <= drop.position {
+				continue
+			}
+			same, reason := tableMatch(replacement, drop.table)
+			if same || reason == schemaUncertain {
+				drop.finding.Set("contextualReason", swappedTableReason)
+				break
+			}
+		}
 	}
 	return findings
 }

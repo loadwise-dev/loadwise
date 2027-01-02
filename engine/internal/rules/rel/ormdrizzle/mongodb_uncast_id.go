@@ -4,6 +4,7 @@ package ormdrizzle
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
@@ -173,7 +174,7 @@ func filterObject(expression *ast.Node, context *rule.Context) *ast.Node {
 
 // expandedElements is the generator `expandedElements`: the elements of the array literal in order, with a spread of a
 // local array literal replaced by its elements.
-func expandedElements(array *ast.Node, context *rule.Context) []*ast.Node {
+func expandedElements(array *ast.Node, context *rule.Context, stopAtUnknownSpread bool) []*ast.Node {
 	elements := array.Elements()
 	pending := make([]*ast.Node, 0, len(elements))
 	for index := len(elements) - 1; index >= 0; index-- {
@@ -189,6 +190,9 @@ func expandedElements(array *ast.Node, context *rule.Context) []*ast.Node {
 		}
 		source := filterLiteral(element.Expression(), context)
 		if !ast.IsArrayLiteralExpression(source) {
+			if stopAtUnknownSpread {
+				return expanded
+			}
 			continue
 		}
 		sourceElements := source.Elements()
@@ -199,7 +203,53 @@ func expandedElements(array *ast.Node, context *rule.Context) []*ast.Node {
 	return expanded
 }
 
-// filtersOf lists the objects an `_id` can sit in: the filter argument, or each `$match` of an aggregate pipeline.
+// A later match can establish or consume collection-level ObjectId evidence
+// only while _id still refers to the original document.
+func preservesCollectionID(stage *ast.Node, context *rule.Context) bool {
+	if stage == nil || len(stage.Properties()) != 1 {
+		return false
+	}
+	property := stage.Properties()[0]
+	name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+	if !known {
+		return false
+	}
+	switch name {
+	case "$match", "$sort", "$skip", "$limit", "$sample", "$redact":
+		return true
+	case "$lookup", "$graphLookup":
+		lookup := filterObject(effectiveFilterValue(stage, name), context)
+		if lookup == nil {
+			return false
+		}
+		field := skipOuterExpressions(effectiveFilterValue(lookup, "as"))
+		return field != nil && ast.IsStringLiteralLike(field) && field.Text() != "_id" && !strings.HasPrefix(field.Text(), "_id.")
+	case "$unwind":
+		path := skipOuterExpressions(effectiveFilterValue(stage, name))
+		return path != nil && ast.IsStringLiteralLike(path) && path.Text() != "$_id" && !strings.HasPrefix(path.Text(), "$_id.")
+	case "$set", "$addFields", "$project":
+		projection := filterObject(effectiveFilterValue(stage, name), context)
+		if projection == nil {
+			return false
+		}
+		id, unknown := coresyntaxast.EffectiveProperty(projection, "_id", nil, 0)
+		if unknown {
+			return false
+		}
+		if id == nil {
+			return true
+		}
+		if !ast.IsPropertyAssignment(id) {
+			return false
+		}
+		value := skipOuterExpressions(id.Initializer())
+		return ast.IsStringLiteralLike(value) && value.Text() == "$_id" ||
+			name == "$project" && (value.Kind == ast.KindTrueKeyword || ast.IsNumericLiteral(value) && value.Text() == "1")
+	}
+	return false
+}
+
+// filtersOf lists the filter argument or the aggregate matches on original documents.
 func filtersOf(call *ast.Node, method string, context *rule.Context) []*ast.Node {
 	if method != "aggregate" && method != "insertOne" && method != "distinct" && !filterMethods[method] {
 		return []*ast.Node{}
@@ -226,13 +276,12 @@ func filtersOf(call *ast.Node, method string, context *rule.Context) []*ast.Node
 	}
 
 	filters := []*ast.Node{}
-	for _, element := range expandedElements(first, context) {
+	for _, element := range expandedElements(first, context, true) {
 		stage := filterObject(element, context)
-		var match *ast.Node
-		if stage != nil {
-			match = filterObject(effectiveFilterValue(stage, "$match"), context)
+		if !preservesCollectionID(stage, context) {
+			break
 		}
-		if match != nil {
+		if match := filterObject(effectiveFilterValue(stage, "$match"), context); match != nil {
 			filters = append(filters, match)
 		}
 	}
@@ -248,7 +297,7 @@ func mongodbUncastIdLogicalFilters(expression *ast.Node, context *rule.Context) 
 		return []*ast.Node{}
 	}
 	filters := []*ast.Node{}
-	for _, branch := range expandedElements(branches, context) {
+	for _, branch := range expandedElements(branches, context, false) {
 		if filter := filterObject(branch, context); filter != nil {
 			filters = append(filters, filter)
 		}
@@ -582,7 +631,7 @@ func appendOperatorOperands(operands []uncastOperand, operator string, operand *
 	}
 	list := skipOuterExpressions(operand)
 	if ast.IsArrayLiteralExpression(list) {
-		for _, element := range expandedElements(list, context) {
+		for _, element := range expandedElements(list, context, false) {
 			if isStringVariable(element, context) {
 				operands = append(operands, uncastOperand{value: element, exclusion: exclusion})
 			}

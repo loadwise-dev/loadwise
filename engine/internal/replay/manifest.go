@@ -155,18 +155,47 @@ func (known *facts) trustedBefore(started time.Time) (map[string]int64, error) {
 	return limits, nil
 }
 
-func writeName(digest hash.Hash, name string) {
-	var length [binary.MaxVarintLen64]byte
-	digest.Write(length[:binary.PutUvarint(length[:], uint64(len(name)))])
-	digest.Write([]byte(name))
+// Each verifier owns a writer. The digest and encoding space can be reused
+// across directories because Write does not retain the supplied bytes.
+type directoryWriter struct {
+	digest  hash.Hash
+	scratch [stampSize]byte
+}
+
+func (writer *directoryWriter) writeKind(kind byte) {
+	writer.scratch[0] = kind
+	writer.digest.Write(writer.scratch[:1])
+}
+
+func (writer *directoryWriter) writeName(name string) {
+	width := binary.PutUvarint(writer.scratch[:], uint64(len(name)))
+	for {
+		copied := copy(writer.scratch[width:], name)
+		writer.digest.Write(writer.scratch[:width+copied])
+		if copied == len(name) {
+			return
+		}
+		name = name[copied:]
+		width = 0
+	}
+}
+
+func (writer *directoryWriter) writeStamp(value *stamp) {
+	value.encodeInto(&writer.scratch)
+	writer.digest.Write(writer.scratch[:])
+}
+
+func (source *disk) digestOf(record *directory, known *facts) ([32]byte, error) {
+	writer := directoryWriter{digest: sha256.New()}
+	return writer.digestOf(source, record, known)
 }
 
 // digestOf is the digest of what the record covers as the disk has it now. With known set it also reports the
 // change times it relied on. errChanged, or any error of reading, means the record no longer holds.
-func (source *disk) digestOf(record *directory, known *facts) ([32]byte, error) {
+func (writer *directoryWriter) digestOf(source *disk, record *directory, known *facts) ([32]byte, error) {
 	var result [32]byte
-	digest := sha256.New()
-	digest.Write([]byte{byte(record.depth)})
+	writer.digest.Reset()
+	writer.writeKind(byte(record.depth))
 	if record.depth == depthNames {
 		for _, name := range record.names {
 			entry, err := source.named(record.path, name)
@@ -177,14 +206,14 @@ func (source *disk) digestOf(record *directory, known *facts) ([32]byte, error) 
 				return result, errChanged
 			}
 			// The stored name tells a rename that only changes case.
-			writeName(digest, name)
-			writeName(digest, entry.name)
-			entry.stamp.write(digest)
+			writer.writeName(name)
+			writer.writeName(entry.name)
+			writer.writeStamp(&entry.stamp)
 			if known != nil && entry.stamp.kind != kindDirectory {
 				known.time(filepath.Join(record.path, name), entry.stamp.device, entry.changedAt)
 			}
 		}
-	} else if err := source.digestListing(digest, record, known); err != nil {
+	} else if err := writer.digestListing(source, record, known); err != nil {
 		return result, err
 	}
 	for _, name := range record.absent {
@@ -203,11 +232,11 @@ func (source *disk) digestOf(record *directory, known *facts) ([32]byte, error) 
 		}
 		known.directory(record.path, device, changedAt)
 	}
-	digest.Sum(result[:0])
+	copy(result[:], writer.digest.Sum(writer.scratch[:0]))
 	return result, nil
 }
 
-func (source *disk) digestListing(digest hash.Hash, record *directory, known *facts) error {
+func (writer *directoryWriter) digestListing(source *disk, record *directory, known *facts) error {
 	list, err := source.list(record.path)
 	if err != nil {
 		return err
@@ -227,15 +256,15 @@ func (source *disk) digestListing(digest hash.Hash, record *directory, known *fa
 		_, stamped := used[entry]
 		kind := entry.stamp.kind
 		stamped = stamped || kind == kindLink || (record.depth == depthSwept && kind != kindDirectory)
-		writeName(digest, entry.name)
+		writer.writeName(entry.name)
 		if !stamped {
-			digest.Write([]byte{byte(kind)})
+			writer.writeKind(byte(kind))
 			continue
 		}
 		if err := list.stamp(entry); err != nil {
 			return err
 		}
-		entry.stamp.write(digest)
+		writer.writeStamp(&entry.stamp)
 		if known != nil && entry.stamp.kind != kindDirectory {
 			known.time(filepath.Join(record.path, entry.name), entry.stamp.device, entry.changedAt)
 		}
@@ -274,13 +303,14 @@ func (entry *manifest) changed() (what string) {
 	var next atomic.Int64
 	for range min(maxVerifyWorkers, runtime.GOMAXPROCS(0), max(1, len(entry.directories))) {
 		group.Go(func() {
+			writer := directoryWriter{digest: sha256.New()}
 			for failed.Load() == nil {
 				index := int(next.Add(1)) - 1
 				if index >= len(entry.directories) {
 					return
 				}
 				record := &entry.directories[index]
-				if digest, err := source.digestOf(record, nil); err != nil || digest != record.digest {
+				if digest, err := writer.digestOf(source, record, nil); err != nil || digest != record.digest {
 					fail("the folder " + record.path)
 				}
 			}

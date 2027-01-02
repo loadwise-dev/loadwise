@@ -16,7 +16,7 @@ In React Native, where `setInterval` is declared by the React Native types inste
 
 The same concern in other frameworks has its own rule: `vue-watch-missing-cleanup`, `angular-missing-cleanup`, `svelte-missing-cleanup`, `solid-missing-cleanup` and `lit-missing-cleanup`.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The cleanup removes the listener from a different global target, so the original listener survives unmount. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

@@ -5,12 +5,60 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestJSONCastNullBodyDestructure(t *testing.T) {
+	const source = `import { NextResponse } from "next/server";
+type Payload = { title?: string };
+export async function direct(request: Request) { const { title } = (await request.json()) as Payload; }
+export async function adjacent(request: Request) { const body = await request.json() as Payload; const { title } = body; }
+export async function caught(request: Request) {
+  try {
+    const body = (await request.json()) as Payload;
+    const { title } = body;
+    if (!title) return NextResponse.json({}, {status: 400});
+  } catch (error) {
+    console.error(error);
+    const message = error instanceof Error ? error.message : "Unknown";
+    return NextResponse.json({message}, {status: 500});
+  }
+}
+export async function guarded(request: Request) { const body = await request.json() as Payload; if (!body) return; const { title } = body; }
+export async function prior(request: Request) { const raw = await request.json(); if (!raw) return; const { title } = raw as Payload; }
+export async function fallback(request: Request) { const body = await request.json() as Payload; const { title } = body ?? {}; }
+export async function inline(request: Request) { const { title } = (await request.json() as Payload) || {}; }
+export async function custom(request: {json(): Promise<Payload>}) { const { title } = await request.json() as Payload; }
+export async function response(request: Response) { const { title } = await request.json() as Payload; }
+export async function other(request: Request, input: Payload) { const body = await request.json() as Payload; const { title } = input; }
+export async function client(request: Request) { try { const { title } = await request.json() as Payload; } catch { return Response.json({}, {status: 400}); } }
+export async function recovered(request: Request) { try { const { title } = await request.json() as Payload; } catch { return {}; } }
+export async function branch(request: Request) { try { const { title } = await request.json() as Payload; } catch (error) { if (error instanceof TypeError) return {}; return Response.json({}, {status: 500}); } }
+export async function override(request: Request) { try { const { title } = await request.json() as Payload; } catch { return Response.json({}, {status: 500}); } finally { return {}; } }
+export async function shadow(request: Request, Response: any) { try { const { title } = await request.json() as Payload; } catch { return Response.json({}, {status: 500}); } }
+export async function server(request: Request) { try { const { title } = await request.json() as Payload; } catch { return Response.json({}, {status: 500}); } }
+export async function checkedClone(request: Request) { if (await request.clone().json() === null) return; const { title } = await request.json() as Payload; }
+export async function replaced(request: Request) { request = new Request("https://example.org", {method: "POST", body: "{}"}); const { title } = await request.json() as Payload; }
+export async function captured(request: Request) { const read = () => request.clone().json(); if (await read() === null) return; const { title } = await request.json() as Payload; }
+export async function independent(request: Request) { const read = (request: Request) => request.json(); const { title } = await request.json() as Payload; return [title, request.url]; }`
+	project := testprogram.New(t, map[string]string{"src/read.ts": source})
+	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "src/read.ts"), "rel")
+	CheckJsonCasts(context)
+	var lines []int
+	for _, finding := range context.Findings() {
+		if finding.String("confidence") == "confirmed" && finding.String("confidenceReason") == evidence.NullBodyDestructure {
+			lines = append(lines, finding.Line())
+		}
+	}
+	if !slices.Equal(lines, []int{3, 4, 7, 28, 32}) {
+		t.Fatalf("confirmed null body destructures on lines %v", lines)
+	}
+}
 
 func TestJSONCastStaticSources(t *testing.T) {
 	for _, test := range []struct {

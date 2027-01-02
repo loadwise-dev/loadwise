@@ -1,15 +1,18 @@
 import { changedRows } from './fix-presentation-rows.js';
 
 function commonIndentation(removed: string[], added: string[]): number {
-  let width = Infinity;
+  let prefix: string | undefined;
   for (const lines of [removed, added]) {
     for (const line of lines) {
       if (!line.trim()) continue;
-      width = Math.min(width, /^[ \t]*/.exec(line)?.[0].length ?? 0);
-      if (!width) return 0;
+      prefix ??= /^[ \t]*/.exec(line)?.[0] ?? '';
+      let shared = 0;
+      while (shared < prefix.length && line[shared] === prefix[shared]) shared++;
+      if (!shared) return 0;
+      prefix = prefix.slice(0, shared);
     }
   }
-  return width;
+  return prefix?.length ?? 0;
 }
 
 // Unchanged lines at either end print as context, so the reader sees exactly which lines change.
@@ -20,7 +23,11 @@ function diffLines(before: string, after: string): string[] {
   const indentation = commonIndentation(removed, added);
   const rows: string[] = [];
   function append(lines: string[], start: number, end: number, marker: string) {
-    for (let index = start; index < end; index++) rows.push('    ' + marker + lines[index].slice(indentation));
+    for (let index = start; index < end; index++) {
+      const line = lines[index];
+      const changedWhitespace = marker !== '  ' && !line.trim();
+      rows.push('    ' + marker + (changedWhitespace ? line : line.slice(indentation)));
+    }
   }
   append(removed, 0, first, '  ');
   append(removed, first, beforeEnd, '- ');

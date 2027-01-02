@@ -14,8 +14,8 @@ import (
 // Checkers is the checkers in their report order.
 func Checkers() []Checker { return slices.Clone(checkers) }
 
-// Anchorer reads the anchor of a reviewed line, as an object with rootFile, lineHash and contextHash, or nil when the
-// file or line cannot be read.
+// Anchorer returns the file identity and available hashes for a reviewed line.
+// A deleted line retains only rootFile. An unreadable file has no anchor.
 type Anchorer func(historyRoot string, reviewed *jsv.Object) *jsv.Object
 
 var rememberedStatuses = []string{"false-positive", "intentional"}
@@ -36,8 +36,8 @@ func sameOutcome(previous, current *jsv.Object) bool {
 	return true
 }
 
-// currentAnchor drops the anchor of a decision made about code that has changed since its report was produced, so it
-// is kept as evidence and cannot hide whatever now sits at that line.
+// Keep the file identity across edits so sibling packages with the same finding ID
+// stay distinct. Only matching hashes may suppress a finding at the reviewed site.
 func currentAnchor(reviewed, anchor *jsv.Object, warnings io.Writer) *jsv.Object {
 	if anchor == nil {
 		return nil
@@ -46,7 +46,7 @@ func currentAnchor(reviewed, anchor *jsv.Object, warnings io.Writer) *jsv.Object
 		captured := reviewed.Get(field)
 		return !jsv.IsUndefined(captured) && captured != anchor.Get(field)
 	}
-	if !changed("lineHash") && !changed("contextHash") {
+	if anchor.Has("lineHash") && !changed("lineHash") && !changed("contextHash") {
 		return anchor
 	}
 	// A successful edit normally changes the reviewed line. Only suppression decisions need a fresh anchor.
@@ -54,7 +54,7 @@ func currentAnchor(reviewed, anchor *jsv.Object, warnings io.Writer) *jsv.Object
 		warn(warnings, "Not remembering "+reviewed.Str("checker")+"/"+reviewed.Str("id")+": "+templateText(reviewed.Get("file"))+
 			":"+templateText(reviewed.Get("line"))+" changed since the report was produced. Rescan and review it again.")
 	}
-	return nil
+	return jsv.NewObject(jsv.Member{Key: "rootFile", Value: anchor.Get("rootFile")})
 }
 
 // recordingStore is where new decisions go: the opted-in history, else the agent session's.
@@ -86,12 +86,9 @@ func SaveReviewOutcomes(project string, outcomes []*jsv.Object, anchor Anchorer,
 	if err != nil {
 		return 0, err
 	}
-	previous := map[string]*jsv.Object{}
-	key := func(outcome *jsv.Object) string {
-		return templateText(outcome.Get("checker")) + "/" + templateText(outcome.Get("id"))
-	}
+	previous := map[ReviewKey]*jsv.Object{}
 	for _, outcome := range latest {
-		previous[key(outcome)] = outcome
+		previous[keyOfReview(outcome)] = outcome
 	}
 	changed := []any{}
 	for _, reviewed := range outcomes {
@@ -110,7 +107,7 @@ func SaveReviewOutcomes(project string, outcomes []*jsv.Object, anchor Anchorer,
 				setMembers(outcome, current)
 			}
 		}
-		if !sameOutcome(previous[key(outcome)], outcome) {
+		if !sameOutcome(previous[keyOfReview(outcome)], outcome) {
 			changed = append(changed, outcome)
 		}
 	}

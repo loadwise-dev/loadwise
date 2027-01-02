@@ -111,14 +111,14 @@
 "column": 18,
 "file": "Controller.cs",
 "line": 4,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
 "column": 36,
 "file": "Controller.cs",
 "line": 5,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
@@ -1638,28 +1638,28 @@
 "column": 17,
 "file": "Store.cs",
 "line": 6,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
 "column": 22,
 "file": "Store.cs",
 "line": 7,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
 "column": 21,
 "file": "Store.cs",
 "line": 11,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 },
 {
 "column": 34,
 "file": "Store.cs",
 "line": 12,
-"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet so the database can count them.",
+"message": "This Entity Framework Core query materializes all matching rows to count them. Call Count or CountAsync on the DbSet and pass any existing cancellation token to CountAsync.",
 "ruleId": "csharp-ef-count-materialized"
 }
 ],

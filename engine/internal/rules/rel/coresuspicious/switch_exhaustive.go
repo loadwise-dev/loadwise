@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -734,17 +735,17 @@ func leavesUnsetValueRead(context *rule.Context, declaration *ast.Node, statemen
 	return false
 }
 
-func leavesVariableUnset(context *rule.Context, statement *ast.Node) bool {
+func firstUnsetVariable(context *rule.Context, statement *ast.Node) *ast.Node {
 	body := enclosingFunctionBody(statement)
 	if body == nil {
-		return false
+		return nil
 	}
 	for _, declaration := range assignedWithin(context, statement).Values() {
 		if leavesUnsetValueRead(context, declaration, statement, body) {
-			return true
+			return declaration
 		}
 	}
-	return false
+	return nil
 }
 
 // directArgumentValue returns nil where TypeScript returns undefined; an empty property is the omitted one.
@@ -1068,8 +1069,12 @@ func checkSwitch(context *rule.Context, statement *ast.Node, file string) *rule.
 	if len(uncovered) == 0 {
 		return nil
 	}
-	if !fallsOffFunctionEnd(context, statement) && !leavesVariableUnset(context, statement) {
-		return nil
+	var unset *ast.Node
+	if !fallsOffFunctionEnd(context, statement) {
+		unset = firstUnsetVariable(context, statement)
+		if unset == nil {
+			return nil
+		}
 	}
 	reachable := reachableMembers(context, statement)
 	var missing []*literalMemberValue
@@ -1094,8 +1099,12 @@ func checkSwitch(context *rule.Context, statement *ast.Node, file string) *rule.
 	for _, member := range missing {
 		labels = append(labels, member.label)
 	}
-	return rule.NewFinding(file, line+1, character+1, "switch-not-exhaustive",
+	finding := rule.NewFinding(file, line+1, character+1, "switch-not-exhaustive",
 		"This switch has no case for "+strings.Join(labels, ", ")+" and no default, so that value leaves the result undefined. Add the missing cases, or a default that throws.")
+	if unset != nil && passesUnsetSwitchResult(context, statement, unset, missing) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnsetSwitchResult)
+	}
+	return finding
 }
 
 // CheckSwitchExhaustive is checkSwitchExhaustive; sourceFile and the checker come from context.

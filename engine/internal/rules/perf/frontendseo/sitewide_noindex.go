@@ -53,7 +53,7 @@ func robotsNoindex(robots *ast.Node) bool {
 	if text, ok := astkit.StringLiteralText(robots); ok {
 		return hasNoindexDirective(text)
 	}
-	index := propertyValue(robots, "index")
+	index, _ := configValue(robots, "index")
 	return index != nil && index.Kind == ast.KindFalseKeyword
 }
 
@@ -66,7 +66,7 @@ func metadataRobots(sourceFile *ast.SourceFile) *ast.Node {
 			if !ast.IsIdentifier(declaration.Name()) || declaration.Name().Text() != "metadata" || declaration.Initializer() == nil {
 				continue
 			}
-			robots := propertyValue(sharedmisc.UnwrapExpression(declaration.Initializer()), "robots")
+			robots, _ := configValue(sharedmisc.UnwrapExpression(declaration.Initializer()), "robots")
 			if robotsNoindex(robots) {
 				return robots
 			}

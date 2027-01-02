@@ -24,7 +24,9 @@ Lower-priority cases are marked contextual, such as a rejection observer that st
 
 A detached task inside a function may log its rejection in a concise arrow or a single logging statement. Logging just the error message gives less information than logging the whole error. Check whether the caller needs to know the task failed, especially when it awaits the result.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+At a script entry point, a chain such as `run().then(() => console.log('Done')).catch(error => console.error(error))` can report success to automation after a failure. In Node.js, set `process.exitCode = 1` in the failure handler if the command failed.
+
+This rule is hidden by default except when Loadwise confirms the following behavior. The catch hides a failure from the caller. The enclosing promise stays pending after a synchronous throw, or the command logs its rejection without setting a failing exit status. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Example from the editor
 

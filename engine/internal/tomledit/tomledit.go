@@ -45,6 +45,10 @@ func Block(entries []Entry, serverName, header string) string {
 // Updated is the text of a table with the entries set: other keys, comments and the header stay as they are.
 func Updated(table string, entries []Entry) string {
 	lines := Lines(table)
+	if len(lines) == 0 {
+		return table
+	}
+	prefix := table[:lines[0].Start]
 	statements := []string{}
 	written := map[string]bool{}
 	// Missing entries go below the last one already there, or below the header.
@@ -71,7 +75,7 @@ func Updated(table string, entries []Entry) string {
 			missing = append(missing, assignment(entry)+"\n")
 		}
 	}
-	return WithoutTrailingLineFeeds(strings.Join(slices.Insert(statements, missingAt, missing...), "")) + "\n"
+	return prefix + WithoutTrailingLineFeeds(strings.Join(slices.Insert(statements, missingAt, missing...), "")) + "\n"
 }
 
 // statementKey is the plain or quoted key a statement sets; "" for a comment, a header or a dotted key.
@@ -80,7 +84,15 @@ func statementKey(statement string) string {
 	if match == nil {
 		return ""
 	}
-	return match[1] + match[2] + match[3]
+	if match[2] != "" {
+		// An escaped basic key such as "comm\u0061nd" already defines command.
+		key, err := strconv.Unquote(match[2])
+		if err != nil {
+			return ""
+		}
+		return key
+	}
+	return match[1] + match[3]
 }
 
 func assignment(entry Entry) string { return entry.Key + " = " + value(entry.Value) }
@@ -163,7 +175,13 @@ func scanLine(line string, state *scanState) int {
 func Lines(text string) []Line {
 	lines := []Line{}
 	state := scanState{}
-	for start := 0; start < len(text); {
+	// Keep the file marker outside the first table so replacing or removing it preserves the marker.
+	const byteOrderMark = "\ufeff"
+	start := 0
+	if strings.HasPrefix(text, byteOrderMark) {
+		start = len(byteOrderMark)
+	}
+	for start < len(text) {
 		end := len(text)
 		if newline := strings.IndexByte(text[start:], '\n'); newline >= 0 {
 			end = start + newline + 1
@@ -180,7 +198,7 @@ func Lines(text string) []Line {
 
 var (
 	anyTableStart = regexp.MustCompile(`^[ \t]*\[`)
-	plainKey      = regexp.MustCompile(`^[ \t]*(?:([A-Za-z0-9_-]+)|"([^"\\\r\n]*)"|'([^'\r\n]*)')[ \t]*=`)
+	plainKey      = regexp.MustCompile(`^[ \t]*(?:([A-Za-z0-9_-]+)|("(?:[^"\\\r\n]|\\.)*")|'([^'\r\n]*)')[ \t]*=`)
 	tableHeader   = regexp.MustCompile(`^[ \t]*\[\[?`)
 	quotedKey     = regexp.MustCompile(`^[ \t]*(?:\[\[?[ \t]*)?"([^"\r\n]*)"[ \t]*[.=\]]`)
 	asciiEscape   = regexp.MustCompile(`\\(?:u00|U000000|x)([0-9a-fA-F]{2})`)

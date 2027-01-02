@@ -183,7 +183,12 @@ utils:
             not:
               has:
                 field: arguments
-                has: { nthChild: 1, kind: argument, regex: '^(0|((global::)?System\.)?TimeSpan\.Zero)$' }
+                has:
+                  kind: argument
+                  any:
+                    - nthChild: 1
+                      regex: '^(0|((global::)?System\.)?TimeSpan\.Zero)$'
+                    - regex: '^(millisecondsTimeout\s*:\s*0|timeout\s*:\s*((global::)?System\.)?TimeSpan\.Zero)$'
       - any:
           - inside:
               kind: method_declaration
@@ -235,10 +240,17 @@ utils:
                 - pattern: 'await $TASK;'
                 - any: [{ kind: expression_statement }, { kind: local_declaration_statement }]
                   has:
-                    stopBy: end
+                    # Creating a delegate does not run the await inside it.
+                    stopBy: &deferredFunction
+                      any:
+                        [
+                          { kind: lambda_expression },
+                          { kind: anonymous_method_expression },
+                          { kind: local_function_statement },
+                        ]
                     kind: await_expression
                     has:
-                      stopBy: end
+                      stopBy: *deferredFunction
                       kind: invocation_expression
                       regex: '^(global::)?(System\.Threading\.Tasks\.)?Task\.WhenAll\s*\('
                       has:

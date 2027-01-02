@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	requesthelpers "github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -83,7 +84,7 @@ var blockingModules = map[string]blockingModule{
 		"writeSync",
 		"writevSync",
 	}},
-	"zlib": {rule: "node-sync-compression-in-async", advice: "Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.", methods: []string{
+	"zlib": {rule: syncCompressionRule, advice: "Use the callback form through `util.promisify`, for example `await promisify(zlib.gzip)(buffer)`.", methods: []string{
 		"brotliCompressSync",
 		"brotliDecompressSync",
 		"deflateRawSync",
@@ -380,11 +381,14 @@ func startupOnlyReason(owner *ast.Node) string {
 	return ""
 }
 func blockingContext(call *ast.Node, context *rule.Context, moduleName string) string {
-	owner := asyncOwner(call)
+	return blockingContextForOwner(call, context, moduleName, asyncOwner(call), false)
+}
+
+func blockingContextForOwner(call *ast.Node, context *rule.Context, moduleName string, owner *ast.Node, awaitedHelper bool) string {
 	performance := &model.PerformanceRuleContext{Context: context, IsRepeated: func(node *ast.Node) bool {
 		return collections.IsRepeated(node, context.Checker)
 	}}
-	if reason, ok := requesthelpers.ContextualReason(call, performance, moduleName, owner); ok {
+	if reason, ok := requesthelpers.ContextualReason(call, performance, moduleName, owner, awaitedHelper); ok {
 		return reason
 	}
 	if owner != nil {
@@ -398,19 +402,145 @@ func blockingContext(call *ast.Node, context *rule.Context, moduleName string) s
 
 const syncFsRule = "node-sync-fs-in-async"
 
-// File calls whose blocking time grows with the data moved. A stat or existence probe takes microseconds.
+// File calls whose blocking time grows with the data moved.
 var contentSyncMethods = map[string]bool{"appendFileSync": true, "copyFileSync": true, "cpSync": true,
 	"readFileSync": true, "readSync": true, "readvSync": true,
 	"writeFileSync": true, "writeSync": true, "writevSync": true}
 
-// Confirmed only for a sync file call that moves contents and that the call graph puts in a request handler or one call
-// below it. A remaining contextual reason is combined with this evidence in the settings.
+// Range clients can repeat the same synchronous metadata lookup for each chunk.
+// Require a top-level lookup and a ranged Node stream on the same stable path.
+func statsBeforeRangeStream(call *ast.Node, context *rule.Context) bool {
+	args := tsx.Arguments(call)
+	declaration := tsx.Parent(call)
+	if len(args) == 0 || !ast.IsIdentifier(args[0]) || ast.IsOptionalChain(call) ||
+		!ast.IsVariableDeclaration(declaration) || declaration.Initializer() != call ||
+		sharedmisc.ConstInitializer(args[0], context.Checker) == nil {
+		return false
+	}
+	statement := tsx.Parent(tsx.Parent(declaration))
+	body := tsx.Parent(statement)
+	if !ast.IsVariableStatement(statement) || !ast.IsBlock(body) || !ast.IsFunctionLike(tsx.Parent(body)) {
+		return false
+	}
+	parameters := tsx.Parameters(tsx.Parent(body))
+	if len(parameters) == 0 || parameters[0].Name() == nil {
+		return false
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) {
+			return false
+		}
+		if ast.IsBlock(node) {
+			for _, child := range tsx.Statements(node) {
+				if child.Pos() >= statement.End() && visit(child) {
+					return true
+				}
+				if ast.IsReturnStatement(child) || ast.IsThrowStatement(child) {
+					break
+				}
+			}
+			return false
+		}
+		if ast.IsCallExpression(node) && !ast.IsOptionalChain(node) {
+			streamArgs := tsx.Arguments(node)
+			if len(streamArgs) == 2 && collections.SameBinding(args[0], streamArgs[0], context.Checker) {
+				name, ok := collections.ImportedName(blockingCallee(node), context.Checker, []string{"fs", "node:fs"})
+				if ok && name == "createReadStream" && hasByteRange(streamArgs[1], parameters[0].Name(), context.Checker) {
+					return true
+				}
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(body)
+}
+
+func hasByteRange(options, request *ast.Node, typeChecker *checker.Checker) bool {
+	options = ast.SkipOuterExpressions(options, ast.OEKAll)
+	if !ast.IsObjectLiteralExpression(options) {
+		return false
+	}
+	for _, property := range options.AsObjectLiteralExpression().Properties.Nodes {
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		if !known || name == "fd" {
+			return false
+		}
+	}
+	return collections.ReadProperty(options, "end") != nil &&
+		rangeHeaderOffset(collections.ReadProperty(options, "start"), request, typeChecker)
+}
+
+// Follow the offset itself, not a guard selecting a fixed prefix. Bound alias
+// chains, including cycles in incomplete source.
+func rangeHeaderOffset(value, request *ast.Node, typeChecker *checker.Checker) bool {
+	const maxSteps = 16
+	for step := 0; value != nil && step < maxSteps; step++ {
+		value = ast.SkipOuterExpressions(value, ast.OEKAll)
+		switch value.Kind {
+		case ast.KindIdentifier:
+			value = sharedmisc.ConstInitializer(value, typeChecker)
+		case ast.KindBinaryExpression:
+			binary := value.AsBinaryExpression()
+			if !collections.FallbackOperators.Has(binary.OperatorToken.Kind) {
+				return false
+			}
+			value = binary.Left
+		case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
+			name, _ := coresyntaxast.StaticMemberName(value)
+			if name == "range" {
+				return requestHeaders(value.Expression(), request, typeChecker)
+			}
+			if !ast.IsElementAccessExpression(value) {
+				return false
+			}
+			value = value.Expression()
+		case ast.KindCallExpression:
+			target := blockingCallee(value)
+			args := tsx.Arguments(value)
+			method, _ := coresyntaxast.StaticMemberName(target)
+			switch {
+			case method == "get" && len(args) == 1:
+				return ast.IsStringLiteralLike(args[0]) && strings.EqualFold(args[0].Text(), "range") &&
+					requestHeaders(target.Expression(), request, typeChecker)
+			case method == "split" || method == "replace" || method == "match":
+				value = target.Expression()
+			case len(args) > 0 && (method == "exec" && target.Expression().Kind == ast.KindRegularExpressionLiteral ||
+				coresyntaxast.IsUnshadowedGlobal(target, "parseInt", typeChecker) ||
+				coresyntaxast.IsUnshadowedGlobal(target, "Number", typeChecker)):
+				value = args[0]
+			default:
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func requestHeaders(value, request *ast.Node, typeChecker *checker.Checker) bool {
+	name, _ := coresyntaxast.StaticMemberName(value)
+	return name == "headers" && collections.SameBinding(request, value.Expression(), typeChecker)
+}
+
 func perRequestDetails(call *ast.Node, ruleID, method string, context *rule.Context) *rule.Object {
-	if ruleID != syncFsRule || !contentSyncMethods[method] {
+	if ruleID != syncFsRule || (!contentSyncMethods[method] && method != "statSync") {
 		return nil
 	}
 	hotPath := HotPathOf(context, call)
-	if hotPath.Rank != "request" || hotPath != requestHotPath(1) && hotPath.Reason != "inside a request handler" {
+	if hotPath.Rank != "request" || insideGeneratorBody(call) {
+		return nil
+	}
+	direct := hotPath.Reason == "inside a request handler"
+	onRequest := direct && immediateFileStep(call, requestsources.EnclosingRequestHandler(call))
+	if !onRequest && (direct || hotPath == requestHotPath(1)) {
+		onRequest = hasRequestFileCaller(call, context)
+	}
+	if !onRequest && (method != "readFileSync" || !readsFixedFile(call, context.Checker) || !awaitedRequestRead(call, context, maxCallHops)) {
+		return nil
+	}
+	if method == "statSync" && (!direct || !statsBeforeRangeStream(call, context)) {
 		return nil
 	}
 	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PerRequestFileContent)
@@ -438,6 +568,20 @@ func reportBlockingCall(call *ast.Node, binding *builtinBindingInfo, context *ru
 		message = subject + " blocks the event loop on every request to this handler. " + remedy + " " + module.advice
 	}
 	details := perRequestDetails(call, module.rule, binding.Method, context)
+	if moduleName == "child_process" && strings.Contains(context.Text, "electron") && blocksWindowUpdate(context, call, windowUpdateCallerDepth) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.ElectronWindowUpdate)
+	}
+	if module.rule == syncCompressionRule && decompressesFetchedBody(call, binding.Method, context) &&
+		blockingContext(call, context, moduleName) == "" {
+		message = subject + " blocks the event loop while decompressing the entire response. Use `await promisify(zlib." +
+			strings.TrimSuffix(binding.Method, "Sync") + ")(buffer)` with `promisify` from `node:util`."
+		context.Report(call, module.rule, message, "", rule.NewObject().Set("confidence", "confirmed").
+			Set("confidenceReason", evidence.WholeResponseDecompression))
+		return
+	}
+	if details != nil && binding.Method == "statSync" {
+		message = "fs.statSync blocks the event loop on a range request. In an async handler, await the asynchronous stat function from node:fs/promises."
+	}
 	if details == nil && context.Scan.ProofOnly(module.rule) {
 		return
 	}
@@ -646,7 +790,7 @@ func CheckNodeBlockingCall(context *rule.Context, call *ast.Node, pending *[]*as
 func init() {
 	rule.Register(rule.Entry{
 		Hook: perf.HookCall, Name: "request/node-fs#checkNodeBlockingCall", Unit: unitID,
-		Rules: []string{syncFsRule, "node-sync-compression-in-async", "node-sync-crypto-in-async", "node-sync-process-in-async"},
+		Rules: []string{syncFsRule, syncCompressionRule, "node-sync-crypto-in-async", "node-sync-process-in-async"},
 		// The Go checker resolves individual symbols in process, like the unbatched TS checker.
 		Node: func(context *rule.Context, call *ast.Node) { CheckNodeBlockingCall(context, call, nil) },
 	})

@@ -47,6 +47,10 @@ func mayLoadDriver(context *rule.Context) bool {
 		}
 		// drivers is only searched, so its map order cannot reach a finding.
 		for name := range drivers {
+			// Most files have no driver. Avoid three quoted searches for an absent name.
+			if !strings.Contains(text, name) {
+				continue
+			}
 			for _, quote := range []string{"'", "\"", "`"} {
 				if strings.Contains(text, quote+name+quote) {
 					return true

@@ -44,6 +44,7 @@ type CollectionProvenance struct {
 type Traced struct {
 	CollectionProvenance
 	Response       bool
+	ReviewPageSize bool `json:"-"`
 	Count          *float64
 	SelfReferences float64
 	GrowthFactor   *float64

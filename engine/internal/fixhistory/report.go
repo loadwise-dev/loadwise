@@ -139,26 +139,77 @@ func recordOutcomes(record *jsv.Object) []*jsv.Object {
 	return outcomes
 }
 
-// latestReviews is each finding's latest decision, in the order findings were first decided.
+// ReviewKey identifies one reviewed finding. RootFile is empty for legacy
+// decisions and for outcomes without a source anchor.
+type ReviewKey struct{ Checker, ID, RootFile string }
+
+func keyOfReview(outcome *jsv.Object) ReviewKey {
+	return ReviewKey{templateText(outcome.Get("checker")), templateText(outcome.Get("id")), outcome.Str("rootFile")}
+}
+
+// ReviewPath rebases older package-local anchors like verdict replay does.
+func ReviewPath(file, from, to string) (string, error) {
+	if file == "" || from == to {
+		return file, nil
+	}
+	relative, err := filepath.Rel(to, filepath.Join(from, file))
+	return filepath.ToSlash(relative), err
+}
+
+// LatestByReviewKey returns the last decision per finding in first-seen order.
+// Fold an unanchored decision into a file only when the checker/id has a single path.
+func LatestByReviewKey[T any](outcomes []T, keyOf func(T) ReviewKey) []T {
+	uniqueFile := map[[2]string]string{}
+	for _, outcome := range outcomes {
+		key := keyOf(outcome)
+		if key.RootFile == "" {
+			continue
+		}
+		identity := [2]string{key.Checker, key.ID}
+		if previous, seen := uniqueFile[identity]; !seen {
+			uniqueFile[identity] = key.RootFile
+		} else if previous != key.RootFile {
+			uniqueFile[identity] = ""
+		}
+	}
+	var latest []T
+	positions := map[ReviewKey]int{}
+	for _, outcome := range outcomes {
+		key := keyOf(outcome)
+		if key.RootFile == "" {
+			key.RootFile = uniqueFile[[2]string{key.Checker, key.ID}]
+		}
+		if at, seen := positions[key]; seen {
+			latest[at] = outcome
+			continue
+		}
+		positions[key] = len(latest)
+		latest = append(latest, outcome)
+	}
+	return latest
+}
+
 func latestReviews(histories []Storage) ([]*jsv.Object, error) {
 	records, err := storedRecords(histories, reviewFile)
 	if err != nil {
 		return nil, err
 	}
-	var latest []*jsv.Object
-	positions := map[string]int{}
+	var outcomes []*jsv.Object
 	for _, stored := range records {
 		for _, outcome := range recordOutcomes(stored.record) {
-			key := templateText(outcome.Get("checker")) + "/" + templateText(outcome.Get("id"))
-			if at, seen := positions[key]; seen {
-				latest[at] = outcome
+			outcomes = append(outcomes, outcome)
+			file := outcome.Str("rootFile")
+			if file == "" || stored.root == histories[0].Root {
 				continue
 			}
-			positions[key] = len(latest)
-			latest = append(latest, outcome)
+			relative, err := ReviewPath(file, stored.root, histories[0].Root)
+			if err != nil {
+				return nil, err
+			}
+			outcome.Set("rootFile", relative)
 		}
 	}
-	return latest, nil
+	return LatestByReviewKey(outcomes, keyOfReview), nil
 }
 
 // Report is what `agent history` prints. History is on after an opt-in or in an agent session; receipts of one-off
@@ -192,9 +243,15 @@ func Report(project string, args []string) (*jsv.Object, error) {
 	}
 	reviews := []any{}
 	for _, outcome := range latest {
-		if len(selected) == 0 || selected[outcome.Str("checker")] {
-			reviews = append(reviews, outcome)
+		if len(selected) > 0 && !selected[outcome.Str("checker")] {
+			continue
 		}
+		if file := outcome.Str("rootFile"); file != "" && outcome.Str("file") != "" {
+			if relative, err := ReviewPath(file, histories[0].Root, project); err == nil {
+				outcome.Set("file", relative)
+			}
+		}
+		reviews = append(reviews, outcome)
 	}
 	return jsv.NewObject(
 		jsv.Member{Key: "enabled", Value: len(recorded) > 0 || IsAgentSession()},

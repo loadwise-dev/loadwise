@@ -4,6 +4,7 @@ package tui
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -123,6 +124,8 @@ func (s *state) matcher() func(*Finding) bool {
 	if needle == "" && !s.fixableOnly && s.sevFilter == filterAll && s.checkerFilter == filterAll {
 		return nil
 	}
+	pathNeedle := filepath.ToSlash(needle)
+	hasSeparator := strings.Contains(pathNeedle, "/")
 	severity, checkerFilter, fixableOnly := s.sevFilter, s.checkerFilter, s.fixableOnly
 	return func(finding *Finding) bool {
 		if severity != filterAll && finding.Level != severity {
@@ -134,7 +137,21 @@ func (s *state) matcher() func(*Finding) bool {
 		if fixableOnly && (!finding.Fixable || finding.Fixed) {
 			return false
 		}
-		return needle == "" || strings.Contains(finding.haystack, needle)
+		if needle == "" || strings.Contains(finding.haystack, needle) {
+			return true
+		}
+		if !hasSeparator {
+			return false
+		}
+		if strings.EqualFold(needle, finding.Pillar+"/"+finding.RuleID) {
+			return true
+		}
+		// Bulk fixes share this filter. Backslashes are literal filename characters on POSIX.
+		location := filepath.ToSlash(finding.Location)
+		if location == finding.Location && pathNeedle == needle {
+			return false
+		}
+		return strings.Contains(jskit.ToLowerCase(location), pathNeedle)
 	}
 }
 
@@ -314,8 +331,7 @@ type action struct {
 
 func resetCursor(next *state) { next.cursor, next.scrollTop, next.detailScroll = 0, 0, 0 }
 
-func restoreSelection(next *state, selected row, listHeight int) {
-	remaining := buildVisibleRows(next)
+func restoreSelection(next *state, selected row, listHeight int, remaining []row) {
 	index := slices.IndexFunc(remaining, func(candidate row) bool {
 		if candidate.group != nil {
 			return selected.group != nil && candidate.group.key == selected.group.key
@@ -330,15 +346,8 @@ func restoreSelection(next *state, selected row, listHeight int) {
 	clampCursor(next, len(remaining), listHeight)
 }
 
-func visibleOr(visible []row, s *state) []row {
-	if visible != nil {
-		return visible
-	}
-	return buildVisibleRows(s)
-}
-
 // markFixed marks the findings of one checker; action.text is its short name.
-func markFixed(s *state, act action, listHeight int, visible []row) *state {
+func markFixed(s *state, act action, listHeight int, rowsFor func(*state) []row) *state {
 	copied := *s
 	next := &copied
 	next.confirmUnsafeID = ""
@@ -365,8 +374,8 @@ func markFixed(s *state, act action, listHeight int, visible []row) *state {
 		}
 	}
 	if next.fixableOnly && changed {
-		selected, _ := rowAt(visibleOr(visible, s), s.cursor)
-		restoreSelection(next, selected, listHeight)
+		selected, _ := rowAt(rowsFor(s), s.cursor)
+		restoreSelection(next, selected, listHeight, rowsFor(next))
 	}
 	return next
 }
@@ -394,10 +403,13 @@ func updateSearch(next *state, act action) bool {
 	return true
 }
 
-// applyAction returns the state after act. visible are the rows of s, when the caller has them.
-func applyAction(s *state, act action, listHeight int, visible []row) *state {
+// applyAction returns the state after act. Callers without a row cache can pass nil.
+func applyAction(s *state, act action, listHeight int, rowsFor func(*state) []row) *state {
+	if rowsFor == nil {
+		rowsFor = buildVisibleRows
+	}
 	if act.kind == actionMarkFixed {
-		return markFixed(s, act, listHeight, visible)
+		return markFixed(s, act, listHeight, rowsFor)
 	}
 	copied := *s
 	next := &copied
@@ -428,7 +440,7 @@ func applyAction(s *state, act action, listHeight int, visible []row) *state {
 		if next.mode == s.mode {
 			return next
 		}
-		selected, _ := rowAt(visibleOr(visible, s), s.cursor)
+		selected, _ := rowAt(rowsFor(s), s.cursor)
 		if selected.finding == nil {
 			return next
 		}
@@ -436,10 +448,10 @@ func applyAction(s *state, act action, listHeight int, visible []row) *state {
 			next.expandedGroups = next.expandedGroups.clone()
 			next.expandedGroups.keys[findingGroupKey(next.mode, selected.finding)] = true
 		}
-		restoreSelection(next, selected, listHeight)
+		restoreSelection(next, selected, listHeight, rowsFor(next))
 		return next
 	}
-	return navigate(next, act, visibleOr(visible, s), listHeight)
+	return navigate(next, act, rowsFor(s), listHeight)
 }
 
 func cycle(values []string, current string, step int) string {
@@ -600,7 +612,9 @@ func activateRow(next *state, act action, rows []row, listHeight int) *state {
 		next.detailOpen, next.detailScroll = false, 0
 		clampCursor(next, len(rows), listHeight)
 	case actionExpandOrDetail:
-		next.detailOpen = true
+		if !next.detailOpen {
+			next.detailOpen, next.detailScroll = true, 0
+		}
 	case actionToggle:
 		next.detailOpen = !next.detailOpen
 		next.detailScroll = 0

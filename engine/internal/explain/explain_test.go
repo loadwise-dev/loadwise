@@ -33,8 +33,10 @@ func TestExplainedRules(t *testing.T) {
 		{"pg-transaction-on-pool", nil, []string{"loadwise-reviewed"}},
 		{"file-placement", nil, []string{"loadwise-reviewed"}},
 		{"python-copy-growing-list", []string{"append"}, []string{"loadwise-reviewed"}},
-		{"go-string-concat-in-loop", []string{"strings.Builder"}, nil},
-		{"csharp-ef-from-sql-raw", []string{"FromSqlInterpolated", "Review before changing"}, nil},
+		{"kotlin-run-blocking-in-suspend", []string{"suspend fun loadName()", "Call suspending APIs directly"}, []string{"loadwise-reviewed"}},
+		{"go-string-concat-in-loop", []string{"strings.Builder", `"rules": {"go-string-concat-in-loop": "off"}`}, []string{"loadwise-reviewed"}},
+		{"csharp-ef-from-sql-raw", []string{"FromSqlInterpolated", "Review before changing",
+			`"rules": {"csharp-ef-from-sql-raw": "off"}`}, []string{"loadwise-reviewed"}},
 	}
 	for _, check := range cases {
 		output, err := explainRule(check.rule)

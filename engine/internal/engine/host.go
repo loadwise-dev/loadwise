@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/collections"
@@ -34,10 +35,11 @@ type parseEntry struct {
 // sharedParses holds one syntax tree per (path, parse options) for every program of the scan. typescript-go binds a
 // source file at most once, so the programs share the bound tree as well. Rules must treat trees as read-only.
 type sharedParses struct {
-	entries  sync.Map // parseKey -> *parseEntry
-	held     sync.Map // token -> heldPolyglot; see Session.HoldPolyglot
-	requests atomic.Int64
-	parsed   atomic.Int64
+	entries   sync.Map // parseKey -> *parseEntry
+	held      sync.Map // token -> heldPolyglot; see Session.HoldPolyglot
+	requests  atomic.Int64
+	parsed    atomic.Int64
+	functions *functioncache.Index
 }
 
 func (s *sharedParses) get(options ast.SourceFileParseOptions, text string, scriptKind core.ScriptKind) *ast.SourceFile {
@@ -92,7 +94,8 @@ func parseScanSource(options ast.SourceFileParseOptions, text string, kind core.
 	if len(file.Diagnostics()) == 0 || kind != core.ScriptKindTS || file.IsDeclarationFile || !strings.HasSuffix(options.FileName, ".ts") {
 		return file
 	}
-	if !strings.Contains(text, "</") && !strings.Contains(text, "/>") {
+	// A self-closing JSX tag may have whitespace between the slash and the closing angle.
+	if !strings.Contains(text, "<") || !strings.Contains(text, "/") {
 		return file
 	}
 	retry := parser.ParseSourceFile(options, text, core.ScriptKindTSX)

@@ -1,6 +1,7 @@
 package coreautofocus
 
 import (
+	"html"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -105,11 +106,60 @@ func SvgAncestorMayHide(ancestors []*template.MarkupElement, cache map[*template
 // givenContent renders what the caller puts between the tags.
 var givenContent = regexp.MustCompile(`\{\s*(?:this\.)?(?:props\.)?children\b|\{@render\b|<slot\b|<ng-content\b`)
 
+type svgCallerContentKey struct{}
+
+type svgCallerContent struct {
+	possible        bool
+	asciiSingleLine bool
+}
+
+// Every givenContent alternative needs one of these literals. Leave the
+// boundary and whitespace checks to the individual icon.
+func mayRenderCallerContent(text string) bool {
+	return strings.Contains(text, "children") || strings.Contains(text, "{@render") ||
+		strings.Contains(text, "<slot") || strings.Contains(text, "<ng-content")
+}
+
 // takesTitleFromCaller: a wrapper that draws the caller's content gets the caller's <title> with it.
 func takesTitleFromCaller(svg *template.MarkupElement, document *template.MarkupDocument) bool {
-	content, _, closed := strings.Cut(template.TextFrom(document, svg.Line, svg.Column), "</svg>")
-	// Without a closing tag of its own, the text up to one belongs to a later icon.
-	return closed && strings.Count(content, "<svg") == 1 && givenContent.MatchString(content)
+	// Avoid looking up every icon's column and searching the remaining source
+	// when all icons are self-closing or the document never renders caller content.
+	const closingTag = "</svg>"
+	hints := document.Memo(svgCallerContentKey{}, func() any {
+		text := document.Text
+		if !strings.Contains(text, closingTag) || !mayRenderCallerContent(text) {
+			return svgCallerContent{}
+		}
+		return svgCallerContent{possible: true, asciiSingleLine: !strings.Contains(text, "\n") && jskit.IsASCII(text)}
+	}).(svgCallerContent)
+	if !hints.possible {
+		return false
+	}
+	// On minified ASCII pages the UTF-16 column is already a byte position.
+	var source string
+	if hints.asciiSingleLine && svg.Line == 1 && svg.Column > 0 && svg.Column <= len(document.Text) {
+		source = document.Text[svg.Column-1:]
+	} else {
+		source = template.TextFrom(document, svg.Line, svg.Column)
+	}
+	// A second opening before the first closing tag rules out both nested icons
+	// and content belonging to a later icon. Stop there even if the close is far away.
+	opened := false
+	for offset := 0; offset < len(source); offset++ {
+		if source[offset] != '<' {
+			continue
+		}
+		if strings.HasPrefix(source[offset:], closingTag) {
+			return opened && mayRenderCallerContent(source[:offset]) && givenContent.MatchString(source[:offset])
+		}
+		if strings.HasPrefix(source[offset:], "<svg") {
+			if opened {
+				return false
+			}
+			opened = true
+		}
+	}
+	return false
 }
 
 func SvgImageMissingName(element *template.MarkupElement, context *DocumentReferenceContext) []*rule.Finding {
@@ -152,6 +202,17 @@ func SvgImageMissingName(element *template.MarkupElement, context *DocumentRefer
 	}
 }
 
+// Decode exactly once before tokenizing. Defer unknown names and ambiguous attribute
+// spellings where the template decoder and HTML entity rules disagree.
+func documentIDText(value string) (string, bool) {
+	if !strings.Contains(value, "&") || !possibleCharacterReference.Test(value) {
+		return value, true
+	}
+	known := true
+	decoded := template.DecodeCharacterReferences(value, func() { known = false })
+	return decoded, known && decoded == html.UnescapeString(value)
+}
+
 func idRefTokens(value string) []string {
 	// HTML space-separated tokens recognize only ASCII whitespace.
 	tokens := []string{}
@@ -176,10 +237,14 @@ func LabelledByMaySupplyName(element *template.MarkupElement, documentIds Docume
 	if reference.Value.Kind == template.MarkupValueDynamic {
 		return true
 	}
-	for _, token := range idRefTokens(reference.Value.Text) {
-		if documentIds == nil || possibleCharacterReference.Test(token) {
-			return true
-		}
+	if documentIds == nil {
+		return len(idRefTokens(reference.Value.Text)) > 0
+	}
+	value, known := documentIDText(reference.Value.Text)
+	if !known {
+		return true
+	}
+	for _, token := range idRefTokens(value) {
 		if _, found := documentIds[token]; found {
 			return true
 		}
@@ -208,16 +273,20 @@ func InvalidIdReference(element *template.MarkupElement, context *DocumentRefere
 	}
 	for _, name := range names {
 		attribute := template.AttributeNamed(element, name)
-		if attribute == nil || attribute.Value.Kind != template.MarkupValueStatic || possibleCharacterReference.Test(attribute.Value.Text) {
+		if attribute == nil || attribute.Value.Kind != template.MarkupValueStatic {
+			continue
+		}
+		value, known := documentIDText(attribute.Value.Text)
+		if !known {
 			continue
 		}
 		var tokens []string
 		if name == "for" {
-			if attribute.Value.Text != "" {
-				tokens = []string{attribute.Value.Text}
+			if value != "" {
+				tokens = []string{value}
 			}
 		} else {
-			tokens = idRefTokens(attribute.Value.Text)
+			tokens = idRefTokens(value)
 		}
 		for _, token := range tokens {
 			targets := documentIds[token]
@@ -266,8 +335,8 @@ func IndexCompleteDocumentIds(document *template.MarkupDocument, includesOtherTe
 		if attribute == nil || attribute.Value.Text == "" {
 			continue
 		}
-		id := attribute.Value.Text
-		if possibleCharacterReference.Test(id) {
+		id, known := documentIDText(attribute.Value.Text)
+		if !known {
 			return nil
 		}
 		targets, found := ids[id]

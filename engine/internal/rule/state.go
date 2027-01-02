@@ -52,6 +52,9 @@ func (k *Key[T]) InProgram(program *Program, create func() T) T {
 // InScan returns state shared by every program of the scan. Programs run on different goroutines, so T must be safe
 // for concurrent use (see Memo), and what it holds must not depend on which program asked first.
 func (k *Key[T]) InScan(scan *Scan, create func() T) T {
+	if scan.replayOf != nil {
+		scan = scan.replayOf
+	}
 	if known, ok := scan.state.Load(k); ok {
 		return known.(T)
 	}

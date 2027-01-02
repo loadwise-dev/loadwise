@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findingDetailLines, printFindings } from '../../../lib/shared/reporting/finding-text.js';
+import { diffLines, findingDetailLines, printFindings } from '../../../lib/shared/reporting/finding-text.js';
 import type { Finding } from '../../../lib/shared/types.js';
 
 const reason: Finding = {
@@ -62,6 +62,21 @@ test('a different message or contextual reason keeps findings apart', () => {
   ]);
   assert.equal(lines.length, 3);
   assert.ok(lines.every((line) => line.startsWith('a.ts:')));
+});
+
+test('fix previews strip only an identical indentation prefix', () => {
+  assert.deepEqual(diffLines('\treturn value;', ' return value;'), ['    - \treturn value;', '    +  return value;']);
+  assert.deepEqual(diffLines('  \tcall();', '   call();'), ['    - \tcall();', '    +  call();']);
+});
+
+test('whitespace-only edits remain visible with and without indented context', () => {
+  assert.deepEqual(diffLines('  ', '    '), ['    -   ', '    +     ']);
+  assert.deepEqual(diffLines('  start\n \n  end', '  start\n  \n  end'), [
+    '      start',
+    '    -  ',
+    '    +   ',
+    '      end',
+  ]);
 });
 
 // A sub-megabyte edit can have more rows than V8 permits as arguments to a single call.

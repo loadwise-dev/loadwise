@@ -12,18 +12,12 @@ import (
 
 var (
 	implementationSource = regexp.MustCompile(`(?i)\.[cm]?[jt]sx?$`)
-	declarationSource    = regexp.MustCompile(`(?i)\.d\.[cm]?[jt]sx?$`)
 	declarationFile      = regexp.MustCompile(`(?i)\.d\.[cm]?ts$`)
 )
 
-// isImplementationSource is implementationSource of workspaces.ts, /(?<!\.d)\.[cm]?[jt]sx?$/i.
-func isImplementationSource(file string) bool {
-	return implementationSource.MatchString(file) && !declarationSource.MatchString(file)
-}
-
-// isCheckedSource is isImplementationSource, or a component whose script blocks are checked like one.
+// isCheckedSource includes components whose script blocks are checked like source files.
 func isCheckedSource(file string) bool {
-	return isImplementationSource(file) || componentFile.MatchString(file)
+	return isSourceInput(file) || componentFile.MatchString(file)
 }
 
 // isSourceInput leaves out `.d.ts`, `.d.mts` and `.d.cts` files; names such as `types.d.js` and `types.d.tsx` count.
@@ -188,7 +182,7 @@ func (p *planner) missingSourcesDetail(directory string) string {
 	if len(p.workspacePatterns(directory, nil)) > 0 {
 		return p.missingWorkspaceSourcesDetail(directory)
 	}
-	if slices.ContainsFunc(p.listFiles(directory, nil), isImplementationSource) {
+	if slices.ContainsFunc(p.listFiles(directory, nil), isSourceInput) {
 		return ", whose sources sit under sub-folders with their own tsconfig.json or jsconfig.json"
 	}
 	return noSourcesDetail
@@ -196,7 +190,7 @@ func (p *planner) missingSourcesDetail(directory string) string {
 
 // mayHoldSources is false only for a folder that was read in full and has no source.
 func mayHoldSources(listing Listing) bool {
-	return len(listing.SkippedFiles) > 0 || slices.ContainsFunc(listing.Files, isImplementationSource)
+	return len(listing.SkippedFiles) > 0 || slices.ContainsFunc(listing.Files, isSourceInput)
 }
 
 // noteUncheckedComponents says which scripts an accessibility check could not read in a folder without a manifest to
@@ -226,7 +220,7 @@ func (p *planner) noteMarkupOnly(directory string) bool {
 // checkableScripts are the files a scan with a config would check: not generated, minified, ignored by the settings,
 // unchanged in a changed-lines check or the configuration of a tool.
 func (p *planner) checkableScripts(directory string, files []string) []string {
-	return p.checkableFiles(directory, files, isImplementationSource)
+	return p.checkableFiles(directory, files, isSourceInput)
 }
 
 func (p *planner) checkableFiles(directory string, files []string, isSource func(string) bool) []string {
@@ -279,7 +273,9 @@ type packageCoverage struct {
 	container      bool
 	sources        []string
 	skippedSources []string
+	configSkips    []string // Excludes nested workspaces outside the selected scope.
 	configs        []string
+	buildEntries   map[string]ScanEntry
 }
 
 // workspacePackageCoverage is which files a selected package leaves to nested workspaces, accounting for children
@@ -306,7 +302,7 @@ func (p *planner) workspacePackageCoverage(directory string, selectedDirectories
 	nestedWorkspaceSkips := []string{}
 	if coverage == nil || len(children) > 0 {
 		for _, file := range list(directory, nil) {
-			if !isImplementationSource(file) {
+			if !isSourceInput(file) {
 				continue
 			}
 			absolute := resolveFrom(p.cwd, directory, file)
@@ -326,7 +322,9 @@ func (p *planner) workspacePackageCoverage(directory string, selectedDirectories
 		container:      len(nestedWorkspaceSkips) > 0,
 		sources:        append([]string{}, sources...),
 		skippedSources: append(slices.Clone(nested.skippedSources), nestedWorkspaceSkips...),
+		configSkips:    nested.skippedSources,
 		configs:        nested.configs,
+		buildEntries:   nested.buildEntries,
 	}
 }
 
@@ -335,10 +333,11 @@ var nestedProjectFolders = []string{"admin", "server"}
 type nestedCoverage struct {
 	configs        []string
 	skippedSources []string
+	buildEntries   map[string]ScanEntry
 }
 
-// nestedProjectCoverage: a package without a config, split into admin and server folders that each have one (as
-// Strapi plugins are), is checked through those folders' configs.
+// Packages without a config can use conventional admin/server projects or name
+// their own projects in build scripts. Only files' nearest configs are candidates.
 func (p *planner) nestedProjectCoverage(directory string, skippedSources []string, lookup func(file string) string) nestedCoverage {
 	if lookup == nil {
 		lookup = p.nestedConfigLookup(directory)
@@ -360,8 +359,10 @@ func (p *planner) nestedProjectCoverage(directory string, skippedSources []strin
 			result.configs = append(result.configs, config)
 		}
 	}
+	buildConfigs := p.nestedBuildConfigs(directory, owners, covered)
+	built := p.addNestedBuilds(&result, buildConfigs, skippedSources, owners)
 	for index, file := range skippedSources {
-		if !slices.Contains(covered, owners[index]) {
+		if !slices.Contains(covered, owners[index]) && !built[file] {
 			result.skippedSources = append(result.skippedSources, file)
 		}
 	}

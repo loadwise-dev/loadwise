@@ -31,7 +31,8 @@ func keys(t *testing.T, file, table string) []string {
 func TestEveryNamedRuleIsRegistered(t *testing.T) {
 	policy, rules := ruledata.Policy(), &data.Get().Rules
 	named := slices.Concat(policy.DefaultAdmittedRules, policy.ReviewFirstRules, policy.SecretRules,
-		[]string{policy.DependencyRule}, slices.Collect(maps.Keys(policy.ShownWhenConfirmed)), policy.UndismissableRules,
+		[]string{policy.DependencyRule}, slices.Collect(maps.Keys(policy.ShownWhenConfirmed)),
+		slices.Collect(maps.Keys(policy.AdditionalConfirmation)), policy.UndismissableRules,
 		keys(t, "examples/accessibility.json", ""))
 	for file, tables := range map[string][]string{
 		"examples/performance.json":     {"examples", "polyglot", "mongooseIndexExamples", "standalone"},
@@ -58,9 +59,18 @@ func TestEvidenceSentencesComeFromThePolicy(t *testing.T) {
 		evidence.UnboundedDistinctPage, evidence.PagedRelationCount, evidence.ProcessSessionStore, evidence.MovedStatefulRows,
 		evidence.UnkeyedStatefulRows, evidence.UnheardLaunchFailure, evidence.ThrownSentence, evidence.UncheckedAnswer,
 		evidence.UnreleasedListener, evidence.UnneededInstances, evidence.UnguardedCreate, evidence.StrandedExecutor,
+		evidence.TruthyFilter, evidence.SkippedFileClose,
+		evidence.GraphQLListRead,
+		evidence.SerialRowRead, evidence.SerialORMRead, evidence.PrismaSerialRowRead, evidence.UnusedListColumn,
+		evidence.DetachedDatabaseBatch, evidence.UnsettledExecutor,
+		evidence.PartitionMembership, evidence.MappedArrayConcat, evidence.UnsetSwitchResult,
+		evidence.NullBodyDestructure, evidence.BlockedModuleEntry,
+		evidence.ExternalListReads, evidence.StaleFetchResult, evidence.ElectronWindowUpdate, evidence.RequestSyncHelper,
+		evidence.WholeResponseDecompression, evidence.PerElementMeasurement, evidence.ListenerGeometrySweep, evidence.WrongListenerTarget,
 		evidence.LoggedCrash, evidence.SocketParseCrash, evidence.ServerCrash, evidence.CountedForExistence,
 		evidence.DefeatedExpression, evidence.LeadingWildcard, evidence.UnindexedOwnedRows, evidence.EveryAccountListed,
-		evidence.UnindexedOwnerKey}
+		evidence.UnindexedOwnerKey,
+		evidence.NestedFilter, evidence.UnreleasedVueResize, evidence.PreferenceReset, evidence.RepeatedLiteralList}
 	if slices.Contains(sentences, "") || len(sentences) != len(ruledata.Policy().ShownWhenConfirmed) {
 		t.Fatal("a sentence of the evidence package and the policy differ")
 	}

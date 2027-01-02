@@ -55,6 +55,31 @@ function Component(rows: any) {
 	}
 }
 
+func TestAsyncInsertionEffectBindings(t *testing.T) {
+	const source = `import React, { useInsertionEffect as insert, useState } from "react";
+import { useInsertionEffect as unrelated } from "./other";
+function Component() {
+  const [item, setItem] = useState({});
+  insert(async () => {}, []);
+  React.useInsertionEffect(async () => {}, []);
+  insert(() => { const load = async () => {}; void load(); }, []);
+  insert(() => setItem({}));
+  unrelated(async () => {}, []);
+  function nested(insert: any) { insert(async () => {}, []); }
+}`
+	context := reactTestContext(t, "/component.tsx", source)
+	var lines []int
+	for _, finding := range checkReactBugs(context, "component.tsx", "") {
+		if finding.RuleID() != "react-async-effect-callback" {
+			t.Errorf("unexpected %s at line %d", finding.RuleID(), finding.Line())
+		}
+		lines = append(lines, finding.Line())
+	}
+	if want := []int{5, 6}; !slices.Equal(lines, want) {
+		t.Errorf("async insertion effects at lines %v, want %v", lines, want)
+	}
+}
+
 func TestListKeysForIndexedChildren(t *testing.T) {
 	const source = `
 import { Grid } from './grid';

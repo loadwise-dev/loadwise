@@ -13,12 +13,8 @@ const missingFilesReason = "Every file this config names to compile is missing, 
 var compiledExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".vue", ".svelte"}
 
 // namesOnlyMissingFiles is true for a config such as `"include": ["vite.config.ts"]` beside a `vite.config.mts`.
-// A wildcard or a folder can match files a build writes later, a base config hands its options to whoever
-// extends it, and a config that extends one can inherit its `files` or `include`, so all stay reported.
+// Wildcards, folders, inherited inputs and configs used as bases stay reported.
 func namesOnlyMissingFiles(context *scanContext, configFile string, config *configSource) bool {
-	if len(parentsOf(config)) > 0 {
-		return false
-	}
 	named := 0
 	for _, property := range []string{"files", "include"} {
 		declared := objectProperty(config.root, property)
@@ -36,7 +32,25 @@ func namesOnlyMissingFiles(context *scanContext, configFile string, config *conf
 			named++
 		}
 	}
-	return named > 0 && !extendedConfigs(context)[caseKey(context.fileSystem, configFile)]
+	return named > 0 && !mayInheritInputs(context, configFile, config) &&
+		!extendedConfigs(context)[caseKey(context.fileSystem, configFile)]
+}
+
+// A local include replaces the parent's include, but files is inherited independently.
+func mayInheritInputs(context *scanContext, configFile string, config *configSource) bool {
+	if objectProperty(config.root, "extends") == nil {
+		return false
+	}
+	parents := parentsOf(config)
+	if len(parents) != 1 || objectProperty(config.root, "include") == nil {
+		return true
+	}
+	target, resolved := extendedTarget(context, configFile, parents[0])
+	if !resolved {
+		return true
+	}
+	base := readConfig(context, target)
+	return base == nil || objectProperty(base.root, "extends") != nil || objectProperty(base.root, "files") != nil
 }
 
 func isMissingFile(context *scanContext, configFile string, entry string) bool {

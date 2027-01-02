@@ -182,8 +182,11 @@ type scanSession struct {
 	probeSettled chan struct{}
 	// readingPolicy closes when the folder's one outstanding policy read ends.
 	readingPolicy chan struct{}
-	savedKinds    map[string]bool
-	stopRefresh   func()
+	// A restart refreshes the list but retains known ancestor paths for restoration.
+	compilerFiles        []string
+	compilerFilesCurrent bool
+	savedKinds           map[string]bool
+	stopRefresh          func()
 }
 
 func newScanSession(owner *loop, options sessionOptions) *scanSession {
@@ -388,12 +391,31 @@ func (s *scanSession) startProbe(includeKotlin bool) {
 	}()
 }
 
+// After debouncing, validate only new paths. A directory needs a fresh walk to discover its contents.
+func (probe *workspaceProbe) applyCreatedFiles(root string) bool {
+	for _, filename := range probe.created {
+		directories, kind := probeCreatedPath(root, filename)
+		switch kind {
+		case changeDirectory:
+			return false
+		case changeSource:
+			// A single delete event for any ancestor must invalidate the cached inputs.
+			for _, directory := range directories {
+				probe.files.directoryKeys[fileKey(directory)] = true
+			}
+			probe.files.record(filepath.Dir(filename), filepath.Base(filename), probe.includeKotlin)
+		}
+	}
+	probe.created = nil
+	return true
+}
+
 func (s *scanSession) workspaceInputs(ctx context.Context, includeKotlin bool) (*folderInputs, error) {
 	var probe *workspaceProbe
 	for probe == nil {
 		var full <-chan struct{}
 		if !s.on(ctx, func() {
-			if s.inputs == nil || includeKotlin && !s.inputs.includeKotlin {
+			if s.inputs == nil || includeKotlin && !s.inputs.includeKotlin || !s.inputs.applyCreatedFiles(s.root) {
 				s.invalidateInputs()
 				if s.outstandingProbes >= maxOutstandingWorkspaceProbes {
 					full = s.probeSettled
@@ -428,17 +450,6 @@ func (s *scanSession) workspaceInputs(ctx context.Context, includeKotlin bool) (
 			err = probe.err
 			return
 		}
-		// Validate only the new paths, after debouncing.
-		for _, filename := range probe.created {
-			if directories, ok := probeFileDirectories(s.root, filename); ok {
-				// A single delete event for any ancestor must invalidate the cached inputs.
-				for _, directory := range directories {
-					probe.files.directoryKeys[fileKey(directory)] = true
-				}
-				probe.files.record(filepath.Dir(filename), filepath.Base(filename), probe.includeKotlin)
-			}
-		}
-		probe.created = nil
 		copied := *probe.files
 		files = &copied
 	})
@@ -497,10 +508,18 @@ func (s *scanSession) chosenScript(current settings) string {
 	if current.cli == "" {
 		return s.defaultCli
 	}
-	if !current.cliFromProject || exists(current.cli) {
+	if !current.cliFromProject {
 		return current.cli
 	}
-	s.log(s.name + " — The project CLI " + current.cli + " no longer exists. Using the bundled checkers.")
+	info, err := observed.Stat(current.cli)
+	if err == nil && info.Mode().IsRegular() {
+		return current.cli
+	}
+	reason := "no longer exists"
+	if err == nil {
+		reason = "is no longer a regular file"
+	}
+	s.log(s.name + " — The project CLI " + current.cli + " " + reason + ". Using the bundled checkers.")
 	return s.defaultCli
 }
 
@@ -509,8 +528,15 @@ func (s *scanSession) requireScript(script string) error {
 		return errors.New("The loadwise.cli setting must be an absolute path.")
 	}
 	// The server's own checkers run in the engine, which is there.
-	if script != s.defaultCli && !exists(script) {
+	if script == s.defaultCli {
+		return nil
+	}
+	info, err := observed.Stat(script)
+	if err != nil {
 		return errors.New("The loadwise.cli setting names a file that does not exist: " + script)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("The loadwise.cli setting must name a regular file such as dist/bin/loadwise.js: " + script)
 	}
 	return nil
 }
@@ -547,13 +573,17 @@ func (s *scanSession) runTask(ctx context.Context, task scanTask, script string)
 }
 
 func (s *scanSession) readSelection(ctx context.Context) (selectionStamp, bool) {
+	// An OS read can outlive its deadline. Limit each folder to one outstanding probe.
 	busy := false
-	s.on(ctx, func() {
+	if !s.on(ctx, func() {
 		busy = s.readingSelection
 		s.readingSelection = true
-	})
-	// An OS read can outlive its deadline. Limit each folder to one outstanding probe.
-	if busy || ctx.Err() != nil {
+	}) || busy {
+		return selectionStamp{}, false
+	}
+	release := func() { s.readingSelection = false }
+	if ctx.Err() != nil {
+		s.loop.post(release)
 		return selectionStamp{}, false
 	}
 	deadline, cancel := context.WithTimeout(ctx, selectionTimeoutMs*time.Millisecond)
@@ -565,7 +595,7 @@ func (s *scanSession) readSelection(ctx context.Context) (selectionStamp, bool) 
 	read := make(chan answer, 1)
 	go func() {
 		stamp, ok := selectionStampOf(deadline, s.root)
-		s.loop.post(func() { s.readingSelection = false })
+		s.loop.post(release)
 		read <- answer{stamp, ok}
 	}()
 	select {
@@ -717,6 +747,9 @@ func (s *scanSession) runCheckScan(run *scanRun, inputs *folderInputs, selected 
 // The folder has one read outstanding at most, and its result is never used for a newer scan.
 func (s *scanSession) projectCheckers(ctx context.Context) ([]string, error) {
 	var mine chan struct{}
+	var compilerFiles []string
+	var refreshCompiler bool
+	var project string
 	for mine == nil {
 		var busy <-chan struct{}
 		if !s.on(ctx, func() {
@@ -726,6 +759,11 @@ func (s *scanSession) projectCheckers(ctx context.Context) ([]string, error) {
 			}
 			mine = make(chan struct{})
 			s.readingPolicy = mine
+			compilerFiles = s.compilerFiles
+			refreshCompiler = !s.compilerFilesCurrent
+			if refreshCompiler {
+				project = explicitProject(s.root, s.settings().project)
+			}
 		}) {
 			return nil, context.Canceled
 		}
@@ -744,7 +782,16 @@ func (s *scanSession) projectCheckers(ctx context.Context) ([]string, error) {
 	answered := make(chan selection, 1)
 	read, done := projectCheckersOf, mine
 	go func() {
-		checkers, err := read(ctx, s.root, func(files []string) { s.on(ctx, func() { s.onPolicyFiles(files) }) })
+		checkers, err := read(ctx, s.root, func(files []string) {
+			if refreshCompiler && ctx.Err() == nil {
+				compilerFiles = watch.EditorCompilerDependencies(s.root, project, compilerFiles)
+			}
+			s.on(ctx, func() {
+				s.compilerFiles = compilerFiles
+				s.compilerFilesCurrent = true
+				s.onPolicyFiles(slices.Concat(files, compilerFiles))
+			})
+		})
 		s.loop.post(func() {
 			s.readingPolicy = nil
 			close(done)
@@ -973,6 +1020,9 @@ func (s *scanSession) schedule(options scheduleOptions) {
 		clear(s.completedPolyglot)
 	}
 	s.restartRequested = s.restartRequested || restart
+	if restart {
+		s.compilerFilesCurrent = false
+	}
 	if restart || filesChanged {
 		clear(s.savedKinds)
 	}

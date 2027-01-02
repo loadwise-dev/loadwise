@@ -179,6 +179,142 @@ func performance(findings ...object_) object_ {
 	return object_{"performance": object_{"findings": findings}}
 }
 
+func TestReopeningDetailStartsAtTheTop(t *testing.T) {
+	message := "First line\n" + strings.Repeat("More detail\n", 20)
+	browser := newView(t, performance(testFinding("a", message, "safe")), options{rows: 14})
+	browser.keys("]", "l")
+	if browser.c.state.detailScroll == 0 {
+		t.Fatal("expanding an open pane lost its scroll position")
+	}
+	browser.keys("escape", "]", "l")
+	if browser.c.state.detailScroll != 0 {
+		t.Fatal("reopened pane skipped the start of the finding")
+	}
+}
+
+func TestEscapeClearsSearchWhenDetailIsHidden(t *testing.T) {
+	for _, scenario := range []struct {
+		query         string
+		rows          int
+		selectFinding bool
+	}{
+		{query: "no match", rows: 30},
+		{query: "first", rows: 30},
+		{query: "first", rows: 7, selectFinding: true},
+	} {
+		browser := newView(t, performance(testFinding("a", "first", "safe")), options{rows: scenario.rows})
+		browser.keys("/", scenario.query, "return")
+		if scenario.selectFinding {
+			browser.keys("j")
+		}
+		browser.keys("escape")
+		if browser.c.state.query != "" || browser.c.cleanedUp {
+			t.Errorf("Escape did not clear search for %+v", scenario)
+		}
+	}
+}
+
+func TestSearchMatchesDisplayedRuleAndPlatformPathSeparators(t *testing.T) {
+	orders := testFinding("orders", "first", "safe")
+	orders["file"] = "src/orders.ts"
+	users := testFinding("users", "second", "safe")
+	users["file"] = "web\\users.ts"
+	other := testFinding("other", "mentions src/orders.ts", "safe")
+	other["ruleId"] = "another-rule"
+	browser := newView(t, performance(orders, users, other), options{})
+	browser.keys("3")
+	var ordersAlias, usersAlias []string
+	if filepath.Separator == '\\' {
+		ordersAlias, usersAlias = []string{"orders"}, []string{"users"}
+	}
+	for _, scenario := range []struct {
+		search string
+		want   []string
+	}{
+		{"Performance/Example", []string{"orders", "users"}},
+		{"src\\ORDERS.ts", ordersAlias},
+		{"web/users.ts:1", usersAlias},
+		{"reliability/example", nil},
+	} {
+		browser.keys("/", scenario.search, "return")
+		rows := browser.c.getRows()
+		targets := bulkSafeTargets(browser.c.state, row{})
+		if len(rows) != len(scenario.want) || len(targets) != len(scenario.want) {
+			t.Fatalf("search %q: %d rows and %d bulk targets, want %v", scenario.search, len(rows), len(targets), scenario.want)
+		}
+		for index, id := range scenario.want {
+			if rows[index].finding.ID != id || targets[index].ID != id {
+				t.Fatalf("search %q: row %d should select and target %s", scenario.search, index, id)
+			}
+		}
+		browser.keys("escape")
+	}
+}
+
+func TestPOSIXSearchKeepsLiteralBackslashesDistinctForBulkFixes(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("literal backslashes in filenames require POSIX paths")
+	}
+	nested := testFinding("nested", "first", "safe")
+	nested["file"] = "src/app.ts"
+	literal := testFinding("literal", "second", "safe")
+	literal["file"] = "src\\app.ts"
+	browser := newView(t, performance(nested, literal), options{})
+	browser.keys("3")
+	for search, want := range map[string]string{"src/app.ts": "nested", "src\\app.ts": "literal"} {
+		browser.keys("/", search, "return")
+		rows := browser.c.getRows()
+		targets := bulkSafeTargets(browser.c.state, row{})
+		if len(rows) != 1 || rows[0].finding.ID != want || len(targets) != 1 || targets[0].ID != want {
+			t.Fatalf("search %q should show and target only %s", search, want)
+		}
+		browser.keys("escape")
+	}
+}
+
+func TestViewSwitchKeepsFilteredSelectionAndRowOrder(t *testing.T) {
+	first := testFinding("first", "keep", "safe")
+	selected := testFinding("selected", "keep", "safe")
+	selected["file"], selected["ruleId"] = "src/z.ts", "unused"
+	browser := newView(t, performance(first, selected, testFinding("excluded", "omit", "safe")), options{rows: 8})
+	browser.keys("3", "/", "keep", "return", "G")
+	for _, modeKey := range []string{"1", "2", "3", "2", "1"} {
+		browser.keys(modeKey)
+		current := browser.c.state
+		rows := browser.c.getRows()
+		finding := findingAt(rows, current.cursor)
+		if current.query != "keep" || finding == nil || finding.ID != "selected" {
+			t.Fatalf("lost filtered selection in %s mode", current.mode)
+		}
+		expected := *current
+		if browser.frame() != frameOf(&expected, browser.screen.columns, browser.screen.rows, false) {
+			t.Fatalf("cached %s frame differs from a fresh render", current.mode)
+		}
+	}
+	browser.keys("0", "3")
+	if rows := browser.c.getRows(); len(rows) != 3 {
+		t.Fatalf("filter reset left %d rows, want 3", len(rows))
+	}
+}
+
+func TestFixableFilterKeepsTallViewportAfterFix(t *testing.T) {
+	findings := make([]object_, 60)
+	for index := range findings {
+		findings[index] = testFinding(formatNumber(float64(index)), "item", "safe")
+		findings[index]["line"] = index + 1
+	}
+	browser := newView(t, performance(findings...), options{rows: 43})
+	browser.keys("3", "x")
+	for range 30 {
+		browser.keys("j")
+	}
+	browser.keys("f")
+	browser.finishFix(object_{"applied": browser.fixes[0].IDs})
+	if browser.c.state.counts.fixed != 1 || browser.c.state.cursor != 30 || browser.c.state.scrollTop != 0 {
+		t.Fatalf("fixed %d, cursor %d, scroll top %d", browser.c.state.counts.fixed, browser.c.state.cursor, browser.c.state.scrollTop)
+	}
+}
+
 func TestBulkFixesOnlySafeMatchesOfTheGroupAndTracksPartialSuccess(t *testing.T) {
 	other := testFinding("e", "match", "safe")
 	other["file"] = "other.ts"
@@ -366,14 +502,19 @@ func TestSourcePreviewIsReadOncePerScan(t *testing.T) {
 	v.expect("▶ 1 │ changed")
 }
 
-func TestSlowOutputIsCoalescedAndNeverFixed(t *testing.T) {
+func TestSlowOutputCoalescesNavigationAndPausesSelectionCommands(t *testing.T) {
 	v := newView(t, performance(testFinding("a", "first", "safe"), testFinding("b", "second", "safe")), options{})
 	initial := len(v.screen.frames)
 	v.c.resized()
 	v.screen.stalled = true
 	v.screen.columns--
 	v.c.resized()
-	v.keys("j", "f", "F")
+	// The unseen group header would synchronously produce a "Select a finding" message.
+	v.keys("k", "o", "y")
+	if v.c.state.statusMessage != "" {
+		t.Fatalf("acted on an unseen group: %s", v.c.state.statusMessage)
+	}
+	v.keys("j", "j", "f", "F")
 	if len(v.fixes) != 0 || len(v.screen.frames) != initial+1 {
 		t.Fatal(len(v.fixes), len(v.screen.frames)-initial)
 	}
@@ -383,6 +524,9 @@ func TestSlowOutputIsCoalescedAndNeverFixed(t *testing.T) {
 	if len(v.screen.frames) != initial+2 {
 		t.Fatal("no frame after the drain")
 	}
+	v.keys("y")
+	v.pump()
+	v.expect("✓ Copied #b to clipboard.")
 }
 
 func TestEditorAndClipboard(t *testing.T) {
@@ -442,6 +586,28 @@ func TestRescanFollowsTheSelectedFinding(t *testing.T) {
 	}
 }
 
+func TestRescanRefreshesRowsWithUnchangedIDs(t *testing.T) {
+	first := testFinding("a", "still fixable", "safe")
+	browser := newView(t, performance(first, testFinding("b", "old message", "safe")), options{})
+	browser.keys("3", "G", "r")
+	updated := testFinding("b", "now manual", "safe")
+	delete(updated, "fix")
+	browser.finishScan(performance(first, updated), 0, "")
+	browser.expect("#b")
+	browser.expect("now manual")
+	if strings.Contains(browser.frame(), "old message") {
+		t.Fatal("rescan retained the previous message")
+	}
+	browser.keys("x", "2", "1", "3")
+	browser.expect("1/1")
+	browser.expect("still fixable")
+	browser.keys("F")
+	if len(browser.fixes) != 1 || !slices.Equal(browser.fixes[0].IDs, []string{"a"}) {
+		t.Fatal("unexpected bulk selection after rescan", browser.fixes)
+	}
+	browser.finishFix(object_{"applied": []string{"a"}})
+}
+
 func TestIncompleteAndInvalidScansPauseFixes(t *testing.T) {
 	v := newView(t, performance(testFinding("a", "kept finding", "safe")), options{code: 2})
 	for _, pressed := range []string{"f", "F"} {
@@ -470,8 +636,34 @@ func TestIncompleteAndInvalidScansPauseFixes(t *testing.T) {
 	empty.expect("project is clean")
 	empty.keys("r")
 	empty.finishScan(object_{}, 0, "")
+	empty.expect("Check coverage")
+	empty.keys("/", "escape")
+	empty.expect("Rescan failed. Showing previous scan.")
+	empty.expect("Check coverage")
 	empty.keys("q")
 	empty.left(2)
+}
+
+func TestFailedScanWarningsSurviveExistingCoverageAndRepeatedFailures(t *testing.T) {
+	report := performance()
+	report["accessibility"] = nil
+	report["_coverage"] = object_{"accessibility": object_{"status": "not-applicable"}}
+	browser := newView(t, report, options{code: 2})
+	browser.expect("Coverage: Scan incomplete (exit 2) (+1 more)")
+	for range 2 {
+		browser.keys("r")
+		browser.finishScan(object_{}, 2, "invalid report")
+		browser.keys("/", "escape")
+		browser.expect("Coverage: Rescan failed. Showing previous scan. (+2 more)")
+	}
+	want := []string{"Rescan failed. Showing previous scan.", "Scan incomplete (exit 2)", "accessibility not-applicable"}
+	if !slices.Equal(browser.c.state.coverage, want) {
+		t.Errorf("coverage %q, want %q", browser.c.state.coverage, want)
+	}
+	browser.keys("r")
+	browser.finishScan(report, 0, "")
+	browser.keys("/", "escape")
+	browser.expect("Coverage: accessibility not-applicable")
 }
 
 func TestFixArgumentsAndResults(t *testing.T) {
@@ -537,10 +729,13 @@ func TestEditorURI(t *testing.T) {
 		}
 		return ""
 	}
-	if got := editorURI(`C:\a b\#x.ts`, &line, &column, cursor); got != "cursor://file/C:/a%20b/%23x.ts:3:7" {
+	if got := editorURI(`C:\a b\#x.ts`, &line, &column, cursor, true); got != "cursor://file/C:/a%20b/%23x.ts:3:7" {
 		t.Error(got)
 	}
-	if got := editorURI("/a/b.ts", nil, &column, func(string) string { return "" }); got != "vscode://file/a/b.ts" {
+	if got := editorURI(`/a\b.ts`, &line, &column, cursor, false); got != "cursor://file/a%5Cb.ts:3:7" {
+		t.Error(got)
+	}
+	if got := editorURI("/a/b.ts", nil, &column, func(string) string { return "" }, false); got != "vscode://file/a/b.ts" {
 		t.Error(got)
 	}
 }

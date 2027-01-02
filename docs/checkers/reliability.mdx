@@ -48,7 +48,7 @@ Most source rules skip test files, generated files and copied code in `vendor/`,
 - [`go-sql-rows-unchecked-err`](/rules/reliability/go-sql-rows-unchecked-err) (high): A Go database/sql Rows loop returns success without checking an iteration error.
 - [`http-call-without-timeout`](/rules/reliability/http-call-without-timeout) (high): An outgoing HTTP call has no timeout or abort signal.
 - [`interval-not-cleared`](/rules/reliability/interval-not-cleared) (medium): A setInterval handle is discarded or never cleared, so the timer outlives its owner.
-- [`invalid-typeof-comparison`](/rules/reliability/invalid-typeof-comparison) (high): A typeof result is compared to a string typeof never returns, so the check never matches.
+- [`invalid-typeof-comparison`](/rules/reliability/invalid-typeof-comparison) (high): A typeof result is compared to a string it never returns, so the comparison has a constant outcome.
 - [`java-resource-without-try`](/rules/reliability/java-resource-without-try) (high): A Java stream, reader or connection is opened outside try-with-resources, so an exception leaks it.
 - [`java-shared-date-format`](/rules/reliability/java-shared-date-format) (medium): A shared Java SimpleDateFormat is used without visible synchronization.
 - [`json-parse-unguarded`](/rules/reliability/json-parse-unguarded) (medium): JSON.parse reads outside input without a local catch. Malformed input throws unless a caller handles the error.

@@ -10,7 +10,7 @@ import (
 
 func TestServerUpdatesKeepUserKeysAndComments(t *testing.T) {
 	root, _ := sandbox(t)
-	writeFile(t, root, hookScript, "")
+	installIntegrations(t, root)
 	toml := "[mcp_servers.loadwise]\ncommand = \"old\"\nenv = { A = \"1\" }\n\n# about other\n[mcp_servers.other]\ncommand = \"x\"\n"
 	writeFile(t, root, ".codex/config.toml", toml)
 	writeFile(t, root, ".mcp.json", `{"mcpServers":{"loadwise":{"command":"old","env":{"A":"1"}}}}`)

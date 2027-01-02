@@ -75,7 +75,8 @@ const maxAnnotationsPerLevel = 10;
 function omittedNotice(omitted: number): string {
   const noun = omitted === 1 ? 'annotation is' : 'annotations are';
   return `::notice title=loadwise::${escapeData(
-    `${omitted} more ${noun} not shown (GitHub displays at most ${maxAnnotationsPerLevel} per level). See the job summary or code scanning for the full list.`,
+    `${omitted} more ${noun} not shown (GitHub displays at most ${maxAnnotationsPerLevel} per level). ` +
+      'For the full report, repeat the scan in the CLI with the same filters and comparison base, choosing --format json instead of --format github.',
   )}`;
 }
 

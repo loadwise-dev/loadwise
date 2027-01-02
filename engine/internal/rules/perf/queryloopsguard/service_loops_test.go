@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -13,6 +14,96 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestSerialRowServiceRead(t *testing.T) {
+	const source = `
+import { PrismaClient } from '@prisma/client';
+class Store {
+  constructor(private readonly db: PrismaClient) {}
+  async lookup(key: number) { return this.db.user.findUnique({where: {id: key}}); }
+  async otherLookup() { return null; }
+  async fixed(key: number) { return this.db.user.findUnique({where: {id: 1}}); }
+  async cached(key: number) {
+    if (cache.has(key)) return cache.get(key);
+    return this.db.user.findUnique({where: {id: key}});
+  }
+  async overridden(key: number) { return this.db.user.findUnique({where: {id: key, ...other}}); }
+}
+class Reader {
+  constructor(private readonly store: Store, private mutable: Store, private readonly ambiguous: Store | {lookup(id: number): unknown}, private readonly second: Store) {}
+  async read(rows: any[], other: {id: number}) {
+    this.second.lookup = async () => null;
+    const otherStore = this.second;
+    otherStore.lookup = async () => null;
+    this.store.otherLookup = async () => null;
+    for (const row of rows) {
+      if (row.id) {
+        const user = await this.store.lookup(row.id);
+        results.push(user);
+      }
+      await this.store.fixed(row.id);
+      await this.store.cached(row.id);
+      await this.store.overridden(row.id);
+      await this.store.lookup(other.id);
+      await this.mutable.lookup(row.id);
+      await this.ambiguous.lookup(row.id);
+    }
+    await Promise.all(rows.map(async row => await this.store.lookup(row.id)));
+  }
+}
+class PatchedReader {
+  constructor(private readonly store: Store) {}
+  async read(rows: any[]) {
+    this.store.lookup = async () => null;
+    for (const patched of rows) await this.store.lookup(patched.id);
+  }
+}
+class AliasedReader {
+  constructor(private readonly store: Store) {}
+  async read(rows: any[]) {
+    const alias = this.store;
+    alias.lookup = async () => null;
+    for (const replaced of rows) await this.store.lookup(replaced.id);
+  }
+}
+class ConfigurableReader {
+  constructor(private readonly store: Store) {}
+  configure() { this.store["lookup"] = async () => null; }
+  async read(rows: any[]) {
+    for (const configured of rows) await this.store.lookup(configured.id);
+  }
+}`
+	project := testprogram.New(t, map[string]string{
+		"package.json":                           `{"name":"app"}`,
+		"prisma/schema.prisma":                   "model User {\n  id Int @id\n}\n",
+		"node_modules/@prisma/client/index.d.ts": "export declare class PrismaClient {}",
+		"store.ts":                               source,
+	})
+	assertSerialRowRead(t, project, "store.ts", "this.store.lookup(row.id)")
+}
+
+func assertSerialRowRead(t *testing.T, project *testprogram.Project, filename, expected string) {
+	t.Helper()
+	file := project.File(t, filename)
+	for _, proofOnly := range []bool{false, true} {
+		context := &model.PerformanceRuleContext{Context: rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")}
+		context.Scan.ProofOnlyRules = map[string]bool{serviceLoopsRuleID: proofOnly}
+		var confirmed []string
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			if report.Details != nil && report.Details.String("confidenceReason") == evidence.SerialRowRead {
+				confirmed = append(confirmed, tsx.Text(file, tsx.Parent(tsx.Parent(report.Node))))
+			}
+		}
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsCallExpression(node) {
+				ServiceLoopsCheck(node, context)
+			}
+		}
+		if !slices.Equal(confirmed, []string{expected}) {
+			t.Errorf("proofOnly=%v: confirmed %v, want only %s", proofOnly, confirmed, expected)
+		}
+	}
+}
 
 func TestServiceLoopWithoutMongooseDeclarations(t *testing.T) {
 	const source = `
@@ -77,11 +168,11 @@ class Reader extends Store {
 }
 
 func TestServiceOperationOrder(t *testing.T) {
-	first := operation{model.EffectSite{File: "C:\\src\\模型.ts", Line: 9, Column: 2}, "pg", "db.query", []string{"lookup", "load"}}
-	second := operation{model.EffectSite{File: "/src/other.ts", Line: 3, Column: 2}, "queue", "task.add", nil}
-	third := operation{model.EffectSite{File: first.File, Line: 4, Column: 9}, "pg", "x.fetch", nil}
-	fourth := operation{model.EffectSite{File: first.File, Line: 4, Column: 3}, "pg", "y.fetch", nil}
-	last := operation{model.EffectSite{File: first.File, Line: 1, Column: 2}, "redis", "cache.get", nil}
+	first := operation{model.QueryBehavior{}, model.EffectSite{File: "C:\\src\\模型.ts", Line: 9, Column: 2}, "pg", "db.query", []string{"lookup", "load"}}
+	second := operation{model.QueryBehavior{}, model.EffectSite{File: "/src/other.ts", Line: 3, Column: 2}, "queue", "task.add", nil}
+	third := operation{model.QueryBehavior{}, model.EffectSite{File: first.File, Line: 4, Column: 9}, "pg", "x.fetch", nil}
+	fourth := operation{model.QueryBehavior{}, model.EffectSite{File: first.File, Line: 4, Column: 3}, "pg", "y.fetch", nil}
+	last := operation{model.QueryBehavior{}, model.EffectSite{File: first.File, Line: 1, Column: 2}, "redis", "cache.get", nil}
 	duplicate := first
 	duplicate.family = "mysql2"
 	duplicate.via = nil

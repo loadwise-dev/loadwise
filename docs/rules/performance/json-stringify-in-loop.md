@@ -24,7 +24,7 @@ A variable declared inside the loop can also hold the serialized value through a
 
 Per-item encodings in output records and migration loops are marked lower confidence. When the payload changes on each iteration, moving serialization outside the loop would reuse the wrong value. Check whether the same item is encoded more than once.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. A loop over an array parameter serializes the same private array of literal values, and the array is only used by JSON.stringify calls without a replacer. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

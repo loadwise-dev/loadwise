@@ -88,7 +88,8 @@ func (r *renderer) omittedNotice(omitted int) string {
 		noun = "annotation is"
 	}
 	return "::notice title=loadwise::" + escapeData(strconv.Itoa(omitted)+" more "+noun+" not shown (GitHub displays at most "+
-		strconv.Itoa(r.tables.MaxAnnotationsPerLevel)+" per level). See the job summary or code scanning for the full list.")
+		strconv.Itoa(r.tables.MaxAnnotationsPerLevel)+" per level). "+
+		"For the full report, repeat the scan in the CLI with the same filters and comparison base, choosing --format json instead of --format github.")
 }
 
 func keepHighestImpact(ranked []annotation, limits map[string]int) []annotation {

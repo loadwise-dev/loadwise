@@ -49,6 +49,23 @@ The editor extension carries the engine package of its target, pinned in the bun
 
 The CLI looks for the binary in [engine-binary.ts](../lib/shared/system/engine-binary.ts): `LOADWISE_ENGINE_BINARY`, then `engine/bin`, then the installed package for the platform. `npm run build` compiles TypeScript only, so a checkout has an engine after `npm run build:engine`.
 
+## Repeated builds and profiling
+
+When comparing many engine builds, set `GOCACHE` in the current shell to an absolute directory dedicated to the experiment. Reuse it across runs. Check `go env GOCACHE` before running `go clean -cache` after the last build. That command clears the entire selected build cache, which other projects share by default. Downloaded modules use a separate cache.
+
+For example, open a fresh PowerShell session for the comparison and run these commands once. Go uses the first directory for reusable build artifacts and the second for temporary compiler files. Closing the shell restores the previous settings.
+
+```powershell
+$work = Join-Path $env:TEMP ("loadwise-" + [guid]::NewGuid())
+$env:GOCACHE = (New-Item -ItemType Directory -Path "$work\build" -Force).FullName
+$env:GOTMPDIR = (New-Item -ItemType Directory -Path "$work\temp" -Force).FullName
+go env GOCACHE GOTMPDIR
+```
+
+To test a variant from the repository root, build it with `node scripts/go-engine/build.mjs --require --out <file>` and set `LOADWISE_ENGINE_BINARY` to that file's absolute path in the same shell. Change the path for each variant. `npm test` uses the selected binary without rebuilding Go or warning if the override is stale.
+
+Run [the profiling script](../scripts/go-engine/pgo-profile.mjs) from the repository root after building the TypeScript CLI. By default it writes the merged profile to `engine/cmd/loadwise-engine/default.pgo` and removes its temporary files on success. Use `--out <file>` to compare a profile without replacing the checked-in one. Use `--work <directory>` to keep the profiling binary, overlay and raw samples in a fresh subdirectory. Failed runs leave their diagnostics in the folder printed at startup.
+
 ## Development checks
 
 From this directory, use the relevant package paths for focused work. The commands below cover the engine, registry and shared worker pool.

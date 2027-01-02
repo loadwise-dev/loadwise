@@ -24,6 +24,10 @@ func SignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Nod
 	if declaration, known := directCallDeclaration(call, typeChecker); known {
 		return declaration
 	}
+	return resolveCallDeclaration(call, typeChecker)
+}
+
+func resolveCallDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if signature := typeChecker.GetResolvedSignature(call); signature != nil && signature.Declaration() != nil {
 		return signature.Declaration()
 	}
@@ -45,6 +49,10 @@ func calleeSymbolDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.
 // With one callable signature, argument checking and generic inference cannot select a different declaration.
 // Look up the callee's type at this call site so aliases and flow narrowing still apply.
 func directCallDeclaration(call *ast.Node, typeChecker *checker.Checker) (*ast.Node, bool) {
+	return directCallTarget(call, typeChecker, false)
+}
+
+func directCallTarget(call *ast.Node, typeChecker *checker.Checker, projectOnly bool) (*ast.Node, bool) {
 	if !ast.IsCallExpression(call) || len(call.Arguments()) == 0 {
 		return nil, false
 	}
@@ -53,20 +61,43 @@ func directCallDeclaration(call *ast.Node, typeChecker *checker.Checker) (*ast.N
 		return nil, false
 	}
 	calleeType := typeChecker.GetTypeAtLocation(callee)
-	// For an any call the checker visits every argument but always returns a signature
-	// without a declaration. Use the same symbol fallback, even when it too is absent.
-	if calleeType == typeChecker.GetAnyType() {
+	// Both any and unresolved types carrying the any flag give declarationless
+	// signatures after checking every argument. Inside with, the location API
+	// can return an error type just because semantic queries are unavailable.
+	if checker.IsTypeAny(calleeType) && callee.Flags&ast.NodeFlagsInWithStatement == 0 {
 		return calleeSymbolDeclaration(call, typeChecker), true
 	}
 	if calleeType.Flags()&checker.TypeFlagsObject == 0 {
 		return nil, false
 	}
 	signatures := typeChecker.GetCallSignatures(typeChecker.GetApparentType(calleeType))
-	if len(signatures) != 1 {
+	if len(signatures) == 1 {
+		declaration := signatures[0].Declaration()
+		return declaration, declaration != nil
+	}
+	if !projectOnly || len(signatures) == 0 || !ast.IsPropertyAccessExpression(callee) ||
+		callee.Flags&ast.NodeFlagsInWithStatement != 0 || ast.IsOptionalChain(callee) || ast.IsOptionalChain(call) {
 		return nil, false
 	}
-	declaration := signatures[0].Declaration()
-	return declaration, declaration != nil
+	// No overload choice can yield a project body if every candidate
+	// and the unresolved-call fallback come from declarations.
+	for _, signature := range signatures {
+		if !inDeclarationFile(signature.Declaration()) {
+			return nil, false
+		}
+	}
+	if typeChecker.GetTypeAtLocation(callee.Expression()).Flags()&checker.TypeFlagsUnion != 0 {
+		return nil, false
+	}
+	return nil, inDeclarationFile(calleeSymbolDeclaration(call, typeChecker))
+}
+
+func inDeclarationFile(declaration *ast.Node) bool {
+	if declaration == nil {
+		return false
+	}
+	file := ast.GetSourceFileOfNode(declaration)
+	return file != nil && file.IsDeclarationFile
 }
 
 // IsProjectFunction is the type guard `declaration is FunctionWithBody`.
@@ -143,7 +174,24 @@ func precedes(declaration, other *ast.Node) bool {
 }
 
 func ServiceSignatureDeclaration(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
-	declaration := SignatureDeclaration(call, typeChecker)
+	return serviceImplementation(call, SignatureDeclaration(call, typeChecker), typeChecker)
+}
+
+// ProjectServiceFunction is for loop roots only. Nested calls need the
+// precise external declaration to identify a database driver.
+func ProjectServiceFunction(call *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	declaration, known := directCallTarget(call, typeChecker, true)
+	if !known {
+		declaration = resolveCallDeclaration(call, typeChecker)
+	}
+	target := serviceImplementation(call, declaration, typeChecker)
+	if !IsProjectFunction(target) {
+		return nil
+	}
+	return target
+}
+
+func serviceImplementation(call, declaration *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	if declaration == nil || (!ast.IsFunctionDeclaration(declaration) && !ast.IsMethodDeclaration(declaration)) {
 		return declaration
 	}

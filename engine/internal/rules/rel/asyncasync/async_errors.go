@@ -54,6 +54,8 @@ var expressTypePackages = []string{expressModule, "@types/express", "@types/expr
 
 // The caches below are the module-level WeakMaps of the TypeScript, keyed by checker: one checker serves one program.
 var helperContainmentCache = rule.NewKey[map[*ast.Node]helperContainment]("asyncasync.helperContainmentByChecker")
+var handledRejections = rule.NewKey[*recoveryMemo]("asyncasync.handledRejections")
+var containedCatches = rule.NewKey[*recoveryMemo]("asyncasync.containedCatches")
 var assignmentsCache = rule.NewKey[map[*ast.SourceFile]map[*ast.Symbol]bool]("asyncasync.assignmentsByChecker")
 var expressImportsCache = rule.NewKey[map[*ast.SourceFile]bool]("asyncasync.expressImports")
 
@@ -147,6 +149,42 @@ func insideTry(awaitNode *ast.Node, owner *ast.Node, acceptRouteCatch bool) bool
 	return false
 }
 
+// Nearby calls often share a few helpers. Keep their completed results without
+// retaining an entry for every one-off handler in the program.
+const recentRecoveries = 4
+
+type recoveryMemo struct {
+	nodes   [recentRecoveries]*ast.Node
+	results [recentRecoveries]bool
+	next    int
+}
+
+func (memo *recoveryMemo) lookup(node *ast.Node) (bool, bool) {
+	if memo != nil && node != nil {
+		if index := slices.Index(memo.nodes[:], node); index >= 0 {
+			return memo.results[index], true
+		}
+	}
+	return false, false
+}
+
+func (memo *recoveryMemo) remember(node *ast.Node, result bool) {
+	if memo != nil {
+		memo.nodes[memo.next] = node
+		memo.results[memo.next] = result
+		memo.next = (memo.next + 1) % len(memo.nodes)
+	}
+}
+
+// A reused syntax tree can resolve to different dependencies after a refresh.
+// Keep only completed, argument-independent facts with the owning checker.
+func recoveryFacts(context *rule.Context, key *rule.Key[*recoveryMemo]) *recoveryMemo {
+	if context.Program == nil || context.Checker == nil || context.Program.Checker != context.Checker {
+		return nil
+	}
+	return key.InProgram(context.Program, func() *recoveryMemo { return new(recoveryMemo) })
+}
+
 func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.Node]bool) bool {
 	typeChecker := context.Checker
 	value := skipOuterExpressions(handler)
@@ -177,6 +215,15 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 	}
 	if handled, known := seen[helper]; known {
 		return handled
+	}
+	// A nested result can depend on an unfinished ancestor. Share only a
+	// fresh search for a named helper. Inline callbacks rarely repeat.
+	var completed *recoveryMemo
+	if seen == nil && helper != value {
+		completed = recoveryFacts(context, handledRejections)
+		if handled, known := completed.lookup(helper); known {
+			return handled
+		}
 	}
 	if seen == nil {
 		seen = make(map[*ast.Node]bool)
@@ -211,6 +258,7 @@ func handlesRejection(handler *ast.Node, context *rule.Context, seen map[*ast.No
 		return tsx.ForEachChildUntil(node, escapes)
 	}
 	seen[helper] = !escapes(body)
+	completed.remember(helper, seen[helper])
 	return seen[helper]
 }
 
@@ -908,6 +956,58 @@ func usesExpress(receiver *ast.Node, sourceFile *ast.SourceFile, context *rule.C
 	return importsExpress(sourceFile, context) || isPackageType(context, receiver, expressTypePackages, nil)
 }
 
+// A mixed-framework package may define its own get(path, handler). Only exclude
+// the argument whose direct invocation the registration itself catches.
+func caughtRouteArgument(node, callee *ast.Node, context *rule.Context) *ast.Node {
+	method, _ := coresyntaxast.StaticMemberName(callee)
+	receiver := context.Checker.GetTypeAtLocation(expressionOf(callee))
+	member := context.Checker.GetPropertyOfType(receiver, method)
+	registration := singleImplementation(member)
+	if registration == nil || hasAsteriskToken(registration) || replacedByDecorator(member, context) {
+		return nil
+	}
+	body := singleBranchStatement(registration.Body())
+	if ast.IsExpressionStatement(body) || ast.IsReturnStatement(body) && body.Expression() != nil {
+		body = expressionOf(body)
+	}
+	chain := skipOuterExpressions(body)
+	if !ast.IsCallExpression(chain) {
+		return nil
+	}
+	catch := skipOuterExpressions(expressionOf(chain))
+	if name, _ := coresyntaxast.StaticMemberName(catch); name != "catch" {
+		return nil
+	}
+	invocation := skipOuterExpressions(expressionOf(catch))
+	if !ast.IsCallExpression(invocation) {
+		return nil
+	}
+	target := calleeSymbol(invocation, context)
+	if target == nil || len(target.Declarations) != 1 {
+		return nil
+	}
+	parameters := tsx.Parameters(registration)
+	index := slices.Index(parameters, target.Declarations[0])
+	arguments := astkit.Arguments(node)
+	if index < 0 || index >= len(arguments) || parameters[index].AsParameterDeclaration().DotDotDotToken != nil ||
+		slices.ContainsFunc(arguments[:index], ast.IsSpreadElement) {
+		return nil
+	}
+	if name, _ := parameterName(parameters[0]); name == "this" {
+		return nil
+	}
+	if !chainHandlesRejection(chain, context) {
+		return nil
+	}
+	for _, location := range []*ast.Node{node, registration} {
+		assigned := assignedBindings(ast.GetSourceFileOfNode(location), context)
+		if assigned[member] || assigned[receiver.Symbol()] {
+			return nil
+		}
+	}
+	return skipOuterExpressions(arguments[index])
+}
+
 func checkRoute(node, callee *ast.Node, context *rule.Context) {
 	var handlers []*ast.Node
 	for _, argument := range astkit.Arguments(node) {
@@ -936,7 +1036,11 @@ func checkRoute(node, callee *ast.Node, context *rule.Context) {
 	if dependency.Major == nil {
 		reason = unknownExpressReason
 	}
+	caught := caughtRouteArgument(node, callee, context)
 	for _, handler := range handlers {
+		if handler == caught {
+			continue
+		}
 		context.Report(handler, routeRule, routeMessage, reason, nil)
 	}
 }
@@ -1086,8 +1190,9 @@ func registersPredicate(node *ast.Node, context *rule.Context) bool {
 
 // unhandledInCallback proves the failure: the callback waits for an operation that can reject, or for code its
 // caller supplied, and nothing around it catches.
-func unhandledInCallback(callback *ast.Node, context *rule.Context) bool {
-	if uncaughtRejection(nil, callback, context, newRejectionSearch()) {
+func unhandledInCallback(registration *ast.Node, method string, callback *ast.Node, context *rule.Context) bool {
+	if uncaughtRejection(nil, callback, context, newRejectionSearch()) ||
+		(emitterMethods[method] && unguardedSignalShutdown(registration, callback, context)) {
 		return true
 	}
 	return containsCall(callback.Body(), func(call *ast.Node) bool {
@@ -1123,15 +1228,31 @@ func handlesFailures(node *ast.Node) bool {
 
 // hostIgnoresResult rules out a hook that uses the promise. A declared callback type settles it: only a void result is
 // dropped. An untyped registration is withheld when the callback is written for such a hook.
-func hostIgnoresResult(callback *ast.Node, context *rule.Context) bool {
+func hostIgnoresResult(method string, callback *ast.Node, context *rule.Context) bool {
+	if !emitterMethods[method] && method != "schedule" {
+		return true
+	}
+	var types []*checker.Type
 	if declared := context.Checker.GetContextualType(callback, checker.ContextFlagsNone); declared != nil {
-		signatures := context.Checker.GetSignaturesOfType(declared, checker.SignatureKindCall)
-		if len(signatures) > 0 {
-			return !slices.ContainsFunc(signatures, func(signature *checker.Signature) bool {
-				result := context.Checker.GetReturnTypeOfSignature(signature)
-				return result.Flags()&(checker.TypeFlagsVoid|checker.TypeFlagsUndefined) == 0
-			})
+		// A scheduler can accept either a task callback or a script path.
+		// The union itself has no call signature, but the task can consume a promise.
+		types = []*checker.Type{declared}
+		if method == "schedule" && declared.IsUnion() {
+			types = declared.Types()
 		}
+	}
+	hasSignature := false
+	for _, candidate := range types {
+		for _, signature := range context.Checker.GetSignaturesOfType(candidate, checker.SignatureKindCall) {
+			hasSignature = true
+			result := context.Checker.GetReturnTypeOfSignature(signature)
+			if result.Flags()&(checker.TypeFlagsVoid|checker.TypeFlagsUndefined) == 0 {
+				return false
+			}
+		}
+	}
+	if hasSignature || method == "schedule" {
+		return true
 	}
 	return !slices.ContainsFunc(callback.Parameters(), func(parameter *ast.Node) bool {
 		name := parameter.Name()
@@ -1148,7 +1269,8 @@ func checkCallback(node, callee *ast.Node, method string, context *rule.Context)
 		(method == "on" && isProbotRegistration(callee, context))) {
 		return
 	}
-	if context.Scan.ProofOnly(callbackRule) && !unhandledInCallback(callback, context) {
+	proofOnly := context.Scan.ProofOnly(callbackRule)
+	if proofOnly && !unhandledInCallback(node, method, callback, context) {
 		return
 	}
 	containment := callbackAwaitContainment(callback, context, false)
@@ -1169,8 +1291,8 @@ func checkCallback(node, callee *ast.Node, method string, context *rule.Context)
 		}
 	}
 	var details *rule.Object
-	if containment == containmentUnproven && reason == "" && unhandledInCallback(callback, context) &&
-		!receivesRejection(node, method, context) && (!emitterMethods[method] || hostIgnoresResult(callback, context)) {
+	if containment == containmentUnproven && reason == "" && (proofOnly || unhandledInCallback(node, method, callback, context)) &&
+		!receivesRejection(node, method, context) && hostIgnoresResult(method, callback, context) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DroppedCallback)
 	}
 	context.Report(callback, callbackRule, message, reason, details)

@@ -24,6 +24,10 @@ This rule is hidden by default except when Loadwise confirms the following behav
 
 Use `return await` when the local catch owns the failure. If a `.then()` callback returns a promise and the following `.catch()` calls another operation, that operation can be a retry or a fallback even if its result is discarded. When the local catch can recover, Loadwise makes the finding contextual and withholds the edit so that the downstream handler can still run.
 
+Review the edit before applying it. A rejection can now trigger a retry, write a response or change what the caller receives. Inside a `for...of` loop, waiting can also delay iterator cleanup.
+
+The development build can insert `await` before a returned call even when there is no space after `return`, as in `return(response).json()`. It leaves conditional returns for manual review. A line break immediately after `return` ends the statement, so the following expression is not a returned promise.
+
 ## Configuration
 
 Set the rule to `"off"` in `loadwise.config.json` to drop its findings:

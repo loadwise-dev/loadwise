@@ -1,5 +1,6 @@
 import { isolatedCliEnvironment } from './test-environment.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -27,6 +28,27 @@ const root = path.resolve('/repo/app');
 function entryOf(pillar: ReportEntry['pillar'], findings: Finding[], scanRoot = root): ReportEntry {
   return { pillar, root: scanRoot, report: { findings } };
 }
+
+test('GitLab preserves legacy fingerprints and distinguishes same-line positions regardless of sort', (context) => {
+  const repository = tempProject(context, { 'ui/page.html': ' <img><img>' });
+  fs.mkdirSync(path.join(repository, '.git'));
+  const finding = { file: 'ui/page.html', line: 1, ruleId: 'missing-alt', message: 'Missing alt' };
+  const left = { ...finding, column: 2 };
+  const right = { ...finding, column: 6 };
+  const supplied = { ...finding, column: 1, id: 'provided' };
+  const hash = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  const legacy = hash(['accessibility', 'ui/page.html', 'missing-alt', 1, 'Missing alt']);
+  const sibling = hash([legacy, 6]);
+  function fingerprints(findings: Finding[]) {
+    const entries = [entryOf('accessibility', findings, repository)];
+    const problems: { fingerprint: string }[] = JSON.parse(renderReports('gitlab', entries));
+    return problems.map((problem) => problem.fingerprint);
+  }
+  assert.deepEqual(fingerprints([right]), [legacy]);
+  assert.deepEqual(fingerprints([right, left, supplied]), [sibling, legacy, 'provided']);
+  assert.deepEqual(fingerprints([supplied, left, right]), ['provided', legacy, sibling]);
+  assert.deepEqual(fingerprints([right, finding]), [sibling, legacy]);
+});
 
 test('GitLab and Checkstyle keep a file-less finding on the project manifest', (context) => {
   const repository = optedInProject(context, { 'package.json': '{}' }, { isolate: false, prefix: 'loadwise-ci-' });

@@ -2,6 +2,7 @@ package text
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
@@ -250,21 +251,26 @@ func findingReasonKey(finding *jsv.Object) string {
 }
 
 // HiddenFindingsLine is hiddenFindingsLine: how many contextual findings were held back and how to see them.
-func HiddenFindingsLine(count jsv.Value, triage bool) string {
-	showThem := jsString(count) + " lower-confidence finding(s) hidden: add --all-findings to show them"
-	if triage {
-		return showThem + ", or run `loadwise agent triage` to have them checked."
-	}
-	return showThem + "."
+func HiddenFindingsLine(count jsv.Value) string {
+	return jsString(count) + " lower-confidence finding(s) hidden: add --all-findings to show them."
 }
 
 // PrintFindingSections is printFindingSections: the default findings, then the shown contextual ones under their
 // own heading. Without showContextual nothing is split.
 func PrintFindingSections(findings []*jsv.Object, showContextual bool, printGroup func([]*jsv.Object), print func(string)) {
+	others, needsReview := findingSections(findings, showContextual, nil)
+	printGroup(others)
+	if len(needsReview) > 0 {
+		print(reviewHeading(len(needsReview)))
+		printGroup(needsReview)
+	}
+}
+
+func findingSections(findings []*jsv.Object, showContextual bool, alwaysShown []string) ([]*jsv.Object, []*jsv.Object) {
 	var needsReview, others []*jsv.Object
 	if showContextual {
 		for _, finding := range findings {
-			if truthy(finding, "contextualReason") {
+			if truthy(finding, "contextualReason") && !slices.Contains(alwaysShown, finding.Str("ruleId")) {
 				needsReview = append(needsReview, finding)
 			} else {
 				others = append(others, finding)
@@ -272,12 +278,13 @@ func PrintFindingSections(findings []*jsv.Object, showContextual bool, printGrou
 		}
 	}
 	if len(needsReview) == 0 {
-		printGroup(findings)
-		return
+		return findings, nil
 	}
-	printGroup(others)
-	print("Needs review (lower confidence): " + jskit.NumberToString(float64(len(needsReview))) + " finding(s)")
-	printGroup(needsReview)
+	return others, needsReview
+}
+
+func reviewHeading(count int) string {
+	return "Needs review (lower confidence): " + jskit.NumberToString(float64(count)) + " finding(s)"
 }
 
 // fixableIDs is the ids a "Fix all" line applies: fixable findings whose fix needs no review.

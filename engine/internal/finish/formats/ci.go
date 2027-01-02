@@ -82,16 +82,30 @@ func (r *renderer) gitlabCoverage(entry Entry) []any {
 	return problems
 }
 
+func recordFirstColumn(columns map[string]float64, fingerprint string, column float64) {
+	if first, known := columns[fingerprint]; !known || column < first {
+		columns[fingerprint] = column
+	}
+}
+
 func (r *renderer) formatGitlab(entries []Entry) string {
+	type fallback struct {
+		index  int
+		column float64
+	}
+	var fallbacks []fallback
+	firstColumn := map[string]float64{}
 	problems := []any{}
 	for _, entry := range entries {
 		for _, row := range r.locatedRows(entry) {
 			finding := row.finding
 			fingerprint := finding.Get("id")
 			if jsv.Nullish(fingerprint) {
-				fingerprint = sha256Hex(jsv.MustStringify([]any{
-					row.pillar, row.file, finding.Get("ruleId"), row.line, finding.Get("message"),
-				}, 0))
+				identity := []any{row.pillar, row.file, finding.Get("ruleId"), row.line, finding.Get("message")}
+				legacy := sha256Hex(jsv.MustStringify(identity, 0))
+				recordFirstColumn(firstColumn, legacy, row.column)
+				fallbacks = append(fallbacks, fallback{index: len(problems), column: row.column})
+				fingerprint = legacy
 			}
 			var severity jsv.Value
 			switch impact := finding.Get("impactLevel"); {
@@ -114,6 +128,14 @@ func (r *renderer) formatGitlab(entries []Entry) string {
 				member("severity", severity),
 				member("location", object(member("path", row.file), member("lines", object(member("begin", row.line))))),
 			))
+		}
+	}
+	// Keep the legacy fingerprint at the leftmost position regardless of report order.
+	for _, row := range fallbacks {
+		problem := problems[row.index].(*jsv.Object)
+		legacy := problem.Str("fingerprint")
+		if row.column > firstColumn[legacy] {
+			problem.Set("fingerprint", sha256Hex(jsv.MustStringify([]any{legacy, row.column}, 0)))
 		}
 	}
 	for _, entry := range entries {

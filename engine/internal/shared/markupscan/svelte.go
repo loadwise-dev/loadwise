@@ -114,11 +114,7 @@ func eachFinding(content, file string, line, column int) *rule.Finding {
 	if rest == "" {
 		return rule.NewFinding(file, line, column, "svelte-each-missing-key", "This `{#each}` block has no key, so when items are inserted, removed or reordered Svelte updates the rows in place: form input, bound values and transitions stay with the position instead of the item. Key it by a stable identifier, as in `{#each items as item (item.id)}`.")
 	}
-	if index == "" || rest[0] != '(' {
-		return nil
-	}
-	end := expressionEnd(rest, 0)
-	if end < 0 || jskit.Trim(rest[end:]) != "" || jskit.Trim(rest[1:end-1]) != index {
+	if index == "" || rest[0] != '(' || !collections.IsIndexKey(rest, index) {
 		return nil
 	}
 	return rule.NewFinding(file, line, column, "svelte-index-as-key", fmt.Sprintf("This `{#each}` block is keyed by its index `%s`, which ties each row to its position, the same as no key: when items are inserted, removed or reordered, form input, bound values and transitions stay with the position instead of the item. Key it by a stable identifier from the item, such as `(item.id)`.", index))

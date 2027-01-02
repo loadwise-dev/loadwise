@@ -12,6 +12,7 @@ import {
   escapeMdx,
   parsePage,
   readPages,
+  renderReadme,
   renderSiteConfig,
   renderSitePages,
   ruleDocMode,
@@ -162,6 +163,27 @@ test('the Rules tab and the guide page rule lists are generated from the rule pa
     .filter(([name, { text }]) => readSitePage(name) !== text)
     .map(([name]) => name);
   assert.deepEqual(stalePages, [], 'guide page rule lists are stale. Run: npm run docs:rules');
+});
+
+test('README and guide generation reject nested and unpaired rule markers before replacing text', async (context) => {
+  const project = tempProject(context, { 'docs/rules.mdx': '' });
+  const page = rulePages.find((rule) => rule.id === 'large-module');
+  assert.ok(page);
+  const start = 'loadwise:rules:start checker=maintainability group=what-gets-checked';
+  const end = 'loadwise:rules:end';
+  const readmePath = path.join(project, 'README.md');
+  const guidePath = path.join(project, 'docs/rules.mdx');
+  for (const markers of [
+    [start, '## Authored text', start, end],
+    [start, end, end],
+    [start, end, start],
+  ]) {
+    const markdown = markers.map((line) => (line.startsWith('#') ? line : `<!-- ${line} -->`)).join('\n');
+    const guide = markers.map((line) => (line.startsWith('#') ? line : `{/* ${line} */}`)).join('\n');
+    await assert.rejects(renderReadme(readmePath, markdown, [page]), /nested or unpaired rule markers/);
+    fs.writeFileSync(guidePath, guide);
+    await assert.rejects(renderSitePages(project, [page]), /nested or unpaired rule markers/);
+  }
 });
 
 test('rule generation skips unrelated guides and preserves edits saved during rendering', async (context) => {

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 )
 
@@ -40,13 +41,48 @@ type BaselineResult struct {
 // ApplyBaseline applies --baseline or --write-baseline to a report's shown findings.
 type ApplyBaseline func(report *jsv.Object, findings []*jsv.Object) BaselineResult
 
+// Unchanged copies have first claim on the recorded count, even when the new
+// copy appears earlier in the file. Only the same file and rule can compete.
+func (apply ApplyBaseline) filter(all []*jsv.Object, filter func([]*jsv.Object) []*jsv.Object, changedLines bool) (scoped, unchanged []*jsv.Object) {
+	if filter == nil {
+		return all, nil
+	}
+	if apply == nil || !changedLines {
+		return filter(all), nil
+	}
+	// A filter may compact its input in place.
+	scoped = filter(slices.Clone(all))
+	if len(scoped) == 0 || len(scoped) == len(all) {
+		return scoped, nil
+	}
+	type group struct{ file, rule string }
+	groups := make(map[group]bool)
+	changed := make(map[*jsv.Object]bool, len(scoped))
+	for _, finding := range scoped {
+		changed[finding] = true
+		if file := finding.Str("file"); file != "" {
+			groups[group{file, finding.Str("ruleId")}] = true
+		}
+	}
+	for _, finding := range all {
+		if !changed[finding] && groups[group{finding.Str("file"), finding.Str("ruleId")}] {
+			unchanged = append(unchanged, finding)
+		}
+	}
+	return scoped, unchanged
+}
+
 // apply is the baseline step of printResult: the findings left to report and their note, or false when the report ends
 // here with outcome.
-func (apply ApplyBaseline) apply(report *jsv.Object, findings []*jsv.Object, outcome *Outcome) ([]*jsv.Object, *text.Baseline, bool) {
+func (apply ApplyBaseline) apply(report *jsv.Object, findings, unchanged []*jsv.Object, outcome *Outcome) ([]*jsv.Object, *text.Baseline, bool) {
 	if apply == nil {
 		return findings, nil, true
 	}
-	result := apply(report, findings)
+	candidates := findings
+	if len(unchanged) > 0 {
+		candidates = append(unchanged, findings...)
+	}
+	result := apply(report, candidates)
 	switch {
 	case result.Err != nil:
 		outcome.Failure, outcome.Code = result.Err, invalidInputExitCode
@@ -57,6 +93,17 @@ func (apply ApplyBaseline) apply(report *jsv.Object, findings []*jsv.Object, out
 			outcome.Code = invalidInputExitCode
 		}
 		return nil, nil, false
+	}
+	if len(unchanged) > 0 {
+		// Matching returns a subsequence in input order. Discard any unmatched
+		// unchanged findings and count only hidden findings in the selected lines.
+		for len(unchanged) > 0 && len(result.Findings) > 0 {
+			if result.Findings[0] == unchanged[0] {
+				result.Findings = result.Findings[1:]
+			}
+			unchanged = unchanged[1:]
+		}
+		result.Note.Hidden = len(findings) - len(result.Findings)
 	}
 	SetFindings(report, result.Findings)
 	report.Set("baselineHidden", float64(result.Note.Hidden))
@@ -90,9 +137,13 @@ type SourceRun struct {
 	FilterFindings func([]*jsv.Object) []*jsv.Object
 	// ChangedLines selects the terse changed-lines output format.
 	ChangedLines bool
+	// Unified fix selects rules and validates IDs after the scan. A narrower report
+	// may have selected a finding that the combined report would merge.
+	PreserveSelectedIDs bool
 	// Baseline is set under --baseline and --write-baseline.
 	Baseline ApplyBaseline
-	// AttachFixes is attachSiteFixes over the shown findings; it returns what the builders wrote to stderr.
+	// AttachFixes returns builder warnings for shown findings or for reviewed
+	// pool boundaries that may share a repair.
 	AttachFixes func(findings []*jsv.Object) string
 	// Replace, when set, finishes the report in place of printResult: the scan --fix takes its edits from.
 	Replace func(run SourceRun) Outcome
@@ -140,6 +191,7 @@ func hasSkippedFiles(report *jsv.Object) bool {
 func (r SourceRun) selectOptions() SelectOptions {
 	return SelectOptions{
 		Filtered:          r.ChangedLines || r.FilterFindings != nil || r.Baseline != nil,
+		filterContextual:  r.FilterFindings,
 		Pillar:            r.Pillar,
 		Settings:          r.Settings,
 		Ignore:            r.Ignore,
@@ -165,6 +217,87 @@ func (e *Env) attachFixesAndExamples(run SourceRun, findings []*jsv.Object, outc
 	return true
 }
 
+// Only compare boundaries in the same file. Skip hidden edits if adding them
+// could trigger a fix-limit warning about suggestions the user cannot see.
+func withPoolPeers(visible, hidden []*jsv.Object) []*jsv.Object {
+	if len(hidden) == 0 {
+		return visible
+	}
+	total := make(map[string]int)
+	boundaries := make(map[string]int)
+	for _, finding := range visible {
+		file := finding.Str("file")
+		total[file]++
+		if isPoolBoundary(finding) {
+			boundaries[file]++
+		}
+	}
+	for _, finding := range hidden {
+		file := finding.Str("file")
+		total[file]++
+		boundaries[file]++
+	}
+	peers := slices.DeleteFunc(hidden, func(finding *jsv.Object) bool {
+		file := finding.Str("file")
+		return boundaries[file] < 2 || total[file] > sitefix.MaxFixesPerFile
+	})
+	return append(slices.Clip(visible), peers...)
+}
+
+// Compare a reviewed BEGIN with an active COMMIT after line, baseline and ID selection.
+func (run SourceRun) groupRepairs(all []*jsv.Object, visible int, editor bool) []*jsv.Object {
+	var unique []*jsv.Object
+	switch run.Pillar {
+	case "performance":
+		unique = uniquePerformanceReports(all, true)
+	case "reliability":
+		unique = uniquePoolTransactions(all, editor)
+	default:
+		return all[:visible]
+	}
+	if len(unique) == len(all) {
+		return all[:visible]
+	}
+	contextual := func(finding *jsv.Object) bool { return jsv.Truthy(finding.Get("contextualReason")) }
+	if count, ok := run.Result.Number("contextualFindingCount"); ok {
+		removed := countWhere(all, contextual) - countWhere(unique, contextual)
+		if count > float64(removed) {
+			run.Result.Set("contextualFindingCount", count-float64(removed))
+		} else {
+			run.Result.Delete("contextualFindingCount")
+		}
+	}
+	if len(all) > visible {
+		unique = slices.DeleteFunc(unique, contextual)
+	}
+	SetFindings(run.Result, unique)
+	return unique
+}
+
+func contextualServices(findings []*jsv.Object) []*jsv.Object {
+	var services []*jsv.Object
+	for _, finding := range findings {
+		if finding.Str("ruleId") == "unbounded-list-query" && serviceQueryPlan(finding) != nil && jsv.Truthy(finding.Get("contextualReason")) {
+			services = append(services, finding)
+		}
+	}
+	return services
+}
+
+func accountForBaselineServicePairs(report *jsv.Object, services, findings []*jsv.Object) {
+	visible := make(map[*jsv.Object]bool)
+	for _, finding := range contextualServices(findings) {
+		visible[finding] = true
+	}
+	count, _ := report.Number("contextualFindingCount")
+	forEachServicePair(services, func(named, anonymous int) {
+		if !visible[services[named]] || !visible[services[anonymous]] {
+			count--
+		}
+	})
+	report.Set("contextualFindingCount", count)
+}
+
 // FinishSourcePillar is performance/cli/cli-output printResult for the performance, reliability and accessibility
 // checkers.
 func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
@@ -173,33 +306,54 @@ func (e *Env) FinishSourcePillar(run SourceRun) Outcome {
 	}
 	result := run.Result
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
-	findings := e.SelectSourceFindings(result, run.Skipped, run.selectOptions())
-	findings = SortByImpactWithinFiles(FilterMinImpact(AnnotateImpact(findings, watchImpactByRule()), run.MinImpact))
-	if run.FilterFindings != nil {
-		findings = run.FilterFindings(findings)
+	var hiddenPool []*jsv.Object
+	options := run.selectOptions()
+	options.groupHiddenServiceQueries = run.Pillar == "performance" && !run.PreserveSelectedIDs
+	if run.Pillar == "reliability" && !run.PreserveSelectedIDs && run.IncludeContextual != nil && !*run.IncludeContextual {
+		options.hiddenPool = &hiddenPool
 	}
+	findings := e.SelectSourceFindings(result, run.Skipped, options)
+	findings = SortByImpactWithinFiles(FilterMinImpact(AnnotateImpact(findings, watchImpactByRule()), run.MinImpact))
+	findings, unchanged := run.Baseline.filter(findings, run.FilterFindings, run.ChangedLines)
 	SetFindings(result, findings)
+	// The contextual total includes baseline-hidden sites. Count pairs split or
+	// consumed by the baseline here, leaving intact pairs for repair comparison.
+	var services []*jsv.Object
+	if run.Baseline != nil && options.groupHiddenServiceQueries && run.IncludeContextual != nil && *run.IncludeContextual {
+		services = contextualServices(findings)
+	}
 	var outcome Outcome
-	findings, baseline, reported := run.Baseline.apply(result, findings, &outcome)
+	findings, baseline, reported := run.Baseline.apply(result, findings, unchanged, &outcome)
 	if !reported {
 		return outcome
 	}
+	if len(services) > 1 && baseline != nil && baseline.Hidden > 0 {
+		accountForBaselineServicePairs(result, services, findings)
+	}
 	contractOnly := run.FailOn == "contract"
 	isContract := pillarContracts("performance", "reliability")
+	// Visible repairs have first claim on the per-file cap. Build related hidden
+	// boundaries in the same pass so both views respect that cap.
+	all := withPoolPeers(findings, hiddenPool)
+	if !e.attachFixesAndExamples(run, all, &outcome) {
+		return outcome
+	}
+	if !run.PreserveSelectedIDs {
+		findings = run.groupRepairs(all, len(findings), e.Dismissals != nil && e.Dismissals.Editor)
+	}
 	if contractOnly {
 		result.Set("contractFindingCount", float64(countWhere(findings, isContract)))
-	}
-	if !e.attachFixesAndExamples(run, findings, &outcome) {
-		return outcome
 	}
 	output := run.Output
 	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
 	output.ReviewPlace = e.reviewPlace(e.Cwd)
+	enforced := exitCount(run.Settings, findings, contractOnly, isContract, result)
+	output.EnforcedCount = &enforced
 	outcome.Stdout, outcome.Signals = text.SourcePillarOutput(result, output)
 	switch {
 	case hasSkippedFiles(result):
 		outcome.Code = invalidInputExitCode
-	case exitCount(run.Settings, findings, contractOnly, isContract, result) > 0:
+	case enforced > 0:
 		outcome.Code = 1
 	}
 	return outcome
@@ -213,13 +367,13 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 	result := run.Result
 	e.AssignSourceIDs(Findings(result), e.findingRoot(run))
 	findings := e.SelectSecurityFindings(result, run.Skipped, run.selectOptions())
+	findings, unchanged := run.Baseline.filter(findings, run.FilterFindings, run.ChangedLines)
 	if run.FilterFindings != nil {
-		findings = run.FilterFindings(findings)
 		SetFindings(result, findings)
 	}
 	incomplete := IncompleteDependencyCoverage(result, false)
 	var outcome Outcome
-	findings, baseline, reported := run.Baseline.apply(result, findings, &outcome)
+	findings, baseline, reported := run.Baseline.apply(result, findings, unchanged, &outcome)
 	if !reported {
 		if outcome.Failure == nil {
 			outcome.Code = 0
@@ -237,11 +391,13 @@ func (e *Env) FinishSecurity(run SourceRun) Outcome {
 	output := run.Output
 	output.Baseline, output.ChangedLines, output.Incomplete = baseline, run.ChangedLines, incomplete
 	output.ReviewPlace = e.reviewPlace(e.Cwd)
+	enforced := exitCount(run.Settings, findings, contractOnly, isContract, result)
+	output.EnforcedCount = &enforced
 	outcome.Stdout, outcome.Signals = text.SecurityOutput(result, output)
 	switch {
 	case incomplete != "":
 		outcome.Code = invalidInputExitCode
-	case exitCount(run.Settings, findings, contractOnly, isContract, result) > 0:
+	case enforced > 0:
 		outcome.Code = 1
 	}
 	return outcome
@@ -354,13 +510,21 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	if run.Settings != nil {
 		findings = run.Settings.Apply(findings, run.Root)
 	}
-	if run.FilterFindings != nil {
-		findings = run.FilterFindings(findings)
-	}
+	findings, unchanged := run.Baseline.filter(findings, run.FilterFindings, run.ChangedLines)
 	SetFindings(report, findings)
 	FilterMaintAdvisories(report, run.MinImpact, run.IncludeContextual)
+	findings = Findings(report)
+	if len(findings) == 0 {
+		unchanged = nil
+	} else if len(unchanged) > 0 {
+		// Keep advisory counts on the real report scoped to the changed lines.
+		other := jsv.NewObject()
+		SetFindings(other, unchanged)
+		FilterMaintAdvisories(other, run.MinImpact, run.IncludeContextual)
+		unchanged = Findings(other)
+	}
 	var outcome Outcome
-	_, baseline, reported := run.Baseline.apply(report, Findings(report), &outcome)
+	_, baseline, reported := run.Baseline.apply(report, findings, unchanged, &outcome)
 	if !reported {
 		return outcome
 	}
@@ -373,12 +537,13 @@ func (e *Env) FinishMaint(run MaintRun) Outcome {
 	output := run.Output
 	output.Baseline, output.ChangedLines = baseline, run.ChangedLines
 	output.ReviewPlace = e.reviewPlace(run.Root)
-	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
 	switch {
 	case hasSkippedFiles(report):
 		outcome.Code = invalidInputExitCode
 	case run.Settings != nil:
 		outcome.Code = MaintExitCode(report, run.Settings, run.FailOnAll)
+		output.NoEnforcedFindings = outcome.Code == 0
 	}
+	outcome.Stdout, outcome.Signals = text.MaintOutput(report, output)
 	return outcome
 }

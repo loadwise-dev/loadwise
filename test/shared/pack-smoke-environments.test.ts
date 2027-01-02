@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test } from 'node:test';
 import {
   classifyDocCommand,
@@ -7,11 +8,22 @@ import {
   expectScan,
   extractDocCommands,
   loadDocSkips,
+  longProjectPath,
   parseSmokeArguments,
   tokenizeCommand,
 } from '../../scripts/pack-smoke-environments.js';
 
 const FIXTURE_FILES = new Set(['src/orders.ts', 'src/avatar.tsx', 'src/load.py']);
+
+test('the long path fixture stays in a separate child of an already deep temporary directory', () => {
+  const minimumLength = 200;
+  for (const length of [40, minimumLength - 1, minimumLength, minimumLength + 1]) {
+    const root = 'r'.repeat(length);
+    const project = longProjectPath(root);
+    assert.equal(path.dirname(project), root);
+    assert.equal(project.length, Math.max(minimumLength + 1, length + 2));
+  }
+});
 
 test('smoke arguments accept a tarball and a version list', () => {
   assert.deepEqual(parseSmokeArguments(['a.tgz', '--previous-versions', '0.12.2,0.12.1']), {
@@ -67,6 +79,9 @@ test('classifyDocCommand runs read-only commands and rejects the unsafe ones', (
   assert.deepEqual(classifyDocCommand('npx loadwise check --only perf', FIXTURE_FILES), {
     args: ['check', '--only', 'perf'],
   });
+  assert.deepEqual(classifyDocCommand('npx loadwise check --only=perf', FIXTURE_FILES), {
+    args: ['check', '--only=perf'],
+  });
   assert.deepEqual(classifyDocCommand('npx loadwise sec src/orders.ts', FIXTURE_FILES), {
     args: ['sec', 'src/orders.ts'],
   });
@@ -77,6 +92,9 @@ test('classifyDocCommand runs read-only commands and rejects the unsafe ones', (
     'npx loadwise perf --fix --only abc',
     'npx loadwise sec deps --online',
     'npx loadwise check --staged',
+    'npx loadwise check --write-baseline=base.json',
+    'npx loadwise check --config=policy.json',
+    'npx loadwise check --workspace=api',
     'npx loadwise a11y picture.tsx',
     'npx loadwise a11y --fix --only <id>',
   ]) {

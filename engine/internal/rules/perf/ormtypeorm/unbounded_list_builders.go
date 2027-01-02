@@ -86,7 +86,12 @@ var cteStart = jsre.MustCompile(`^\s*with\s+(?:recursive\s+)?`, "i")
 var cteNameAs = jsre.MustCompile(`^\s*([\w$]+|"[\w$]+"|"")\s*(?:\([^()]*\)\s*)?as\s+(?:not\s+)?(?:materialized\s+)?\(`, "i")
 var soleCteSource = jsre.MustCompile(`\bfrom\s+([\w$]+|"[\w$]+")(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)`, "i")
 var soleDerivedSource = jsre.MustCompile(`\bfrom\s*\(\)(?:\s+(?:as\s+)?(?:[\w$]+|"[\w$]+"|""))?\s*(?:where\b|group\s+by\b|having\b|order\s+by\b|limit\b|fetch\b|(?:;\s*)?$)`, "i")
-var sqlAggregate = jsre.MustCompile(`\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b`, "i")
+
+const commonSqlAggregate = `\b(?:count|sum|avg|min|max)\s*\(|\bgroup\s+by\b|\bdistinct\s+on\b`
+
+var sqlAggregate = jsre.MustCompile(commonSqlAggregate, "i")
+var postgresAggregate = jsre.MustCompile(commonSqlAggregate+`|\b(?:bool_and|bool_or|every)\s*\(`, "i")
+var sqliteExtremum = jsre.MustCompile(`\b(?:min|max)\s*\(`, "i")
 var sqlWindow = jsre.MustCompile(`\bover\b`, "i")
 var sqlFilterStart = jsre.MustCompile(`^\s*filter\s*\(`, "i")
 var sqlWindowStart = jsre.MustCompile(`^\s*over\b`, "i")
@@ -351,9 +356,49 @@ func hasSqlLimit(scope string, dialect SqlDialect) bool {
 	return len(remaining) == len(scope) || sqlLimit.Test(remaining)
 }
 
+// SQLite's min and max are scalar when given multiple arguments. Mask only
+// those names, leaving nested aggregates such as max(sum(price), 0) visible.
+func maskSqliteScalarExtrema(scope string) string {
+	if !strings.Contains(scope, ",") {
+		return scope
+	}
+	input := jsre.NewInput(scope)
+	next := sqliteExtremum.ExecInput(input, 0)
+	if next == nil {
+		return scope
+	}
+	masked := []byte(scope)
+	// Record the start of the function name for each active argument list.
+	const otherExpression = -1
+	var names []int
+	for index, character := range scope {
+		switch character {
+		case '(':
+			start := otherExpression
+			if next != nil && next.End()-1 == index {
+				start = next.Index
+				next = sqliteExtremum.ExecInput(input, next.End())
+			}
+			names = append(names, start)
+		case ')':
+			if len(names) > 0 {
+				names = names[:len(names)-1]
+			}
+		case ',':
+			if len(names) == 0 {
+				continue
+			}
+			if start := names[len(names)-1]; start != otherExpression {
+				masked[start] = '_'
+			}
+		}
+	}
+	return string(masked)
+}
+
 // An aggregate with OVER retains an output row per input, including when
 // there is a FILTER. Its local WHERE does not restrict the outer rows.
-func withoutSqlWindowAggregates(scope string) string {
+func withoutSqlWindowAggregates(scope string, aggregate *jsre.Regexp) string {
 	if !sqlWindow.Test(scope) {
 		return scope
 	}
@@ -361,7 +406,7 @@ func withoutSqlWindowAggregates(scope string) string {
 	var output strings.Builder
 	cursor := 0
 	for cursor < len(scope) {
-		match := sqlAggregate.ExecInput(input, cursor)
+		match := aggregate.ExecInput(input, cursor)
 		if match == nil {
 			break
 		}
@@ -378,7 +423,9 @@ func withoutSqlWindowAggregates(scope string) string {
 				return scope
 			}
 		}
-		if sqlWindowStart.ExecTail(input, end) == nil {
+		// A non-window aggregate inside the window still groups the input.
+		// sqlQueryScope has already removed any subqueries.
+		if sqlWindowStart.ExecTail(input, end) == nil || aggregate.Test(scope[match.End():end]) {
 			return scope
 		}
 		output.WriteString(scope[cursor:match.Index])
@@ -442,8 +489,15 @@ func isUnboundedSql(code string, outerCtes *cteMap, state *sqlAnalysisState) boo
 	if !sqlFrom.Test(outer) || hasSqlLimit(outer, state.dialect) {
 		return false
 	}
-	outer = withoutSqlWindowAggregates(outer)
-	if sqlAggregate.Test(outer) || pinsEachAlternative(outer) || isBoundedByIdSubquery(main, outer, ctes, state) {
+	aggregate := sqlAggregate
+	switch state.dialect {
+	case SqlDialectPostgres:
+		aggregate = postgresAggregate
+	case SqlDialectSqlite:
+		outer = maskSqliteScalarExtrema(outer)
+	}
+	outer = withoutSqlWindowAggregates(outer, aggregate)
+	if aggregate.Test(outer) || pinsEachAlternative(outer) || isBoundedByIdSubquery(main, outer, ctes, state) {
 		return false
 	}
 	if derived != "" && soleDerivedSource.Test(outer) {

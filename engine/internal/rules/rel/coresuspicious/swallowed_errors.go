@@ -4,12 +4,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/analysis"
 	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -1139,24 +1141,63 @@ func generatedFile(context *rule.Context, file string, isGenerated *bool) bool {
 	return analysis.GeneratedSource(context.File, file)
 }
 
+// Escapes can spell a handler name in either an identifier or a literal key.
+func mayHaveRejectionHandlers(text string) bool {
+	return strings.Contains(text, "catch") || strings.Contains(text, "then") || strings.Contains(text, "\\")
+}
+
 // CheckSwallowedErrors is checkSwallowedErrors; the checker is context.Checker, nil for a standalone file.
 func CheckSwallowedErrors(context *rule.Context, file string, isGenerated *bool) []*rule.Finding {
-	if !SwallowedErrorApplies(context, file, isGenerated) {
+	if !SwallowedErrorApplies(context, file, isGenerated) || !mayHaveRejectionHandlers(context.Text) {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
-	walkNodes(context.File.AsNode(), func(node *ast.Node) bool {
+	hasHandler := false
+	visit := func(node *ast.Node) bool {
 		switch node.Kind {
 		case ast.KindCatchClause:
+			hasHandler = true
 			if result, ok := swallowKind(context, node); ok {
 				findings = append(findings, catchFinding(context, node, file, result))
 			}
 		case ast.KindCallExpression:
-			if finding := swallowedRejection(context, node, file); finding != nil {
+			access := sharedmisc.UnwrapExpression(expressionOf(node))
+			method, known := coresyntaxast.StaticMemberName(access)
+			if !known {
+				return false
+			}
+			callback := inlineRejectionCallback(node, method)
+			if callback == nil {
+				return false
+			}
+			// Whether an inline handler swallows a rejection can depend on imported types.
+			hasHandler = true
+			if finding := swallowedRejection(context, rejectionCall{node: node, access: access, callback: callback, method: method}, file); finding != nil {
 				findings = append(findings, finding)
 			}
 		}
 		return false
+	}
+	root := context.File.AsNode()
+	if context.Scan == nil || context.Scan.Functions == nil || len(context.File.Diagnostics()) != 0 || len(context.File.JSDiagnostics()) != 0 {
+		walkNodes(root, visit)
+		return findings
+	}
+	index := context.Scan.Functions
+	tsx.ForEachChild(root, func(declaration *ast.Node) {
+		if !ast.IsFunctionDeclaration(declaration) || declaration.Body() == nil {
+			walkNodes(declaration, visit)
+			return
+		}
+		if !mayHaveRejectionHandlers(context.File.Text()[declaration.Pos():declaration.End()]) ||
+			index.Unchanged(context.File, declaration, functioncache.NoRejectionHandlers) {
+			return
+		}
+		hasHandler = false
+		walkNodes(declaration, visit)
+		if !hasHandler {
+			index.Remember(context.File, declaration, functioncache.NoRejectionHandlers)
+		}
 	})
 	return findings
 }
@@ -1170,8 +1211,13 @@ func catchFinding(context *rule.Context, clause *ast.Node, file string, result s
 	}
 	finding := rule.NewFinding(file, line+1, character+1, "swallowed-error", message+coreresource2.Advice)
 	finding.Set("contextualReason", reasonValue(result.contextualReason))
-	if result.contextualReason == "" && failsOnMissingValue(context, tsx.Parent(clause)) {
+	if result.contextualReason != "" {
+		return finding
+	}
+	if failsOnMissingValue(context, tsx.Parent(clause)) {
 		finding.Set("confidence", "confirmed").Set("confidenceReason", missingValueEvidence)
+	} else if result.kind == swallowEmpty && skipsPromiseSettlement(context, tsx.Parent(clause)) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnsettledExecutor)
 	}
 	return finding
 }

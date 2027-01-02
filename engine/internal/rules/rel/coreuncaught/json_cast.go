@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -767,6 +768,124 @@ func fieldReachesStringMethod(cast *ast.Node, typeChecker *checker.Checker) bool
 	return false
 }
 
+func soleJSONConst(statement *ast.Node) *ast.Node {
+	if !ast.IsVariableStatement(statement) {
+		return nil
+	}
+	declarations := statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+	if len(declarations) != 1 || !coresyntaxast.IsConstDeclaration(declarations[0]) {
+		return nil
+	}
+	return declarations[0]
+}
+
+// Allow a catch only when it reports the failed destructuring as a server error.
+func returnsJSONServerError(block, scope *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsTryStatement(block.Parent) || block.Parent.Parent != scope.Body() {
+		return false
+	}
+	attempt := block.Parent.AsTryStatement()
+	if attempt.TryBlock != block || attempt.FinallyBlock != nil || attempt.CatchClause == nil {
+		return false
+	}
+	statements := tsx.Statements(attempt.CatchClause.AsCatchClause().Block)
+	if len(statements) == 0 || !ast.IsReturnStatement(statements[len(statements)-1]) {
+		return false
+	}
+	for _, statement := range statements[:len(statements)-1] {
+		if soleJSONConst(statement) != nil {
+			continue
+		}
+		if !ast.IsExpressionStatement(statement) || !ast.IsCallExpression(statement.Expression()) {
+			return false
+		}
+		log, ok := coresyntaxast.MemberAccess(statement.Expression().Expression())
+		if !ok || log.Name != "error" || !coresyntaxast.IsUnshadowedGlobal(log.Receiver, "console", typeChecker) {
+			return false
+		}
+	}
+	call := statements[len(statements)-1].Expression()
+	if call == nil || !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 2 {
+		return false
+	}
+	options := tsx.Arguments(call)[1]
+	status := propertyValue(options, "status")
+	if status == nil || len(options.Properties()) != 1 || !ast.IsNumericLiteral(status) || status.Text() != "500" {
+		return false
+	}
+	member, ok := coresyntaxast.MemberAccess(call.Expression())
+	if !ok || member.Name != "json" {
+		return false
+	}
+	// A helper invoked to build the error message could itself exit the handler.
+	for _, statement := range statements {
+		interrupted := false
+		relmisc.WalkNodes(statement, func(node *ast.Node) bool {
+			interrupted = ast.IsAwaitExpression(node) || ast.IsNewExpression(node) ||
+				(ast.IsCallExpression(node) && node != call && !ast.IsExpressionStatement(node.Parent))
+			return interrupted
+		}, nil)
+		if interrupted {
+			return false
+		}
+	}
+	if coresyntaxast.IsUnshadowedGlobal(member.Receiver, "Response", typeChecker) {
+		return true
+	}
+	binding := coresyntaxast.ResolveImportedBinding(member.Receiver, typeChecker, nil)
+	return binding != nil && binding.Module == "next/server" && binding.Exported != nil && *binding.Exported == "NextResponse"
+}
+
+// JSON null is valid input. Destructuring it throws before a field guard can run.
+func immediatelyDestructuresJSON(cast, value, scope *ast.Node, typeChecker *checker.Checker) bool {
+	if typeChecker == nil || !ast.IsAwaitExpression(value) || !ast.IsFunctionLike(scope) {
+		return false
+	}
+	receiver := jsonBodyReceiver(skipOuter(value.Expression()))
+	if receiver == nil || !ast.IsIdentifier(receiver) {
+		return false
+	}
+	parameter := coreresource2.BindingOf(receiver, typeChecker)
+	if parameter == nil || parameter.Kind != ast.KindParameter || parameter.Parent != scope {
+		return false
+	}
+	annotation := tsx.DeclaredType(parameter)
+	if annotation == nil || !ast.IsTypeReferenceNode(annotation) || !coresyntaxast.IsUnshadowedGlobal(annotation.AsTypeReferenceNode().TypeName, "Request", typeChecker) {
+		return false
+	}
+	// An earlier use may have checked a clone, passed the request elsewhere, or replaced it.
+	references := coresyntaxast.ReferencesOf(parameter.Name(), scope, typeChecker)
+	if len(references) == 0 || references[0] != receiver {
+		return false
+	}
+	declaration := sharedmisc.OutermostExpression(cast).Parent
+	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) {
+		return false
+	}
+	statement := declaration.Parent.Parent
+	block := statement.Parent
+	if soleJSONConst(statement) != declaration || !ast.IsBlock(block) || (block != scope.Body() && !returnsJSONServerError(block, scope, typeChecker)) {
+		return false
+	}
+	if ast.IsObjectBindingPattern(declaration.Name()) {
+		return true
+	}
+	if !ast.IsIdentifier(declaration.Name()) {
+		return false
+	}
+	statements := tsx.Statements(block)
+	index := slices.Index(statements, statement)
+	if index < 0 || index+1 >= len(statements) {
+		return false
+	}
+	next := soleJSONConst(statements[index+1])
+	if next == nil || !ast.IsObjectBindingPattern(next.Name()) || next.Initializer() == nil {
+		return false
+	}
+	source := skipOuter(next.Initializer())
+	return ast.IsIdentifier(source) && coreresource2.BindingOf(source, typeChecker) == declaration
+}
+
 func CheckJsonCasts(context *rule.Context) {
 	file := rel.RelativeFile(context)
 	if !typescriptFile.Test(file) || coreresource.IsIgnoredSource(context.FS(), context.File, file) {
@@ -829,6 +948,8 @@ func CheckJsonCasts(context *rule.Context) {
 		finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
 		if confirmed {
 			finding.Set("confidence", "confirmed").Set("confidenceReason", requestBodyConfidenceReason)
+		} else if fromRequest && alias == nil && contextualReason == "" && immediatelyDestructuresJSON(node, value, scope, typeChecker) {
+			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.NullBodyDestructure)
 		}
 		context.Emit(finding)
 		return false

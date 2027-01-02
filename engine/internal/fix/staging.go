@@ -315,7 +315,7 @@ func (r *run) stage(candidates []*Candidate) (*staged, error) {
 		result.overlapFile = reason.OverlapFile
 		return result, nil
 	}
-	return nil, errors.New(reason.Reason + ". No fixes applied. Run loadwise check to choose individual fixes.")
+	return nil, fmt.Errorf("%w. No fixes applied. Run loadwise check to choose individual fixes.", reason)
 }
 
 func (r *run) keepSoundUpdates(written []fixwrite.Edit, result *staged) error {

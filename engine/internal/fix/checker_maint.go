@@ -46,7 +46,7 @@ func (run *checkerFix) maintGuard() (*Guard, error) {
 		return nil, nil
 	}
 	workspaces, _ := options.Array("workspace")
-	scope := Scope{Directory: run.project, Workspaces: texts(workspaces)}
+	scope := Scope{Caller: run.Cwd, Directory: run.project, Workspaces: texts(workspaces)}
 	scope.Staged, _ = options.Bool("staged")
 	if ref, given := options.String("changed-since"); given {
 		scope.Ref = &ref

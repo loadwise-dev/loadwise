@@ -28,6 +28,8 @@ export type DbFinding = {
 
 export interface IndexKey {
   column?: string;
+  /** MySQL SUB_PART. Null means a full column. Older snapshots omit this field. */
+  prefixLength?: number | null;
   expression?: string;
   opclass?: string;
   direction?: 'asc' | 'desc';
@@ -142,6 +144,8 @@ interface MysqlIndexRow {
   table_name: string;
   index_name: string;
   non_unique: CatalogNumber;
+  sub_part?: CatalogNumber;
+  is_visible?: string | null;
   column_name?: string | null;
   expression?: string | null;
   index_type: string;

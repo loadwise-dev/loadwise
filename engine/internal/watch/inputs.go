@@ -31,6 +31,7 @@ type inputs struct {
 	// polling says once that the tree is reread instead of watched.
 	polling     func()
 	pollingSaid sync.Once
+	treePolling atomic.Bool
 	// tree belongs to the polling goroutine once it runs. It is nil while the folder is gone.
 	tree treeWatch
 	// lost is set when the folder's watch ends, as when the folder is removed.
@@ -50,8 +51,10 @@ type inputEvents struct {
 }
 
 type polledFile struct {
-	path string
-	info fs.FileInfo
+	path     string
+	info     fs.FileInfo
+	external bool
+	change   int64
 }
 
 func inputKey(path string) string {
@@ -97,10 +100,12 @@ func (i *inputs) close() {
 }
 
 func (i *inputs) watchRoot() (treeWatch, error) {
+	i.treePolling.Store(false)
 	return watchTree(i.root, treeListener{changed: i.changed, failed: i.watchFailed, polling: i.sayPolling})
 }
 
 func (i *inputs) sayPolling() {
+	i.treePolling.Store(true)
 	i.pollingSaid.Do(func() {
 		if i.polling != nil {
 			i.polling()
@@ -190,9 +195,19 @@ func isIgnoredPath(root, path string) bool {
 func (i *inputs) changed(path string) {
 	if path != "" {
 		i.mutex.Lock()
-		_, polled := i.polls[inputKey(path)]
+		file, polled := i.polls[inputKey(path)]
+		if polled {
+			// The fallback tree snapshot sees only metadata already covered by pollFiles.
+			if i.treePolling.Load() {
+				i.mutex.Unlock()
+				return
+			}
+			// A native event can reveal a rewrite with unchanged metadata. Consume the new
+			// state here so the next file poll does not also request a scan.
+			file.refresh()
+		}
 		i.mutex.Unlock()
-		if polled || isIgnoredPath(i.root, path) || i.isOutput(path) {
+		if !polled && isIgnoredPath(i.root, path) || i.isOutput(path) {
 			return
 		}
 	}
@@ -214,10 +229,34 @@ func (i *inputs) update(files []string) {
 	}
 	for key, file := range next {
 		if _, polled := i.polls[key]; !polled {
-			info, _ := observed.Stat(file)
-			i.polls[key] = &polledFile{path: file, info: info}
+			relative, err := filepath.Rel(i.root, file)
+			entry := &polledFile{path: file, external: err != nil || !filepath.IsLocal(relative)}
+			entry.refresh()
+			i.polls[key] = entry
 		}
 	}
+}
+
+func (file *polledFile) refresh() bool {
+	info, err := observed.Stat(file.path)
+	if err != nil {
+		info = nil
+	} else {
+		// On Windows, SameFile loads identity lazily. Capture it before the path can be replaced.
+		os.SameFile(info, info)
+	}
+	changed := !sameState(info, file.info)
+	file.info = info
+	// No tree event covers a same-size rewrite outside the root when a tool restores mtime.
+	if file.external && info != nil && info.Mode().IsRegular() {
+		if current := externalChangeTime(file.path, info); current != 0 {
+			changed = changed || file.change != 0 && current != file.change
+			file.change = current
+		}
+	} else {
+		file.change = 0
+	}
+	return changed
 }
 
 // sameState compares what a change of a file changes. A link is followed, so retargeting it shows as another file.
@@ -255,18 +294,9 @@ func (i *inputs) pollFiles() bool {
 	defer i.mutex.Unlock()
 	changed := false
 	for _, file := range i.polls {
-		info, err := observed.Stat(file.path)
-		if err != nil {
-			info = nil
-		}
-		// SameFile reads a file's identity when first asked, which must happen while the file is still there.
-		if info != nil {
-			os.SameFile(info, info)
-		}
-		if !sameState(info, file.info) && !i.isOutput(file.path) {
+		if file.refresh() && !i.isOutput(file.path) {
 			changed = true
 		}
-		file.info = info
 	}
 	return changed
 }

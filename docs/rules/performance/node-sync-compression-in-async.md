@@ -13,7 +13,7 @@ related: [node-sync-crypto-in-async, node-sync-process-in-async, node-sync-fs-in
 
 A synchronous zlib call, such as `gzipSync`, inside an async function. It blocks all other requests until it finishes.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. This request path decompresses an entire fetched response synchronously on the event loop without an explicit output limit. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

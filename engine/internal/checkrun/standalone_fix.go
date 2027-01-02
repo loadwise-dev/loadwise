@@ -127,6 +127,12 @@ func (s *standaloneRun) sourceFixScan(run finish.SourceRun) finish.Outcome {
 		}
 		outcome.Stderr = run.AttachFixes(candidates)
 	}
+	if len(ids) == 0 && run.Pillar == reportNames[perfCommand] {
+		findings = finish.UniquePostgresLookups(findings)
+	}
+	if len(ids) == 0 && run.Pillar == reportNames[relCommand] {
+		findings = finish.UniquePoolTransactions(findings)
+	}
 	var project *string
 	if run.Project != "" {
 		project = &run.Project

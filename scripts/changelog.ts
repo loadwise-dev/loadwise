@@ -205,20 +205,19 @@ function foldFragments(rootDir: string, release?: Release): string[] {
 }
 
 function releaseLinks(text: string, tags: ReadonlySet<string>): string {
-  const versions = [...text.matchAll(RELEASE_HEADING)]
-    .map((match) => match[1])
-    .filter((version) => tags.has(`v${version}`));
-  if (!versions.length) return text;
-  const latest = versions[0];
+  const knownTags = new Set(tags);
   const previousBlock = text.indexOf(RELEASE_LINKS_START);
   const previousEnd = text.indexOf(RELEASE_LINKS_END, previousBlock + RELEASE_LINKS_START.length);
   if (previousBlock >= 0 && previousEnd >= 0) {
     const previousLinks = text.slice(previousBlock, previousEnd);
     // A shallow checkout can lack tags that the existing block already verified.
-    for (const [, version] of previousLinks.matchAll(RELEASE_REFERENCE)) {
-      if (!tags.has(`v${version}`)) return text;
-    }
+    for (const [, version] of previousLinks.matchAll(RELEASE_REFERENCE)) knownTags.add(`v${version}`);
   }
+  const versions = [...text.matchAll(RELEASE_HEADING)]
+    .map((match) => match[1])
+    .filter((version) => knownTags.has(`v${version}`));
+  if (!versions.length) return text;
+  const latest = versions[0];
   const links = versions.map((version, index) => {
     const older = versions[index + 1];
     return `[${version}]: ${RELEASE_REPOSITORY}/${older ? `compare/v${older}...v${version}` : `releases/tag/v${version}`}`;

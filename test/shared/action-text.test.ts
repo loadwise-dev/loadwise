@@ -1,7 +1,37 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 import { actionLogText, actionSummary, actionText } from '../../lib/shared/reporting/action-summary.js';
 import type { ReportEntry } from '../../lib/shared/types/report-formats.js';
+
+test('long summary locations keep distinct filenames and lines without splitting a Unicode character', () => {
+  const directory = '😀' + 'a'.repeat(190);
+  const findings = ['a.ts', 'b.ts'].map((filename, index) => ({
+    file: `src/${directory}/${filename}`,
+    line: 11 + index,
+    ruleId: 'example',
+    message: 'example',
+  }));
+  const summary = actionSummary([{ pillar: 'performance', root: '.', report: { findings } }]);
+  const rows = summary.split('\n').filter((line) => line.startsWith('| example |'));
+  assert.deepEqual(rows, [`| example | …${directory}/a.ts:11 | — |`, `| example | …${directory}/b.ts:12 | — |`]);
+});
+
+test('summary locations distinguish findings on one line and omit columns without a line', () => {
+  const finding = { file: path.join('src', 'orders.ts'), ruleId: 'example', message: 'example' };
+  const findings = [
+    { ...finding, line: 9, column: 5 },
+    { ...finding, line: 9, column: 42 },
+    { ...finding, column: 3 },
+  ];
+  const summary = actionSummary([{ pillar: 'performance', root: '.', report: { findings } }]);
+  const rows = summary.split('\n').filter((line) => line.startsWith('| example |'));
+  assert.deepEqual(rows, [
+    '| example | src/orders.ts:9:5 | — |',
+    '| example | src/orders.ts:9:42 | — |',
+    '| example | src/orders.ts | — |',
+  ]);
+});
 
 test('the action summary keeps skipped files distinct from unavailable or complete checkers', () => {
   const summary = actionSummary([

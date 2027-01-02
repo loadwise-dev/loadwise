@@ -13,7 +13,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -105,35 +104,50 @@ func IsAccountTable(table *model.SchemaTable) bool {
 	})
 }
 
-// ownedByAccount reports a required key whose account deletes the row with it, in a table that can hold many rows per
-// account. A table unique on an email address is a register of people, such as invitations, and is not proven to.
-func ownedByAccount(fileSystem vfs.FS, table *model.SchemaTable, column *model.SchemaColumn) bool {
-	onePerAddress := slices.ContainsFunc(table.Indexes, func(index model.SchemaIndex) bool {
-		return (index.Unique || index.Primary) && len(index.Keys) == 1 && strings.Contains(strings.ToLower(index.Keys[0].Column), "email")
-	})
-	source, ok := fileSystem.ReadFile(column.File)
-	if onePerAddress || !ok || column.Line == nil || table.Line == nil {
-		return false
+// Follow database cascades from accounts through required keys. An indexed
+// intermediate key still propagates the delete to its own children.
+func accountCascadeTargets(schema *model.PrismaSchema) map[*model.ColumnForeignKey]bool {
+	if schema.Prisma8 || len(schema.RequiredCascades) == 0 {
+		return nil
 	}
-	lines := strings.Split(source, "\n")
-	if *column.Line < 1 || *column.Line > len(lines) || *table.Line < 1 {
-		return false
+	type child struct {
+		name          string
+		key           *model.ColumnForeignKey
+		uniqueByEmail bool
 	}
-	fields := strings.Fields(lines[*column.Line-1])
-	if len(fields) < 2 || fields[0] != column.Name || strings.HasSuffix(fields[1], "?") {
-		return false
-	}
-	for _, line := range lines[*table.Line-1:] {
-		if strings.HasPrefix(line, "}") {
-			break
+	children := map[string][]child{}
+	visited := map[string]bool{}
+	var queue []string
+	for _, table := range schema.Models.Values() {
+		if IsAccountTable(table) {
+			visited[table.Name] = true
+			queue = append(queue, table.Name)
 		}
-		_, keys, related := strings.Cut(line, "fields:")
-		if keys, _, closed := strings.Cut(keys, "]"); related && closed &&
-			strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(keys), "[")) == column.Name {
-			return strings.Contains(strings.ReplaceAll(line, " ", ""), "onDelete:Cascade")
+		// An email register is exempt itself, but deletes still reach its children.
+		uniqueByEmail := slices.ContainsFunc(table.Indexes, func(index model.SchemaIndex) bool {
+			return (index.Unique || index.Primary) && len(index.Keys) == 1 && strings.Contains(strings.ToLower(index.Keys[0].Column), "email")
+		})
+		for _, column := range table.Columns.Values() {
+			if key := column.ForeignKey; schema.RequiredCascades[key] {
+				children[key.Table] = append(children[key.Table], child{table.Name, key, uniqueByEmail})
+			}
 		}
 	}
-	return false
+	confirmed := map[*model.ColumnForeignKey]bool{}
+	for len(queue) != 0 {
+		parent := queue[0]
+		queue = queue[1:]
+		for _, dependent := range children[parent] {
+			if !dependent.uniqueByEmail {
+				confirmed[dependent.key] = true
+			}
+			if !visited[dependent.name] {
+				visited[dependent.name] = true
+				queue = append(queue, dependent.name)
+			}
+		}
+	}
+	return confirmed
 }
 
 type tableInfos = jskit.Map[*model.SchemaTable, *perfmisc.TableInfo]

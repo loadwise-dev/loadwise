@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/ruledata"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/winrecording"
 )
 
@@ -18,6 +19,25 @@ func TestStandaloneUsageOffersOnlyTheGoEngine(t *testing.T) {
 				t.Errorf("%s offers %q", command, gone)
 			}
 		}
+	}
+}
+
+func TestDashLeadingProjectHintRoundTrips(t *testing.T) {
+	const suggestion = "--project=-XYZ"
+	for _, flag := range []string{"-p", "--project"} {
+		_, err := parseStandalone(perfCommand, []string{flag, "-XYZ"}, false)
+		want := "Option '" + flag + "' argument is ambiguous.\nDid you forget to specify the option argument for '" + flag +
+			"'?\nTo specify an option argument starting with a dash use '" + suggestion + "'."
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %q", flag, err, want)
+		}
+	}
+	args, err := parseStandalone(perfCommand, []string{suggestion}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := args.Strings["project"]; got != "-XYZ" {
+		t.Errorf("%s selected %q, want -XYZ", suggestion, got)
 	}
 }
 
@@ -54,7 +74,8 @@ func TestStandaloneMatchesNode(t *testing.T) {
 		if err := json.Unmarshal(winrecording.Version(data), &recorded); err != nil {
 			t.Fatal(err)
 		}
-		t.Run(strings.TrimSuffix(filepath.Base(recording), ".json"), func(t *testing.T) {
+		name := strings.TrimSuffix(filepath.Base(recording), ".json")
+		t.Run(name, func(t *testing.T) {
 			project := writeProject(t, recorded.Files)
 			if recorded.Committed != nil {
 				commitProject(t, project, recorded)
@@ -68,7 +89,16 @@ func TestStandaloneMatchesNode(t *testing.T) {
 			if result.Code != recorded.Code {
 				t.Errorf("exit code %d, want %d", result.Code, recorded.Code)
 			}
-			if difference := firstDifference(neutralPaths(result.Stdout, project), recorded.Stdout); difference != "" {
+			want := recorded.Stdout
+			if name == "changed-since" {
+				// The Node recording gave commit instructions for a review-only finding.
+				// Keep its exact finding line and expect the same reason as the full perf report.
+				const advice = "\n  dismiss: // loadwise-reviewed prisma-query-in-loop -- <reason>\n" +
+					"1 new finding(s) in changed lines. Resolve the findings, then `git add` the files and commit again.\n"
+				want = "Needs review (lower confidence): 1 finding(s)\n" + strings.TrimSuffix(want, advice) +
+					" (" + ruledata.Policy().UnprovenRuleReason + ")\nThese lower-confidence findings do not affect the exit code.\n"
+			}
+			if difference := firstDifference(neutralPaths(result.Stdout, project), want); difference != "" {
 				t.Errorf("stdout %s", difference)
 			}
 			if difference := firstDifference(neutralPaths(result.Stderr, project), recorded.Stderr); difference != "" {

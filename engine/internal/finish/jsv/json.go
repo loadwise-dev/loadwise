@@ -30,6 +30,16 @@ func MustStringify(value Value, indent int) string {
 	return text
 }
 
+// IndentedLine renders a two-space indented report and its trailing newline in one buffer.
+func IndentedLine(report *Object, sizeHint int) string {
+	var out strings.Builder
+	out.Grow(sizeHint)
+	writer := jsonWriter{out: &out, indent: "  "}
+	writer.write(report, 0)
+	out.WriteByte('\n')
+	return out.String()
+}
+
 type jsonWriter struct {
 	out    *strings.Builder
 	indent string
@@ -262,15 +272,38 @@ func (p *jsonParser) literal(word string, value Value) (Value, error) {
 	return value, nil
 }
 
+func (p *jsonParser) take(character byte) bool {
+	if p.at == len(p.text) || p.text[p.at] != character {
+		return false
+	}
+	p.at++
+	return true
+}
+
+func (p *jsonParser) digits() bool {
+	start := p.at
+	for p.at < len(p.text) && p.text[p.at] >= '0' && p.text[p.at] <= '9' {
+		p.at++
+	}
+	return p.at > start
+}
+
 func (p *jsonParser) number() (Value, error) {
 	start := p.at
-	for p.at < len(p.text) {
-		switch character := p.text[p.at]; {
-		case character >= '0' && character <= '9', character == '-', character == '+', character == '.', character == 'e', character == 'E':
-			p.at++
-			continue
+	p.take('-')
+	if !p.take('0') && !p.digits() {
+		return nil, p.fail("invalid number")
+	}
+	if p.take('.') && !p.digits() {
+		return nil, p.fail("invalid fraction")
+	}
+	if p.take('E') || p.take('e') {
+		if !p.take('-') {
+			p.take('+')
 		}
-		break
+		if !p.digits() {
+			return nil, p.fail("invalid exponent")
+		}
 	}
 	number, err := strconv.ParseFloat(p.text[start:p.at], 64)
 	if err != nil && !errors.Is(err, strconv.ErrRange) {
@@ -289,6 +322,9 @@ func (p *jsonParser) string() (string, error) {
 			p.at++
 			return text, nil
 		}
+		if character < 0x20 {
+			return "", p.fail("unescaped control character")
+		}
 		if character == '\\' {
 			break
 		}
@@ -302,6 +338,8 @@ func (p *jsonParser) string() (string, error) {
 		case character == '"':
 			p.at++
 			return out.String(), nil
+		case character < 0x20:
+			return "", p.fail("unescaped control character")
 		case character == '\\':
 			if p.at+1 >= len(p.text) {
 				return "", p.fail("unterminated escape")

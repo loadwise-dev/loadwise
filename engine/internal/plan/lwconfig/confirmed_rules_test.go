@@ -55,7 +55,8 @@ func TestDefaultCheckRunsHiddenRulesWithConfirmedFindings(t *testing.T) {
 			t.Errorf("%s must require proof in default reports", ruleID)
 		}
 	}
-	if !slices.Contains(skipped, "swallowed-error") {
-		t.Error("a hidden rule without such findings runs")
+	const unproven = "array-shift-in-fifo-drain"
+	if !slices.Contains(skipped, unproven) || proofOnly[unproven] {
+		t.Errorf("%s must stay skipped without a per-finding confirmation path", unproven)
 	}
 }

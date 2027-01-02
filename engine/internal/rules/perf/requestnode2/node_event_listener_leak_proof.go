@@ -5,22 +5,22 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
-// provesUnreleasedListener is true when a React effect leaves a listener on an emitter that outlives the run:
-// either it returns no cleanup although it can run again, or its cleanup only removes something else.
+// provesUnreleasedListener requires an external emitter that can outlive the hook.
 func provesUnreleasedListener(site listenerSite, typeChecker *checker.Checker) bool {
 	if site.hook == nil || site.loop != nil || len(tsx.Arguments(site.call)) < 2 ||
-		ast.HasSyntacticModifier(site.hook, ast.ModifierFlagsAsync) || !ast.IsBlock(site.hook.Body()) {
+		ast.HasSyntacticModifier(site.hook, ast.ModifierFlagsAsync) || site.hook.BodyData().AsteriskToken != nil || !ast.IsBlock(site.hook.Body()) {
 		return false
 	}
 	effect := tsx.Parent(site.hook)
 	name, imported := collections.ImportedName(effect.Expression(), typeChecker, []string{"react"})
 	if !imported || (name != "useEffect" && name != "useLayoutEffect") {
-		return false
+		return solidWindowListener(site, effect, typeChecker)
 	}
 	root := receiverRoot(site.callee.Expression())
 	if root == nil || declaredWithin(root, site.hook, typeChecker) {
@@ -56,6 +56,36 @@ func provesUnreleasedListener(site listenerSite, typeChecker *checker.Checker) b
 		return accumulatesAcrossRuns(site, effect, root, typeChecker)
 	}
 	return len(cleanups) == 1 && removesOnlyOtherListeners(cleanups[0], site)
+}
+
+// A component creates a new callback per instance. If registration is its
+// only use, even a separate onCleanup hook cannot remove that callback.
+func solidWindowListener(site listenerSite, mount *ast.Node, typeChecker *checker.Checker) bool {
+	target := site.callee.Expression()
+	if site.callee.Name().Text() != "addEventListener" || !ast.IsIdentifier(target) || target.Text() != "window" ||
+		len(tsx.Arguments(site.call)) != 2 || !ast.IsStringLiteralLike(tsx.Arguments(site.call)[0]) ||
+		!ast.IsExpressionStatement(site.call.Parent) || site.call.Parent.Parent != site.hook.Body() ||
+		!ast.IsExpressionStatement(mount.Parent) || len(tsx.Arguments(mount)) != 1 || tsx.Arguments(mount)[0] != site.hook {
+		return false
+	}
+	name, imported := collections.ImportedName(mount.Expression(), typeChecker, []string{"solid-js"})
+	body := mount.Parent.Parent
+	if !imported || name != "onMount" || !collections.IsGlobalEventTarget(target, typeChecker) ||
+		!ast.IsBlock(body) || !ast.IsFunctionLike(body.Parent) {
+		return false
+	}
+	statements := tsx.Statements(body)
+	last := statements[len(statements)-1]
+	if !ast.IsReturnStatement(last) || last.Expression() == nil {
+		return false
+	}
+	result := ast.SkipOuterExpressions(last.Expression(), ast.OEKAll)
+	if !ast.IsJsxElement(result) && !ast.IsJsxSelfClosingElement(result) && !ast.IsJsxFragment(result) {
+		return false
+	}
+	callback := sharedmisc.SingleUseConstValue(tsx.Arguments(site.call)[1], typeChecker, nil)
+	return callback != nil && ast.IsArrowFunction(callback) && ast.IsVariableDeclaration(callback.Parent) &&
+		callback.Parent.Parent.Parent.Parent == body
 }
 
 // receiverRoot is the name an emitter is reached through. A ref's element usually dies with the component,
@@ -118,8 +148,17 @@ func accumulatesAcrossRuns(site listenerSite, effect, root *ast.Node, typeChecke
 		return true
 	}
 	listener := ast.SkipOuterExpressions(tsx.Arguments(site.call)[1], ast.OEKAll)
-	return ast.IsArrowFunction(listener) || ast.IsFunctionExpression(listener) ||
-		(ast.IsIdentifier(listener) && declaredWithin(listener, site.hook, typeChecker))
+	if ast.IsIdentifier(listener) {
+		if !declaredWithin(listener, site.hook, typeChecker) {
+			return false
+		}
+		if ast.IsFunctionDeclaration(listenerValueDeclaration(listener, typeChecker)) {
+			return true
+		}
+		// A local alias of an existing callback keeps the same DOM listener identity.
+		listener = sharedmisc.ConstInitializer(listener, typeChecker)
+	}
+	return listener != nil && (ast.IsArrowFunction(listener) || ast.IsFunctionExpression(listener))
 }
 
 // removesOnlyOtherListeners accepts a cleanup made of listener removals that cannot release this registration:

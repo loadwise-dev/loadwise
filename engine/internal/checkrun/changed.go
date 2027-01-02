@@ -166,9 +166,17 @@ func (c *Context) addContractsContained(runs []*text.ChildRun) {
 		failed = *source
 	}
 	failed.Code = invalidInputExitCode
-	failed.Stderr += text.TerminalSafe("The reliability checker did not compare the API contracts: "+err.Error()) +
-		"\n" + c.contained()
+	appendContractNotes(&failed, text.TerminalSafe("The reliability checker did not compare the API contracts: "+err.Error())+
+		"\n"+c.contained())
 	runs[reliability] = &failed
+}
+
+func appendContractNotes(run *text.ChildRun, notes string) {
+	run.Stderr += notes
+	if run.ReviewStderr != nil {
+		combined := *run.ReviewStderr + notes
+		run.ReviewStderr = &combined
+	}
 }
 
 func (c *Context) comparedContracts(values sourceValues) (*text.ChildRun, error) {

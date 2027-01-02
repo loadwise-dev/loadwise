@@ -16,6 +16,33 @@ func edgesTo(t *testing.T, target, file, source string, options *core.CompilerOp
 	return CollectEdges(parsed, file, resolve, options)
 }
 
+func TestWrappedRequireEdges(t *testing.T) {
+	for _, test := range []struct {
+		source string
+		kind   model.ImportKind
+	}{
+		{"(require)('./b');", model.ImportKindEager},
+		{"((require as NodeRequire)!)('./b');", model.ImportKindEager},
+		{"function load() { return (require)('./b'); }", model.ImportKindDeferred},
+		{"function load(require) { return (require as NodeRequire)('./b'); }", ""},
+		{"{ const require = customLoader; (require)('./b'); }", ""},
+		{"(service.require)('./b');", ""},
+		{"(require)?.('./b');", ""},
+		{"(require)('./b', options);", ""},
+	} {
+		edges := edgesTo(t, "b.ts", "a.ts", test.source, &core.CompilerOptions{})
+		if test.kind == "" {
+			if len(edges) != 0 {
+				t.Errorf("%s: unexpected edges %+v", test.source, edges)
+			}
+			continue
+		}
+		if len(edges) != 1 || edges[0].Kind != test.kind || edges[0].To != "b.ts" {
+			t.Errorf("%s: got %+v, want one %s edge to b.ts", test.source, edges, test.kind)
+		}
+	}
+}
+
 func TestImportsOfTypesOnly(t *testing.T) {
 	cases := []struct {
 		file, source string

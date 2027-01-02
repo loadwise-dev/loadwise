@@ -160,6 +160,13 @@ func privateCopySource(receiver *ast.Node, context *rule.Context) *ast.Node {
 	if ast.IsCallExpression(receiver) && len(astkit.Arguments(receiver)) == 1 && isStandardArrayFrom(receiver, context) {
 		return skipOuterExpressions(astkit.Arguments(receiver)[0])
 	}
+	if ast.IsCallExpression(receiver) && !ast.IsOptionalChain(receiver) && len(astkit.Arguments(receiver)) == 0 {
+		callee := expressionOf(receiver)
+		if ast.IsPropertyAccessExpression(callee) && callee.Name().Text() == "slice" &&
+			collections.IsStandardArrayCall(receiver, context.Checker) {
+			return skipOuterExpressions(callee.Expression())
+		}
+	}
 	return nil
 }
 

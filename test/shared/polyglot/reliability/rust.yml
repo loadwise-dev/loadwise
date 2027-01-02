@@ -16,5 +16,8 @@ id: rust-mutex-guard-across-await
 valid:
   - 'async fn run(lock: &std::sync::Mutex<u32>) { let guard = lock.lock().unwrap(); drop(guard); next().await; }'
   - 'async fn run(lock: &std::sync::Mutex<u32>) { { let guard = lock.lock().unwrap(); log(*guard); } next().await; }'
+  - 'async fn run(lock: &std::sync::Mutex<u32>) { let guard = lock.lock().unwrap(); consume(guard).await; }'
+  - 'async fn run(lock: &std::sync::Mutex<u32>) { let guard = lock.lock().unwrap(); let later = async { work(&guard).await; }; }'
 invalid:
   - 'async fn run(lock: &std::sync::Mutex<u32>) { let guard = lock.lock().unwrap(); next().await; log(*guard); }'
+  - 'async fn run(lock: &std::sync::Mutex<u32>) { let guard = lock.lock().unwrap(); work(&guard).await; }'

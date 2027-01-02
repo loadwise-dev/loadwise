@@ -2,6 +2,7 @@ package editorsetup
 
 import (
 	"github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
+	"github.com/loadwise-dev/loadwise/engine/internal/replay"
 	"os"
 	"runtime"
 	"slices"
@@ -77,11 +78,16 @@ func childEnvironment() []string {
 	environment := []string{}
 	indexes := []int{}
 	for _, entry := range os.Environ() {
-		name, _, found := strings.Cut(entry, "=")
+		name, value, found := strings.Cut(entry, "=")
 		if !found || name == "" {
 			continue
 		}
 		if isInherited(name) {
+			// Nested checks cannot see the build-server markers filtered out
+			// here. Never pass an opt-in the parent would have ignored.
+			if value == "1" && strings.EqualFold(name, "LOADWISE_REPLAY") && !replay.Enabled() {
+				continue
+			}
 			environment = append(environment, entry)
 		}
 		if runtime.GOOS == "windows" {

@@ -7,6 +7,20 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/data"
 )
 
+func TestCheckTextFormatsWindowsLinesLikeUnixLines(t *testing.T) {
+	options := CheckOptions{Selected: []Checker{{Name: "perf", Title: "Performance"}}, Color: true, Columns: 30}
+	report := "src/測試.ts:2:1 [slow-loop] high: Réduire le nombre de requêtes.\n" +
+		"1 source file(s) checked, 1 finding(s).\n" + data.Get().Rules.SkippedRulesNote + "\n"
+	format := func(content string) string {
+		output, _ := CheckText(options, []*ChildRun{checkRunWith(1, content, 1, false)}, 1)
+		return output
+	}
+	want := format(report)
+	if got := format(strings.ReplaceAll(report, "\n", "\r\n")); got != want {
+		t.Fatalf("Windows output %q differs from Unix output %q", got, want)
+	}
+}
+
 func TestCheckTextShowsCoverageOnce(t *testing.T) {
 	options := CheckOptions{Selected: []Checker{
 		{Name: "perf", Title: "Performance"},

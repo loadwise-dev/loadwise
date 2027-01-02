@@ -18,8 +18,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendjsx"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -95,7 +97,7 @@ var domWriteProps = jskit.NewSet("className", "innerHTML", "textContent")
 
 // Location.replace navigates away and is not a DOM mutation, so methods only count on these owners.
 var domMutationOwners = jskit.NewSet("Element", "Node", "DOMTokenList", "ChildNode", "ParentNode")
-var schedulingCalls = jskit.NewSet("requestAnimationFrame", "setTimeout", "clearTimeout")
+var schedulingCalls = jskit.NewSet("requestAnimationFrame", "setTimeout")
 var elementIterables = jskit.NewSet("Array", "ReadonlyArray", "NodeList", "NodeListOf")
 
 const listenerReason = "Fine when this runs once for the lifetime of the app (bootstrap code); a leak when the function runs per component or per navigation."
@@ -343,13 +345,18 @@ func reportLayoutThrashing(loopNode *ast.Node, body []*ast.Node, context *rule.C
 		return
 	}
 	measuredProbe := isMeasuredTextBinaryProbe(loopNode, layoutRead, context.Checker)
-	message := "Reading layout metric `" + context.NodeText(layoutRead) + "` inside a loop that also mutates DOM styles/classes forces synchronous layout recalculation (reflow) on every iteration. Batch all DOM reads before DOM writes."
+	message := "Reading `" + context.NodeText(layoutRead) + "` in a loop that changes DOM styles or classes can trigger synchronous reflows. Batch independent measurements before style writes."
 	reason := ""
 	if measuredProbe {
-		message = "A binary text search forces layout while probing each candidate prefix."
+		message = "Measuring candidate prefixes during a binary text search can force synchronous layout."
 		reason = "In this binary search, each layout measurement selects the next text prefix. Review whether an off-DOM metric can preserve the same result."
 	}
-	context.Report(layoutRead, "dom-layout-thrashing", message, reason, nil)
+	var proof *rule.Object
+	if measuresAfterPositioning(loopNode, layoutRead, context.Checker) {
+		proof = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.PerElementMeasurement)
+		message = "Reading dimensions immediately after changing each element's layout style can force repeated reflows. Batch independent measurements before style writes."
+	}
+	context.Report(layoutRead, "dom-layout-thrashing", message, reason, proof)
 }
 
 // handlerKind says what resolveHandler found: nothing, a handler already wrapped in a debounce/throttle call, or a
@@ -452,15 +459,15 @@ const preventDefaultReason = "Handler calls preventDefault(), so it cannot be pa
 
 // ok=false: nothing to report. Otherwise the contextual reason (the empty string when the finding is a firm
 // one).
-func unthrottledHandlerReason(call *ast.Node, eventName string, passive bool, typeChecker *checker.Checker) (reason string, ok bool) {
-	handler, kind := resolveHandler(tsx.Arguments(call)[1], typeChecker)
+func unthrottledHandlerReason(handler *ast.Node, kind handlerKind, eventName string, passive bool, typeChecker *checker.Checker) (reason string, ok bool) {
 	if kind == handlerWrapped {
 		return "", false
 	}
 	if kind == handlerUnresolved {
 		return unknownHandlerReason, true
 	}
-	if handlerSchedulesWork(handler, typeChecker) {
+	// The browser calls the listener but never advances a returned iterator.
+	if handler.BodyData().AsteriskToken != nil || handlerSchedulesWork(handler, typeChecker) {
 		return "", false
 	}
 	if blockingTouchEvents.Has(eventName) && handlerCallsPreventDefault(handler) {
@@ -483,12 +490,20 @@ func checkUnthrottledListener(call, options *ast.Node, eventName string, context
 	if !highFreqEvents.Has(eventName) {
 		return
 	}
+	once, _ := frontendlifecycle.ObjectOption(options, "once", context.Checker)
+	if once != nil && ast.IsIdentifier(once) {
+		once = sharedmisc.ConstInitializer(once, context.Checker)
+	}
+	if once != nil && once.Kind == ast.KindTrueKeyword {
+		return
+	}
 	flag, _ := frontendlifecycle.ObjectOption(options, "passive", context.Checker)
 	passive := flag != nil && flag.Kind == ast.KindTrueKeyword
 	if blockingTouchEvents.Has(eventName) && passive {
 		return
 	}
-	reason, shouldReport := unthrottledHandlerReason(call, eventName, passive, context.Checker)
+	handler, kind := resolveHandler(tsx.Arguments(call)[1], context.Checker)
+	reason, shouldReport := unthrottledHandlerReason(handler, kind, eventName, passive, context.Checker)
 	if !shouldReport {
 		return
 	}
@@ -501,12 +516,16 @@ func checkUnthrottledListener(call, options *ast.Node, eventName string, context
 	} else if blockingTouchEvents.Has(eventName) {
 		advice = "Pass `{ passive: true }` so the browser can scroll immediately without waiting for JS, and throttle heavy work with `requestAnimationFrame`."
 	}
+	var proof *rule.Object
+	if reason == "" && listenerMeasuresMatches(handler, context.Checker) {
+		proof = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.ListenerGeometrySweep)
+	}
 	context.Report(
 		call,
 		"dom-unthrottled-scroll-resize",
 		"Attaching an unthrottled `"+eventName+"` listener directly on the main thread can cause frame drops and scroll jank. "+advice,
 		reason,
-		nil,
+		proof,
 	)
 }
 

@@ -22,11 +22,13 @@ var QueryTypes = []string{"Pool", "Client", "ClientBase", "PoolClient"}
 
 const transactionMode = `(?:isolation level (?:serializable|repeatable read|read (?:un)?committed)|read (?:write|only)|(?:not )?deferrable)`
 const transactionModes = transactionMode + `(?:(?:,| )` + transactionMode + `)*`
+const savepointCommand = `(?:savepoint|release(?:\s+savepoint)?|rollback(?:\s+(?:work|transaction))?\s+to(?:\s+savepoint)?)`
 
 var transactionStart = jsre.MustCompile(`^(?:begin(?: work| transaction)?|start transaction)(?: `+transactionModes+`)?$`, "i")
 var setTransaction = jsre.MustCompile(`^set transaction `+transactionModes+`$`, "i")
 var transactionEnd = jsre.MustCompile(`^(?:end|abort|commit|rollback)(?: work| transaction)?(?: and (?:no )?chain)?$`, "i")
-var savepoint = jsre.MustCompile(`^(?:savepoint|release(?: savepoint)?|rollback(?: work| transaction)? to(?: savepoint)?) [a-z_][a-z0-9_$]*$`, "i")
+var savepoint = jsre.MustCompile(`^`+savepointCommand+` [a-z_][a-z0-9_$]*$`, "i")
+var quotedSavepoint = jsre.MustCompile(`^\s*`+savepointCommand+`\s+"(?:[^"\x00]|"")+"\s*;?\s*$`, "i")
 
 // Even a SELECT can change session state through a function. Only rewrite a
 // fixed scalar projection with no table, function, or additional statement.
@@ -94,7 +96,9 @@ func pgIntegrityTransactionControl(text string) bool {
 		return false
 	}
 	if quoteCharacter.Test(text) {
-		return false
+		// Only a savepoint name can be quoted. Match the entire command before
+		// normalization so comment delimiters inside the name remain literal.
+		return quotedSavepoint.Test(text)
 	}
 	statement := normalizeStatement(text)
 	return transactionStart.Test(statement) ||

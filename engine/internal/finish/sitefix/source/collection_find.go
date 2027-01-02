@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -213,6 +214,53 @@ func sameBlockFinds(source *ast.SourceFile, block *ast.Node, receiverText string
 	return found
 }
 
+func assignsLookupKey(access *ast.Node, keys []string) bool {
+	callee := outerParenthesized(access)
+	call := tsx.Parent(callee)
+	if !ast.IsCallExpression(call) || call.Expression() != callee {
+		// An alias of Object.assign can be invoked later with an unknown patch.
+		owner := skipOuter(access.Expression())
+		return ast.IsIdentifier(owner) && owner.Text() == "Object"
+	}
+	arguments := call.Arguments()
+	if len(arguments) == 0 || ast.IsObjectLiteralExpression(skipOuter(arguments[0])) {
+		return false
+	}
+	if ast.IsSpreadElement(arguments[0]) {
+		return true
+	}
+	for _, patch := range arguments[1:] {
+		value := skipOuter(patch)
+		if !ast.IsObjectLiteralExpression(value) || mayHaveProperty(value, keys...) {
+			return true
+		}
+	}
+	return false
+}
+
+// A match can escape through a local alias or closure. Without binding information,
+// a write to any part of the indexed path can invalidate the cached lookup.
+func writesLookupKey(regions []*ast.Node, property *ast.Node) bool {
+	var keys []string
+	for part := property; ast.IsPropertyAccessExpression(part); part = part.Expression() {
+		keys = append(keys, propertyName(part))
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node) {
+			name, known := coresyntaxast.StaticMemberName(node)
+			if ast.IsAssignmentTarget(node) || ast.IsDeleteExpression(tsx.Parent(outerParenthesized(node))) {
+				return !known || slices.Contains(keys, name)
+			}
+			if name == "assign" && assignsLookupKey(node, keys) {
+				return true
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return slices.ContainsFunc(regions, visit)
+}
+
 // mapConstruction is the `new Map(...)` indexing the array by the first lookup's key.
 func mapConstruction(source *ast.SourceFile, receiverText string, shape *keyShape, facts findLookupFacts) lookupConstruction {
 	typed := lookupTypeScriptFile.MatchString(source.FileName())
@@ -336,6 +384,9 @@ func findFix(input sitefix.Input) *sitefix.Result {
 				lookups = append(lookups, lookup{call: entry.call, shape: entry.shape})
 			}
 		}
+	}
+	if writesLookupKey(covered, shape.property) {
+		return nil
 	}
 	// Building early reads every key, so it needs facts.eager and an array the iteration leaves unchanged.
 	eager := facts.eager

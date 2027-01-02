@@ -255,12 +255,14 @@ fn registered_command(
         .iter()
         .map(|argument| argument.as_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>()?;
+    // Setup pins Node and a script followed by the default arguments. A truncated
+    // registration could otherwise start plain Node on the language server's stdin.
+    let defaults = default_server_args();
+    if args.len() != defaults.len() + 1 || args[0].trim().is_empty() || !args.ends_with(&defaults) {
+        return None;
+    }
     if let Some(arguments) = overrides {
-        // Setup pins Node and the script path. Only replace the CLI arguments after the script.
-        let defaults = default_server_args();
-        if args.ends_with(&defaults) {
-            args.truncate(args.len() - defaults.len());
-        }
+        args.truncate(1);
         args.extend_from_slice(arguments);
     }
     Some((command, args))
@@ -417,8 +419,17 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(read_pin(Err(ErrorKind::PermissionDenied.into()), None).is_err());
-        for invalid in ["{", "{}", r#"{"command":" ","args":[]}"#] {
+        for invalid in [
+            "{",
+            "{}",
+            r#"{"command":" ","args":["cli.js","lsp","--stdio"]}"#,
+            r#"{"command":"node","args":[]}"#,
+            r#"{"command":"node","args":[" ","lsp","--stdio"]}"#,
+            r#"{"command":"node","args":["cli.js","lsp"]}"#,
+            r#"{"command":"node","args":["cli.js","check","--stdio"]}"#,
+        ] {
             assert!(read_pin(Ok(invalid.to_string()), None).is_err());
+            assert!(read_pin(Ok(invalid.to_string()), Some(&default_server_args())).is_err());
         }
     }
 

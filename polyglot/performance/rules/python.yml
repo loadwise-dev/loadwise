@@ -21,7 +21,7 @@ rule:
               has:
                 field: body
                 has:
-                  stopBy: end
+                  stopBy: { kind: function_definition }
                   # The prefix does not keep growing once the loop rebinds or empties the list.
                   any:
                     - kind: assignment
@@ -35,8 +35,12 @@ rule:
                     - kind: for_statement
                       has: { field: left, pattern: $ACC }
                     - pattern: $ACC.clear()
+                    - pattern: '$ACC[:] = []'
+                      regex: '\[\s*:\s*\]\s*='
                     - kind: delete_statement
                       has: { stopBy: end, kind: identifier, pattern: $ACC }
+                      # Deleting an empty prefix leaves the growing list intact.
+                      not: { regex: '^del\s+\w+\s*\[\s*(?:0\s*)?:\s*0\s*\]\s*$' }
           - follows:
               pattern:
                 context: $ACC = []
@@ -72,6 +76,7 @@ rule:
           - has: { field: object, kind: identifier, pattern: $MODULE }
     - inside:
         kind: function_definition
+        field: body
         regex: '^async\s'
         stopBy:
           any:
@@ -183,6 +188,7 @@ rule:
                       has: { kind: identifier, pattern: $MODULE }
     - inside:
         kind: function_definition
+        field: body
         regex: '^async\s'
         stopBy:
           any:

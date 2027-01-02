@@ -1,16 +1,33 @@
 id: java-fixed-regex-in-loop
 valid:
   - 'class X { void run() { java.util.regex.Pattern.compile("x"); } }'
+  - 'import java.util.regex.Pattern; class X { void run(Client Pattern) { while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { Client Pattern; void run() { while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { void run() { Client Pattern = open(); while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { X() { Client Pattern = open(); while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { void run() { for (Client Pattern = open(); more; ) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { X(Client Pattern) { while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { void run() { each(Pattern -> { while (more) { Pattern.compile("x"); } }); } }'
+  - 'import java.util.regex.Pattern; class X { void run() { each((Client Pattern) -> { while (more) { Pattern.compile("x"); } }); } }'
+  - 'import java.util.regex.Pattern; class X { void run() { each((key, Pattern) -> { while (more) { Pattern.compile("x"); } }); } }'
 invalid:
   - 'class X { void run() { while (more) { java.util.regex.Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { void other(Client Pattern) {} void run() { while (more) { Pattern.compile("x"); } } }'
+  - 'import java.util.regex.Pattern; class X { void other() { Client Pattern = open(); } void run() { while (more) { Pattern.compile("x"); } } }'
   - 'class X<T> extends Base implements Worker { public void run() { for (T item : items) { java.util.regex.Pattern.compile("x"); } } }'
 ---
 id: java-string-concat-in-loop
 valid:
   - 'class X { void run() { int count = 0; for (int i : ids) { count += i; } } }'
   - 'class X<T> extends Parent { void run() { for (T item : items) { String label = ""; label += "!"; } } }'
+  - 'class X { void run(String[] items) { for (String item : items) item += "!"; } }'
+  - 'class X { void run(String[] items) { for (var item : items) { if (!item.isEmpty()) { item = item + "!"; } } } }'
+  - 'class X { void run(String[] items) { for (int i = 0; i < items.length; i++) { String label = items[i]; label += "!"; } } }'
 invalid:
   - 'class X { void run() { String label = ""; for (String item : items) { label += item; } } }'
+  - 'class X { void run(String[] items) { for (String item : items) { for (String suffix : items) { item += "!"; } } } }'
+  - 'class X { String item = ""; void run(String[] items) { for (String item : items) { this.item += "!"; } } }'
+  - 'class X { void run(String suffix) { for (String label = ""; more();) { label += suffix; } } }'
 ---
 id: java-jdbc-query-in-loop
 valid:
@@ -23,6 +40,8 @@ valid:
   - 'import java.sql.Statement; class X { Statement query; void run(Object value) { if (value instanceof Client query) { for (int id : ids) { query.execute("x"); } } } }'
 invalid:
   - 'import java.sql.Statement; class X { void run(Statement stmt) throws Exception { for (int id : ids) { stmt.executeQuery("SELECT 1"); } } }'
+  - 'class X { X(java.sql.Statement stmt, int[] ids) throws Exception { for (int id : ids) { stmt.execute("SELECT 1"); } } }'
+  - 'import java.sql.PreparedStatement; class X { X(PreparedStatement stmt, int[] ids) throws Exception { for (int id : ids) { stmt.executeUpdate(); } } }'
   - 'import java.sql.Statement; class X<T> extends Base { void run(Statement stmt) throws Exception { for (T item : items) { /* batch */ stmt.executeQuery("SELECT 1"); } } }'
   - 'import java.sql.Statement; class X { Statement query; X() { for (int id : ids) { query.execute("x"); } } }'
   - 'import java.sql.Statement; class X { Statement query; void run() { each(item -> { for (int id : ids) { query.execute("x"); } }); } }'

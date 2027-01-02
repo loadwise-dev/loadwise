@@ -38,7 +38,7 @@ func trackedProject(t *testing.T, files map[string]string) string {
 	for name, text := range files {
 		writeProjectFile(t, filepath.ToSlash(folder)+"/"+name, text)
 	}
-	for _, arguments := range [][]string{{"init", "-q"}, {"add", "-A", "-f"}} {
+	for _, arguments := range [][]string{{"init", "-q"}, {"-c", "core.longpaths=true", "add", "-A", "-f"}} {
 		command := exec.Command("git", append([]string{"-C", folder}, arguments...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", arguments, err, output)

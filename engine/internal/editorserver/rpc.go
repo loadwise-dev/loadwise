@@ -15,7 +15,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/jsonrpc"
 )
 
-const methodNotFound, internalError = -32601, -32603
+const (
+	serverNotInitialized = -32002
+	invalidRequest       = -32600
+	methodNotFound       = -32601
+	internalError        = -32603
+)
 
 // loop runs the posted functions one at a time, in order.
 type loop struct {

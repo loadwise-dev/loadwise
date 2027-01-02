@@ -51,9 +51,9 @@ var (
 // Node shipped rm and rmSync together. After this feature check and return,
 // the recursive rmdirSync call is reached only on older runtimes.
 func legacyRemoveFallback(call *ast.Node) bool {
-	member := call.Expression()
-	if !ast.IsPropertyAccessExpression(member) || member.Name().Text() != "rmdirSync" ||
-		!ast.IsIdentifier(member.Expression()) || !ast.IsExpressionStatement(call.Parent) || !ast.IsBlock(call.Parent.Parent) {
+	member, ok := coresyntaxast.MemberAccess(call.Expression())
+	if !ok || member.Name != "rmdirSync" ||
+		!ast.IsIdentifier(member.Receiver) || !ast.IsExpressionStatement(call.Parent) || !ast.IsBlock(call.Parent.Parent) {
 		return false
 	}
 	statements := tsx.Statements(call.Parent.Parent)
@@ -62,12 +62,12 @@ func legacyRemoveFallback(call *ast.Node) bool {
 		return false
 	}
 	guard := statements[index-1].AsIfStatement()
-	if guard.ElseStatement != nil || !ast.IsBlock(guard.ThenStatement) || !ast.IsPropertyAccessExpression(guard.Expression) {
+	if guard.ElseStatement != nil || !ast.IsBlock(guard.ThenStatement) {
 		return false
 	}
-	namespace := member.Expression().Text()
-	check := guard.Expression
-	if !identifierName(check.Expression()).equals(namespace) || (check.Name().Text() != "rm" && check.Name().Text() != "rmSync") {
+	namespace := member.Receiver.Text()
+	check, ok := coresyntaxast.MemberAccess(guard.Expression)
+	if !ok || !identifierName(check.Receiver).equals(namespace) || (check.Name != "rm" && check.Name != "rmSync") {
 		return false
 	}
 	body := tsx.Statements(guard.ThenStatement)
@@ -75,12 +75,12 @@ func legacyRemoveFallback(call *ast.Node) bool {
 		return false
 	}
 	remove := body[0].Expression()
-	if !ast.IsCallExpression(remove) || !ast.IsPropertyAccessExpression(remove.Expression()) {
+	if !ast.IsCallExpression(remove) {
 		return false
 	}
-	replacement := remove.Expression()
+	replacement, ok := coresyntaxast.MemberAccess(remove.Expression())
 	target := firstArgumentAt(tsx.Arguments(call), 0)
-	return replacement.Name().Text() == "rmSync" && identifierName(replacement.Expression()).equals(namespace) &&
+	return ok && replacement.Name == "rmSync" && identifierName(replacement.Receiver).equals(namespace) &&
 		target != nil && ast.IsIdentifier(target) && identifierName(firstArgumentAt(tsx.Arguments(remove), 0)).equals(target.Text()) &&
 		recursiveRmdir(remove)
 }
@@ -173,9 +173,17 @@ func requiredModule(node *ast.Node) (string, bool) {
 	return "", false
 }
 
+func isPromisesAccess(node *ast.Node) bool {
+	if node == nil {
+		return false
+	}
+	name, ok := coresyntaxast.StaticMemberName(node)
+	return ok && name == "promises"
+}
+
 // requiredNamespace returns the module name, or ok=false for undefined.
 func requiredNamespace(node *ast.Node) (string, bool) {
-	if node != nil && ast.IsPropertyAccessExpression(node) && node.Name().Text() == "promises" {
+	if isPromisesAccess(node) {
 		module, found := requiredModule(node.Expression())
 		if found && module != "" && slices.Contains(fsModules, module) {
 			return importedFsPromises, true
@@ -383,7 +391,7 @@ func changedBuiltinModules(file *fileBindings, allowRequire bool) *jskit.Set[str
 		if ast.IsIdentifier(receiver) {
 			return namespaces.Get(receiver.Text())
 		}
-		if ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "promises" {
+		if isPromisesAccess(receiver) {
 			base := sharedmisc.UnwrapExpression(receiver.Expression())
 			var module string
 			var found bool
@@ -425,14 +433,17 @@ func callsMember(call *ast.Node, deprecated *deprecatedMember, bindings *moduleB
 	if ast.IsIdentifier(callee) {
 		return provenModule(bindings.members.Get(callee.Text()))
 	}
-	if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != deprecated.member {
+	if ast.IsElementAccessExpression(callee) && deprecated.member != "rmdirSync" && deprecated.member != "rmdir" {
+		return false
+	}
+	if name, ok := coresyntaxast.StaticMemberName(callee); !ok || name != deprecated.member {
 		return false
 	}
 	receiver := callee.Expression()
 	if ast.IsIdentifier(receiver) {
 		return provenModule(bindings.namespaces.Get(receiver.Text()))
 	}
-	if deprecated.onFsPromises && ast.IsPropertyAccessExpression(receiver) && receiver.Name().Text() == "promises" {
+	if deprecated.onFsPromises && isPromisesAccess(receiver) {
 		base := receiver.Expression()
 		var module string
 		var found bool

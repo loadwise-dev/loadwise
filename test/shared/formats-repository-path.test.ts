@@ -9,6 +9,25 @@ import type { Finding } from '../../lib/shared/types.js';
 import type { ReportEntry } from '../../lib/shared/types/report-formats.js';
 import { tempProject } from './temp-project.js';
 
+test('reports retain findings with malformed Unicode paths without pointing fixes at a different file', (context) => {
+  const root = tempProject(context, { '\uFFFD.ts': 'old', '📁.ts': 'valid' });
+  const file = '\uD800.ts';
+  const change = { file, line: 1, before: 'old', after: 'new' };
+  const findings = [
+    { ruleId: 'missing', message: 'Unusable path', file, fix: { changes: [change] } },
+    { ruleId: 'valid', message: 'Valid path', file: '📁.ts', related: [{ file, line: 1 }] },
+  ];
+  const entries: ReportEntry[] = [{ pillar: 'performance', root, report: { findings } }];
+  const [missing, valid] = JSON.parse(renderReports('sarif', entries)).runs[0].results;
+  assert.equal(missing.locations[0].physicalLocation.artifactLocation.uri, 'package.json');
+  assert.equal(missing.fixes, undefined);
+  assert.equal(valid.locations[0].physicalLocation.artifactLocation.uri, encodeURIComponent('📁.ts'));
+  assert.equal(valid.relatedLocations, undefined);
+  const html = renderReports('html', entries);
+  assert.match(html, /Unusable path/);
+  assert.ok(html.includes(encodeURIComponent('📁.ts')));
+});
+
 test('a report resolves each file it names once, however many findings point at it', (context) => {
   const repository = tempProject(context, { 'src/a.ts': '', 'src/b.ts': '' });
   fs.mkdirSync(path.join(repository, '.git'));
@@ -71,6 +90,8 @@ test('GitHub only resolves locations that survive impact ranking and display lim
   const annotations = renderReports('github', entries);
   assert.match(annotations, /^::warning file=src\/last\.ts,/);
   assert.match(annotations, /102 more annotations are not shown/);
+  assert.match(annotations, /same filters and comparison base, choosing --format json instead of --format github/);
+  assert.doesNotMatch(annotations, /job summary|code scanning/);
   assert.equal(sourceLookups(), 2);
   realpath.mock.resetCalls();
   const summary = actionSummary(entries);

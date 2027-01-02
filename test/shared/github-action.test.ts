@@ -13,7 +13,7 @@ import { tempDirectory } from './temp-project.js';
 import { reviewFirstOptInConfig } from './show-review-first.js';
 
 interface SarifResult {
-  locations: { physicalLocation: { artifactLocation: { uri: string } } }[];
+  locations: { physicalLocation: { artifactLocation: { uri: string }; region: { startLine: number } } }[];
 }
 
 interface SarifReport {
@@ -53,6 +53,10 @@ function fixture(context: TestContext, { showHiddenRules = true, gitRoot = true 
     "const childProcess = require('node:child_process');\n" +
       'const spawn = childProcess.spawn;\n' +
       'childProcess.spawn = (command, args, options) => {\n' +
+      "  if (args[0] === 'check' && process.env.LOADWISE_TEST_ABNORMAL_EXIT) {\n" +
+      "    const output = args.includes('--json') ? JSON.stringify({performance: {findings: []}}) : '0 findings';\n" +
+      "    return spawn(process.execPath, ['-e', 'console.log(process.argv[1]); process.exitCode = 3', output], options);\n" +
+      '  }\n' +
       "  if (args[0] === 'check') require('node:fs').appendFileSync(process.env.LOADWISE_TEST_SCANS, 'scan\\n');\n" +
       '  return spawn(command, args, options);\n' +
       '};\n' +
@@ -107,6 +111,39 @@ function fixtureGit(directory: string, ...args: string[]) {
   return result.stdout.trim();
 }
 
+test('a changed-lines Action gate reports new copies of baselined findings', (context) => {
+  const { project, run } = fixture(context);
+  const git = (...args: string[]) => fixtureGit(project, ...args);
+  const file = path.join(project, 'slow.ts');
+  const original = fs.readFileSync(file, 'utf8');
+  runNode(path.join(repository, 'dist/bin/loadwise.js'), ['check', '--only', 'perf', '--write-baseline'], {
+    cwd: project,
+  });
+  git('init', '-q');
+  git('add', '--', '.');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  const copy = original.slice(original.indexOf('export function')).replace('visibleNames', 'otherNames');
+  fs.appendFileSync(file, '\n' + copy);
+  git('add', '--', 'slow.ts');
+  git('commit', '-q', '-m', 'duplicate');
+  const result = run({
+    GITHUB_EVENT_NAME: 'push',
+    LOADWISE_CHANGED_ONLY: 'true',
+    LOADWISE_BASE_SHA: base,
+    LOADWISE_BASELINE: 'loadwise-baseline.json',
+    LOADWISE_FAIL_ON: 'all',
+  });
+  assert.equal(result.outputs['exit-code'], '1', result.stderr);
+  assert.match(result.stdout, /slow\.ts/);
+  const sarif: SarifReport = JSON.parse(fs.readFileSync(result.outputs['sarif-file'], 'utf8'));
+  const results = sarif.runs[0].results;
+  assert.ok(results.length > 0);
+  for (const finding of results) {
+    assert.ok(finding.locations[0].physicalLocation.region.startLine > original.split('\n').length);
+  }
+});
+
 test('the Action wires a pull request base and falls back to a full scan from a shallow checkout', (context) => {
   const fixtureRun = fixture(context);
   const git = (...args: string[]) => fixtureGit(fixtureRun.project, ...args);
@@ -131,7 +168,7 @@ test('the Action wires a pull request base and falls back to a full scan from a 
   assert.doesNotMatch(pullRequest.stdout, /\d+ existing findings?/);
   assert.match(
     pullRequest.stdout,
-    /Gating on changed lines only \(scope: changed\)\. Set `scope: all` to gate on every finding\./,
+    /Gating on changed lines only \(scope: changed\)\. Remove `changed-only` and set `scope: all` to gate on every finding\./,
   );
 
   const defaulted = fixtureRun.run({
@@ -141,7 +178,7 @@ test('the Action wires a pull request base and falls back to a full scan from a 
   });
   assert.equal(defaulted.outputs['exit-code'], '0', defaulted.stderr);
   assert.match(defaulted.stdout, /Findings outside the changed lines are not checked/);
-  assert.match(defaulted.stdout, /Gating on changed lines only \(scope: auto\)\./);
+  assert.match(defaulted.stdout, /Gating on changed lines only \(scope: auto\)\. Set `scope: all`/);
   const counted = fixtureRun.run({
     ...changedOnly,
     LOADWISE_COUNT_EXISTING: 'true',
@@ -534,9 +571,11 @@ test('the job summary prints maintainability findings that carry an example with
   assert.match(stdout, /unreferenced-file/);
 });
 
-test('a SARIF write failure preserves completed scan coverage', (context) => {
-  const { outputs, stderr } = fixture(context).run({ RUNNER_TEMP: '' });
+test('a SARIF write failure preserves completed scan coverage and reports findings without annotations', (context) => {
+  const { outputs, stderr, stdout } = fixture(context).run({ RUNNER_TEMP: '', LOADWISE_ANNOTATIONS: 'false' });
   assert.match(stderr, /RUNNER_TEMP is not set/);
+  assert.match(stdout, /slow\.ts/);
+  assert.doesNotMatch(stdout, /^::/m);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'complete' });
 });
 
@@ -570,6 +609,34 @@ test('strict coverage keeps partial checker diagnostics without claiming a missi
   assert.match(stderr, /broken\.ts/);
   assert.doesNotMatch(stderr, /strict-coverage requires a report/);
   assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+});
+
+test('without annotations, findings appear in the log only when SARIF is withheld', (context) => {
+  const { project, run } = fixture(context);
+  const options = { LOADWISE_ANNOTATIONS: 'false' };
+  fs.writeFileSync(path.join(project, 'broken.ts'), 'export const broken = ;');
+  const partial = run(options);
+  assert.deepEqual(partial.outputs, { 'exit-code': '2', coverage: 'incomplete' });
+  assert.match(partial.stdout, /slow\.ts/);
+  assert.doesNotMatch(partial.stdout, /^::/m);
+
+  fs.writeFileSync(path.join(project, 'broken.ts'), 'export const fixed = 1;');
+  const complete = run(options);
+  assert.ok(complete.outputs['sarif-file'], complete.stderr);
+  assert.equal(complete.stdout, '');
+});
+
+test('an unexpected engine exit after printing a report never signals complete coverage or uploads SARIF', (context) => {
+  const { run } = fixture(context);
+  for (const upload of ['true', 'false']) {
+    const { outputs, stderr } = run({
+      LOADWISE_TEST_ABNORMAL_EXIT: 'true',
+      LOADWISE_ANNOTATIONS: 'false',
+      LOADWISE_UPLOAD_SARIF: upload,
+    });
+    assert.deepEqual(outputs, { 'exit-code': '2', coverage: 'incomplete' });
+    assert.match(stderr, /unexpected exit code 3/);
+  }
 });
 
 test('a checker failure preserves its exit code and withholds incomplete SARIF', (context) => {

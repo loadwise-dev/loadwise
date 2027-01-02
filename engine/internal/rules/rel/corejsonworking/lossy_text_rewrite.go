@@ -57,10 +57,25 @@ func utf8(expression *ast.Node) bool {
 	return value != nil && ast.IsStringLiteralLike(value) && utf8Encoding.Test(value.Text())
 }
 
+// Only filesystem calls accept an options object. A flag can change an
+// overwrite to an append, and spreads can replace the encoding or flags.
+func utf8FileOptions(expression *ast.Node) bool {
+	options := unwrapped(expression)
+	if options == nil || !ast.IsObjectLiteralExpression(options) {
+		return utf8(options)
+	}
+	properties := options.Properties()
+	if len(properties) != 1 || !ast.IsPropertyAssignment(properties[0]) {
+		return false
+	}
+	name, _ := coresyntaxast.StaticPropertyName(properties[0].Name(), nil)
+	return name == "encoding" && utf8(tsx.Unreparse(properties[0].Initializer()))
+}
+
 func readUtf8(expression *ast.Node, typeChecker *checker.Checker) *ast.Node {
 	value := origin(expression, typeChecker, 0)
 	direct := fsCall(value, "readFileSync", typeChecker)
-	if direct != nil && len(tsx.Arguments(direct)) == 2 && utf8(tsx.Arguments(direct)[1]) {
+	if direct != nil && len(tsx.Arguments(direct)) == 2 && utf8FileOptions(tsx.Arguments(direct)[1]) {
 		return direct
 	}
 	if value == nil || !ast.IsCallExpression(value) ||
@@ -92,7 +107,7 @@ func overwritesEditedText(
 	if fsCall(call, "writeFileSync", typeChecker) == nil ||
 		len(arguments) < 2 ||
 		len(arguments) > 3 ||
-		(len(arguments) == 3 && !utf8(arguments[2])) {
+		(len(arguments) == 3 && !utf8FileOptions(arguments[2])) {
 		return false
 	}
 	edit := origin(arguments[1], typeChecker, 0)

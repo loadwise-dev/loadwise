@@ -26,6 +26,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -255,6 +256,11 @@ func checkReactEffect(call *ast.Node, context *rule.Context) {
 		// An effect that runs once per mount piles nothing up in a component that mounts once.
 		if reason == "" && (mayRepeat(call, context.Checker) || release.cleansUpSomethingElse()) {
 			proof = frontendjsx.LeakProof(node, leak, context)
+			if proof == nil && leak.Release == "removeEventListener" {
+				if returns, always := release.returnsAfterStart(); always && len(returns) == 1 {
+					proof = frontendjsx.WrongListenerTargetProof(node, returns[0], context)
+				}
+			}
 		}
 		context.Report(
 			node,
@@ -294,7 +300,12 @@ func reportFetch(fetchCall *ast.Node, call *ast.Node, hook string, mutating bool
 	if mutating {
 		message = "This `fetch()` inside `" + hook + "` can write data. Check whether the write should run again when dependencies change, and guard any state updates against stale responses."
 	}
-	context.Report(fetchCall, "react-fetch-in-effect-no-abort", message, reason, nil)
+	var proof *rule.Object
+	if reason == "" && staleFetchResult(fetchCall, call, context.Checker) {
+		message = "An older request can finish after a newer one and overwrite its state. In effect cleanup, invalidate the previous result and abort its request. Ignore stale results and abort errors before updating state."
+		proof = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.StaleFetchResult)
+	}
+	context.Report(fetchCall, "react-fetch-in-effect-no-abort", message, reason, proof)
 }
 
 func mapCallback(call *ast.Node) *ast.Node {
@@ -307,38 +318,146 @@ func mapCallback(call *ast.Node) *ast.Node {
 
 var listMutators = jskit.NewSet("copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift")
 
-func listChangedBeforeUse(identifier *ast.Node, typeChecker *checker.Checker) bool {
-	for _, reference := range coresyntaxast.ReferencesOf(identifier, ast.GetSourceFileOfNode(identifier).AsNode(), typeChecker) {
-		if reference.Pos() >= identifier.Pos() {
-			continue
+type listWrites map[*ast.Node]int
+
+type listUse struct {
+	root       *ast.Node
+	contextual bool
+}
+
+var listMutationPositions = rule.NewKey[map[listUse]listWrites]("frontendfrontend2.first-list-mutation")
+
+func (writes listWrites) record(node *ast.Node, typeChecker *checker.Checker) {
+	owner := nearestFunction(node)
+	first, known := writes[owner]
+	if !known || node.Pos() < first {
+		writes[owner] = node.Pos()
+	}
+	// Follow each helper once, including in mutually recursive functions.
+	if !known && owner != nil {
+		writes.recordCalls(owner, typeChecker)
+	}
+}
+
+func (writes listWrites) recordInvocation(expression *ast.Node, typeChecker *checker.Checker) {
+	callee := sharedmisc.OutermostExpression(expression)
+	call := tsx.Parent(callee)
+	if !ast.IsCallExpression(call) {
+		return
+	}
+	if tsx.Unreparse(call.Expression()) == callee || astkit.RawArgument(call, 0) == callee && collections.IsStandardCallback(call, typeChecker) {
+		writes.record(call, typeChecker)
+	}
+}
+
+// Declaring a helper does not run its writes. Count direct invocations at
+// their call sites, and retain the original write for maps inside the helper.
+func (writes listWrites) recordCalls(owner *ast.Node, typeChecker *checker.Checker) {
+	// Calling a generator only creates the iterator.
+	if (ast.IsFunctionDeclaration(owner) || ast.IsFunctionExpression(owner)) && owner.BodyData().AsteriskToken != nil {
+		return
+	}
+	var name *ast.Node
+	if ast.IsFunctionDeclaration(owner) {
+		name = owner.Name()
+	} else if ast.IsArrowFunction(owner) || ast.IsFunctionExpression(owner) {
+		writes.recordInvocation(owner, typeChecker)
+		parent := tsx.Parent(sharedmisc.OutermostExpression(owner))
+		if ast.IsVariableDeclaration(parent) && coresyntaxast.IsConstDeclaration(parent) {
+			name = parent.Name()
 		}
-		receiver := sharedmisc.OutermostExpression(reference)
-		access := tsx.Parent(receiver)
-		if !collections.IsAccessExpression(access) || tsx.Unreparse(access.Expression()) != receiver {
-			continue
+	}
+	if name == nil || !ast.IsIdentifier(name) {
+		return
+	}
+	for _, reference := range coresyntaxast.ReferencesOf(name, ast.GetSourceFileOfNode(name).AsNode(), typeChecker) {
+		writes.recordInvocation(reference, typeChecker)
+	}
+}
+
+func listChangedBeforeUse(target, source *ast.Node, typeChecker *checker.Checker, contextual bool) bool {
+	file := ast.GetSourceFileOfNode(target)
+	root := target
+	declaration := tsx.Parent(sharedmisc.OutermostExpression(source))
+	if ast.GetSourceFileOfNode(source) == file && ast.IsVariableDeclaration(declaration) && ast.IsIdentifier(declaration.Name()) {
+		root = declaration.Name()
+	}
+	usage := listUse{root: root, contextual: contextual}
+	positions := listMutationPositions.InChecker(typeChecker, func() map[listUse]listWrites { return make(map[listUse]listWrites) })
+	if positions[usage] == nil {
+		positions[usage] = collectListWrites(root, typeChecker, contextual)
+	}
+	for owner := nearestFunction(target); ; owner = nearestFunction(owner) {
+		if first, known := positions[usage][owner]; known && first < target.Pos() {
+			return true
 		}
-		member := sharedmisc.OutermostExpression(access)
-		parent := tsx.Parent(member)
-		if ast.IsCallExpression(parent) && tsx.Unreparse(parent.Expression()) == member {
-			if method, known := coresyntaxast.StaticMemberName(access); known && listMutators.Has(method) {
-				return true
+		if owner == nil {
+			return false
+		}
+	}
+}
+
+func collectListWrites(root *ast.Node, typeChecker *checker.Checker, contextual bool) listWrites {
+	// A const alias shares the array. Keep the first write so a later mutation
+	// does not invalidate an earlier map, even when the same list is reused.
+	file := ast.GetSourceFileOfNode(root)
+	// Each invocation of the declaring function gets its own list. Stop
+	// following callers there so writes cannot carry across invocations.
+	writes := listWrites{nearestFunction(root): file.AsNode().End()}
+	bindings := []*ast.Node{root}
+	seen := jskit.NewSet(root)
+	for i := 0; i < len(bindings); i++ {
+		for _, reference := range coresyntaxast.ReferencesOf(bindings[i], file.AsNode(), typeChecker) {
+			receiver := sharedmisc.OutermostExpression(reference)
+			parent := tsx.Parent(receiver)
+			if ast.IsVariableDeclaration(parent) && tsx.Unreparse(parent.Initializer()) == receiver &&
+				ast.IsIdentifier(parent.Name()) && coresyntaxast.IsConstDeclaration(parent) && !seen.Has(parent.Name()) {
+				seen.Add(parent.Name())
+				bindings = append(bindings, parent.Name())
+				continue
+			}
+			if !mutatesList(receiver) {
+				continue
+			}
+			writes.record(reference, typeChecker)
+			// Untyped component props are evidence only for contextual React suggestions.
+			if !contextual {
+				continue
+			}
+			if callback := collections.UntypedIterationCallback(reference, typeChecker); callback != nil {
+				writes.record(tsx.Parent(sharedmisc.OutermostExpression(callback)), typeChecker)
 			}
 		}
-		if ast.IsBinaryExpression(parent) && tsx.Unreparse(parent.AsBinaryExpression().Left) == member {
-			operator := parent.AsBinaryExpression().OperatorToken.Kind
-			if operator >= ast.KindFirstAssignment && operator <= ast.KindLastAssignment {
-				return true
-			}
+	}
+	return writes
+}
+
+func mutatesList(receiver *ast.Node) bool {
+	access := tsx.Parent(receiver)
+	if !collections.IsAccessExpression(access) || tsx.Unreparse(access.Expression()) != receiver {
+		return false
+	}
+	member := sharedmisc.OutermostExpression(access)
+	parent := tsx.Parent(member)
+	if ast.IsCallExpression(parent) && tsx.Unreparse(parent.Expression()) == member {
+		if method, known := coresyntaxast.StaticMemberName(access); known && listMutators.Has(method) {
+			return true
+		}
+	}
+	if ast.IsBinaryExpression(parent) && tsx.Unreparse(parent.AsBinaryExpression().Left) == member {
+		operator := parent.AsBinaryExpression().OperatorToken.Kind
+		if operator >= ast.KindFirstAssignment && operator <= ast.KindLastAssignment {
+			return true
 		}
 	}
 	return false
 }
 
-func listSource(receiver *ast.Node, typeChecker *checker.Checker) *ast.Node {
+func listSource(receiver *ast.Node, typeChecker *checker.Checker, contextual bool) *ast.Node {
 	target := skipOuterExpressions(receiver)
 	if ast.IsIdentifier(target) {
 		source := perfanalysis.InitializerOf(target, typeChecker)
-		if source != nil && ast.IsArrayLiteralExpression(source) && listChangedBeforeUse(target, typeChecker) {
+		if source != nil && ast.IsArrayLiteralExpression(source) && listChangedBeforeUse(target, source, typeChecker, contextual) {
 			return nil
 		}
 		return source
@@ -347,8 +466,8 @@ func listSource(receiver *ast.Node, typeChecker *checker.Checker) *ast.Node {
 }
 
 // A spread of runtime rows can insert or remove items even inside a literal.
-func isStaticList(receiver *ast.Node, typeChecker *checker.Checker) bool {
-	list := listSource(receiver, typeChecker)
+func isStaticList(receiver *ast.Node, typeChecker *checker.Checker, contextual bool) bool {
+	list := listSource(receiver, typeChecker, contextual)
 	if list == nil || !ast.IsArrayLiteralExpression(list) {
 		return false
 	}
@@ -356,7 +475,7 @@ func isStaticList(receiver *ast.Node, typeChecker *checker.Checker) bool {
 		if !ast.IsSpreadElement(item) {
 			continue
 		}
-		source := listSource(item.Expression(), typeChecker)
+		source := listSource(item.Expression(), typeChecker, contextual)
 		if source == nil || !ast.IsArrayLiteralExpression(source) || slices.ContainsFunc(source.Elements(), ast.IsSpreadElement) {
 			return false
 		}
@@ -470,10 +589,15 @@ func checkListKeys(call *ast.Node, context *rule.Context) {
 	if len(parameters) >= 2 && parameters[1].Name() != nil && ast.IsIdentifier(parameters[1].Name()) {
 		indexParameter = parameters[1].Name()
 	}
-	var attributes, calls []*ast.Node
+	var attributes, vueCalls []*ast.Node
+	hasReturnedCall := false
 	collect := func(item *ast.Node) {
 		if ast.IsCallExpression(item) {
-			calls = append(calls, item)
+			// Ordinary map projections need no receiver type or mutation analysis.
+			hasReturnedCall = true
+			if collections.IsVueImport(item.Expression(), context.Checker, "h") {
+				vueCalls = append(vueCalls, item)
+			}
 		} else if indexParameter != nil {
 			if attribute := indexKeyAttribute(item, indexParameter, context.Checker); attribute != nil {
 				attributes = append(attributes, attribute)
@@ -483,10 +607,10 @@ func checkListKeys(call *ast.Node, context *rule.Context) {
 	for _, item := range frontendlifecycle.ReturnedExpressions(callback) {
 		visitListItem(item, collect)
 	}
-	if len(attributes) == 0 && len(calls) == 0 {
+	if len(attributes) == 0 && len(vueCalls) == 0 {
 		return
 	}
-	if !collections.IsArrayValue(callee.Expression(), context.Checker) || isStaticList(callee.Expression(), context.Checker) {
+	if !collections.IsArrayValue(callee.Expression(), context.Checker) || isStaticList(callee.Expression(), context.Checker, !hasReturnedCall) {
 		return
 	}
 	for _, attribute := range attributes {
@@ -498,7 +622,7 @@ func checkListKeys(call *ast.Node, context *rule.Context) {
 			nil,
 		)
 	}
-	checkVueListKeys(calls, context)
+	checkVueListKeys(vueCalls, context)
 }
 
 // A fresh object only defeats React.memo when the child is memoised, so the tag must resolve to a
@@ -520,6 +644,33 @@ func isMemoComponent(tagName *ast.Node, typeChecker *checker.Checker) bool {
 	return ok && name == "memo"
 }
 
+// Only a proven later value displaces an explicit prop. A spread can itself
+// supply the fresh reference, in which case the finding belongs on that value.
+func effectiveInlineProp(attribute *ast.Node, later []*ast.Node, context *rule.Context) *ast.Node {
+	name := context.NodeText(attribute.Name())
+	for _, next := range slices.Backward(later) {
+		if ast.IsJsxAttribute(next) {
+			if context.NodeText(next.Name()) == name {
+				return nil
+			}
+			continue
+		}
+		if !ast.IsJsxSpreadAttribute(next) {
+			continue
+		}
+		object := skipOuterExpressions(next.Expression())
+		if !ast.IsObjectLiteralExpression(object) {
+			continue
+		}
+		options := coresyntaxast.EffectivePropertyOptions{Checker: context.Checker, GuardSpreadGetters: true}
+		property, unknown := coresyntaxast.EffectiveProperty(object, name, &options, 0)
+		if !unknown && property != nil {
+			return property
+		}
+	}
+	return attribute
+}
+
 func checkInlineObjectProps(element *ast.Node, context *rule.Context) {
 	tagName := element.TagName()
 	if !ast.IsIdentifier(tagName) {
@@ -534,7 +685,8 @@ func checkInlineObjectProps(element *ast.Node, context *rule.Context) {
 	if owner == nil || !isMemoComponent(tagName, context.Checker) || frontendfrontend.ConstantMemoCallback(owner, context.Checker) {
 		return
 	}
-	for _, attribute := range element.Attributes().Properties() {
+	attributes := element.Attributes().Properties()
+	for index, attribute := range attributes {
 		var expression *ast.Node
 		if ast.IsJsxAttribute(attribute) {
 			value := attribute.Initializer()
@@ -549,8 +701,18 @@ func checkInlineObjectProps(element *ast.Node, context *rule.Context) {
 		if literal == nil {
 			continue
 		}
+		active := effectiveInlineProp(attribute, attributes[index+1:], context)
+		if active != attribute {
+			if active == nil || !ast.IsPropertyAssignment(active) {
+				continue
+			}
+			literal = inlineLiteralKind(skipOuterExpressions(active.Initializer()))
+			if literal == nil {
+				continue
+			}
+		}
 		context.Report(
-			attribute,
+			active,
 			"react-inline-object-in-jsx-prop",
 			"Passing an inline "+literal.label+" to `<"+tagName.Text()+" "+context.NodeText(attribute.Name())+"={"+literal.shape+"}>` creates a new reference on every render, defeating the `memo()` wrapper of the child. "+literal.advice,
 			inlineObjectReason,
@@ -740,9 +902,6 @@ func isChildrenArgument(expression *ast.Node, typeChecker *checker.Checker) bool
 
 func checkVueListKeys(calls []*ast.Node, context *rule.Context) {
 	for _, item := range calls {
-		if !collections.IsVueImport(item.Expression(), context.Checker, "h") {
-			continue
-		}
 		if !lacksKnownKey(item, context.Checker) {
 			continue
 		}

@@ -21,6 +21,8 @@ var (
 	javaScriptExtensions = []string{".js", ".mjs", ".cjs"}
 	// Keep compound HTML templates aligned with shared/frontend-detect.ts.
 	markupFile      = regexp.MustCompile(`(?i)\.(?:html?(?:\.(?:jinja2?|j2))?|vue|svelte|astro)$`)
+	jsxClosingTag   = regexp.MustCompile(`</|/[\s\v\p{Z}\x{FEFF}]*>`)
+	templateKey     = regexp.MustCompile(`\btemplate\b`)
 	dockerfileName  = regexp.MustCompile(`(?i)^(?:.+\.)?Dockerfile(?:\..+)?$`)
 	sharedPolyglot  = []string{"perf", "rel", "sec"}
 	polyglotChecker = map[string][]string{".py": sharedPolyglot, ".go": sharedPolyglot, ".java": sharedPolyglot,
@@ -245,7 +247,8 @@ func mayHaveTemplate(file, lowerExtension string) bool {
 	}
 	source := string(content)
 	return strings.Contains(source, "@Component") ||
-		slices.Contains(javaScriptExtensions, lowerExtension) && (strings.Contains(source, "</") || strings.Contains(source, "/>"))
+		strings.Contains(source, "@angular/core") && templateKey.MatchString(source) ||
+		slices.Contains(javaScriptExtensions, lowerExtension) && strings.Contains(source, "<") && jsxClosingTag.MatchString(source)
 }
 
 type check struct {

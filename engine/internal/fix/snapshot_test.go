@@ -1,6 +1,8 @@
 package fix
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,20 +109,52 @@ func TestStaleProjectSources(t *testing.T) {
 }
 
 func TestProjectSourceChangedWhileFilesAreStaged(t *testing.T) {
-	root := project(t, map[string]string{"main.ts": throwing, "setup.ts": quietSetup})
-	finding := wrapThrow("a", "main.ts", proofOf(t, root, "main.ts", "setup.ts"))
+	root := project(t, map[string]string{"main.ts": throwing, "other.ts": throwing, "setup.ts": quietSetup})
+	proof := proofOf(t, root, "main.ts", "other.ts", "setup.ts")
+	findings := []*jsv.Object{wrapThrow("a", "main.ts", proof), wrapThrow("b", "other.ts", proof)}
 	commit := func(_ []*jsv.Object, updates []fixwrite.Edit, beforeWrite func() error) error {
 		return fixwrite.WriteBatch(updates, fixwrite.BatchHooks{BeforeWrite: func() error {
 			put(t, otherError, root, "setup.ts")
 			return beforeWrite()
 		}})
 	}
-	_, err := Apply([]*jsv.Object{finding}, Options{Directory: root, Commit: commit})
-	if err == nil || !strings.Contains(err.Error(), staleSourceSnapshot) || !strings.Contains(err.Error(), "No files changed") {
-		t.Errorf("error %v", err)
+	const expected = "#a: " + staleSourceSnapshot + ". No files changed."
+	_, err := Apply(findings, Options{Directory: root, Commit: commit})
+	if err != fixwrite.UsageError(expected) {
+		t.Fatalf("error %v", err)
 	}
-	if text := textOf(t, root, "main.ts"); text != throwing {
-		t.Errorf("main.ts %q", text)
+	// Reuse the scan after the dependency changed. Both named fixes must be accounted for.
+	for _, dryRun := range []bool{false, true} {
+		var stdout, stderr bytes.Buffer
+		session := &Session{Cwd: root, Stdout: &stdout, Stderr: &stderr}
+		request := &command{scope: Scope{Directory: root}, approval: ApprovedEach, ids: []string{"a", "b"}, json: true, dryRun: dryRun}
+		_, err := session.fix(request, Selection{Findings: findings, ByID: true}, false)
+		if err != fixwrite.UsageError(expected) || stderr.Len() != 0 {
+			t.Fatalf("dry run %v: error %v, stderr %q", dryRun, err, stderr.String())
+		}
+		var report struct {
+			ChangedFiles int
+			Applied      []any
+			NotApplied   []struct{ ID, Reason string }
+			Instructions string
+			DryRun       bool
+		}
+		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.DryRun != dryRun || report.Instructions != expected || report.ChangedFiles != 0 || len(report.Applied) != 0 || len(report.NotApplied) != 2 {
+			t.Fatal(stdout.String())
+		}
+		for index, refusal := range report.NotApplied {
+			if refusal.ID != request.ids[index] || refusal.Reason != "Selected batch blocked by "+expected {
+				t.Errorf("unexpected refusal %+v", refusal)
+			}
+		}
+	}
+	for _, file := range []string{"main.ts", "other.ts"} {
+		if text := textOf(t, root, file); text != throwing {
+			t.Errorf("%s %q", file, text)
+		}
 	}
 }
 

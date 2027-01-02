@@ -421,29 +421,6 @@ func get(object *rule.Object, key string) any {
 	return value
 }
 
-// jsString is String(value) for a parsed JSON value, as a template literal prints it.
-func jsString(value any) string {
-	switch typed := value.(type) {
-	case nil:
-		return "null"
-	case string:
-		return typed
-	case bool:
-		return strconv.FormatBool(typed)
-	case float64:
-		return jsNumber(typed)
-	case []any:
-		parts := make([]string, len(typed))
-		for index, item := range typed {
-			if item != nil {
-				parts[index] = jsString(item)
-			}
-		}
-		return strings.Join(parts, ",")
-	}
-	return "[object Object]"
-}
-
 // jsNumber is Number.prototype.toString for the values a config can hold.
 func jsNumber(number float64) string {
 	if math.IsInf(number, 1) {

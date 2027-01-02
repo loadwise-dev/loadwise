@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/sourcetest"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -45,6 +46,14 @@ func TestVueTrackingFixPreservesComponent(t *testing.T) {
 	sourcetest.CheckSyntax(t, name, before, after)
 	if after != strings.Replace(before, " v-bind:id", ` :key="item.id" v-bind:id`, 1) || len(loops(after)) != 0 {
 		t.Fatalf("expected only a tracking key and no unkeyed loops, got %q", after)
+	}
+	atLimit := before + strings.Repeat(" ", system.MaxComponentSourceBytes-len(before))
+	for _, text := range []string{atLimit, atLimit + " "} {
+		file := sitefix.NewFile(name, "/project/"+name, text, nil)
+		fix := vueTrackingFix(sitefix.Input{Finding: finding, File: file})
+		if (fix != nil) != (len(text) == system.MaxComponentSourceBytes) {
+			t.Errorf("unexpected tracking preview at %d bytes", len(text))
+		}
 	}
 }
 

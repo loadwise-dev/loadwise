@@ -159,6 +159,9 @@ func TestScanParsesOnlyRecoverCleanJSXInTypeScript(t *testing.T) {
 	}{
 		{"nested", "view.ts", "export const View = () => <Box width={4}><Label>Title</Label></Box>;", core.ScriptKindTSX, false},
 		{"self closing", "image.ts", "export const image = <img />;", core.ScriptKindTSX, false},
+		{"spaced closing", "image.ts", "export const image = <img / >;", core.ScriptKindTSX, false},
+		{"newline closing", "image.ts", "export const image = <img /\n>;", core.ScriptKindTSX, false},
+		{"broken comparison", "comparison.ts", "const smaller = left < right / ;", core.ScriptKindTS, true},
 		{"fragment", "list.ts", "export const List = () => <>{items.map(render)}</>;", core.ScriptKindTSX, false},
 		{"valid assertion", "cast.ts", "const value = <string>text; // </div>", core.ScriptKindTS, false},
 		{"broken JSX", "bad.ts", "const view = <Box><Label /></Bad>;", core.ScriptKindTS, true},

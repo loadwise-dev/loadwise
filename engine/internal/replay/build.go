@@ -582,6 +582,7 @@ func (build *builder) parsed(files []observed.Digested, known *facts) []parsedFi
 // be asked again. Such a query is replaced by its inputs when it has any (followed), which adds paths to the record.
 func repeatableQueries(record *observed.Record, followed map[string]*inputs) ([]observed.Query, error) {
 	var distinct []observed.Query
+	probeGroups, probePaths := 0, 0
 	answers := map[string][32]byte{}
 	recorded := slices.Clone(record.Queries)
 	for index := 0; index < len(recorded); index++ {
@@ -601,21 +602,29 @@ func repeatableQueries(record *observed.Record, followed map[string]*inputs) ([]
 			continue
 		}
 		answers[identity] = query.Answer
-		if repeatableGit(query.Args) {
+		// Exact PATH probes read file entries without starting a process.
+		if query.Runner == observed.MissingGitRunner {
+			probeGroups++
+			probePaths += len(query.Args)
+		}
+		if query.Runner == observed.MissingGitRunner || repeatableGit(query.Args) {
 			distinct = append(distinct, query)
-			continue
+		} else {
+			stand := followed[identity]
+			if err := stand.standsFor(query); err != nil {
+				return nil, err
+			}
+			for path, kind := range stand.paths {
+				record.Paths[path] |= kind
+			}
+			recorded = append(recorded, stand.queries...)
 		}
-		stand := followed[identity]
-		if err := stand.standsFor(query); err != nil {
-			return nil, err
+		if paths := len(record.Paths) + probePaths; paths > maxObservedPaths {
+			return nil, fmt.Errorf("%d input paths", paths)
 		}
-		for path, kind := range stand.paths {
-			record.Paths[path] |= kind
-		}
-		recorded = append(recorded, stand.queries...)
 	}
-	if len(distinct) > maxQueries {
-		return nil, fmt.Errorf("%d git queries", len(distinct))
+	if commands := len(distinct) - probeGroups; commands > maxQueries {
+		return nil, fmt.Errorf("%d git queries", commands)
 	}
 	return distinct, nil
 }

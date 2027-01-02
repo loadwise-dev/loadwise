@@ -10,20 +10,25 @@ func isMaintContract(finding *jsv.Object) bool {
 	return slices.Contains(rules().Pillars["maintainability"].ContractRules, JSString(finding.Get("ruleId")))
 }
 
-// FilterMaintAdvisories is maintainability/cli filterAdvisories: impact levels, --min-impact ("" for undefined) and the
-// impact order, then the contextual findings outside the contract rules count and stay hidden unless
-// --include-contextual.
+// FilterMaintAdvisories counts contextual advisories after --min-impact. Contract
+// findings remain visible regardless of --include-contextual.
 func FilterMaintAdvisories(report *jsv.Object, minImpact string, includeContextual bool) {
 	findings := AnnotateImpact(Findings(report), rules().Pillars["maintainability"].ImpactByRule)
-	findings = SortByImpactWithinFiles(FilterMinImpact(findings, minImpact))
+	findings = FilterMinImpact(findings, minImpact)
 	isContextual := func(finding *jsv.Object) bool {
 		return jsv.Truthy(finding.Get("contextualReason")) && !isMaintContract(finding)
 	}
-	if count := countWhere(findings, isContextual); count > 0 {
+	var count int
+	if includeContextual {
+		count = countWhere(findings, isContextual)
+		findings = SortByImpactWithinFiles(findings)
+	} else {
+		total := len(findings)
+		findings = sortByImpactWithinFiles(findings, isContextual)
+		count = total - len(findings)
+	}
+	if count > 0 {
 		report.Set("contextualFindingCount", float64(count))
-		if !includeContextual {
-			findings = slices.DeleteFunc(findings, isContextual)
-		}
 	}
 	SetFindings(report, findings)
 }

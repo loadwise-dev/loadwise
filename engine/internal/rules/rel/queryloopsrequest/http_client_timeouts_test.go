@@ -266,6 +266,7 @@ func TestClientDispatcherSyntax(t *testing.T) {
 		{"undici.setGlobalDispatcher\u00a0(agent)", true},
 		{"undici['setGlobalDispatcher'](agent)", false},
 		{"setGlobalDispatcher(agent)", true},
+		{"setGlobalDispatcher /* setup */ (agent)", true},
 	} {
 		if got := callsGlobalDispatcher(parseClientSource(test.source)); got != test.want {
 			t.Errorf("%s: got %v", test.source, got)

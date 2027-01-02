@@ -189,6 +189,26 @@ var libraries = []*ReadModifyWriteLibrary{
 	},
 }
 
+// Check the combined method names once before resolving a write against each library.
+var recordWriteMethods = func() map[string]bool {
+	methods := map[string]bool{"save": true} // A model can also save itself.
+	for _, library := range libraries {
+		for name := range library.WriteMethods {
+			methods[name] = true
+		}
+		for name := range library.EntityWriteMethods {
+			methods[name] = true
+		}
+		for name := range library.FlushMethods {
+			methods[name] = true
+		}
+	}
+	return methods
+}()
+
+// MayWriteRecord is a syntax filter. The declaring package still determines whether a call writes.
+func MayWriteRecord(method string) bool { return recordWriteMethods[method] }
+
 // libraryFor finds the first library whose `methods` table holds the callee's name and that declares it.
 func libraryFor(callee *ast.Node, typeChecker *checker.Checker, hasMethod func(library *ReadModifyWriteLibrary, name string) bool) *ReadModifyWriteLibrary {
 	name := callee.Name().Text()

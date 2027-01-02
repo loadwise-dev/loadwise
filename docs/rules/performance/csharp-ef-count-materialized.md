@@ -16,4 +16,4 @@ This rule is hidden by default: its precision on projects Loadwise was not tuned
 
 ## How to review or fix
 
-Use `Count()` or `CountAsync()` directly on the query so the database can return a count without transferring the rows.
+Use `Count()` or `CountAsync()` directly on the query so the database can return a count without transferring the rows. Preserve cancellation by replacing `(await orders.ToListAsync(ct)).Count` or `(await orders.ToArrayAsync(ct)).Length` with `await orders.CountAsync(ct)`.

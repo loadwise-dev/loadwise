@@ -176,6 +176,10 @@ func specializedExample(ruleID, message, language string) (Example, bool) {
 }
 
 func performanceExample(ruleID, languageID, message string) *Example {
+	// The editor has only the message to distinguish dependent creates from batchable reads.
+	if ruleID == "prisma-query-in-loop" && strings.HasPrefix(message, "This map can start many Prisma creates concurrently.") {
+		return nil
+	}
 	performance := performanceTables()
 	if example, known := performance.MongooseExamples[ruleID]; known && strings.Contains(message, ".index({") {
 		return &example

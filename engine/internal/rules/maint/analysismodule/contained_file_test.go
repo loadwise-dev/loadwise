@@ -33,8 +33,13 @@ const brokenFile = "src/broken.ts"
 
 func scanOneBroken(test *testing.T, workers int, host ScanHost) model.SourceScan {
 	test.Helper()
+	return scanSourceFixture(test, oneBrokenFile, workers, host)
+}
+
+func scanSourceFixture(test *testing.T, inputs map[string]string, workers int, host ScanHost) model.SourceScan {
+	test.Helper()
 	newFS := func() vfs.FS {
-		owner := &preparationFS{FS: vfstest.FromMap(oneBrokenFile, true)}
+		owner := &preparationFS{FS: vfstest.FromMap(inputs, true)}
 		return owner.withProgram()
 	}
 	files := newFS()

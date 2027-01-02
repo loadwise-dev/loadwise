@@ -1,0 +1,9 @@
+{
+  "failures": [],
+  "inventory": {
+    "index-missing-foreign-key": {
+      "expect": ["detection-prisma-foreign-key/models.ts:5"],
+      "clean": ["detection-prisma-foreign-key/models.ts:6"]
+    }
+  }
+}

@@ -177,16 +177,30 @@ test('SQLite reports a large scan whose plan also sorts, and a missing --queries
     INSERT INTO orders SELECT i, 'open', 'today' FROM numbers;
   `);
   database.close();
-  fs.writeFileSync(queries, "SELECT id FROM orders WHERE status = 'open' ORDER BY created_at;\n");
+  fs.writeFileSync(
+    queries,
+    [
+      "SELECT id FROM orders WHERE status = 'open' ORDER BY created_at;",
+      "SELECT id FROM main.orders WHERE status = 'open';",
+      "SELECT id FROM [MAIN].[ORDERS] WHERE status = 'open';",
+      "SELECT id FROM main.orders AS orders WHERE status = 'open';",
+      'SELECT id FROM main.orders WHERE id = 2;',
+    ].join('\n'),
+  );
   const output: string[] = [];
   const argv = ['--engine', 'sqlite', '--sqlite-file', filename, '--queries', queries, '--json'];
   const code = await run(argv, { stdout: (line) => output.push(line), stderr: () => {} });
   assert.equal(code, 1);
   const report = JSON.parse(output.join(''));
   assert.ok(report.plans[0].details.some((detail: string) => /USE TEMP B-TREE FOR ORDER BY/.test(detail)));
+  assert.match(report.plans[1].details[0], /^SCAN main\.orders$/i);
   assert.deepEqual(
     report.findings.map(({ ruleId, line }: DbFinding) => [ruleId, line]),
-    [['db-sqlite-large-scan', 1]],
+    [
+      ['db-sqlite-large-scan', 1],
+      ['db-sqlite-large-scan', 2],
+      ['db-sqlite-large-scan', 3],
+    ],
   );
   const errors: string[] = [];
   const missing = ['--engine', 'sqlite', '--sqlite-file', filename, '--queries', path.join(root, 'missing.sql')];

@@ -33,20 +33,21 @@ func init() {
 			Node:  func(context *rule.Context, construction *ast.Node) { CheckPoolCreation(construction, context) },
 		},
 		rule.Entry{
-			Hook: perf.HookNew, Name: "collections/regex-allocation#checkRebuiltRegExp", Unit: unitID,
-			Rules: []string{FixedRegExpRuleId},
-			// checkRegExp of scanFile.
-			Guard: func(context *rule.Context) bool {
-				return context.Scan.Policy.PerformanceRuleEnabled(FixedRegExpRuleId, context.FileName())
-			},
-			Node: func(context *rule.Context, construction *ast.Node) { CheckRebuiltRegExp(construction, context) },
-		},
-		rule.Entry{
 			Hook: perf.HookFileEnd, Name: "collections/workbook-decodes#checkWorkbookDecodes", Unit: unitID,
 			Rules: []string{"repeated-workbook-decode"},
 			File:  func(context *rule.Context) { CheckWorkbookDecodes(context.File, context) },
 		},
 	)
+	for _, hook := range []rule.Hook{perf.HookNew, perf.HookCall} {
+		rule.Register(rule.Entry{
+			Hook: hook, Name: "collections/regex-allocation#checkRebuiltRegExp", Unit: unitID,
+			Rules: []string{FixedRegExpRuleId},
+			Guard: func(context *rule.Context) bool {
+				return context.Scan.Policy.PerformanceRuleEnabled(FixedRegExpRuleId, context.FileName())
+			},
+			Node: func(context *rule.Context, construction *ast.Node) { CheckRebuiltRegExp(construction, context) },
+		})
+	}
 }
 
 type packageTypeCheck = func(node *ast.Node, packages []string, typeNames []string) bool

@@ -3,9 +3,8 @@ import type { Finding } from '../types.js';
 type PrintLine = (line: string) => void;
 
 /** The line that tells a reader findings were held back as contextual, and how to see them. */
-function hiddenFindingsLine(count: number, { triage }: { triage: boolean }): string {
-  const showThem = `${count} lower-confidence finding(s) hidden: add --all-findings to show them`;
-  return triage ? `${showThem}, or run \`loadwise agent triage\` to have them checked.` : `${showThem}.`;
+function hiddenFindingsLine(count: number): string {
+  return `${count} lower-confidence finding(s) hidden: add --all-findings to show them.`;
 }
 
 function needsReviewHeading(count: number): string {

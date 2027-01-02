@@ -159,13 +159,32 @@ test('a platform no release serves names the supported ones, not a package to in
   });
 });
 
-test('a source checkout says to build the engine, and a package without pins says to install it', (context) => {
+test('an unbuilt checkout names the build directory only when launched from another project', (context) => {
   const manifest = JSON.stringify({ name: 'loadwise', version });
-  const checkout = tempProject(context, { 'package.json': manifest, 'engine/go.mod': 'module engine\n' });
+  const checkout = tempProject(
+    context,
+    { 'package.json': manifest, 'engine/go.mod': 'module engine\n' },
+    { prefix: 'loadwise checkout ' },
+  );
   const unbuilt = { packageRoot: checkout, environment: {}, cwd: checkout };
   assert.equal(resolveEngineBinary(unbuilt, false), undefined);
-  assert.throws(() => resolveEngineBinary(unbuilt), /this checkout has not built it\. Run npm run build:engine/);
-  const unpinned = tempProject(context, { 'package.json': manifest });
+  assert.throws(
+    () => resolveEngineBinary(unbuilt),
+    /this checkout has not built it\. Run npm run build:engine, or set/,
+  );
+  const consumer = tempProject(context);
+  assert.throws(
+    () => resolveEngineBinary({ ...unbuilt, cwd: consumer }),
+    (error: unknown) => {
+      assert.ok(error instanceof EngineInstallError);
+      assert.ok(error.message.includes(`Run npm run build:engine in the Loadwise checkout at "${checkout}"`));
+      return true;
+    },
+  );
+});
+
+test('a package without pins says to install the engine', (context) => {
+  const unpinned = tempProject(context, { 'package.json': JSON.stringify({ name: 'loadwise', version }) });
   const lookup = { packageRoot: unpinned, environment: {}, cwd: unpinned, platform: 'linux' as const, arch: 'x64' };
   assert.throws(() => resolveEngineBinary(lookup), /engine-linux-x64, which is not installed/);
 });

@@ -6,6 +6,8 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -87,10 +89,13 @@ func existenceComparison(length *ast.Node, context *rule.Context) string {
 }
 
 func isBooleanConversion(node *ast.Node, context *rule.Context) bool {
-	if !ast.IsCallExpression(node) || len(tsx.Arguments(node)) != 1 {
-		return false
-	}
-	callee := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
+	return ast.IsCallExpression(node) && len(tsx.Arguments(node)) == 1 && isLibraryBoolean(node.Expression(), context)
+}
+
+var booleanChanged = rule.NewKey[bool]("ormprisma.booleanChanged")
+
+func isLibraryBoolean(expression *ast.Node, context *rule.Context) bool {
+	callee := ast.SkipOuterExpressions(expression, ast.OEKAll)
 	if !ast.IsIdentifier(callee) || callee.Text() != "Boolean" {
 		return false
 	}
@@ -104,6 +109,40 @@ func isBooleanConversion(node *ast.Node, context *rule.Context) bool {
 		}
 	}
 	return true
+}
+
+func isBooleanPredicate(callee *ast.Node, context *rule.Context) bool {
+	if !isLibraryBoolean(callee, context) {
+		return false
+	}
+	return !booleanChanged.InFile(context, func() bool {
+		changed := false
+		tsx.ForEachDescendant(ast.GetSourceFileOfNode(callee).AsNode(), func(node *ast.Node) {
+			if changed || !ast.IsIdentifier(node) {
+				return
+			}
+			switch node.Text() {
+			case "Boolean":
+				changed = ast.IsAssignmentTarget(sharedmisc.OutermostExpression(node))
+			case "globalThis", "global", "window", "self":
+				if !coresyntaxast.IsUnshadowedGlobal(node, node.Text(), context.Checker) {
+					return
+				}
+				// Escapes and dynamic keys can replace Boolean without a direct assignment.
+				root := sharedmisc.OutermostExpression(node)
+				access := tsx.Parent(root)
+				if (!ast.IsPropertyAccessExpression(access) && !ast.IsElementAccessExpression(access)) || access.Expression() != root {
+					changed = true
+					return
+				}
+				member, known := coresyntaxast.StaticMemberName(access)
+				target := sharedmisc.OutermostExpression(access)
+				changed = !known || member == "globalThis" || member == "global" || member == "window" || member == "self" ||
+					(member == "Boolean" && (ast.IsAssignmentTarget(target) || ast.IsDeleteExpression(tsx.Parent(target))))
+			}
+		})
+		return changed
+	})
 }
 
 func consumesTruthiness(length *ast.Node, context *rule.Context) bool {
@@ -165,9 +204,13 @@ func simpleTest(expression *ast.Node, context *rule.Context) bool {
 	return false
 }
 
+const filterExistenceRule = "filter-for-existence"
+
 // CheckFilterExistence takes a nil predicate where TypeScript has undefined.
 func CheckFilterExistence(call *ast.Node, context *rule.Context, predicate *ast.Node) {
-	if predicate == nil || len(tsx.Arguments(call)) != 1 {
+	arguments := tsx.Arguments(call)
+	proofOnly := context.Scan.ProofOnly(filterExistenceRule)
+	if len(arguments) != 1 || (predicate == nil && (proofOnly || !isBooleanPredicate(arguments[0], context))) {
 		return
 	}
 	length := tsx.Parent(sharedmisc.OutermostExpression(call))
@@ -175,6 +218,12 @@ func CheckFilterExistence(call *ast.Node, context *rule.Context, predicate *ast.
 		return
 	}
 	replacement := existenceComparison(length, context)
+	var details *rule.Object
+	if replacement != "" && predicate != nil && nestedExistence(call, predicate, length, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.NestedFilter)
+	} else if proofOnly {
+		return
+	}
 	if replacement == "" && consumesTruthiness(length, context) {
 		replacement = "some()"
 	}
@@ -182,21 +231,26 @@ func CheckFilterExistence(call *ast.Node, context *rule.Context, predicate *ast.
 	if replacement == "" || !collections.IsStandardArrayCall(call, context.Checker) || !ast.IsPropertyAccessExpression(callee) {
 		return
 	}
+	if predicate != nil && !simpleFilterPredicate(predicate, context) {
+		return
+	}
+	context.Report(callee.Name(), filterExistenceRule,
+		"filter() scans every element and allocates all matches only for an existence check. Use `"+replacement+"` with the same predicate; it stops at the first match, provided the predicate has no side effects.", "", details)
+}
+
+func simpleFilterPredicate(predicate *ast.Node, context *rule.Context) bool {
 	for _, parameter := range tsx.Parameters(predicate) {
 		if parameter.Initializer() != nil || !ast.IsIdentifier(parameter.Name()) {
-			return
+			return false
 		}
 	}
 	condition := tsx.Unreparse(predicate.Body())
 	if ast.IsBlock(condition) {
 		statements := tsx.Statements(condition)
 		if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
-			return
+			return false
 		}
 		condition = tsx.Unreparse(statements[0].Expression())
 	}
-	if simpleTest(condition, context) {
-		context.Report(callee.Name(), "filter-for-existence",
-			"filter() scans every element and allocates all matches only for an existence check. Use `"+replacement+"` with the same predicate; it stops at the first match, provided the predicate has no side effects.", "", nil)
-	}
+	return simpleTest(condition, context)
 }

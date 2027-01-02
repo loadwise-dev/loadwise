@@ -79,6 +79,8 @@ func TestJavaScriptSemantics(t *testing.T) {
 		{"lookbehind", `(?<!\.)\bthen\(`, "", "x.then(", false},
 		{"backreference", `(['"])a\1`, "", `"a"`, true},
 		{"word class is ASCII", `^\w$`, "", "é", false},
+		{"v enables Unicode code point escapes", `^\u{1F600}$`, "v", "😀", true},
+		{"v distinguishes Unicode code points", `^\u{1F600}$`, "v", "😁", false},
 	}
 	for _, testCase := range cases {
 		if got := MustCompile(testCase.pattern, testCase.flags).Test(testCase.text); got != testCase.want {
@@ -279,6 +281,7 @@ func TestIgnoreCaseKeepsNonAsciiLettersApart(t *testing.T) {
 		{`[a-z]+`, "gi", "D\u0130L \u212Ak", []string{"D", "L", "k"}},
 		{`key`, "gi", "\u212Aey KEY", []string{"KEY"}},
 		{`key`, "giu", "\u212Aey KEY", []string{"\u212Aey", "KEY"}},
+		{`key`, "giv", "\u212Aey KEY", []string{"\u212Aey", "KEY"}},
 		{`<a[^>]*>`, "gi", "<A \u0130\u212A>", []string{"<A \u0130\u212A>"}},
 	} {
 		expression := MustCompile(testCase.pattern, testCase.flags)

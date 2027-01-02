@@ -67,8 +67,8 @@ function runnerArguments(args: readonly string[]) {
   let nodeShard = false;
   let unitOnly = false;
   for (let index = 0; index < args.length; index += 1) {
-    // Node accepts the underscore alias for sharding, including a separate shard value.
-    const argument = args[index].replace(/^--test_shard(?==|$)/, '--test-shard');
+    // Node accepts underscores in option names. Preserve patterns and paths after the equals sign.
+    const argument = args[index].replace(/^--(?:experimental[-_])?test[-_][^=]*/, (name) => name.replaceAll('_', '-'));
     if (argument === '--') {
       files.push(...args.slice(index + 1));
       break;

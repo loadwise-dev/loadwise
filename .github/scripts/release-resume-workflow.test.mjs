@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { workflowTestBash } from './workflow-test-bash.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = fs.readFileSync(new URL('../workflows/release.yml', import.meta.url), 'utf8');
@@ -28,7 +29,7 @@ function shellStep(name) {
 }
 
 function runStep(name, stubs, env, expectedStatus = 0) {
-  const bash = process.env.LOADWISE_TEST_BASH || 'bash';
+  const bash = workflowTestBash();
   const result = spawnSync(bash, ['--noprofile', '--norc', '-e', '-c', `${stubs}\n${shellStep(name)}`], {
     cwd: repository,
     env: { ...process.env, GITHUB_OUTPUT: '', RELEASE_TAG: `v${version}`, ...env },
@@ -93,7 +94,7 @@ function enginePackages(runner) {
 
 // The digest pack-smoke hands to the jobs that stage and verify the engine packages, computed as its step does.
 function engineDigest(directory) {
-  const bash = process.env.LOADWISE_TEST_BASH || 'bash';
+  const bash = workflowTestBash();
   const command = 'cd "$1" && sha256sum loadwise-engine-*.tgz | LC_ALL=C sort | sha256sum';
   const result = spawnSync(bash, ['--noprofile', '--norc', '-e', '-c', command, 'bash', directory], {
     encoding: 'utf8',

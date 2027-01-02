@@ -3,9 +3,11 @@ package lwconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -105,6 +107,21 @@ func Load(directory string, explicit *string) (*Settings, error) {
 	return LoadWith(LoadOptions{Directory: directory, Explicit: explicit})
 }
 
+// Explicit config paths resolve from the invocation directory, even when the project is elsewhere.
+func jsoncArgument(directory, cwd string) string {
+	filename := filepath.Join(directory, JSONCConfigFileName)
+	if absolute, err := filepath.Abs(filename); err == nil {
+		filename = absolute
+	}
+	if relative, err := filepath.Rel(cwd, filename); err == nil {
+		filename = relative
+	}
+	if strings.HasPrefix(filename, "-") {
+		filename = "./" + filename
+	}
+	return system.TerminalSafe(text.QuoteArgument(filepath.ToSlash(filename), runtime.GOOS == "windows"))
+}
+
 // LoadWith is loadSettings of lib/shared/config.ts.
 func LoadWith(options LoadOptions) (*Settings, error) {
 	getenv := options.Getenv
@@ -128,7 +145,7 @@ func LoadWith(options LoadOptions) (*Settings, error) {
 		isFile(filepath.Join(options.Directory, ConfigFileName)) && isFile(filepath.Join(options.Directory, JSONCConfigFileName)) {
 		notes = append(notes, "Note: "+JSONCConfigFileName+" is ignored because "+ConfigFileName+
 			" in the same folder takes precedence. Remove one of them, or select "+JSONCConfigFileName+" with "+
-			configFlag+" "+JSONCConfigFileName+".")
+			configFlag+" "+jsoncArgument(options.Directory, cwd)+".")
 	}
 	var declarative []DeclarativeImportRule
 	if loaded != nil {

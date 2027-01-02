@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/ormresolverslibrary"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
@@ -51,7 +52,7 @@ var mongoReads = map[string]bool{
 }
 var mongoModifiers = map[string]bool{
 	"lean": true, "where": true, "select": true, "sort": true, "limit": true, "skip": true, "populate": true,
-	"session": true, "collation": true, "hint": true, "setOptions": true,
+	"session": true, "collation": true, "hint": true, "maxTimeMS": true, "setOptions": true,
 }
 var mongoTerminals = map[string]bool{"exec": true, "then": true, "catch": true, "finally": true}
 var knexReads = map[string]bool{
@@ -102,13 +103,24 @@ var sqlTextOwners = map[string]bool{"mysql2": true, "postgres.js": true, "@verce
 
 const unknownWriteShapeReason = "The ORM package is not installed, so the written value may already be a list saved in one statement."
 
-// isCandidateName is candidateNames.has(name): the union of the method sets below, which only feeds a membership test.
+// Every property call reaches this gate. Merge the static method sets once
+// so unrelated names need just one lookup.
+var candidateNames = buildCandidateNames()
+
+func buildCandidateNames() map[string]bool {
+	names := mergeNameSets(
+		selectExecutors, repoReads, typeormWrites, sequelizeReads, mongoReads, mongoModifiers, mongoTerminals,
+		knexReads, ormQueriesKyselyExecutors, mikroOrmReads, payloadReads, libraryMethodNames,
+		map[string]bool{"findOrCreate": true, "del": true, "query": true, "get": true, "search": true, "send": true},
+	)
+	for name := range requestnode.SupabaseReadSteps.All {
+		names[name] = true
+	}
+	return names
+}
+
 func isCandidateName(name string) bool {
-	return selectExecutors[name] || name == "findOrCreate" || name == "del" || repoReads[name] || typeormWrites[name] ||
-		name == "query" || sequelizeReads[name] || mongoReads[name] || mongoModifiers[name] || mongoTerminals[name] ||
-		knexReads[name] || ormQueriesKyselyExecutors[name] || mikroOrmReads[name] || payloadReads[name] ||
-		name == "get" || name == "search" || name == "send" || requestnode.SupabaseReadSteps.Has(name) ||
-		libraryMethodNames[name]
+	return candidateNames[name]
 }
 
 var knexPackages = []string{"knex"}
@@ -287,10 +299,14 @@ type resolvedOrmOwner struct {
 // resolveOrmOwner: propertyAccess and member are nil where the TS has undefined.
 func resolveOrmOwner(access *ast.Node, propertyAccess *ast.Node, member *ast.Node, context *rule.Context) resolvedOrmOwner {
 	owner := ""
+	var symbol *ast.Symbol
 	if member != nil {
-		owner = methodOwnerText(member, context.Checker)
+		symbol = context.Checker.GetSymbolAtLocation(member)
+		if declared := relcore.SymbolOwner(symbol); declared != nil {
+			owner = *declared
+		}
 	}
-	if propertyAccess != nil && owner == "" && context.Checker.GetSymbolAtLocation(propertyAccess.Name()) == nil {
+	if propertyAccess != nil && symbol == nil {
 		if declared := relcore.DeclaredTypeormOwner(tsx.Unreparse(propertyAccess.Expression()), context.Checker); declared != nil {
 			owner = *declared
 		}
@@ -302,7 +318,7 @@ func resolveOrmOwner(access *ast.Node, propertyAccess *ast.Node, member *ast.Nod
 			owner = *declared
 		}
 	}
-	recognisedFromSource := member != nil && owner == "" && context.Checker.GetSymbolAtLocation(member) == nil
+	recognisedFromSource := member != nil && owner == "" && symbol == nil
 	if recognisedFromSource {
 		owner = ""
 		if fallback := perfanalysis.ModelFallback(context.FS(), access, context.Checker); fallback != nil {
@@ -489,7 +505,11 @@ func reportLoopQuery(call *ast.Node, facts loopQueryFacts, context *rule.Context
 		message = "This Kysely read fetches a group of keys at once. Combine groups only when their target tables and filters match, and preserve lock order."
 		reason = "The loop supplies the table name and the query already uses an IN list."
 	}
-	context.Report(reportAt, "orm-query-in-loop", message, reason, nil)
+	var details *rule.Object
+	if reason == "" && !write && isCall && serialORMRead(call, owner, name, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.SerialORMRead)
+	}
+	context.Report(reportAt, "orm-query-in-loop", message, reason, details)
 }
 
 // A grouped read can already combine all keys for each table. An IN list alone

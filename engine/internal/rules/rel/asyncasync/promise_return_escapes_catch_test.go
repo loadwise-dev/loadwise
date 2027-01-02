@@ -113,6 +113,16 @@ async function guarded() { try { return rebuild() } finally { await lease.releas
 async function scoped() { await using handle = await acquire(); if (handle) return rebuild() }
 async function database() { try { return client.query() } finally { client.release() } }
 async function indexed() { try { return client.query() } finally { client["release"]() } }
+async function both() {
+  try {
+    using task = {
+      value: 1,
+      [Symbol.dispose]() {},
+      async read() { await Promise.resolve(); return this.value }
+    };
+    return task.read();
+  } finally { client.release() }
+}
 async function dynamic(method: "release" | "log") { try { return client.query() } finally { lease[method]() } }
 async function ambiguous() { try { return rebuild() } finally { await lease.close() } }
 async function awaited() { try { return await rebuild() } finally { await lease.release() } }
@@ -130,6 +140,9 @@ async function fulfilled() { try { return Promise.resolve(1) } finally { await l
 async function settled() { const work = rebuild(); await work; try { return work } finally { await lease.release() } }
 async function syncValue() { try { return 42 } finally { await lease.release() } }
 async function passthrough() { try { return rebuild() } catch (error) { throw error } }
+async function asserted() { try { return rebuild() } catch (error) { throw (error as Error)! } }
+async function satisfies() { try { return rebuild() } catch (error) { throw error satisfies unknown } }
+async function transformed() { try { return rebuild() } catch (error) { throw (error as Error).message } }
 async function rewrap() { try { return rebuild() } catch (error) { throw new Error("failed", { cause: error }) } }
 async function diagnostic() { try { return rebuild() } catch (error) { lease.log(); throw error } }
 async function outerHandler() { try { try { return rebuild() } catch (error) { throw error } } catch { return 0 } }
@@ -165,12 +178,82 @@ async function defaults() { try { return badDefault() } catch { return 0 } }
 		}
 	}
 	want := []string{
-		"guarded", "scoped (contextual)", "database", "indexed", "ambiguous (contextual)",
-		"rewrap", "diagnostic", "outerHandler", "stillCloses (contextual)",
+		"guarded", "scoped (contextual)", "database", "indexed", "both", "ambiguous (contextual)",
+		"transformed", "rewrap", "diagnostic", "outerHandler", "stillCloses (contextual)",
 		"riskyRead", "handled (contextual)", "earlyRelease", "nestedRisk", "rethrown", "defaults",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestReturnedPromiseBeforeSynchronousDisposal(t *testing.T) {
+	const source = `
+class Lease {
+  closed = false;
+  [Symbol.dispose]() { this.closed = true }
+  async read() {
+    await Promise.resolve();
+    if (this.closed) throw new Error("closed");
+    return 1;
+  }
+  async unrelated() { await Promise.resolve(); return 1 }
+  async initialized() {
+    const value = await Promise.resolve(1);
+    if (this.closed) throw new Error("closed");
+    return value;
+  }
+  async snapshot() { const closed = await Promise.resolve(this.closed); return closed }
+  async conditional(wait = false) { const value = wait ? await Promise.resolve(1) : 0; return this.closed || value }
+  async early() { const closed = this.closed; await Promise.resolve(); return closed }
+  async delayed() { await Promise.resolve(); return () => this.closed }
+  async terminal() { await Promise.resolve(); return 1; return this.closed }
+  forward() { return Promise.resolve(1) }
+}
+declare const other: Lease;
+async function direct() { using lease = new Lease(); return lease.read() }
+async function indexed() { using lease = new Lease(); if (other) return lease["read"]() }
+async function initialized() { using lease = new Lease(); return lease.initialized() }
+async function waited() { using lease = new Lease(); return await lease.initialized() }
+async function snapshot() { using lease = new Lease(); return lease.snapshot() }
+async function conditional() { using lease = new Lease(); return lease.conditional() }
+async function awaited() { using lease = new Lease(); return await lease.read() }
+async function consumed() { using lease = new Lease(); const task = lease.read(); await task; return task }
+async function shadowed() { using lease = new Lease(); { const lease = other; return lease.read() } }
+async function different() { using lease = new Lease(); return other.read() }
+async function expired() { { using lease = new Lease(); } return other.read() }
+async function plain() { const lease = new Lease(); return lease.read() }
+async function unrelated() { using lease = new Lease(); return lease.unrelated() }
+async function early() { using lease = new Lease(); return lease.early() }
+async function delayed() { using lease = new Lease(); return lease.delayed() }
+async function terminal() { using lease = new Lease(); return lease.terminal() }
+async function forwarded() { using lease = new Lease(); return lease.forward() }
+async function nested() { using lease = new Lease(); async function later() { return lease.read() } }
+`
+	project := testprogram.New(t, map[string]string{"lease.ts": source})
+	file := project.File(t, "lease.ts")
+	for _, proofOnly := range []bool{false, true} {
+		context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+		context.Scan.ProofOnlyRules = map[string]bool{promiseReturnRuleID: proofOnly}
+		var got []string
+		context.Reporter = func(_ *rule.Context, report rule.Report) {
+			if report.ContextualReason == "" || report.Details != nil {
+				t.Error("synchronous disposal must stay contextual")
+			}
+			got = append(got, tsx.FindAncestor(report.Node, ast.IsFunctionDeclaration).Name().Text())
+		}
+		for _, node := range tsx.Preorder(file) {
+			if ast.IsReturnStatement(node) {
+				CheckPromiseReturnEscapesCatch(node, context)
+			}
+		}
+		want := []string{"direct", "indexed", "initialized"}
+		if proofOnly {
+			want = nil
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("proofOnly=%t got %q, want %q", proofOnly, got, want)
+		}
 	}
 }
 

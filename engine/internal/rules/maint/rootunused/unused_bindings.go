@@ -5,6 +5,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -92,7 +93,7 @@ func gatherFacts(reading *maintanalysis.SourceReading) *fileFacts {
 		switch {
 		case ast.IsIdentifier(node):
 			name := node.Text()
-			if namesMember(node) {
+			if namesMember(node) || (ast.IsJsxTagName(node) && scanner.IsIntrinsicJsxName(name)) {
 				return
 			}
 			facts.occurrences[name]++

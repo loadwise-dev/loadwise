@@ -3,8 +3,7 @@
 // its `.` stops only at \n. A pattern copied from the TypeScript source into Go's regexp can therefore match
 // differently on rare input. Patterns compiled here are the TypeScript pattern text unchanged.
 //
-// Known difference: with the i flag, two non-ASCII characters fold onto ASCII letters here and not in JavaScript
-// without the u flag (U+212A KELVIN SIGN onto k, U+017F LONG S onto s).
+// Known difference: Unicode case folding can differ from JavaScript for U+017F LONG S.
 //
 // Use Go's regexp only for a pattern that uses none of the above (or spells its classes out), and say so in a comment.
 // Offsets are byte offsets into the UTF-8 text, as everywhere in the engine.
@@ -29,7 +28,7 @@ type Regexp struct {
 	source string
 	flags  string
 	global bool
-	// ignoreCase and unicode are the i and u flags. See engineInput.
+	// Both u and v enable Unicode matching. See engineInput.
 	ignoreCase bool
 	unicode    bool
 	// hasBoundaries: the pattern has `\b` or `\B`. See engineFor.
@@ -61,7 +60,7 @@ type program struct {
 	err   error
 }
 
-// MustCompile compiles `/pattern/flags`. The flags i, m, s and u change matching; g only changes Replace; y is
+// MustCompile compiles `/pattern/flags`. The flags i, m, s, u and v change matching; g only changes Replace; y is
 // accepted and ignored, so a sticky pattern must be anchored by the caller. The pattern is compiled when it is first
 // matched, and that match panics when it is not valid: TestEveryPatternCompiles finds such a pattern in a package
 // variable before a scan does.
@@ -125,7 +124,7 @@ func newRegexp(pattern string, flags string) *Regexp {
 		flags:         flags,
 		global:        strings.Contains(flags, "g"),
 		ignoreCase:    strings.Contains(flags, "i"),
-		unicode:       strings.Contains(flags, "u"),
+		unicode:       strings.ContainsAny(flags, "uv"),
 		hasBoundaries: strings.Contains(pattern, `\b`) || strings.Contains(pattern, `\B`),
 	}
 }
@@ -233,8 +232,8 @@ const (
 	alefSymbol    = '\u2135'
 )
 
-// engineInput is the text as the engine reads it. Under the i flag JavaScript never folds a character outside ASCII
-// onto an ASCII one (with the u flag, only the Kelvin sign), so `/[a-z]/i` does not match the Turkish capital dotted i.
+// engineInput is the text as the engine reads it. Without Unicode mode JavaScript keeps non-ASCII letters
+// distinct from ASCII under i. Unicode mode allows the Kelvin sign to match k but still keeps dotted I distinct.
 // Characters are replaced one for one, so offsets hold; captures are read from the characters themselves.
 func (r *Regexp) engineInput(text string, characters []rune) []rune {
 	hasDottedI := r.ignoreCase && strings.ContainsRune(text, dottedCapitalI)

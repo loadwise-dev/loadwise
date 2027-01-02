@@ -476,7 +476,7 @@ test('fix skips and names a file that is not UTF-8, fixes the others, and never 
   );
   assert.equal(findings.length, 2);
   const ids = findings.map((finding: Finding) => finding.id).join(',');
-  for (const mode of [[], ['--apply', '--uncommitted'], ['--apply'], ['--id', ids]]) {
+  for (const mode of [[], ['--apply', '--uncommitted'], ['--apply']]) {
     fs.writeFileSync(safe, source);
     const result = run('fix', '--only', 'perf', '--rule', 'filter-for-existence', '--json', ...mode);
     assert.equal(result.status, 2, result.stderr);
@@ -491,6 +491,29 @@ test('fix skips and names a file that is not UTF-8, fixes the others, and never 
     );
     assert.deepEqual(fs.readFileSync(legacy), bytes);
     assert.equal(read('safe.ts') !== source, mode.length > 0 && !mode.includes('--uncommitted'));
+  }
+  // Named and reversible runs must leave the entire selection untouched when one file is unreadable.
+  fs.writeFileSync(safe, source);
+  for (const mode of [
+    ['--id', ids],
+    ['--apply', '--record-reversal'],
+  ]) {
+    const result = run('fix', '--only', 'perf', '--rule', 'filter-for-existence', '--json', ...mode);
+    assert.equal(result.status, 2, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.changedFiles, 0);
+    assert.deepEqual(report.applied, []);
+    assert.equal(report.reversalId, undefined);
+    assert.equal(report.skippedFiles.length, 1);
+    assert.equal(path.basename(report.skippedFiles[0].file), 'legacy.ts');
+    assert.match(report.skippedFiles[0].reason, /Invalid UTF-8/);
+    assert.equal(report.notApplied.length, 2);
+    for (const finding of findings) {
+      const refusal = report.notApplied.find((entry: Finding) => entry.id === finding.id);
+      assert.match(refusal.reason, finding.file.endsWith('legacy.ts') ? /Invalid UTF-8/ : /No files changed/);
+    }
+    assert.deepEqual(fs.readFileSync(legacy), bytes);
+    assert.equal(read('safe.ts'), source);
   }
   const readable = run('fix', '--only', 'perf', '--rule', 'filter-for-existence');
   assert.equal(readable.status, 2, readable.stderr);

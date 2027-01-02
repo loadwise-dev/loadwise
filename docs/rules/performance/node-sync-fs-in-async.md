@@ -15,7 +15,7 @@ A synchronous file system call, such as `readFileSync`, inside an async function
 
 A finding is marked `confidence: "confirmed"` when the call runs inside a request handler or within three calls of one, so it blocks the event loop on requests. Startup, script and test paths are not confirmed. Confirmation alone does not set visibility: apart from the case below, a confirmed finding stays hidden with the rule and is listed first once you include the rule's findings.
 
-This rule is hidden by default except when Loadwise confirms the following behavior. This synchronous call moves file contents while the server handles a request, in the handler or a function it calls directly. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. A request handler moves file contents synchronously, either itself or in a helper on its call path. Loadwise also flags a handler that calls `statSync` before streaming from the same path at an offset derived from the HTTP Range header. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

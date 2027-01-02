@@ -18,10 +18,19 @@ invalid:
 id: java-resource-without-try
 valid:
   - 'class Reader { int read() throws Exception { try (var file = new FileReader(path)) { return file.read(); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (file) { consume(file); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (var alias = file) { consume(alias); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (var buffered = new BufferedInputStream(file)) { consume(buffered); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (var channel = file.getChannel()) { consume(channel); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (var channel = (file.getChannel())) { consume(channel); } } }'
   - 'class Reader { FileReader open() throws Exception { var file = new FileReader(path); return file; } }'
   - 'class Reader { void run() throws Exception { var file = new FileReader(path); synchronized (this) { kept = file; } } }'
   - 'class Reader { void run() throws Exception { var file = new FileReader(path); try { kept = file; } catch (Exception error) { file.close(); throw error; } } }'
   - 'class Reader { void run() throws Exception { var file = new FileReader(path); first = second = file; } }'
 invalid:
   - 'class Reader { int read() throws Exception { var file = new FileReader(path); /* file.close(); */ return file.read(); } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try (var copy = new ByteArrayInputStream(file.readAllBytes())) { consume(copy); } } }'
+  - 'class Writer { void run() throws Exception { var file = new FileOutputStream(path); try (var lock = file.getChannel().lock()) { consume(lock); } } }'
+  - 'class Writer { void run() throws Exception { var file = new FileOutputStream(path); try (var lock = (file.getChannel()).lock()) { consume(lock); } } }'
+  - 'class Reader { void run() throws Exception { var file = new FileInputStream(path); try { work(); } finally { try (var copy = new ByteArrayInputStream(file.readAllBytes())) { consume(copy); } } } }'
   - 'class Reader { void run() throws Exception { var file = new FileReader(path); synchronized (this) { if (save) { kept = file; } } } }'

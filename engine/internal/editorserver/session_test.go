@@ -183,7 +183,19 @@ func TestServerPublishesDismissesAndRestores(t *testing.T) {
 	}()
 
 	uri := fileURI(source)
+	expectRequestError := func(method string, code int) {
+		t.Helper()
+		client.send(map[string]any{"id": "rejected", "method": method, "params": map[string]any{}})
+		answer := client.until(method+" rejection", func(message map[string]any) bool {
+			return message["id"] == "rejected"
+		})
+		if got := member(answer, "error", "code"); got != float64(code) {
+			t.Errorf("%s: expected error %d, got %v", method, code, answer)
+		}
+	}
+	expectRequestError("textDocument/hover", -32002)
 	client.request("initialize", map[string]any{"rootUri": fileURI(root), "capabilities": map[string]any{}})
+	expectRequestError("initialize", -32600)
 	client.notify("initialized", map[string]any{})
 	diagnostics := client.diagnosticsFor(uri, 1)
 	if start := member(diagnostics[0], "range", "start", "character"); start != float64(20) {
@@ -227,6 +239,7 @@ func TestServerPublishesDismissesAndRestores(t *testing.T) {
 	client.diagnosticsFor(uri, 1)
 
 	client.request("shutdown", nil)
+	expectRequestError("workspace/executeCommand", -32600)
 	client.notify("exit", nil)
 	select {
 	case code := <-exit:

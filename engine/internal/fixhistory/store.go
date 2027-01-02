@@ -308,6 +308,7 @@ func readReceipt(directory, name string) (*jsv.Object, error) {
 
 type storedRecord struct {
 	name   string
+	root   string
 	record *jsv.Object
 }
 
@@ -327,7 +328,7 @@ func matchingFiles(directory string, pattern *regexp.Regexp) ([]string, error) {
 
 // storedRecords is every record matching the pattern, oldest first, so later decisions replace earlier ones.
 func storedRecords(histories []Storage, pattern *regexp.Regexp) ([]storedRecord, error) {
-	type location struct{ directory, name string }
+	type location struct{ directory, root, name string }
 	var files []location
 	for _, history := range histories {
 		names, err := matchingFiles(history.Directory, pattern)
@@ -335,7 +336,7 @@ func storedRecords(histories []Storage, pattern *regexp.Regexp) ([]storedRecord,
 			return nil, err
 		}
 		for _, name := range names {
-			files = append(files, location{history.Directory, name})
+			files = append(files, location{history.Directory, history.Root, name})
 		}
 	}
 	slices.SortStableFunc(files, func(left, right location) int { return strings.Compare(left.name, right.name) })
@@ -345,7 +346,7 @@ func storedRecords(histories []Storage, pattern *regexp.Regexp) ([]storedRecord,
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, storedRecord{file.name, record})
+		records = append(records, storedRecord{file.name, file.root, record})
 	}
 	return records, nil
 }

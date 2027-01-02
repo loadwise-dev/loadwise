@@ -47,6 +47,7 @@ async function measureRoundTrip(
 function snapshotKey(key: IndexKey): IndexKey {
   const copy: IndexKey = {};
   if (key.column !== undefined) copy.column = key.column;
+  if (key.prefixLength !== undefined) copy.prefixLength = key.prefixLength;
   if (key.expression !== undefined) copy.expression = key.expression;
   if (key.opclass !== undefined) copy.opclass = key.opclass;
   if (key.direction !== undefined) copy.direction = key.direction;

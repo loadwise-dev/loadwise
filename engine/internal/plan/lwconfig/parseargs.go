@@ -204,9 +204,10 @@ func (reader *argumentReader) takeValue(option checkOption, raw string) (*string
 	next := reader.args[reader.index+1]
 	reader.index++
 	if len(next) > 1 && next[0] == '-' {
+		// A short option consumes the entire suffix, including the '=' in -p=-XYZ.
 		return nil, &parseArgsError{"ERR_PARSE_ARGS_INVALID_OPTION_VALUE", "Option '" + raw +
 			"' argument is ambiguous.\nDid you forget to specify the option argument for '" + raw +
-			"'?\nTo specify an option argument starting with a dash use '" + raw + "=-XYZ'."}
+			"'?\nTo specify an option argument starting with a dash use '--" + option.Name + "=-XYZ'."}
 	}
 	return &next, nil
 }

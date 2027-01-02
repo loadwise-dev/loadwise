@@ -670,10 +670,6 @@
       {
         "label": "npm",
         "href": "https://www.npmjs.com/package/loadwise"
-      },
-      {
-        "label": "Demo (0.9.0)",
-        "href": "https://loadwise.192-248-182-211.sslip.io/"
       }
     ]
   },

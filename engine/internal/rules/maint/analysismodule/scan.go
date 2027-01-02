@@ -215,9 +215,6 @@ func analyzeFiles(fileSystem vfs.FS, host ScanHost, root string, jsFiles []strin
 	return results
 }
 
-// readersPerWorker: opening a file takes about as long as analysing a small one, and a reader mostly waits.
-const readersPerWorker = 4
-
 // readAhead reads the files in the order the workers want them, faster than they get to them. The scan keeps every
 // source it read until it ends, so this only reads them earlier. The returned function waits for the readers.
 func readAhead(host ScanHost, root string, files []string) func() {
@@ -225,8 +222,15 @@ func readAhead(host ScanHost, root string, files []string) func() {
 	if host.ReadAhead == nil {
 		return readers.Wait
 	}
+	// Readers mostly wait on disk. On Windows, extra concurrent opens and closes
+	// cost more than they hide once each worker has a dedicated reader.
+	const readersPerWorker = 4
+	readerCount := readersPerWorker * host.WorkerLimit
+	if runtime.GOOS == "windows" {
+		readerCount = host.WorkerLimit
+	}
 	var next atomic.Int64
-	for range min(readersPerWorker*host.WorkerLimit, len(files)) {
+	for range min(readerCount, len(files)) {
 		readers.Go(func() {
 			for index := next.Add(1) - 1; index < int64(len(files)); index = next.Add(1) - 1 {
 				host.ReadAhead(platformJoin(root, files[index]))

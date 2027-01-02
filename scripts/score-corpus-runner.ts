@@ -365,10 +365,25 @@ interface CorpusCheckRequest {
   scope?: RepoScope;
 }
 
+// The Go notice can span chunks or follow the retained stderr prefix. Keep only
+// enough bytes to recognize a full notice, including the bounded duration text.
+const gitTimeoutNotice =
+  /Git timed out: [^\r\n]{1,96}\. The scan is incomplete, so findings may be missing\. Run it again\./;
+const noticeOverlapBytes = 192;
+
+export function createGitTimeoutDetector() {
+  let tail = '';
+  return (chunk: Buffer) => {
+    const output = tail + chunk.toString('latin1');
+    tail = output.slice(-noticeOverlapBytes);
+    return gitTimeoutNotice.test(output) ? 'incomplete scan (Git timed out)' : undefined;
+  };
+}
+
 async function captureCorpusCheck({ loadwiseDir, repoDir, pillars, label, maxOutputBytes, scope }: CorpusCheckRequest) {
   const cliPath = path.join(loadwiseDir, 'dist', 'bin', 'loadwise.js');
   try {
-    const { stdout, status } = await spawnCaptured(
+    const { stdout, stderrNotice, status } = await spawnCaptured(
       process.execPath,
       [
         cliPath,
@@ -382,9 +397,13 @@ async function captureCorpusCheck({ loadwiseDir, repoDir, pillars, label, maxOut
       ],
       loadwiseDir,
       label,
-      { maxOutputBytes },
+      { maxOutputBytes, detectNotice: createGitTimeoutDetector() },
     );
-    return { report: decodeCorpusReport(stdout), status };
+    const report = decodeCorpusReport(stdout);
+    // A shared Git timeout invalidates the inventory even if a checker also
+    // lists individual parse skips. Keep the cause without saving raw stderr.
+    if (report && status === incompleteExitCode && stderrNotice) report._corpusIncompleteReason ??= stderrNotice;
+    return { report, status };
   } catch (error) {
     // Preserve a failed unit and let the other scheduled repositories finish.
     const failed = Object.fromEntries(pillars.map((pillar) => [PILLARS[pillar], { findings: [] }]));

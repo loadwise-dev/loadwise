@@ -15,6 +15,8 @@ func TestExplicitRejectionIsNotRepeatedWork(t *testing.T) {
 	project := testprogram.New(t, map[string]string{"load.ts": `
 declare function load(): Promise<number>; declare function log(error: unknown): void;
 export async function rejects(bad: boolean) { try { if (bad) return Promise.reject(new Error("bad")); await load() } catch (error) { return Promise.reject(error) } }
+export async function indexed() { try { return Promise["reject"]("bad") } catch (error) { return Promise["reject"](error) } }
+export async function shadowed(Promise: PromiseConstructor) { try { return Promise["reject"]("bad") } catch (error) { return Promise["reject"](error) } }
 export async function reports(bad: boolean) { try { if (bad) return Promise.reject(new Error("bad")); await load() } catch (error) { log(error) } }
 export async function repeats() { try { return load() } catch (error) { return load() } }
 export async function plain() { try { return load() } catch (error) { log(error) } }
@@ -37,7 +39,7 @@ export async function plain() { try { return load() } catch (error) { log(error)
 			CheckPromiseReturnEscapesCatch(node, context)
 		}
 	}
-	if want := []string{"rejects explicit", "reports", "repeats repeated", "plain"}; !slices.Equal(got, want) {
+	if want := []string{"rejects explicit", "indexed explicit", "shadowed repeated", "reports", "repeats repeated", "plain"}; !slices.Equal(got, want) {
 		t.Errorf("reports = %q, want %q", got, want)
 	}
 }

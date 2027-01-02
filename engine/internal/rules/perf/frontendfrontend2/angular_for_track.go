@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/frontendfrontend"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 )
 
@@ -214,9 +215,57 @@ func blockAt(text string, index int) *loopBlock {
 	return &loopBlock{end: end, opensBody: true, trackedHeader: trackedHeader}
 }
 
+// Comment markers inside attributes and binding expressions are literal text.
+func withoutAngularComments(text string) string {
+	if !strings.Contains(text, "<!--") {
+		return text
+	}
+	var result strings.Builder
+	start := 0
+	for cursor := 0; cursor >= 0 && cursor < len(text); {
+		switch {
+		case strings.HasPrefix(text[cursor:], "<!--"):
+			result.WriteString(text[start:cursor])
+			cursor = template.HtmlCommentEnd(text, cursor)
+			if cursor == -1 {
+				return result.String()
+			}
+			start = cursor
+		case text[cursor] == '<':
+			if tag, ok := tagNameAt(text, cursor); ok {
+				cursor = coreautofocustemplate.OpeningTagEnd(text, tag.end)
+			} else {
+				cursor++
+			}
+		case strings.HasPrefix(text[cursor:], "{{"):
+			cursor = collections.ClosingBracketBytes(text, cursor)
+		case strings.HasPrefix(text[cursor:], "@let") && skipWhitespace(text, cursor+4) > cursor+4:
+			// Match the declaration boundary used by letDeclaration.
+			if end := strings.IndexByte(text[cursor:], ';'); end >= 0 {
+				cursor += end + 1
+			} else {
+				cursor = len(text)
+			}
+		case text[cursor] == '@':
+			if _, open, ok := blockHeaderAt(text, cursor); ok {
+				cursor = collections.ClosingBracketBytes(text, open)
+			} else {
+				cursor++
+			}
+		default:
+			cursor++
+		}
+	}
+	if start == 0 {
+		return text
+	}
+	result.WriteString(text[start:])
+	return result.String()
+}
+
 // The `track $index` loops of a template, as the header text written between the parentheses.
 func indexTrackedLoops(template string) []string {
-	text := frontendfrontend.HTML_COMMENT.Replace(template, func(match *jsre.Match) string { return "" })
+	text := withoutAngularComments(template)
 	type trackedLoop struct {
 		header   string
 		stateful bool

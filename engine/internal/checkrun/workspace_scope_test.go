@@ -64,13 +64,32 @@ func TestEmptyStagedScanValidatesExplicitScope(t *testing.T) {
 	if err := os.WriteFile(settings, []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	const policy = "policy.json"
+	if err := os.WriteFile(policy, []byte(`{"fireAndForget":["trackEvent"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const snapshot = "schema.json"
+	if err := os.WriteFile(snapshot, []byte(`{"version":1,"dialect":"postgres","tables":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, checker := range []string{"perf", "rel", "sec", "a11y", "maint"} {
-		valid := commandResult(t, project, nil, checker, "--staged", "--json", "--workspace", "b", "--loadwise-config", settings)
+		options := []string{"--workspace", "b", "--loadwise-config", settings}
+		if checker == maintCommand {
+			options = append(options, "--config", settings)
+		} else {
+			options = append(options, "--policy", policy)
+			if checker != secCommand {
+				options = append(options, "--schema", snapshot)
+			}
+		}
+		args := append([]string{checker, "--staged", "--json"}, options...)
+		valid := commandResult(t, project, nil, args...)
 		var report scannedReport
 		if err := json.Unmarshal([]byte(valid.Stdout), &report); err != nil || valid.Code != 0 || report.ScannedFiles != 0 || len(report.Findings) != 0 {
 			t.Errorf("%s: code %d, %v: %s%s", checker, valid.Code, err, valid.Stderr, valid.Stdout)
 		}
-		for _, option := range []string{"--workspace", "--loadwise-config"} {
+		for index := 0; index < len(options); index += 2 {
+			option := options[index]
 			result := commandResult(t, project, nil, checker, "--staged", "--json", option, "missing.json")
 			if result.Code != invalidInputExitCode || !strings.Contains(result.Stderr, "missing.json") {
 				t.Errorf("%s %s: code %d, %s%s", checker, option, result.Code, result.Stderr, result.Stdout)

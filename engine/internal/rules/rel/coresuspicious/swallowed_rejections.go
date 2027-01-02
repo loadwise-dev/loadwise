@@ -5,6 +5,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource2"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -531,8 +532,7 @@ func releasesResource(context *rule.Context, receiver *ast.Node) bool {
 		isResourceReceiver(context, expressionOf(callee))
 }
 
-// rejectionCallback is nil where TypeScript returns undefined.
-func rejectionCallback(call *ast.Node, method string) *ast.Node {
+func inlineRejectionCallback(call *ast.Node, method string) *ast.Node {
 	if method != "catch" && method != "then" {
 		return nil
 	}
@@ -544,13 +544,6 @@ func rejectionCallback(call *ast.Node, method string) *ast.Node {
 	if callback == nil || (callback.Kind != ast.KindArrowFunction && callback.Kind != ast.KindFunctionExpression) {
 		return nil
 	}
-	if coreresource2.InsideCleanupPath(call) {
-		return nil
-	}
-	// A terminal concise callback hands the logger's return value to the caller as a fallback.
-	if callback.Body().Kind != ast.KindBlock && returnsCatchResult(call) {
-		return nil
-	}
 	return callback
 }
 
@@ -559,15 +552,21 @@ func handlesRejection(context *rule.Context, call *ast.Node, receiver *ast.Node)
 		observesPendingField(context, call, receiver) || finalizerCleanup(call, receiver)
 }
 
+type rejectionCall struct {
+	node     *ast.Node
+	access   *ast.Node
+	callback *ast.Node
+	method   string
+}
+
 // swallowedRejection returns nil where TypeScript returns undefined.
-func swallowedRejection(context *rule.Context, node *ast.Node, file string) *rule.Finding {
-	access := sharedmisc.UnwrapExpression(expressionOf(node))
-	method, known := coresyntaxast.StaticMemberName(access)
-	if !known {
+func swallowedRejection(context *rule.Context, call rejectionCall, file string) *rule.Finding {
+	node, access, callback, method := call.node, call.access, call.callback, call.method
+	if coreresource2.InsideCleanupPath(node) {
 		return nil
 	}
-	callback := rejectionCallback(node, method)
-	if callback == nil {
+	// A terminal concise callback hands the logger's return value to the caller as a fallback.
+	if callback.Body().Kind != ast.KindBlock && returnsCatchResult(node) {
 		return nil
 	}
 	statement := ast.FindAncestorOrQuit(tsx.Parent(node), func(parent *ast.Node) ast.FindAncestorResult {
@@ -611,5 +610,8 @@ func swallowedRejection(context *rule.Context, node *ast.Node, file string) *rul
 	}
 	finding := rule.NewFinding(file, line+1, character+1, "swallowed-error", message+coreresource2.Advice)
 	finding.Set("contextualReason", reasonValue(contextualReason))
+	if contextualReason == "" && kind == swallowLogs && method == "catch" && logsCommandFailure(context, node, callback) {
+		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnsettledExecutor)
+	}
 	return finding
 }

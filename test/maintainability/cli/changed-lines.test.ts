@@ -63,9 +63,9 @@ test('--staged reports a function finding for an edit inside it and exits 1', (c
   const result = run(root, '--staged', '.');
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stdout, /^app\.js:\d+ \[deep-control-flow #[0-9a-f]+\]/m);
-  assert.match(result.stdout, /^ {2}fix: {5}npx loadwise maint --staged --fix --only [0-9a-f]+$/m);
+  assert.match(result.stdout, /The proposed edit extends beyond the selected lines\. Review it manually\./);
   assert.match(result.stdout, /^ {2}dismiss: \/\/ loadwise-reviewed deep-control-flow -- <reason>$/m);
-  assert.match(result.stdout, /^1 new finding\(s\) in changed lines\. Apply fixes, then `git add`/m);
+  assert.match(result.stdout, /^1 new finding\(s\) in changed lines\. Resolve the findings, then `git add`/m);
 });
 
 test('a function-level finding cannot expand a scoped edit to the rest of its function', (context) => {
@@ -155,7 +155,11 @@ test('full and changed maintainability fixes retain an explicit Go engine', (con
   const binary = packagePath('engine', 'bin', process.platform === 'win32' ? 'loadwise-engine.exe' : 'loadwise-engine');
   if (!process.env.LOADWISE_ENGINE_BINARY && !fs.existsSync(binary)) return context.skip('Go engine is not built');
   const root = tempRepo(context);
-  fs.writeFileSync(path.join(root, 'app.js'), deepFunction.replace('"none"', '"empty"') + '\n');
+  fs.unlinkSync(path.join(root, 'app.js'));
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'remove base');
+  fs.writeFileSync(path.join(root, 'new.js'), deepFunction.replace('"none"', '"empty"') + '\n');
+  git(root, 'add', 'new.js');
   const full = run(root, '--engine', 'go', '--fail-on', 'all');
   assert.equal(full.status, 1, full.stderr);
   assert.match(full.stdout, /^Fix all: npx loadwise maint --engine go --fix --only [0-9a-f]+$/m);

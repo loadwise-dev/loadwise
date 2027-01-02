@@ -120,7 +120,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("%v %s", err, result.Stdout)
 	}
 	result, err = Run([]string{"--rule", "array-repeated-find", "--open"}, environment)
-	if err != nil || !strings.HasPrefix(result.Open, issuesURL+"?") || !strings.Contains(result.Stdout, "Opened in your default browser.") {
+	if err != nil || !strings.HasPrefix(result.Open, issuesURL+"?") || !strings.Contains(result.Stdout, "Opening in your default browser.") {
 		t.Errorf("--open: %v %+v", err, result)
 	}
 	if help, err := Run([]string{"-h"}, environment); err != nil || !strings.HasPrefix(help.Stdout, "Usage: loadwise report-fp --rule") {

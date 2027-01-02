@@ -38,9 +38,18 @@ func TestAnSvgWrapperMayGetItsTitleFromTheCaller(t *testing.T) {
 		{"props.children", jsxComponentPage(`<svg role="img"><path d="M0" />{props.children}</svg>`), 0},
 		{"Vue slot", template.TemplateDocument("Icon.vue", `<template><svg role="img"><slot /></svg></template>`, template.DialectVue, nil), 0},
 		{"Svelte snippet", template.TemplateDocument("Icon.svelte", `<svg role="img">{@render children()}</svg>`, template.DialectSvelte, nil), 0},
+		{"named Svelte snippet", template.TemplateDocument("Icon.svelte", `<svg role="img">{@render title()}</svg>`, template.DialectSvelte, nil), 0},
+		{"Angular content", template.TemplateDocument("icon.component.html", `<svg role="img"><ng-content></ng-content></svg>`, template.DialectAngular, nil), 0},
 		{"drawn here", jsxComponentPage(`<svg role="img"><path d="M0" /></svg>`), 1},
 		{"other content", jsxComponentPage(`<svg role="img">{paths}</svg>`), 1},
 		{"children of a later icon", jsxComponentPage(`<p><svg role="img" /><svg aria-hidden="true">{children}</svg></p>`), 1},
+		{"self-closing siblings", jsxComponentPage(`<p><svg role="img" /><svg role="img" /></p>`), 2},
+		{"paired siblings", jsxComponentPage(`<p><svg role="img"></svg><svg role="img">{children}</svg></p>`), 1},
+		{"nested caller content", jsxComponentPage(`<svg role="img"><svg role="img">{children}</svg></svg>`), 1},
+		{"children after a self-closing icon", jsxComponentPage(`<p><svg role="img" />{children}</p>`), 1},
+		{"mixed siblings", jsxComponentPage(`<p><svg role="img"></svg><svg role="img" /><svg role="img" /><svg role="img">{children}</svg></p>`), 3},
+		{"unicode prefix", jsxComponentPage(`<p>🗺️<svg role="img" /><svg role="img">{props.children}</svg></p>`), 1},
+		{"similar identifier", jsxComponentPage(`<svg role="img">{childrenCount}</svg>`), 1},
 	} {
 		if got := reportsOf(example.document, ruleID); got != example.want {
 			t.Errorf("%s: %d findings, want %d", example.name, got, example.want)

@@ -87,10 +87,12 @@ func when(color bool, text string) string {
 	return ""
 }
 
+// Header, status, footer, selection, separator, two detail headers and one line of detail.
+const minDetailRows = 8
+
 func layoutHeights(rows int, detailOpen bool) (listHeight, detailHeight int) {
 	body := max(1, rows-3) // Header, status and footer.
-	// Keep one selected row, a separator and two detail headers above any scrolled text.
-	if !detailOpen || body < 5 {
+	if !detailOpen || rows < minDetailRows {
 		return body, 0
 	}
 	detailHeight = min(body-2, max(4, min(int(math.Floor(float64(body)*0.45)), 18)))
@@ -568,7 +570,7 @@ func renderList(s *state, rows []row, listHeight, cols int, color bool) []string
 	return out
 }
 
-func shortcutHints(s *state, at row, ok bool) []string {
+func shortcutHints(s *state, at row, ok bool, rows int) []string {
 	switch {
 	case !ok && len(s.findings) > 0:
 		return []string{"0 reset filters", "/ search"}
@@ -582,9 +584,13 @@ func shortcutHints(s *state, at row, ok bool) []string {
 		return []string{first, "n next finding", "/ search", "Tab view"}
 	}
 	finding := at.finding
-	hints := []string{"Enter details"}
-	if s.detailOpen {
-		hints[0] = "Esc back"
+	var hints []string
+	if rows >= minDetailRows {
+		if s.detailOpen {
+			hints = append(hints, "Esc back")
+		} else {
+			hints = append(hints, "Enter details")
+		}
 	}
 	if finding.Fixable && !finding.Fixed {
 		if finding.FixSafety == safetyUnsafe {
@@ -602,7 +608,8 @@ func shortcutHints(s *state, at row, ok bool) []string {
 	return append(hints, "y copy")
 }
 
-func footerLine(s *state, at row, ok bool, cols int, color bool) string {
+func footerLine(s *state, at row, ok bool, options frameOptions) string {
+	cols, color := options.cols, options.color
 	if s.confirmUnsafeID != "" {
 		explanation := " ⚠ Unsafe fix #" + sanitize(s.confirmUnsafeID) + " — press y to apply, any other key to cancel"
 		if cellWidth(explanation) > cols {
@@ -626,7 +633,7 @@ func footerLine(s *state, at row, ok bool, cols int, color bool) string {
 		return text + clearEOL
 	}
 	const gap = "   "
-	hints := shortcutHints(s, at, ok)
+	hints := shortcutHints(s, at, ok, options.rows)
 	always := []string{"? help", "q quit"}
 	for len(hints) > 0 && length(strings.Join(append(append([]string{}, hints...), always...), gap))+1 > cols {
 		hints = hints[:len(hints)-1]
@@ -683,6 +690,6 @@ func renderFrame(s *state, rows []row, options frameOptions) string {
 	if detail != nil && detailHeight > 0 {
 		out = append(out, renderDetailLines(s, detail, detailHeight, options)...)
 	}
-	out = append(out, footerLine(s, selected, ok, cols, color))
+	out = append(out, footerLine(s, selected, ok, options))
 	return synchronizedOutput(out)
 }

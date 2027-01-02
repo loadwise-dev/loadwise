@@ -26,15 +26,15 @@ const (
 )
 
 var (
-	plainScript = regexp.MustCompile(`(?i)\.[cm]?js$`)
+	plainScript          = regexp.MustCompile(`(?i)\.[cm]?js$`)
+	angularComponentFile = regexp.MustCompile(`(?i)\.component\.ts$`)
 	// Folders and names that usually hold the components of an application, read first.
 	componentPath = regexp.MustCompile(`(?i)(?:^|/)(?:src|app|components?|screens?|pages|views)/|(?:^|/)(?:app|index)\.[cm]?js$`)
 	reactModules  = map[string]bool{"react": true, "react-native": true}
 	reactName     = regexp.MustCompile(`['"]react(?:-native)?['"]`)
 )
 
-// holdsComponents is whether one of the files, relative to root or absolute, is a JSX file or a script that holds JSX
-// or imports React.
+// holdsComponents checks JSX files, plain scripts with React or JSX, and Angular components with inline templates.
 func (p *planner) holdsComponents(root string, files []string) bool {
 	return slices.ContainsFunc(files, frontendJSX.MatchString) || p.holdsComponentScripts(root, files)
 }
@@ -76,12 +76,12 @@ func (p *planner) probeScripts(files []string) bool {
 	return slices.Contains(found, true)
 }
 
-// probableComponents are the plain scripts among files, those most likely to be components first.
+// probableComponents limits TypeScript probes to Angular component filenames.
 func probableComponents(files []string) []string {
 	likely, others := []string{}, []string{}
 	for _, file := range files {
 		switch {
-		case !plainScript.MatchString(file) || sharedmisc.IsVendoredMinified(file):
+		case (!plainScript.MatchString(file) && !angularComponentFile.MatchString(file)) || sharedmisc.IsVendoredMinified(file):
 		case componentPath.MatchString(strings.ReplaceAll(file, `\`, "/")):
 			likely = append(likely, file)
 		default:
@@ -105,15 +105,80 @@ func readHead(file string) []byte {
 	return content
 }
 
-// hasComponentCode parses only a script that looks to hold JSX or name React, so a repository of other scripts is not
-// parsed and text in comments and strings does not count.
+// hasComponentCode only parses likely frontend scripts so comments and strings alone do not count.
 func hasComponentCode(file string, content []byte) bool {
+	if angularComponentFile.MatchString(file) {
+		return hasInlineAngularComponent(file, content)
+	}
 	if !(bytes.Contains(content, []byte("react")) && reactName.Match(content)) && !holdsElementStart(content) {
 		return false
 	}
 	name := tspath.NormalizePath(file)
 	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: name, Path: tspath.Path(name)}, string(content), core.ScriptKindJS)
 	return isComponentNode(source.AsNode())
+}
+
+// A selected workspace may import Angular from its parent without listing it in its own manifest.
+func hasInlineAngularComponent(file string, content []byte) bool {
+	if !bytes.Contains(content, []byte("@angular/core")) || !bytes.Contains(content, []byte("template")) {
+		return false
+	}
+	name := tspath.NormalizePath(file)
+	source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: name, Path: tspath.Path(name)}, string(content), core.ScriptKindTS)
+	decorators := make(map[string]bool)
+	for _, statement := range source.Statements.Nodes {
+		recordAngularImports(statement, decorators)
+	}
+	return len(decorators) > 0 && slices.ContainsFunc(source.Statements.Nodes, func(statement *ast.Node) bool {
+		return hasInlineTemplateDecorator(statement, decorators)
+	})
+}
+
+func recordAngularImports(statement *ast.Node, decorators map[string]bool) {
+	if !ast.IsImportDeclaration(statement) || !ast.IsStringLiteralLike(statement.ModuleSpecifier()) || statement.ModuleSpecifier().Text() != "@angular/core" {
+		return
+	}
+	clause := statement.ImportClause()
+	if clause == nil || clause.IsTypeOnly() || clause.AsImportClause().NamedBindings == nil {
+		return
+	}
+	bindings := clause.AsImportClause().NamedBindings
+	if ast.IsNamespaceImport(bindings) {
+		decorators[bindings.Name().Text()+".Component"] = true
+		return
+	}
+	for _, item := range bindings.Elements() {
+		if !item.IsTypeOnly() && item.PropertyNameOrName().Text() == "Component" {
+			decorators[item.Name().Text()] = true
+		}
+	}
+}
+
+func hasInlineTemplateDecorator(statement *ast.Node, decorators map[string]bool) bool {
+	if !ast.IsClassDeclaration(statement) {
+		return false
+	}
+	for _, decorator := range statement.Decorators() {
+		call := decorator.Expression()
+		if !ast.IsCallExpression(call) || len(call.Arguments()) == 0 || !ast.IsObjectLiteralExpression(call.Arguments()[0]) {
+			continue
+		}
+		callee := call.Expression()
+		if ast.IsIdentifier(callee) {
+			if !decorators[callee.Text()] {
+				continue
+			}
+		} else if !ast.IsPropertyAccessExpression(callee) || !ast.IsIdentifier(callee.Expression()) ||
+			!decorators[callee.Expression().Text()+"."+callee.Name().Text()] {
+			continue
+		}
+		for _, field := range call.Arguments()[0].Properties() {
+			if ast.IsPropertyAssignment(field) && (ast.IsIdentifier(field.Name()) || ast.IsStringLiteral(field.Name())) && field.Name().Text() == "template" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // holdsElementStart is whether a "<" opens an element where an expression starts, which markup inside a string does

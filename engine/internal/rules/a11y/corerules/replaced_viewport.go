@@ -15,13 +15,14 @@ var serverTemplate = regexp.MustCompile(`\{\{|\{%|\{#|<%|<\?(?:php|=)|<#|\$\{|<c
 // replacedViewportReason says that a later tag replaces this one, or "".
 func replacedViewportReason(element *template.MarkupElement, context *RuleContext) string {
 	// The two tags of a template can stand in different branches, of which a page gets one.
-	if !replacedByLaterViewport(element, context.Ancestors) || serverTemplate.MatchString(context.Document.Text) {
+	if !replacedByLaterViewport(element, context) || serverTemplate.MatchString(context.Document.Text) {
 		return ""
 	}
 	return "A later viewport tag in the same head replaces this one. Remove this tag, and check the zoom settings of the other."
 }
 
-func replacedByLaterViewport(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
+func replacedByLaterViewport(element *template.MarkupElement, context *RuleContext) bool {
+	ancestors := context.Ancestors
 	// `Head` is the component that framework pages use for it.
 	if len(ancestors) == 0 || !strings.EqualFold(ancestors[len(ancestors)-1].TagName, "head") {
 		return false
@@ -29,8 +30,7 @@ func replacedByLaterViewport(element *template.MarkupElement, ancestors []*templ
 	siblings := ancestors[len(ancestors)-1].Children
 	later := siblings[slices.Index(siblings, element)+1:]
 	return slices.ContainsFunc(later, func(sibling *template.MarkupElement) bool {
-		content, written := template.StaticAttributeText(sibling, "content")
-		return sibling.TagName == "meta" && !sibling.IsConditional && template.IsStaticValue(sibling, "name", "viewport") &&
-			written && len(viewportDirectives(content)) > 0
+		content, written := viewportContent(sibling, context.Document)
+		return !sibling.IsConditional && written && len(viewportDirectives(content)) > 0
 	})
 }

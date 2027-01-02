@@ -15,6 +15,7 @@ func TestListenerConfirmsOnlyUnreleasedEffects(t *testing.T) {
 	const source = `
 	import {useEffect, useRef} from 'react';
 	declare const bus: any, other: any;
+	function stable() {}
 	export function Proven({api, onSelect, open}) {
 		useEffect(() => { bus.on("a", onSelect); }, [onSelect]);
 		useEffect(() => { const resize = () => {}; window.addEventListener("b", resize); }, [open]);
@@ -31,8 +32,12 @@ func TestListenerConfirmsOnlyUnreleasedEffects(t *testing.T) {
 			window.addEventListener("f", (event) => event);
 			return () => window.removeEventListener("f", (event) => event);
 		}, []);
+		useEffect(() => { function resize() {} window.addEventListener("fresh", resize); }, [open]);
+		useEffect(() => { const local = stable; bus.on("emitter", local); }, [open]);
 	}
 	export function Unproven({api, onSelect, open, socket}) {
+		useEffect(() => { const local = stable; window.addEventListener("alias", local); }, [open]);
+		useEffect(function* () { bus.on("generator", onSelect); }, [open]);
 		const node = useRef(null);
 		const registered = useRef(false);
 		useEffect(() => { window.addEventListener("g", onSelect); }, [open]);
@@ -66,7 +71,7 @@ func TestListenerConfirmsOnlyUnreleasedEffects(t *testing.T) {
 				checkNodeEventListenerLeak(node, context)
 			}
 		})
-		if want := []string{"a", "b", "c", "e", "f"}; !slices.Equal(confirmed, want) {
+		if want := []string{"a", "b", "c", "e", "f", "fresh", "emitter"}; !slices.Equal(confirmed, want) {
 			t.Errorf("onlyProof=%v confirmed = %v, want %v", onlyProof, confirmed, want)
 		}
 	}

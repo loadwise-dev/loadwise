@@ -2,6 +2,7 @@ package coresuspicious
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -11,6 +12,32 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
+
+func TestInvalidTypeofComparisonOutcomes(t *testing.T) {
+	const source = `export function compare(value) {
+		if (typeof value !== 'strnig') return 1;
+		if ('strnig' != typeof value) return 2;
+		if (typeof value == 'strnig') return 3;
+		if ('strnig' === typeof value) return 4;
+		if (typeof value !== 'string') return 5;
+		switch (typeof value) { case 'strnig': return 6; }
+	}`
+	const filename = "compare.js"
+	project := testprogram.New(t, map[string]string{filename: source})
+	context := rule.NewContext(nil, project.Engine, project.File(t, filename), "rel")
+	expected := map[int]string{2: "always true", 3: "always true", 4: "can never match", 5: "can never match", 7: "can never match"}
+	for _, finding := range CheckSuspiciousLogic(context, filename) {
+		line := finding.Line()
+		outcome, ok := expected[line]
+		if !ok || finding.RuleID() != "invalid-typeof-comparison" || !strings.Contains(finding.String("message"), outcome) {
+			t.Errorf("line %d: unexpected finding %q", line, finding.String("message"))
+		}
+		delete(expected, line)
+	}
+	if len(expected) != 0 {
+		t.Errorf("missing comparisons: %v", expected)
+	}
+}
 
 func TestNanComparisonRespectsCompilerCoverage(t *testing.T) {
 	const comparisons = `export function invalid(value) {

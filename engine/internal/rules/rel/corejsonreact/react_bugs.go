@@ -115,19 +115,17 @@ func isAsync(callback *ast.Node) bool {
 	return ast.HasSyntacticModifier(callback, ast.ModifierFlagsAsync)
 }
 
-func checkAsyncEffects(effects []*ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
-	for _, effect := range effects {
-		callback := functionBodyOf(corejsonworking.StableEffectCallback(effect, context.Checker), context.Checker)
-		if callback == nil || !isAsync(callback) {
-			continue
-		}
-		// A callback declared in another file has offsets that mean nothing here, so point at the effect call.
-		if ast.GetSourceFileOfNode(callback) != context.File {
-			callback = effect
-		}
-		*findings = append(*findings, coreresource.FindingAt(context.File, file, callback, "react-async-effect-callback",
-			"An async effect callback returns a promise, which React treats as the cleanup function: React warns, the effect never cleans up, and a rejection goes unhandled. Declare an async function inside the effect and call it."))
+func checkAsyncEffect(effect *ast.Node, context *rule.Context, file string, findings *[]*rule.Finding) {
+	callback := functionBodyOf(corejsonworking.StableEffectCallback(effect, context.Checker), context.Checker)
+	if callback == nil || !isAsync(callback) {
+		return
 	}
+	// A callback declared in another file has offsets that mean nothing here, so point at the effect call.
+	if ast.GetSourceFileOfNode(callback) != context.File {
+		callback = effect
+	}
+	*findings = append(*findings, coreresource.FindingAt(context.File, file, callback, "react-async-effect-callback",
+		"An async effect callback returns a promise, which React treats as the cleanup function: React warns, the effect never cleans up, and a rejection goes unhandled. Declare an async function inside the effect and call it."))
 }
 
 // A bare return hands back undefined, so it counts as a result that never changes the value.
@@ -1317,18 +1315,25 @@ func checkReactBugs(context *rule.Context, file string, projectJsxImportSource s
 	if !mentionsReact {
 		return findings
 	}
-	var effects []*ast.Node
-	isReactSource := strings.Contains(context.Text, "useEffect") || strings.Contains(context.Text, "useLayoutEffect")
+	const insertionEffect = "useInsertionEffect"
+	var renderEffects []*ast.Node
+	isReactSource := strings.Contains(context.Text, "useEffect") || strings.Contains(context.Text, "useLayoutEffect") || strings.Contains(context.Text, insertionEffect)
 	if isReactSource {
 		relmisc.WalkNodes(context.File.AsNode(), func(node *ast.Node) bool {
-			if effect := corejsonworking.ReactEffectCall(node, context.Checker); effect != nil {
-				effects = append(effects, effect)
+			hook := corejsonworking.ReactCallName(node, context.Checker)
+			if hook == "" {
+				return false
 			}
+			if collections.REACT_EFFECTS.Has(hook) {
+				renderEffects = append(renderEffects, node)
+			} else if hook != insertionEffect {
+				return false
+			}
+			checkAsyncEffect(node, context, file, &findings)
 			return false
 		}, nil)
 	}
-	checkAsyncEffects(effects, context, file, &findings)
-	checkEffectLoops(effects, context, file, &findings)
+	checkEffectLoops(renderEffects, context, file, &findings)
 	if strings.Contains(context.Text, "useState") {
 		checkStateMutations(context, file, &findings)
 	}

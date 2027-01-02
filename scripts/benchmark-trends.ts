@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
 import { packagePath, packageRoot } from '../lib/shared/package-root.js';
 import { errorCode } from '../lib/shared/system/error-code.js';
 import { isRecord } from '../lib/shared/system/is-record.js';
@@ -86,7 +87,8 @@ function isSnapshot(value: unknown): value is Snapshot {
     return false;
   return (
     ['node', 'platform', 'arch', 'cpu', 'image'].every((key) => typeof environment[key] === 'string') &&
-    benchmarks.every((record: unknown) => isBenchmarkResult(record, count))
+    benchmarks.every((record: unknown) => isBenchmarkResult(record, count)) &&
+    new Set(benchmarks.map(({ benchmark }) => benchmark)).size === benchmarks.length
   );
 }
 
@@ -117,6 +119,13 @@ function identifyWorkload(modules: readonly string[]): string {
   return createHash('sha256')
     .update(JSON.stringify([sampleCount, moduleDigests]))
     .digest('hex');
+}
+
+export function sameBenchmarkConditions(
+  current: Pick<Snapshot, 'environment' | 'sampleCount'>,
+  previous: Pick<Snapshot, 'environment' | 'sampleCount'>,
+): boolean {
+  return current.sampleCount === previous.sampleCount && isDeepStrictEqual(current.environment, previous.environment);
 }
 
 export function findComparableBenchmark(
@@ -172,7 +181,7 @@ function main(reportPath: string, priorPath?: string): void {
     sampleCount,
     benchmarks: [],
   };
-  const comparable = previous && JSON.stringify(previous.environment) === JSON.stringify(snapshot.environment);
+  const comparable = previous && sameBenchmarkConditions(snapshot, previous);
   const summary = [
     `## Scanner benchmark trends\n\nRevision \`${snapshot.revision}\` on ${snapshot.environment.platform} ${snapshot.environment.arch} with Node ${snapshot.environment.node}.\n`,
     comparable

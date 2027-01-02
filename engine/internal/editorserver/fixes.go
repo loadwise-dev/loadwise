@@ -568,15 +568,19 @@ func newCommand(title, name string, argument any) *command {
 	return &command{title, name, []any{argument}}
 }
 
-func individualFixTitle(ruleID string, fix *workspaceFix) string {
-	if fix.RequiresExplicitSelection {
-		return "Review fix: " + ruleID
+func individualFixTitle(entry *publishedFinding) string {
+	if entry.anchor.fix.RequiresExplicitSelection {
+		title := "Review fix: " + entry.anchor.ruleID
+		if entry.pool != nil && entry.pool.showRoot {
+			title += " (" + entry.pool.root + ")"
+		}
+		return title
 	}
-	return "Apply fix: " + ruleID
+	return "Apply fix: " + entry.anchor.ruleID
 }
 
 func applyFixAction(entry *publishedFinding, fix *workspaceFix, workspace *fixWorkspace) codeAction {
-	title := individualFixTitle(entry.anchor.ruleID, fix)
+	title := individualFixTitle(entry)
 	preferred := !fix.RequiresReview
 	action := codeAction{Title: title, Kind: quickFixKind, Diagnostics: []diagnostic{entry.diagnostic}, IsPreferred: &preferred}
 	// Snapshot-bearing fixes read the project only when the user invokes the command.
@@ -636,7 +640,9 @@ func quickFixes(entries, selected []*publishedFinding, uri string, workspace *fi
 		actions = append(actions, dismissAction(entry, "Dismiss "+ruleID+" in this file",
 			dismissalEntry{file: dismissal.file, ruleID: dismissal.ruleID}))
 	}
-	if len(actions) > 0 && !slices.ContainsFunc(actions, func(action codeAction) bool { return action.Disabled != nil }) {
+	// A transaction review alone should not offer unrelated file-wide edits.
+	if len(actions) > 0 && slices.ContainsFunc(selected, func(entry *publishedFinding) bool { return entry.pool == nil }) &&
+		!slices.ContainsFunc(actions, func(action codeAction) bool { return action.Disabled != nil }) {
 		if eligible, _ := bulkFixesFor(entries); len(eligible) > 1 {
 			actions = append(actions, codeAction{Title: applyAllTitle, Kind: quickFixKind,
 				Command: newCommand(applyAllTitle, commandApplyAllFixes, uri)})
@@ -675,7 +681,12 @@ func entriesOnLines(entries []*publishedFinding, selected textRange, workspace *
 				current = moved
 			}
 		}
-		if !onLines(current, selected) {
+		// Resolve the sibling against the saved text, but keep the primary
+		// position for validating a shifted checkout edit.
+		if !onLines(current, selected) && (entry.pool == nil || !slices.ContainsFunc(entry.pool.lines, func(line int) bool {
+			mapped, ok := liveLine(document, line, entry.original, root)
+			return ok && onLines(textRange{Start: position{Line: mapped - 1}, End: position{Line: mapped - 1}}, selected)
+		})) {
 			continue
 		}
 		if current != entry.diagnostic.Range {
@@ -696,16 +707,34 @@ type clientDiagnostic struct {
 	Data    any       `json:"data"`
 }
 
+func unchangedActionRange(entry *publishedFinding, document *editorDocument, root string) bool {
+	if document == nil || entry.original == nil {
+		return false
+	}
+	// Publication may already have adjusted the range for an unsaved indentation change.
+	current, found := currentIssueRange(document, entry, root, nil)
+	return found && current == entry.diagnostic.Range
+}
+
 func findingsForAction(entries []*publishedFinding, selected textRange, diagnostics []clientDiagnostic, workspace *fixWorkspace, root string) []*publishedFinding {
 	if len(diagnostics) == 0 {
 		return entriesOnLines(entries, selected, workspace, root)
 	}
 	var order []*publishedFinding
 	chosen := map[*publishedFinding]textRange{}
+	unresolvedPool := 0
+	considerLinks := false
 	for _, reported := range diagnostics {
-		if !onLines(reported.Range, selected) {
+		inRange := onLines(reported.Range, selected)
+		pool := reported.Code == "pg-transaction-on-pool"
+		if pool {
+			// Even a diagnostic just outside the selection can be a stale
+			// primary for a linked boundary inside it.
+			unresolvedPool++
+		} else if !inRange {
 			continue
 		}
+		considerLinks = true
 		var matches, candidates []*publishedFinding
 		for _, entry := range entries {
 			saved := entry.diagnostic
@@ -729,8 +758,22 @@ func findingsForAction(entries []*publishedFinding, selected textRange, diagnost
 		if len(matches) > 1 {
 			document := workspace.documentFor(entry.filename, entry.filename)
 			if slices.ContainsFunc(matches, func(other *publishedFinding) bool {
-				return other != entry && mayHaveMovedToLine(other, document, reported.Range.Start.Line)
+				if other == entry {
+					return false
+				}
+				// A client can retain the original published range after a line shift.
+				if other.diagnostic.Range.Start.Line != reported.Range.Start.Line {
+					return mayHaveMovedToLine(other, document, reported.Range.Start.Line)
+				}
+				// Distinguishing two occurrences by column requires both ranges to remain current.
+				return !unchangedActionRange(entry, document, root) || !unchangedActionRange(other, document, root)
 			}) {
+				continue
+			}
+		}
+		if pool {
+			unresolvedPool--
+			if !inRange {
 				continue
 			}
 		}
@@ -744,6 +787,24 @@ func findingsForAction(entries []*publishedFinding, selected textRange, diagnost
 		moved := *entry
 		moved.diagnostic.Range = chosen[entry]
 		found[index] = &moved
+	}
+	// A range can cover one transaction's COMMIT and another's BEGIN.
+	// Keep their independent reviews only when every supplied pool identity resolved.
+	if considerLinks && unresolvedPool == 0 {
+		var linked []*publishedFinding
+		for _, entry := range entries {
+			if entry.pool == nil || len(entry.pool.lines) == 0 || !entry.anchor.fix.RequiresExplicitSelection {
+				continue
+			}
+			if _, selectedDirectly := chosen[entry]; !selectedDirectly {
+				linked = append(linked, entry)
+			}
+		}
+		for _, entry := range entriesOnLines(linked, selected, workspace, root) {
+			if !onLines(entry.diagnostic.Range, selected) {
+				found = append(found, entry)
+			}
+		}
 	}
 	return found
 }
@@ -788,7 +849,7 @@ func codeLenses(entries []*publishedFinding, uri string, document *editorDocumen
 			continue
 		}
 		at := textRange{position{current.Start.Line, 0}, position{current.Start.Line, 0}}
-		lenses = append(lenses, codeLens{at, newCommand(individualFixTitle(anchored.ruleID, anchored.fix), commandApplyFix, anchored.fix)})
+		lenses = append(lenses, codeLens{at, newCommand(individualFixTitle(entry), commandApplyFix, anchored.fix)})
 		if finish.CanDismiss(anchored.ruleID) {
 			lenses = append(lenses, codeLens{at, newCommand("Dismiss", commandDismiss, anchored.dismissal)})
 		}

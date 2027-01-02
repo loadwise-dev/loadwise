@@ -254,7 +254,6 @@ func siteKey(ruleID string, site traceSite) string {
 // savedFalsePositives is the false-positive verdicts saved for project, each at its flagged line; extraSites adds
 // known trace steps.
 func savedFalsePositives(project string, extraSites map[string][]traceSite) []falsePositiveVerdict {
-	root := fixhistory.FindProjectRoot(project)
 	var verdicts []falsePositiveVerdict
 	for _, saved := range listVerdicts(project, nil) {
 		if saved.Status != "false-positive" || saved.Line == nil {
@@ -262,7 +261,7 @@ func savedFalsePositives(project string, extraSites map[string][]traceSite) []fa
 		}
 		file := saved.RootFile
 		if !filepath.IsAbs(file) {
-			file = filepath.Join(root, file)
+			file = filepath.Join(saved.HistoryRoot, file)
 		}
 		flagged := traceSite{fixhistory.Resolve(file), *saved.Line}
 		sites := append([]traceSite{flagged}, extraSites[siteKey(saved.RuleID, flagged)]...)

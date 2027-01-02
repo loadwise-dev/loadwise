@@ -186,8 +186,9 @@ func checkRun(t *testing.T, results *tally, label string, run *golden.Run) {
 				if options.Get("format") != "json" {
 					continue
 				}
-				results.record(key, CheckJSON(objectOf(call.Args[2])), call.Stdout, key+" seq "+fmt.Sprint(call.Seq))
-				rebuilt := CheckJSON(CombinedReport(combinedInputFromRecording(call)))
+				results.record(key, CheckJSON(objectOf(call.Args[2]), CombinedInput{}), call.Stdout, key+" seq "+fmt.Sprint(call.Seq))
+				input := combinedInputFromRecording(call)
+				rebuilt := CheckJSON(CombinedReport(input), input)
 				results.record("CombinedReport "+label, rebuilt, call.Stdout, "CombinedReport "+label)
 			}
 		}

@@ -91,6 +91,66 @@ func failOneProgram(request *protocol.Request, replies []*protocol.Reply) []*pro
 	return replies
 }
 
+func TestFailedAnalyzerFileCounts(t *testing.T) {
+	root := writeProject(t, map[string]string{
+		"tsconfig.json":        `{"include":["src"]}`,
+		"loadwise.config.json": `{"ignore":["generated/**"]}`,
+		"src/index.ts":         countSource,
+	})
+	packageRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	failAnalyzers := func(request *protocol.Request, replies []*protocol.Reply) []*protocol.Reply {
+		for _, reply := range replies {
+			outcome := reply.Outcome
+			if outcome == nil || len(outcome.Scanned) == 0 {
+				continue
+			}
+			outcome.AnalyzerSkips = map[string][]protocol.SkippedFile{}
+			for _, pillar := range request.Pillars {
+				skip := protocol.SkippedFile{File: outcome.Scanned[0], Reason: pillar + " failed"}
+				if request.SeparatesAnalyzerSkips {
+					outcome.AnalyzerSkips[pillar] = []protocol.SkippedFile{skip}
+				} else {
+					outcome.SkippedFiles = append(outcome.SkippedFiles, skip)
+				}
+			}
+		}
+		return replies
+	}
+	for _, args := range [][]string{{"perf"}, {"perf", "--json"}, {"rel", "--json"}, {"check", "--json", "--only", "perf,rel"}} {
+		options := Options{Argv: args, Cwd: root, PackageRoot: packageRoot, Getenv: modeEnvironment(t.TempDir()), answers: failAnalyzers}
+		run := RunStandalone
+		if args[0] == "check" {
+			run = Run
+		}
+		result, err := run(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(result.Stderr, "every source file matches") {
+			t.Errorf("%v: blamed ignore settings for analyzer failures: %s", args, result.Stderr)
+		}
+		if !slices.Contains(args, "--json") {
+			wants(t, result, []string{"0 file(s) checked"}, nil)
+			continue
+		}
+		wants(t, result, []string{"performance failed"}, nil)
+		if args[0] != "perf" && !strings.Contains(result.Stdout, "reliability failed") {
+			t.Errorf("%v: missing reliability skip: %s", args, result.Stdout)
+		}
+		expected := 1
+		if args[0] == "check" {
+			expected = 2
+		}
+		if strings.Count(result.Stdout, `"scannedFiles": 0`) != expected {
+			t.Errorf("%v: expected %d reports with zero files checked: %s", args, expected, result.Stdout)
+		}
+	}
+}
+
 func TestAFailedProgramLeavesTheOthersReported(t *testing.T) {
 	root := twoPackages(t)
 	result := containedRun(t, root, nil, Options{answers: failOneProgram}, "--json", "--all-findings", "--only", "perf,rel")
@@ -209,6 +269,52 @@ func TestAFailedStandaloneFileIsSkippedAlone(t *testing.T) {
 		t.Fatal("the check swept no file")
 	}
 	wants(t, result, []string{"a/scripts/build.config.js", "injected standalone failure", "http-in-loop"}, []string{debugNote})
+}
+
+func TestSharedFailureRethrowKeepsOnlyTheHintInReview(t *testing.T) {
+	const message = "Cannot read file 'x'."
+	const labelled = "The accessibility checker failed: " + message + "\n"
+	review := labelled
+	if got := sharedFailureRethrow(message, &review); got != failureLines(message) || review != labelled+unexpectedErrorNote+"\n" {
+		t.Fatalf("CLI rethrow = %q, review = %q", got, review)
+	}
+	if got := sharedFailureRethrow(message, nil); got != failureLines(message) {
+		t.Fatalf("CLI rethrow without review = %q", got)
+	}
+	review = ""
+	if got := sharedFailureRethrow("Project config does not exist: x", &review); got != "" || review != "" {
+		t.Fatalf("expected failure added a rethrow %q or review hint %q", got, review)
+	}
+}
+
+func TestSharedReviewNotesKeepFailureWithItsChecker(t *testing.T) {
+	packageRoot, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := twoPackages(t)
+	t.Chdir(root)
+	const failure = "injected accessibility failure"
+	scan, err := scanCheck(Options{
+		Cwd: root, PackageRoot: packageRoot, Getenv: modeEnvironment(t.TempDir()),
+		Argv: []string{"check", "--review", "--only", "perf,a11y"},
+		finishing: func(checker string) {
+			if checker == "a11y" {
+				panic(failure)
+			}
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := reviewNotes(checkers(scan.context.Plan.Check.Selected), scan.runs)
+	if len(notes) != 2 || notes[1].pillar != "accessibility" || strings.Contains(notes[0].stderr, failure) ||
+		!strings.Contains(notes[1].stderr, failure) || !strings.Contains(notes[1].stderr, debugNote) {
+		t.Fatalf("review notes = %+v", notes)
+	}
+	if strings.Count(scan.runs[0].Stderr, failure) != 1 || scan.runs[1].Stderr != "" {
+		t.Fatalf("CLI notes changed: %q, %q", scan.runs[0].Stderr, scan.runs[1].Stderr)
+	}
 }
 
 func TestAFailedCheckerLeavesTheOthersReported(t *testing.T) {

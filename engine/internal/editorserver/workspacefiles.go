@@ -4,6 +4,7 @@ package editorserver
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +27,7 @@ const (
 	changeSource
 	changeConfig
 	changeDismissals
+	changeDirectory
 )
 
 var (
@@ -223,6 +225,10 @@ func classifyChange(root, filename, project string, deleted bool) changeKind {
 	if err != nil {
 		relative = filename
 	}
+	// A workspace root named like a source file still needs directory event handling.
+	if relative == "." {
+		return changeIgnored
+	}
 	lower := strings.ToLower(relative)
 	spellsDismissals := lower == dismissalsPath || strings.HasSuffix(lower, string(filepath.Separator)+dismissalsPath)
 	store := ""
@@ -271,6 +277,24 @@ func classifyChange(root, filename, project string, deleted bool) changeKind {
 	return changeIgnored
 }
 
+// Only unclassified creates need this check. Skip ignored trees before asking the filesystem.
+func createdInputDirectory(root, filename string) bool {
+	relative, err := filepath.Rel(root, filename)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false
+	}
+	parent := root
+	for _, segment := range strings.Split(relative, string(filepath.Separator)) {
+		if isIgnoredFolder(root, parent, segment) {
+			return false
+		}
+		parent = filepath.Join(parent, segment)
+	}
+	info, err := observed.Lstat(filename)
+	// Even an empty restored root replaces a missing workspace and must refresh the session.
+	return err == nil && info.IsDir() && (relative == "." || !emptyCreatedDirectory(filename))
+}
+
 // folderInputs says which source groups have inputs under a workspace root.
 type folderInputs struct {
 	directoryKeys                                                    map[string]bool
@@ -279,30 +303,50 @@ type folderInputs struct {
 	hasReliabilityPolyglot, hasPerformanceMarkup, includeKotlinInput bool
 }
 
-// probeFileDirectories gives the folders of a created file, false when it is not an input to record.
-func probeFileDirectories(root, filename string) ([]string, bool) {
+// Only a confirmed empty directory can safely keep the cached probe. Read at most one name.
+func emptyCreatedDirectory(filename string) bool {
+	directory, err := observed.OpenNoFollow(filename)
+	if err != nil {
+		return false
+	}
+	defer directory.Close()
+	names, err := directory.Readdirnames(1)
+	return len(names) == 0 && err == io.EOF
+}
+
+// probeCreatedPath distinguishes files from directories named like source files.
+func probeCreatedPath(root, filename string) ([]string, changeKind) {
 	if !inside(root, filename) {
-		return nil, false
+		return nil, changeIgnored
 	}
 	relative, err := filepath.Rel(root, filename)
 	if err != nil {
-		return nil, false
+		return nil, changeIgnored
 	}
 	segments := strings.Split(relative, string(filepath.Separator))
 	directory := root
 	var directories []string
 	for _, name := range segments[:len(segments)-1] {
 		if isIgnoredFolder(root, directory, name) {
-			return nil, false
+			return nil, changeIgnored
 		}
 		directory = filepath.Join(directory, name)
 		if info, err := observed.Lstat(directory); err != nil || !info.IsDir() {
-			return nil, false
+			return nil, changeIgnored
 		}
 		directories = append(directories, directory)
 	}
 	info, err := observed.Lstat(filename)
-	return directories, err == nil && info.Mode().IsRegular()
+	if err != nil {
+		return nil, changeIgnored
+	}
+	if info.Mode().IsRegular() {
+		return directories, changeSource
+	}
+	if info.IsDir() && !isIgnoredFolder(root, directory, filepath.Base(filename)) && !emptyCreatedDirectory(filename) {
+		return nil, changeDirectory
+	}
+	return nil, changeIgnored
 }
 
 func (inputs *folderInputs) record(directory, name string, includeKotlin bool) {
@@ -331,6 +375,9 @@ func probeWorkspaceFiles(ctx context.Context, root string, includeKotlin bool) (
 		inputs.directoryKeys[fileKey(pending[index])] = true
 		entries, err := observed.ReadDir(pending[index])
 		if err != nil {
+			if pending[index] == root {
+				return nil, err
+			}
 			continue
 		}
 		for _, entry := range entries {

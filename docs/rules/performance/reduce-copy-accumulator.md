@@ -11,7 +11,11 @@ related: [loop-copy-accumulator, filter-for-existence]
 
 ## What it flags
 
-The reducer builds a new array or object by copying the previous result on each iteration. For example, `groups.reduce((all, group) => [...all, ...group.rows], [])` copies rows from earlier groups each time. For equally sized nonempty groups, doubling the number of groups roughly quadruples the copying work.
+The reducer builds a new array or object by copying the previous result on each update. For example, `groups.reduce((all, group) => [...all, ...group.rows], [])` copies rows from earlier groups each time. For equally sized nonempty groups, doubling the number of groups roughly quadruples the copying work.
+
+The same cost can occur in a recursive transform over `Object.entries(input)`. Returning `{ ...acc, [key]: clean(value) }` copies all the keys already processed at that level. Returning `acc` unchanged for a skipped entry avoids a copy on that iteration.
+
+A nonrecursive conversion can also appear by default. For example, a helper that receives each row from an outer `Object.entries` loop and returns `{ ...acc, [key]: JSON.stringify(value) }` for each field copies every earlier field. The repeated spread is the cost to address. Keep the JSON conversion.
 
 Flagged:
 
@@ -49,7 +53,7 @@ A rename of the function name in any non-test source file of the project or thos
 
 Other forms, such as `const other = fn.bind(this)`, are not checked.
 
-This rule is hidden by default except when Loadwise confirms the following behavior. Each append creates a new array and copies the entire accumulated prefix. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. Each array append or object field update copies all earlier entries into a new accumulator. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

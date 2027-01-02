@@ -26,7 +26,7 @@ func parsedCommand(t *testing.T, cwd string, terminal bool, args ...string) (*co
 
 func TestCommandLines(t *testing.T) {
 	cwd := t.TempDir()
-	for _, folder := range []string{"perf", "app"} {
+	for _, folder := range []string{"perf", "app", "--include-contextual"} {
 		if err := os.Mkdir(filepath.Join(cwd, folder), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +77,7 @@ func TestCommandLines(t *testing.T) {
 		"--id a,b":                      {"", false, ApprovedEach, "npx loadwise fix --id a,b"},
 		"./perf --only rel,rel":         {"rel", true, ApprovedAutomatic, "npx loadwise fix --apply ./perf --only rel,rel"},
 		"--include-contextual --staged": {"", true, ApprovedAutomatic, "npx loadwise fix --apply --all-findings --staged"},
+		"-- --include-contextual":       {"", true, ApprovedAutomatic, "npx loadwise fix --apply -- --include-contextual"},
 		"--dry-run -- perf":             {"perf", true, ApprovedAutomatic, "npx loadwise fix --apply -- perf"},
 	} {
 		c, err := parsedCommand(t, cwd, false, strings.Fields(line)...)

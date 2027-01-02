@@ -43,7 +43,16 @@ function rejectWith(message: string): RecordedResponse {
 }
 
 function mysqlIndexRow(index_name: string, column_name: string, non_unique = 1) {
-  return { schema_name: 'shop', table_name: 'orders', index_name, non_unique, column_name, index_type: 'BTREE' };
+  return {
+    schema_name: 'shop',
+    table_name: 'orders',
+    index_name,
+    non_unique,
+    column_name,
+    index_type: 'BTREE',
+    is_visible: 'YES',
+    sub_part: null,
+  };
 }
 
 test('MySQL sessions and units are read-only and rolled back', async () => {
@@ -97,6 +106,7 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
         non_unique: 0,
         column_name: 'id',
         index_type: 'BTREE',
+        is_visible: 'YES',
       },
       {
         schema_name: 'school',
@@ -105,6 +115,7 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
         non_unique: 0,
         column_name: 'slug',
         index_type: 'BTREE',
+        is_visible: 'YES',
       },
       {
         schema_name: 'school',
@@ -112,7 +123,9 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
         index_name: 'user_idx',
         non_unique: 1,
         column_name: 'user_id',
+        sub_part: null,
         index_type: 'BTREE',
+        is_visible: 'YES',
       },
       {
         schema_name: 'school',
@@ -120,7 +133,28 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
         index_name: 'user_updated_idx',
         non_unique: 1,
         column_name: 'user_id',
+        sub_part: null,
         index_type: 'BTREE',
+        is_visible: 'YES',
+      },
+      {
+        schema_name: 'school',
+        table_name: 'lessons',
+        index_name: 'user_updated_idx',
+        non_unique: 1,
+        column_name: 'last_updated',
+        sub_part: null,
+        index_type: 'BTREE',
+        is_visible: 'YES',
+      },
+      {
+        schema_name: 'school',
+        table_name: 'lessons',
+        index_name: 'created_idx',
+        non_unique: 1,
+        column_name: 'created_at',
+        index_type: 'BTREE',
+        is_visible: 'YES',
       },
     ],
   });
@@ -128,6 +162,8 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
     uptimeDays: 40,
     unusedIndexes: [
       { schema_name: 'school', table_name: 'lessons', index_name: 'slug_key' },
+      { schema_name: 'school', table_name: 'lessons', index_name: 'PRIMARY' },
+      { schema_name: 'school', table_name: 'lessons', index_name: 'created_idx' },
       { schema_name: 'school', table_name: 'lessons', index_name: 'user_updated_idx' },
     ],
     redundantIndexes: [
@@ -144,7 +180,7 @@ test('MySQL unused and redundant indexes from the sys schema skip unique and pri
   assert.deepEqual(
     findings.map((finding) => [finding.ruleId, finding.suggestion]),
     [
-      ['db-unused-index', 'ALTER TABLE `lessons` DROP INDEX `user_updated_idx`, ALGORITHM=INPLACE, LOCK=NONE;'],
+      ['db-unused-index', 'ALTER TABLE `lessons` DROP INDEX `created_idx`, ALGORITHM=INPLACE, LOCK=NONE;'],
       ['db-duplicate-index', 'ALTER TABLE `lessons` DROP INDEX `user_idx`, ALGORITHM=INPLACE, LOCK=NONE;'],
     ],
   );
@@ -264,7 +300,7 @@ test('MySQL groups interleaved catalog rows by table and name in column order', 
     const columns = table.schema === 'shop' ? ['user_id', 'team_id'] : ['owner_id'];
     assert.deepEqual(
       table.indexes.map((index) => index.keys),
-      [columns.map((column) => ({ column }))],
+      [columns.map((column) => ({ column, prefixLength: null }))],
     );
     assert.deepEqual(
       table.foreignKeys.map((key) => key.columns),
@@ -313,4 +349,159 @@ test('MySQL keeps an unused index that is the only one behind a foreign key', ()
     mysqlCatalogFindings(covered, { uptimeDays: 30, unusedIndexes }).map((finding) => finding.suggestion),
     ['ALTER TABLE `orders` DROP INDEX `fk_orders_user`, ALGORITHM=INPLACE, LOCK=NONE;'],
   );
+});
+
+test('MySQL needs verified visibility before recommending an index drop or its replacement', () => {
+  assert.match(mysqlCatalog.statements.indexes, /IS_VISIBLE AS is_visible/i);
+  const table = { schema_name: 'shop', table_name: 'orders' };
+  const redundantIndexes = [
+    {
+      ...table,
+      redundant_index_name: 'by_owner',
+      redundant_index_columns: 'owner',
+      dominant_index_name: 'wide',
+      dominant_index_columns: 'owner,status',
+    },
+  ];
+  for (const is_visible of ['YES', 'NO', undefined, null, 'invalid']) {
+    const model = buildMysqlModel({
+      tables: [table],
+      indexes: [
+        mysqlIndexRow('by_owner', 'owner'),
+        mysqlIndexRow('wide', 'owner'),
+        { ...mysqlIndexRow('wide', 'status'), is_visible },
+      ],
+    });
+    const unusedIndexes = [{ ...table, index_name: 'wide' }];
+    const findings = mysqlCatalogFindings(model, { redundantIndexes, unusedIndexes, uptimeDays: 30 });
+    assert.deepEqual(
+      findings.map((finding) => finding.suggestion),
+      is_visible === 'YES' ? ['ALTER TABLE `orders` DROP INDEX `by_owner`, ALGORITHM=INPLACE, LOCK=NONE;'] : [],
+    );
+  }
+});
+
+test('MySQL counts only complete key parts as replacement columns', () => {
+  assert.match(mysqlCatalog.statements.indexes, /SUB_PART AS sub_part/i);
+  const table = { schema_name: 'shop', table_name: 'orders' };
+  const tables = [table];
+  const foreignKeys = [
+    {
+      ...table,
+      constraint_name: 'fk_code',
+      column_name: 'code',
+      referenced_schema: 'shop',
+      referenced_table: 'products',
+      referenced_column: 'code',
+    },
+  ];
+  const unusedIndexes = [{ ...table, index_name: 'by_code' }];
+  const redundantIndexes = [
+    {
+      ...table,
+      redundant_index_name: 'by_code',
+      redundant_index_columns: 'code',
+      dominant_index_name: 'wide',
+      dominant_index_columns: 'code,status',
+    },
+  ];
+  for (const [sub_part, width] of [
+    [null, null],
+    [8, 8],
+    ['8', 8],
+    [undefined, undefined],
+    ['invalid', undefined],
+  ] as const) {
+    const indexes = [
+      mysqlIndexRow('by_code', 'code'),
+      { ...mysqlIndexRow('wide', 'code'), sub_part },
+      { ...mysqlIndexRow('wide', 'status'), sub_part: 4 },
+    ];
+    const model = buildMysqlModel({ tables, indexes, foreignKeys });
+    assert.equal(model.get('shop.orders')?.indexes[1]?.keys[0]?.prefixLength, width);
+    const expected =
+      sub_part === null ? ['ALTER TABLE `orders` DROP INDEX `by_code`, ALGORITHM=INPLACE, LOCK=NONE;'] : [];
+    assert.deepEqual(
+      mysqlCatalogFindings(model, { unusedIndexes }).map((finding) => finding.suggestion),
+      expected,
+    );
+    const withoutConstraint = buildMysqlModel({ tables, indexes });
+    assert.deepEqual(
+      mysqlCatalogFindings(withoutConstraint, { redundantIndexes }).map((finding) => finding.suggestion),
+      expected,
+    );
+  }
+});
+
+test('MySQL retains one ordered foreign key prefix across unused and redundant drops', () => {
+  const table = { schema_name: 'shop', table_name: 'orders' };
+  const tables = [{ ...table, row_estimate: 500_000, size_bytes: 1 }];
+  const columns = ['user_id', 'team_id'];
+  const foreignKeys = columns.map((column_name) => ({
+    ...table,
+    constraint_name: 'fk_membership',
+    column_name,
+    referenced_schema: 'shop',
+    referenced_table: 'memberships',
+    referenced_column: column_name,
+  }));
+  const indexes = [
+    ...columns.map((column) => mysqlIndexRow('membership', column)),
+    ...columns.map((column) => mysqlIndexRow('membership_date', column)),
+    mysqlIndexRow('membership_date', 'created_at'),
+    mysqlIndexRow('reversed', 'team_id'),
+    mysqlIndexRow('reversed', 'user_id'),
+  ];
+  const model = buildMysqlModel({ tables, foreignKeys, indexes });
+  const short = { ...table, index_name: 'membership' };
+  const wide = { ...table, index_name: 'membership_date' };
+  const dropShort = 'ALTER TABLE `orders` DROP INDEX `membership`, ALGORITHM=INPLACE, LOCK=NONE;';
+  const dropWide = 'ALTER TABLE `orders` DROP INDEX `membership_date`, ALGORITHM=INPLACE, LOCK=NONE;';
+
+  const catalogOrders = [
+    [short, wide],
+    [wide, short],
+  ];
+  for (const unusedIndexes of catalogOrders) {
+    const findings = mysqlCatalogFindings(model, { uptimeDays: 30, unusedIndexes });
+    assert.deepEqual(
+      findings.map((finding) => finding.suggestion),
+      [dropShort],
+    );
+  }
+
+  const mixed = {
+    uptimeDays: 30,
+    unusedIndexes: [wide],
+    redundantIndexes: [
+      {
+        ...table,
+        redundant_index_name: short.index_name,
+        redundant_index_columns: 'user_id,team_id',
+        dominant_index_name: wide.index_name,
+        dominant_index_columns: 'user_id,team_id,created_at',
+      },
+    ],
+  };
+  const suggestions = (schema: typeof model) =>
+    mysqlCatalogFindings(schema, mixed).map((finding) => finding.suggestion);
+  assert.deepEqual(suggestions(model), [dropShort]);
+
+  const primary = columns.map((column) => mysqlIndexRow('PRIMARY', column, 0));
+  const covered = buildMysqlModel({ tables, foreignKeys, indexes: [...indexes, ...primary] });
+  assert.deepEqual(suggestions(covered), [dropWide, dropShort]);
+  assert.match(mysqlCatalogFindings(covered, mixed)[1].message, /covered by `PRIMARY`/);
+
+  for (const order of catalogOrders) {
+    const tied = buildMysqlModel({
+      tables,
+      foreignKeys,
+      indexes: order.flatMap(({ index_name }) => columns.map((column) => mysqlIndexRow(index_name, column))),
+    });
+    const findings = mysqlCatalogFindings(tied, { uptimeDays: 30, unusedIndexes: order });
+    assert.deepEqual(
+      findings.map((finding) => finding.suggestion),
+      [dropWide],
+    );
+  }
 });

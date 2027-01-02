@@ -12,9 +12,12 @@ test('help and help check behave like the corresponding help flags', (context) =
   const run = (...args: string[]) =>
     spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', windowsHide: true });
   for (const command of [[], ['check']]) {
-    const result = run('help', ...command);
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, run(...command, '--help').stdout);
+    const expected = run(...command, '--help');
+    for (const prefix of [[], ['--concurrency', '2'], ['--concurrency=off', '--report-crashes']]) {
+      const result = run(...prefix, 'help', ...command);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, expected.stdout);
+    }
   }
 });
 

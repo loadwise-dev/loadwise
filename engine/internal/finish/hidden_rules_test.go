@@ -9,7 +9,9 @@ import (
 )
 
 func TestAHiddenRuleSetByAnyConfigLayerOrOverrideRunsAndSecretRulesAlwaysDo(t *testing.T) {
-	const unproven = "array-repeated-membership"
+	// Use a rule with no per-finding confirmation path. Partially visible
+	// rules must run even when the configuration does not mention them.
+	const unproven = "array-shift-in-fifo-drain"
 	skipped := func(configs ...string) []string {
 		input := SettingsInput{}
 		for _, text := range configs {
@@ -91,6 +93,33 @@ func TestHiddenRulesRequireTheirOwnProof(t *testing.T) {
 	}
 }
 
+func TestOnlyMatchingAdditionalProofIsVisible(t *testing.T) {
+	for ruleID, reason := range ruleproof.AdditionalConfirmation {
+		if ruleproof.ShownWhenConfirmed[ruleID] == "" || reason == "" || reason == ruleproof.ShownWhenConfirmed[ruleID] {
+			t.Fatalf("%s needs distinct evidence for both proofs", ruleID)
+		}
+		finding := jsv.NewObject()
+		finding.Set("ruleId", ruleID)
+		finding.Set("confidenceReason", reason)
+		if isFactualConfirmation(finding) {
+			t.Fatal("a sentence without confirmation must stay hidden")
+		}
+		finding.Set("confidence", "confirmed")
+		if !isFactualConfirmation(finding) {
+			t.Errorf("%s did not recognize its second proof", ruleID)
+		}
+		for other := range ruleproof.ShownWhenConfirmed {
+			if other == ruleID {
+				continue
+			}
+			finding.Set("ruleId", other)
+			if isFactualConfirmation(finding) {
+				t.Fatalf("%s accepted evidence for %s", other, ruleID)
+			}
+		}
+	}
+}
+
 func TestAConfirmedStreamCrashShowsAndOtherFindingsOfItsRuleStayHidden(t *testing.T) {
 	const ruleID = "stream-pipe-unhandled-error"
 	if !IsRuleHiddenByDefault(ruleID) {
@@ -104,6 +133,7 @@ func TestAConfirmedStreamCrashShowsAndOtherFindingsOfItsRuleStayHidden(t *testin
 		shown                              bool
 	}{
 		{"proven crash", ruleID, "confirmed", ruleproof.ServerCrash, true},
+		{"cursor crash", ruleID, "confirmed", ruleproof.CursorStreamCrash, true},
 		{"no proof", ruleID, "", "", false},
 		{"likely", ruleID, "likely", ruleproof.ServerCrash, false},
 		{"other evidence", ruleID, "confirmed", "Another reason.", false},

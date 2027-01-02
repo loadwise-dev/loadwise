@@ -679,7 +679,7 @@ func IsOnlyMeasured(identifier *ast.Node, checkerAdapter *checker.Checker) *ast.
 	if source == nil || declaration == nil || !ast.IsVariableDeclaration(declaration) || !ast.IsIdentifier(declaration.Name()) {
 		return nil
 	}
-	references, _ := sharedmisc.IdentifiersByName(ast.GetSourceFileOfNode(identifier).AsNode()).Get(identifier.Text())
+	references, _ := sharedmisc.ScopeIdentifiers(checkerAdapter, ast.GetSourceFileOfNode(identifier).AsNode()).Get(identifier.Text())
 	for _, reference := range references {
 		if reference == declaration.Name() || reference == identifier || requestsql.ValueSymbol(reference, checkerAdapter) != binding {
 			continue

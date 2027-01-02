@@ -467,7 +467,7 @@ func collectLoaderCall(node *ast.Node, deferred bool, references *[]loaderRefere
 		return
 	}
 	literal := arguments[0]
-	callee := tsx.Unreparse(node.Expression())
+	callee := ast.SkipOuterExpressions(node.Expression(), ast.OEKAll)
 	if callee.Kind == ast.KindImportKeyword {
 		*references = append(*references, loaderReference{literal: literal, kind: model.ImportKindDeferred})
 	} else if ast.IsIdentifier(callee) &&

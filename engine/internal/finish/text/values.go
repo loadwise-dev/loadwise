@@ -123,6 +123,12 @@ type Signals struct {
 }
 
 func textSignals(findings []*jsv.Object, placeOf func(*jsv.Object) reviewcomment.Place) Signals {
+	return reportSignals(findings, findings, placeOf)
+}
+
+// Review-only entries still need the correct comment syntax, even when
+// their edits are excluded from the suggested automatic fix command.
+func reportSignals(findings, fixCandidates []*jsv.Object, placeOf func(*jsv.Object) reviewcomment.Place) Signals {
 	signals := Signals{Text: true, FindingCount: len(findings)}
 	if placeOf != nil {
 		for _, finding := range findings {
@@ -132,7 +138,7 @@ func textSignals(findings []*jsv.Object, placeOf func(*jsv.Object) reviewcomment
 			}
 		}
 	}
-	for _, finding := range findings {
+	for _, finding := range fixCandidates {
 		fix := objectOf(finding.Get("fix"))
 		changes, _ := field(fix, "changes").([]any)
 		if len(changes) > 0 && !needsFixReview(fix) {

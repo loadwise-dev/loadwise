@@ -96,6 +96,10 @@ func TestDeclaredWorkspaceGlobs(t *testing.T) {
 			map[string]string{"apps/api": "api", "libs/shared/deep": "deep", "other/ignored": "ignored"}, []string{"api", "deep"}},
 		{"object", map[string]string{"package.json": `{"workspaces":{"packages":["pkgs/*"]}}`},
 			map[string]string{"pkgs/a": "a"}, []string{"a"}},
+		{"quoted block key", map[string]string{"pnpm-workspace.yaml": "'packages':\n  - apps/*"},
+			map[string]string{"apps/web": "web"}, []string{"web"}},
+		{"quoted flow key", map[string]string{"pnpm-workspace.yaml": `"packages": [apps/*]`},
+			map[string]string{"apps/web": "web"}, []string{"web"}},
 		{"re-included and quoted", map[string]string{"pnpm-workspace.yaml": "packages: # members\n  - 'pkgs/*'\n  - '!pkgs/*'\n  - 'pkgs/it''s #1' # comment\n  - \"pkgs/\\u0061\""},
 			map[string]string{"pkgs/it's #1": "first", "pkgs/a": "second", "pkgs/b": "excluded"}, []string{"first", "second"}},
 		{"recursive", map[string]string{"package.json": `{"workspaces":["packages/` + strings.Repeat("**/", 30) + `*"]}`},
@@ -149,6 +153,7 @@ func TestInvalidWorkspaceDeclarations(t *testing.T) {
 	}{
 		{pnpm("packages:\n  - \"pkgs/\\q\""), "Invalid quoted workspace glob"},
 		{pnpm("packages:\n  - true\n"), "Invalid unquoted workspace glob"},
+		{pnpm("'packages': apps/*"), "Unsupported packages list"},
 		{pnpm("packages:\n  -\n  - apps/*"), "Unsupported packages list"},
 		{pnpm("packages:\n  - # empty\n  - apps/*"), "Unsupported packages list"},
 		{pnpm("packages:\n  nested:\n    - apps/*"), "Unsupported packages list"},
@@ -171,6 +176,33 @@ func TestInvalidWorkspaceDeclarations(t *testing.T) {
 		root := monorepo(t, typedPackage(test.files, "packages/api", "api"))
 		checkFailure(t, test.pattern, root, nil, test.pattern)
 	}
+}
+
+func TestBlankWorkspaceSelectorDoesNotSelectCaller(t *testing.T) {
+	files := typedPackage(map[string]string{"package.json": `{"workspaces":["packages/*"]}`}, "packages/app", "app")
+	root := monorepo(t, typedPackage(files, "packages/other", "other"))
+	caller := filepath.Join(root, "packages", "app")
+	for _, selectors := range [][]string{{""}, {"other", ""}, {" \t "}} {
+		folders, err := SelectedDirectoriesFrom(caller, root, selectors)
+		if err == nil || err.Error() != "--workspace needs a name." || len(folders) != 0 {
+			t.Errorf("selectors %q: folders %q, error %v", selectors, folders, err)
+		}
+	}
+	folders, err := SelectedDirectoriesFrom(caller, root, []string{".", "../other"})
+	if err != nil || !slices.Equal(folders, []string{"packages/app", "packages/other"}) {
+		t.Errorf("explicit relative paths: folders %q, error %v", folders, err)
+	}
+}
+
+func TestUnscopedWorkspaceAliases(t *testing.T) {
+	files := typedPackage(map[string]string{"package.json": `{"workspaces":["packages/*","alias"]}`}, "packages/app", "@org/web")
+	root := monorepo(t, files)
+	if err := os.Symlink(filepath.Join(root, "packages", "app"), filepath.Join(root, "alias")); err != nil {
+		t.Skipf("cannot create a symbolic link here: %v", err)
+	}
+	checkNames(t, "one package", root, []string{"web"}, []string{"@org/web", "@org/web"})
+	writeFixture(t, root, typedPackage(map[string]string{}, "packages/other", "@org/web"))
+	checkFailure(t, "two packages", root, []string{"web"}, "--workspace web matches no workspace package")
 }
 
 func TestWorkspaceSelectors(t *testing.T) {
@@ -335,6 +367,26 @@ func TestSubFolderConfigsInConfiglessPackages(t *testing.T) {
 	}, "packages/safe", "safe")
 	checkPlan(t, "incomplete package", monorepo(t, mixed), Options{Workspaces: []string{"mixed"}},
 		&plannedWorkspace{standalone: []string{"packages/mixed/index.ts"}, skipped: []string{"packages/mixed/nested/caller.ts"}})
+}
+
+func TestWorkspaceCoverageCountsOnlyInScopeConfigSkips(t *testing.T) {
+	root := monorepo(t, typedPackage(map[string]string{
+		"package.json":                        `{"workspaces":["packages/*"]}`,
+		"packages/group/package.json":         `{"name":"group","main":"index.ts","workspaces":["children/*"]}`,
+		"packages/group/index.ts":             quietSource,
+		"packages/group/nested/tsconfig.json": strictTsconfig,
+		"packages/group/nested/component.tsx": quietSource,
+	}, "packages/group/children/child", "child"))
+	options := Options{Workspaces: []string{"group"}}
+	target := testPlanner(root, options).workspaceTarget()
+	if !target.scriptsLeftOut || !target.componentsLeftOut {
+		t.Fatal("missing coverage for an unchecked component in the selected package")
+	}
+	options.IsChanged = func(file string) bool { return filepath.Base(file) != "component.tsx" }
+	target = testPlanner(root, options).workspaceTarget()
+	if target.scriptsLeftOut || target.componentsLeftOut {
+		t.Fatal("an unchanged component and a separate nested workspace are outside the requested scope")
+	}
 }
 
 func TestSourcesOfConfiglessPackages(t *testing.T) {
