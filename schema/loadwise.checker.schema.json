@@ -12,7 +12,7 @@
       }
     },
     "engine": {
-      "enum": ["js", "native", "go"]
+      "enum": ["go"]
     },
     "scannedFiles": {
       "type": "integer",
@@ -114,6 +114,17 @@
             "type": "integer",
             "minimum": 0
           }
+        }
+      }
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "directory"],
+        "properties": {
+          "name": { "type": "string" },
+          "directory": { "type": "string" }
         }
       }
     }

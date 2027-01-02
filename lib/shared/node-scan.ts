@@ -59,6 +59,17 @@ function isArgumentList(values: unknown): boolean {
   return true;
 }
 
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'aborted' in value &&
+    typeof value.aborted === 'boolean' &&
+    'addEventListener' in value &&
+    typeof value.addEventListener === 'function'
+  );
+}
+
 function hasInvalidShape(options: ScanOptions): boolean {
   return (
     !options ||
@@ -73,7 +84,7 @@ function hasInvalidShape(options: ScanOptions): boolean {
     [options.checkers, options.workspace, options.ignore, options.skip].some(
       (values) => values !== undefined && !isArgumentList(values),
     ) ||
-    (options.signal !== undefined && !(options.signal instanceof AbortSignal))
+    (options.signal !== undefined && !isAbortSignal(options.signal))
   );
 }
 

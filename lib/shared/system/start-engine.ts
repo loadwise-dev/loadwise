@@ -19,6 +19,8 @@ function startEngine(args: readonly string[], variables: NodeJS.ProcessEnv = {})
   return withLauncherRequest(argv, { ...run.env, ...variables }, (env) => captureEngine({ ...run, env }));
 }
 
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
 function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
   return new Promise((resolve, reject) => {
     const detached = process.platform !== 'win32' && process.env[checkerGroupVariable] !== '1';
@@ -39,6 +41,8 @@ function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
     trackCheckerChild(engine, detached);
     const stdout: string[] = [];
     const stderr: string[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
     let outputFailure: CliUsageError | undefined;
     const failOutput = (error: Error) => {
       if (outputFailure) return;
@@ -47,8 +51,16 @@ function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
     };
     engine.stdout.on('error', failOutput);
     engine.stderr.on('error', failOutput);
-    engine.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
-    engine.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
+    engine.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdoutBytes += Buffer.byteLength(chunk, 'utf8');
+      if (stdoutBytes > MAX_OUTPUT_BYTES) return failOutput(new Error('output exceeded 64 MiB'));
+      stdout.push(chunk);
+    });
+    engine.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderrBytes += Buffer.byteLength(chunk, 'utf8');
+      if (stderrBytes > MAX_OUTPUT_BYTES) return failOutput(new Error('stderr exceeded 64 MiB'));
+      stderr.push(chunk);
+    });
     engine.on('error', failToStart);
     engine.on('close', (code, signal) => {
       if (outputFailure) return reject(outputFailure);

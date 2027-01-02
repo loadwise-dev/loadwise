@@ -30,6 +30,10 @@ export interface ScanOptions {
   skip?: readonly ScanChecker[];
   /** Baseline file, resolved against `directory`, whose recorded findings are hidden. */
   baseline?: string;
+  /** Report `// loadwise-reviewed` comments and dismissed entries that no longer match a finding. */
+  reportUnusedDismissals?: boolean;
+  /** Exit threshold for `check`: `all` or `contract`. */
+  failOn?: 'all' | 'contract';
   /** Look up dependency advisories online. */
   online?: boolean;
   /** Abort the scan. The promise then settles with status `incomplete`, exit code 2, a null report and an aborted note. */
@@ -91,7 +95,7 @@ export interface ScanFinding {
 
 export interface CheckerResult {
   findings: ScanFinding[];
-  engine?: 'js' | 'native' | 'go';
+  engine?: 'go';
   scannedFiles?: number;
   /**
    * Counts contextual sites before baseline exclusions, then subtracts duplicates when the remaining
@@ -118,17 +122,22 @@ export interface CheckerResult {
   [detail: string]: unknown;
 }
 
+export type ScanCoverageReason = 'no-source-config' | 'no-frontend-sources' | 'no-supported-sources';
+
 export interface ScanReport {
   performance?: CheckerResult | null;
   reliability?: CheckerResult | null;
   maintainability?: CheckerResult | null;
   security?: CheckerResult | null;
   accessibility?: CheckerResult | null;
-  _coverage?: Record<
-    string,
-    | { status: 'not-applicable'; reason: string }
-    | { status: 'incomplete'; exitCode: number }
-    | { status: 'incomplete'; reason: string }
+  unusedDismissals?: readonly { file: string; line?: number; ruleId?: string; source?: string }[];
+  _coverage?: Partial<
+    Record<
+      IncompleteChecker['checker'],
+      | { status: 'not-applicable'; reason: ScanCoverageReason | (string & {}) }
+      | { status: 'incomplete'; exitCode: number }
+      | { status: 'incomplete'; reason: string }
+    >
   >;
 }
 
