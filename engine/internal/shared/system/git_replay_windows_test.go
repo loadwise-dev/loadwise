@@ -35,11 +35,15 @@ func TestRecordedGitLookupRechecksEarlierPathEntry(t *testing.T) {
 	if err := os.WriteFile(candidate, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	realCandidate, err := realpath(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
 	observed.Start()
 	selected = GitExecutable(project)
 	record = observed.Stop()
-	if FileKey(selected) != FileKey(candidate) || len(record.Queries) != 0 {
-		t.Fatalf("new recording retained old PATH selection: %q, %+v", selected, record)
+	if FileKey(selected) != FileKey(realCandidate) || len(record.Queries) != 0 {
+		t.Fatalf("new recording retained old PATH selection: %q (want %q), %+v", selected, realCandidate, record)
 	}
 }
 
