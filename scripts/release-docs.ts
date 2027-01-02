@@ -122,7 +122,7 @@ function markdownFiles(rootDir: string): string[] {
   const readmes = README_FOLDERS.flatMap(list).filter(
     (name) => name.endsWith('README.md') && !name.includes('node_modules'),
   );
-  return [...root, ...docs, ...readmes].sort();
+  return [...root, ...docs, ...readmes].sort((left, right) => left.localeCompare(right, 'en'));
 }
 
 const minorKey = (major: string, minor: string): number => Number(major) * 1000 + Number(minor);
@@ -200,7 +200,7 @@ function withSupportedLine(text: string, version: string): string {
   const line = `${major}.${minor}.x`;
   if (text.includes(`| ${line} `)) return text;
   return text.replace(
-    /^(\|[ -]*-[ -]*\|[ -]*-[ -]*\|)(\r?\n)/m,
+    /^(\|[ -]+\|[ -]+\|)(\r?\n)/m,
     (_match, separator: string, newline: string) =>
       `${separator}${newline}| ${line.padEnd('Version'.length)} | Yes       |${newline}`,
   );
