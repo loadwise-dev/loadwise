@@ -9,6 +9,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -105,9 +106,13 @@ func cacheFolder() *privatedir.Folder {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return nil
 	}
-	base, err := os.UserCacheDir()
-	if err != nil || base == "" {
-		return nil
+	base := os.Getenv("LOADWISE_SCAN_CACHE_ROOT")
+	if base == "" {
+		var err error
+		base, err = os.UserCacheDir()
+		if err != nil || base == "" {
+			return nil
+		}
 	}
 	folder, err := privatedir.Open(filepath.Join(base, "loadwise", "pgquery-wazero"))
 	if err != nil {
@@ -147,6 +152,7 @@ func (state *loader) compile() error {
 	if err = state.compileWith(config, cache, bytes); err != nil && cache != nil {
 		// The disk cache fails the whole compilation when it cannot be read or written: a damaged entry, a full disk,
 		// a folder another user owns, or another process holding the entry open on Windows.
+		fmt.Fprintf(os.Stderr, "Note: SQL parser cache unavailable (%v); falling back to interpreter.\n", err)
 		_ = state.runtime.Close(background)
 		_ = cache.Close(background)
 		err = state.compileWith(wazero.NewRuntimeConfigInterpreter(), nil, bytes)

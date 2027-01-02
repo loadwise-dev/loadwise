@@ -45,9 +45,13 @@ const (
 // installed yet. No `$`, backticks or single quotes outside the script's own strings, so Git Bash, cmd and PowerShell
 // pass it through.
 func hookCommand(toolID string) string {
+	projectDir := "process.cwd()"
+	if toolID == "claude" {
+		projectDir = "process.env.CLAUDE_PROJECT_DIR||process.cwd()"
+	}
 	return `node -e "` +
 		"const p=require('path'),f=require('fs'),o=require('os');" +
-		"let d=p.resolve(process.env.CLAUDE_PROJECT_DIR||process.cwd());" +
+		"let d=p.resolve(" + projectDir + ");" +
 		"for(;;){const u=p.dirname(d);if(u===d||p.relative(d,o.tmpdir())===''||p.relative(d,o.homedir())==='')break;" +
 		"const s=p.join(d,'" + hookScript + "');" +
 		"if(f.existsSync(s)){process.argv=[process.argv[0],s,'" + toolID + "'];import(require('url').pathToFileURL(s).href);break}" +

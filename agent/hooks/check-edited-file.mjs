@@ -32,15 +32,28 @@ const envelopes = {
 function readInput() {
   const chunks = [];
   let size = 0;
+  let retries = 0;
   try {
     while (size <= maxInputBytes) {
       const chunk = Buffer.allocUnsafe(Math.min(readChunkBytes, maxInputBytes + 1 - size));
-      const count = fs.readSync(0, chunk, 0, chunk.length, null);
+      let count;
+      try {
+        count = fs.readSync(0, chunk, 0, chunk.length, null);
+        retries = 0;
+      } catch (error) {
+        if (error && error.code === 'EAGAIN' && retries < 20) {
+          retries++;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+          continue;
+        }
+        throw error;
+      }
       if (!count) return Buffer.concat(chunks, size);
       size += count;
       chunks.push(chunk.subarray(0, count));
     }
-  } catch {
+  } catch (error) {
+    report(`failed reading input: ${error instanceof Error ? error.message : String(error)}`);
     return Buffer.alloc(0);
   }
   return Buffer.alloc(0);
@@ -175,7 +188,7 @@ async function main() {
   if (!packageRoot) return report('no local launcher');
   const { resolveEngineBinary } = await import(pathToFileURL(path.join(packageRoot, resolverPath)).href);
   const { spawn } = await import('node:child_process');
-  const binary = resolveEngineBinary({ packageRoot, environment: process.env, cwd: process.cwd() });
+  const binary = resolveEngineBinary({ packageRoot, environment: process.env, cwd: packageRoot });
   const child = spawn(binary, ['agent-edit-hook', ...process.argv.slice(2)], {
     stdio: ['pipe', 'inherit', 'inherit'],
     windowsHide: true,
@@ -201,7 +214,7 @@ async function main() {
 
 try {
   await main();
-} catch {
+} catch (error) {
   // Swallowed on purpose: a checker problem must not interrupt the session.
-  report('could not start');
+  report(`could not start: ${error instanceof Error ? error.message : String(error)}`);
 }
