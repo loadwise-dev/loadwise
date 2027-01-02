@@ -17,6 +17,8 @@ function scanArguments({
   ignore = [],
   skip = [],
   baseline,
+  reportUnusedDismissals,
+  failOn,
   online,
 }: ScanOptions): string[] {
   return [
@@ -26,6 +28,8 @@ function scanArguments({
     ...ignore.flatMap((ruleId) => optionArguments('--ignore', ruleId)),
     // The equals form keeps a baseline path from being read as a directory.
     ...(baseline === undefined ? [] : [`--baseline=${baseline}`]),
+    ...(reportUnusedDismissals ? ['--report-unused-dismissals'] : []),
+    ...(failOn === undefined ? [] : optionArguments('--fail-on', failOn)),
     ...(online ? ['--online'] : []),
     ...(config === undefined ? [] : optionArguments('--config', config)),
     ...workspace.flatMap((selector) => optionArguments('--workspace', selector)),
@@ -75,12 +79,17 @@ function hasInvalidShape(options: ScanOptions): boolean {
     !options ||
     typeof options !== 'object' ||
     Array.isArray(options) ||
-    [options.directory, options.config, options.changedSince, options.minImpact, options.baseline].some(
+    [options.directory, options.config, options.changedSince, options.minImpact, options.baseline, options.failOn].some(
       (value) => value !== undefined && !isArgument(value),
     ) ||
-    [options.staged, options.uncommitted, options.confidence, options.includeContextual, options.online].some(
-      (value) => value !== undefined && typeof value !== 'boolean',
-    ) ||
+    [
+      options.staged,
+      options.uncommitted,
+      options.confidence,
+      options.includeContextual,
+      options.online,
+      options.reportUnusedDismissals,
+    ].some((value) => value !== undefined && typeof value !== 'boolean') ||
     [options.checkers, options.workspace, options.ignore, options.skip].some(
       (values) => values !== undefined && !isArgumentList(values),
     ) ||
@@ -149,6 +158,8 @@ export async function scan(input: ScanOptions = {}): Promise<ScanResult> {
     changedSince: input.changedSince,
     confidence: input.confidence,
     includeContextual: input.includeContextual,
+    reportUnusedDismissals: input.reportUnusedDismissals,
+    failOn: input.failOn,
     online: input.online,
   };
   const error = await selectionError(options);

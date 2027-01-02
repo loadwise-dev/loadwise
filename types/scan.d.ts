@@ -30,9 +30,9 @@ export interface ScanOptions {
   skip?: readonly ScanChecker[];
   /** Baseline file, resolved against `directory`, whose recorded findings are hidden. */
   baseline?: string;
-  /** Report `// loadwise-reviewed` comments and dismissed entries that no longer match a finding. */
+  /** List review comments that no longer match a finding in `unusedDismissals`; any sets exit code 1. Needs a full scan. */
   reportUnusedDismissals?: boolean;
-  /** Exit threshold for `check`: `all` or `contract`. */
+  /** Which findings set exit code 1: `all`, or only those of the contract rules. */
   failOn?: 'all' | 'contract';
   /** Look up dependency advisories online. */
   online?: boolean;
@@ -130,7 +130,13 @@ export interface ScanReport {
   maintainability?: CheckerResult | null;
   security?: CheckerResult | null;
   accessibility?: CheckerResult | null;
-  unusedDismissals?: readonly { file: string; line?: number; ruleId?: string; source?: string }[];
+  unusedDismissals?: readonly {
+    ruleId: 'unused-dismissal';
+    dismissedRule: string;
+    file: string;
+    line: number;
+    message: string;
+  }[];
   _coverage?: Partial<
     Record<
       IncompleteChecker['checker'],

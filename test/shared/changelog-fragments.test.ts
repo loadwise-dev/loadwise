@@ -328,3 +328,8 @@ test('keeps a later paragraph of an entry inside its bullet, with a blank line b
   const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   assert.ok(changelog.includes('- First paragraph.\n\n  Second paragraph.\n\n- Next entry.\n'), changelog);
 });
+
+test('the oldest release in the changelog compares with the newest archived one', () => {
+  const generated = releaseLinks(sampleChangelog, new Set(['v1.0.0']), '0.9.0');
+  assert.match(generated, /\[1\.0\.0\]: .*\/compare\/v0\.9\.0\.\.\.v1\.0\.0/);
+});

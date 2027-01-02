@@ -2,7 +2,8 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { checkerGroupVariable } from '../check-watch-process.js';
-import { stopChildGracefully, trackCheckerChild } from '../reporting/spawn-checker.js';
+import { ChildOutput } from '../reporting/child-output.js';
+import { overflowMessage, stopChildGracefully, trackCheckerChild } from '../reporting/spawn-checker.js';
 import { engineStartFailure, killedMessage, type GoCheck } from '../../../bin/go-check.js';
 import { engineEnvironment } from './child-environment.js';
 import { engineCommand } from './go-binary.js';
@@ -18,8 +19,6 @@ function startEngine(args: readonly string[], variables: NodeJS.ProcessEnv = {})
   const run = engineCommand(args);
   return withLauncherRequest(argv, { ...run.env, ...variables }, (env) => captureEngine({ ...run, env }));
 }
-
-const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
   return new Promise((resolve, reject) => {
@@ -39,34 +38,30 @@ function captureEngine({ binary, args, env }: GoCheck): Promise<EngineOutput> {
       return;
     }
     trackCheckerChild(engine, detached);
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
+    const stdout = new ChildOutput();
+    const stderr = new ChildOutput();
     let outputFailure: CliUsageError | undefined;
-    const failOutput = (error: Error) => {
+    const stopWith = (message: string) => {
       if (outputFailure) return;
-      outputFailure = new CliUsageError(`Could not read the scan engine output: ${error.message}`);
+      outputFailure = new CliUsageError(message);
       stopChildGracefully(engine);
     };
+    const failOutput = (error: Error) => stopWith(`Could not read the scan engine output: ${error.message}`);
     engine.stdout.on('error', failOutput);
     engine.stderr.on('error', failOutput);
     engine.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      stdoutBytes += Buffer.byteLength(chunk, 'utf8');
-      if (stdoutBytes > MAX_OUTPUT_BYTES) return failOutput(new Error('output exceeded 64 MiB'));
-      stdout.push(chunk);
+      if (stdout.append(chunk)) stopWith(overflowMessage(args).trimEnd());
     });
+    // Notes beyond the limit are cut, so a complete report is still returned.
     engine.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      stderrBytes += Buffer.byteLength(chunk, 'utf8');
-      if (stderrBytes > MAX_OUTPUT_BYTES) return failOutput(new Error('stderr exceeded 64 MiB'));
-      stderr.push(chunk);
+      stderr.append(chunk);
     });
     engine.on('error', failToStart);
     engine.on('close', (code, signal) => {
       if (outputFailure) return reject(outputFailure);
       if (code === null)
         reject(new CliUsageError(signal === 'SIGKILL' ? killedMessage : `The scan was stopped by ${signal}.`));
-      else resolve({ code, stdout: stdout.join(''), stderr: stderr.join('') });
+      else resolve({ code, stdout: stdout.value, stderr: stderr.value });
     });
   });
 }

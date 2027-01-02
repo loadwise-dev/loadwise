@@ -1,6 +1,6 @@
 # Pre-0.13 checker performance measurements
 
-Historical measurements from the JavaScript and native TypeScript engines (before the 0.13 Go engine).
+Historical measurements from the JavaScript and native TypeScript engines (before the 0.13 Go engine). The `--engine js`, `--engine native` and `--native` options and the `bench:security` and `bench:traces` scripts named here no longer exist.
 
 ## Version 0.11.0 development measurements
 

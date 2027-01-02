@@ -85,7 +85,7 @@ If watch cannot confirm that a checker tree stopped, it reports an error and exi
 
 **No result cache by default.** Set `LOADWISE_REPLAY=1` to let eligible local `loadwise check` runs reuse a matching report for up to 24 hours. This includes implicit checks such as `loadwise ./src`. Standalone commands such as `loadwise perf` do not use replay. CI, `LOADWISE_NO_CACHE=1`, changed-line filters and `--workspace` always trigger a fresh scan. See [scan time and memory](/guides/upgrade-0.13#scan-time-and-memory).
 
-**Cache location.** Replay stores reports under `check-replay` in your user cache. To override the cache root, set `LOADWISE_SCAN_CACHE_ROOT` to an absolute path. Replay requires a private directory outside both the working directory and the project being checked. On Windows, keep it under your user profile or `LOCALAPPDATA`. If Loadwise cannot verify the directory, it skips replay.
+**Cache location.** Replay stores reports under `check-replay` in your user cache. To override the cache root, set `LOADWISE_SCAN_CACHE_ROOT` to an absolute path. Replay requires a private directory outside both the working directory and the project being checked. On Windows, keep it under your user profile or `LOCALAPPDATA`. If Loadwise cannot verify the directory, it skips replay. The compiled SQL parser is kept under the same root, in `pgquery-wazero`; a relative root is ignored for both.
 
 **After an edit.** When a tracked input changes, Loadwise runs the check again. In the development build, some performance and reliability checks can reuse syntax facts from the previous matching command, such as whether a function contains a call. Only top-level function declarations of at least 256 bytes qualify. The file path, declaration text and parsing context must still match. A parse error anywhere in a file prevents reuse for that file. Each check can save up to 8,192 distinct facts. If more qualify, Loadwise selects a deterministic sample. Expired entries supply neither findings nor function facts.
 
@@ -191,6 +191,8 @@ if (result.status === 'invalid-input') {
 - `ignore`: rule ids to leave out.
 - `skip`: checkers to leave out. It cannot be combined with `checkers`.
 - `baseline`: a baseline file, resolved relative to `directory`, whose recorded findings are hidden.
+- `failOn`: which findings set exit code 1: `all`, or `contract` for only those of the contract rules.
+- `reportUnusedDismissals`: set to `true` to list review comments that no longer match a finding in `unusedDismissals`. Any of them sets exit code 1. It needs a full scan.
 - `online`: set to `true` to look up dependency advisories online.
 - `signal`: an `AbortSignal`. Aborting it stops the scan process and the checkers it started, and the promise settles with `incomplete`, exit code `2` and a `null` report.
 - `workspace`: a list of workspace selectors, each passed as `--workspace`.

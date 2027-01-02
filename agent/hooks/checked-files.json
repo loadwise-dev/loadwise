@@ -12,16 +12,12 @@
     ".mjs",
     ".mts",
     ".php",
-    ".prisma",
     ".py",
     ".rb",
     ".rs",
     ".sql",
-    ".tf",
     ".ts",
-    ".tsx",
-    ".yaml",
-    ".yml"
+    ".tsx"
   ],
   "markup": "\\.(?:html?(?:\\.(?:jinja2?|j2))?|vue|svelte|astro)$",
   "dockerfile": "^(?:.+\\.)?Dockerfile(?:\\..+)?$"

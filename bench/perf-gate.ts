@@ -14,10 +14,8 @@
 // in total memory use against older baselines where the checker work ran in Node.
 // On Windows the resident set is the working set, so the figure includes shared DLL pages and is not comparable with
 // Linux; baselines are therefore kept per platform key. Worker threads run inside a sampled process.
-// Only win32-x64 has a baseline so far. The linux-x64 entry the CI job compares against must be measured on that job's
-// own runner, because a local Linux machine or WSL is different hardware: copy the medians and peak RSS figures from a
-// CI run's `--json` output into bench/perf-baseline.json (`--update-baseline` records the machine it runs on). Until
-// that entry exists, CI only reports.
+// Only win32-x64 has a baseline so far, and no CI job runs this gate. Record a baseline with `--update-baseline` on the
+// machine that will compare against it, because other hardware gives other figures.
 //
 // Usage: npm run build && node dist/bench/perf-gate.js [--runs 5] [--json] [--update-baseline]
 //        [--require-baseline]

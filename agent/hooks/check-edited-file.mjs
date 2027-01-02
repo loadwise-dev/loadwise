@@ -11,6 +11,9 @@ const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 // The engine reads no larger payload.
 const maxInputBytes = 16 * 1024 * 1024;
 const readChunkBytes = 64 * 1024;
+// A host can hand over a non-blocking pipe, which reports EAGAIN until the payload is written.
+const inputPollMilliseconds = 5;
+const inputWaitMilliseconds = 5000;
 // The argument fields the engine's adapters take a path from, and the file headers of an apply_patch text.
 const pathFields = new Set(['file_path', 'path', 'filePath', 'target_file']);
 const patchHeader = /^\*\*\* (?:Add File|Update File|Move to): (.+)$/;
@@ -32,22 +35,19 @@ const envelopes = {
 function readInput() {
   const chunks = [];
   let size = 0;
-  let retries = 0;
+  let deadline = Date.now() + inputWaitMilliseconds;
   try {
     while (size <= maxInputBytes) {
       const chunk = Buffer.allocUnsafe(Math.min(readChunkBytes, maxInputBytes + 1 - size));
       let count;
       try {
         count = fs.readSync(0, chunk, 0, chunk.length, null);
-        retries = 0;
       } catch (error) {
-        if (error && error.code === 'EAGAIN' && retries < 20) {
-          retries++;
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
-          continue;
-        }
-        throw error;
+        if (error.code !== 'EAGAIN' || Date.now() >= deadline) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, inputPollMilliseconds);
+        continue;
       }
+      deadline = Date.now() + inputWaitMilliseconds;
       if (!count) return Buffer.concat(chunks, size);
       size += count;
       chunks.push(chunk.subarray(0, count));
@@ -188,7 +188,7 @@ async function main() {
   if (!packageRoot) return report('no local launcher');
   const { resolveEngineBinary } = await import(pathToFileURL(path.join(packageRoot, resolverPath)).href);
   const { spawn } = await import('node:child_process');
-  const binary = resolveEngineBinary({ packageRoot, environment: process.env, cwd: packageRoot });
+  const binary = resolveEngineBinary({ packageRoot, environment: process.env, cwd: process.cwd() });
   const child = spawn(binary, ['agent-edit-hook', ...process.argv.slice(2)], {
     stdio: ['pipe', 'inherit', 'inherit'],
     windowsHide: true,

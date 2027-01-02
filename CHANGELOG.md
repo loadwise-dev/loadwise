@@ -401,23 +401,5 @@ Release notes for 0.5.0 through 0.12.3 are archived in [docs/changelog/0.1-0.12.
 [Unreleased]: https://github.com/loadwise-dev/loadwise/compare/v0.14.0...main
 [0.14.0]: https://github.com/loadwise-dev/loadwise/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/loadwise-dev/loadwise/compare/v0.12.3...v0.13.0
-[0.12.3]: https://github.com/loadwise-dev/loadwise/compare/v0.12.2...v0.12.3
-[0.12.2]: https://github.com/loadwise-dev/loadwise/compare/v0.12.1...v0.12.2
-[0.12.1]: https://github.com/loadwise-dev/loadwise/compare/v0.12.0...v0.12.1
-[0.12.0]: https://github.com/loadwise-dev/loadwise/compare/v0.11.0...v0.12.0
-[0.11.0]: https://github.com/loadwise-dev/loadwise/compare/v0.10.4...v0.11.0
-[0.10.4]: https://github.com/loadwise-dev/loadwise/compare/v0.10.3...v0.10.4
-[0.10.3]: https://github.com/loadwise-dev/loadwise/compare/v0.10.2...v0.10.3
-[0.10.2]: https://github.com/loadwise-dev/loadwise/compare/v0.10.1...v0.10.2
-[0.10.1]: https://github.com/loadwise-dev/loadwise/compare/v0.10.0...v0.10.1
-[0.10.0]: https://github.com/loadwise-dev/loadwise/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/loadwise-dev/loadwise/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/loadwise-dev/loadwise/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/loadwise-dev/loadwise/compare/v0.6.2...v0.7.0
-[0.6.2]: https://github.com/loadwise-dev/loadwise/compare/v0.6.1...v0.6.2
-[0.6.1]: https://github.com/loadwise-dev/loadwise/compare/v0.6.0...v0.6.1
-[0.6.0]: https://github.com/loadwise-dev/loadwise/compare/v0.5.1...v0.6.0
-[0.5.1]: https://github.com/loadwise-dev/loadwise/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/loadwise-dev/loadwise/releases/tag/v0.5.0
 
 <!-- loadwise:release-links:end -->

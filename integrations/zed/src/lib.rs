@@ -110,49 +110,46 @@ function compareSemver(a, b) {
     }
     return 0;
 }
-function satisfiesComparator(actual, token) {
-    const match = /^(>=|<=|>|<|=|\^|~)?(.+)$/.exec(token.trim());
-    if (!match) return false;
-    const op = match[1] || '=';
-    const parts = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9a-z.-]+))?$/i.exec(match[2].trim());
-    if (!parts) return false;
-    const target = {
-        major: Number(parts[1]),
-        minor: parts[2] === undefined ? 0 : Number(parts[2]),
-        patch: parts[3] === undefined ? 0 : Number(parts[3]),
-        prerelease: parts[4],
+// The bounds of one comparator, in npm's range syntax. A partial version such as 22 or 22.x stands for all it covers.
+function comparatorBounds(token) {
+    const match = /^(>=|<=|>|<|=|\^|~>?)?v?([x*]|\d+)(?:\.([x*]|\d+))?(?:\.([x*]|\d+))?(?:-([0-9a-z.-]+))?(?:\+[0-9a-z.-]+)?$/i.exec(token);
+    if (!match) return;
+    const [, op = '=', ...parts] = match;
+    const [major, minor, patch] = parts.slice(0, 3).map(part => /^\d+$/.test(part ?? '') ? Number(part) : undefined);
+    if (major === undefined) return op === '<' || op === '>' ? undefined : [];
+    const at = (nextMajor, nextMinor = 0, nextPatch = 0) => ({ major: nextMajor, minor: nextMinor, patch: nextPatch });
+    const partial = minor === undefined || patch === undefined;
+    const floor = partial ? at(major, minor) : { ...at(major, minor, patch), prerelease: parts[3] };
+    const after = minor === undefined ? at(major + 1) : at(major, minor + 1);
+    const from = version => compareSemver(version, floor) >= 0;
+    const below = end => version => compareSemver(version, end) < 0;
+    const tests = {
+        '>=': [from],
+        '<': [below(floor)],
+        '>': [version => partial ? compareSemver(version, after) >= 0 : compareSemver(version, floor) > 0],
+        '<=': [version => partial ? compareSemver(version, after) < 0 : compareSemver(version, floor) <= 0],
+        '=': partial ? [from, below(after)] : [version => compareSemver(version, floor) === 0],
+        '^': [from, below(major || minor === undefined ? at(major + 1) : minor || patch === undefined ? at(0, minor + 1) : at(0, 0, patch + 1))],
     };
-    const cmp = compareSemver(actual, target);
-    if (op === '>=') return cmp >= 0;
-    if (op === '<=') return cmp <= 0;
-    if (op === '>') return cmp > 0;
-    if (op === '<') return cmp < 0;
-    if (op === '=') return cmp === 0;
-    if (op === '~') {
-        const upper = parts[2] === undefined
-            ? { major: target.major + 1, minor: 0, patch: 0 }
-            : { major: target.major, minor: target.minor + 1, patch: 0 };
-        return cmp >= 0 && compareSemver(actual, upper) < 0;
-    }
-    if (op === '^') {
-        const upper = target.major > 0
-            ? { major: target.major + 1, minor: 0, patch: 0 }
-            : target.minor > 0
-                ? { major: 0, minor: target.minor + 1, patch: 0 }
-                : { major: 0, minor: 0, patch: target.patch + 1 };
-        return cmp >= 0 && compareSemver(actual, upper) < 0;
-    }
-    return false;
+    const accepts = tests[op] ?? [from, below(after)];
+    return [{ floor, accepts: version => accepts.every(test => test(version)) }];
 }
+// Installed loadwise packages carry no semver dependency, so the launcher reads `engines.node` itself.
 function satisfiesNodeRange(version, range) {
-    if (typeof range !== 'string') return false;
     const actual = parseSemver(version);
-    if (!actual) return false;
-    const trimmed = range.trim();
-    if (!trimmed || trimmed === '*') return true;
-    return trimmed.split('||').some(clause => {
-        const tokens = clause.trim().split(/\s+/).filter(Boolean);
-        return tokens.length > 0 && tokens.every(token => satisfiesComparator(actual, token));
+    if (!actual || typeof range !== 'string') return false;
+    return range.split('||').some(clause => {
+        const tokens = clause
+            .replace(/^\s*(\S+)\s+-\s+(\S+)\s*$/, '>=$1 <=$2')
+            .replace(/([<>=^~])\s+/g, '$1')
+            .split(/\s+/)
+            .filter(Boolean);
+        const comparators = tokens.map(comparatorBounds);
+        if (comparators.includes(undefined)) return false;
+        const bounds = comparators.flat();
+        // npm accepts a prerelease only where the range names one of the same version.
+        const named = ({ floor }) => floor.prerelease && ['major', 'minor', 'patch'].every(part => floor[part] === actual[part]);
+        return bounds.every(({ accepts }) => accepts(actual)) && (!actual.prerelease || bounds.some(named));
     });
 }
 function packageCli(directory, referenceVersion) {
@@ -686,11 +683,33 @@ mod tests {
             assert!(output.status.success(), "{:?}", output.stderr);
             String::from_utf8_lossy(&output.stdout).trim().to_owned()
         };
-        // No node_modules/semver exists in this isolated temp directory.
-        assert_eq!(run(">=20.0.0"), "local");
-        assert_eq!(run(">=1.0.0 <999.0.0"), "local");
-        assert_eq!(run("<1.0.0 || >=20.0.0"), "local");
-        assert_eq!(run(">=999.0.0"), "fallback");
+        // No node_modules/semver exists in this isolated temp directory. An impossible half keeps each case independent of
+        // the Node version running the test.
+        for accepted in [
+            "",
+            "*",
+            ">=20.0.0",
+            ">= 20.0.0",
+            ">=1.0.0 <999.0.0",
+            ">1 <=999",
+            "1 - 999",
+            "<1.0.0 || >=20.0.0",
+            "^998 || >=20",
+        ] {
+            assert_eq!(run(accepted), "local", "{accepted}");
+        }
+        for rejected in [
+            ">=999.0.0",
+            "^998 || >=999",
+            "999.x",
+            "~999.1",
+            ">999",
+            "<=1",
+            "1 - 2",
+            "not-a-range",
+        ] {
+            assert_eq!(run(rejected), "fallback", "{rejected}");
+        }
         assert_eq!(run("<1.0.0"), "fallback");
         fs::remove_dir_all(root).unwrap();
     }

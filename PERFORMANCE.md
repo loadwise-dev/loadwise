@@ -1,6 +1,6 @@
 # Checker performance
 
-Loadwise has used the Go scan engine since 0.13. The measurements from [version 0.11.0](#version-0110-development-measurements) on were taken before 0.13 and use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` and `bench:traces` scripts named in those sections no longer exist.
+Loadwise has used the Go scan engine since 0.13. Measurements from before 0.13 use the JavaScript or native TypeScript engines and are [archived](#historical-measurements-pre-013).
 
 ## Measuring a local scan
 

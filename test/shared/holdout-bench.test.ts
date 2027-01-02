@@ -37,7 +37,7 @@ function runHoldout(context: test.TestContext, incompleteSecurity = false, respo
       ],
     },
   ]);
-  const cacheBase = process.platform === 'win32' ? 'AI-Work' : '.cache/loadwise';
+  const cacheBase = process.platform === 'win32' ? 'loadwise' : '.cache/loadwise';
   const root = tempProject(context, {
     'package.json': '{"type":"module"}',
     'dist/bench/holdout/runner.js': fs.readFileSync(packagePath('dist/bench/holdout/runner.js'), 'utf8'),
