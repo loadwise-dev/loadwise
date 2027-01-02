@@ -71,6 +71,17 @@ test('release references survive a checkout with only the latest tag', () => {
   assert.equal(releaseLinks(generated, new Set(['v1.2.0'])), generated);
 });
 
+test('a shallow checkout adds a new release above the previously linked history', () => {
+  const previous = releaseLinks(sampleChangelog, new Set(['v1.0.0']));
+  const next = previous.replace('## [1.0.0]', '## [1.1.0]\n\n## [1.0.0]');
+  const shallowTags = new Set(['v1.1.0']);
+  const generated = releaseLinks(next, shallowTags);
+  assert.match(generated, /\[Unreleased\]: .*\/compare\/v1\.1\.0\.\.\.main/);
+  assert.match(generated, /\[1\.1\.0\]: .*\/compare\/v1\.0\.0\.\.\.v1\.1\.0/);
+  assert.match(generated, /\[1\.0\.0\]: .*\/releases\/tag\/v1\.0\.0/);
+  assert.equal(releaseLinks(generated, shallowTags), generated);
+});
+
 function project(context: TestContext, fragments: Record<string, string>): string {
   const root = tempDirectory(context, 'loadwise-changelog-');
   fs.writeFileSync(path.join(root, 'CHANGELOG.md'), sampleChangelog);

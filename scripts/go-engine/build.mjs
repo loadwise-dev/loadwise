@@ -67,11 +67,21 @@ export function buildOptions(args) {
   const units =
     values.unit === undefined ? [] : [values.unit, ...(values.with?.split(',') ?? [])].map((unit) => unit.trim());
   if (units.includes('')) throw new Error('--unit and --with require nonempty unit names.');
+  const targets = selectedTargets(values);
+  const output = values.out && path.resolve(values.out);
+  // Go appends the executable name to a directory, bypassing the local binary check below.
+  if (output && fs.statSync(output, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error('--out points to a directory. Specify the output file name.');
+  if (output && path.relative(binaryPath(), output) === '') {
+    const [target] = targets;
+    if (target.platform !== process.platform || target.arch !== process.arch)
+      throw new Error('--out cannot replace the local engine with a different --target.');
+  }
   return {
-    targets: selectedTargets(values),
+    targets,
     required: Boolean(values.require),
     units,
-    output: values.out && path.resolve(values.out),
+    output,
     pgo: !values['no-pgo'] && units.length === 0,
   };
 }
@@ -94,6 +104,8 @@ const unitBuildMemoryLimit = '1536MiB';
 function build(go, target, options) {
   const { units } = options;
   const output = options.output ?? outputOf(target);
+  // A cross-compilation shell must not stamp a foreign executable as the checkout's native engine.
+  const goTarget = releaseTargets.find(({ platform, arch }) => platform === target.platform && arch === target.arch);
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const tags = units.length > 0 ? unitTags(units) : [];
   // A --unit build is a porting agent's development binary, and dozens of those agents build at once: two parallel
@@ -102,8 +114,6 @@ function build(go, target, options) {
   // Named explicitly rather than left to Go's -pgo=auto, so --no-pgo and --unit builds really go without it.
   const usePgo = options.pgo && fs.existsSync(pgoProfile);
   const pgo = `-pgo=${usePgo ? pgoProfile : 'off'}`;
-  // Take the snapshot before compiling so edits during the build still show up as stale.
-  const source = output === binaryPath() && !units.length ? engineSourceDigest() : undefined;
   run(go, ['build', ...parallelism, ...reproducibleFlags, pgo, ...tags, '-o', output, './cmd/loadwise-engine'], {
     cwd: engineRoot,
     env: {
@@ -111,10 +121,9 @@ function build(go, target, options) {
       CGO_ENABLED: '0',
       GOFLAGS: '-mod=readonly',
       ...(units.length > 0 && { GOMEMLIMIT: unitBuildMemoryLimit }),
-      ...(target.goos && { GOOS: target.goos, GOARCH: target.goarch }),
+      ...(goTarget && { GOOS: goTarget.goos, GOARCH: goTarget.goarch }),
     },
   });
-  if (source) writeBuildStamp(output, source);
   return output;
 }
 
@@ -128,10 +137,19 @@ function main() {
     if (options.required) process.exitCode = 1;
     return;
   }
+  // Pinning and embedding consume sources before Go starts. Edits during either step must invalidate the stamp.
+  const localBuild =
+    options.targets.length === 1 &&
+    !options.units.length &&
+    (options.output ?? outputOf(options.targets[0])) === binaryPath();
+  const source = localBuild ? engineSourceDigest() : undefined;
   run(process.execPath, [pinScript]);
   embedLibpgQuery();
-  for (const target of options.targets)
-    console.error('built ' + path.relative(process.cwd(), build(go, target, options)));
+  for (const target of options.targets) {
+    const output = build(go, target, options);
+    if (source) writeBuildStamp(output, source);
+    console.error('built ' + path.relative(process.cwd(), output));
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) main();

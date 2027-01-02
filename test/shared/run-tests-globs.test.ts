@@ -123,11 +123,13 @@ test('explicit files bypass suite discovery and preserve separate Node option va
   fs.writeFileSync(path.join(directory, 'test', 'manual-session.ts'), '');
   fs.writeFileSync(path.join(directory, 'test', 'shared', 'unbuilt.test.ts'), '');
   const selected = fixtures[0];
-  const run = runTests('--test-name-pattern', selected.name + '$', '--', selected.file);
-  assert.ifError(run.error);
-  assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, new RegExp(`^ok \\d+ - ${selected.name}$`, 'm'));
-  assert.match(run.stdout, /^# tests 1$/m);
+  for (const option of ['--test-name-pattern', '--test_name_pattern']) {
+    const run = runTests(option, selected.name + '$', '--', selected.file);
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, new RegExp(`^ok \\d+ - ${selected.name}$`, 'm'));
+    assert.match(run.stdout, /^# tests 1$/m);
+  }
 });
 
 test('Node unhandled-rejection mode accepts separate and inline values before test files', (context) => {
@@ -619,6 +621,23 @@ test('empty, negation-only, unclosed and invalid character classes stay literal'
   assert.equal(globExpression('[z-a].ts', withClasses).test('[z-a].ts'), true);
   assert.equal(globExpression('[z-a].ts', withClasses).test('m.ts'), false);
   assert.equal(globExpression('unclosed[ab', withClasses).test('unclosed[ab'), true);
+});
+
+test('invalid classes keep their own metacharacters literal inside an alternative', () => {
+  const expression = globExpression('src/{file[z-a{one,two}?],other}.ts', withClasses);
+  assert.equal(expression.test('src/file[z-a{one,two}?].ts'), true);
+  assert.equal(expression.test('src/file[z-aone1].ts'), false);
+  assert.equal(expression.test('src/other.ts'), true);
+  const slash = globExpression('src/[a/***].ts', withClasses);
+  assert.equal(slash.test('src/[a/***].ts'), true);
+  assert.equal(slash.test('src/[a/example].ts'), false);
+});
+
+test('repeated globstars still match zero or more folders outside character classes', () => {
+  const expression = globExpression('src/***/**/file.ts', withClasses);
+  assert.equal(expression.test('src/file.ts'), true);
+  assert.equal(expression.test('src/app/tests/file.ts'), true);
+  assert.equal(expression.test('src/otherfile.ts'), false);
 });
 
 test('braces and wildcards inside an enabled character class are class members', () => {

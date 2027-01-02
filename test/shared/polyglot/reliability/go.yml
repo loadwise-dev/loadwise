@@ -71,6 +71,22 @@ valid:
   - |
     import "net/http"
     func load(req *http.Request) { later(func() { http.Get(url) }) }
+  - |
+    import "net/http"
+    func load(req *http.Request) {
+        select {
+        case http := <-clients:
+            http.Get(url)
+        }
+    }
+  - |
+    import web "net/http"
+    func load(req *web.Request) {
+        select {
+        case web, ok := <-clients:
+            if ok { web.Post(url) }
+        }
+    }
 invalid:
   - |
     import "net/http"
@@ -78,6 +94,26 @@ invalid:
   - |
     import web "net/http"
     func load(req *web.Request) { web.Get(url) }
+  - |
+    import "net/http"
+    func load(req *http.Request) {
+        select {
+        case http := <-clients:
+            consume(http)
+        case <-ready:
+            http.Get(url)
+        }
+    }
+  - |
+    import web "net/http"
+    func load(req *web.Request) {
+        select {
+        case web := <-clients:
+            consume(web)
+        default:
+        }
+        web.Get(url)
+    }
 ---
 id: go-sql-rows-leaked
 valid:

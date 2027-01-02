@@ -107,10 +107,12 @@ async function runScan(options: ScanOptions, root: string, signal?: AbortSignal)
   const notes = stderr.trim();
   if (!stdout.trim()) {
     // A checker can stop before emitting JSON. Only a failed CLI argument/config check establishes invalid input.
-    const { parseCheckArgs } = await import('./check-args.js');
+    const { GitScopeCheckError, parseCheckArgs } = await import('./check-args.js');
     try {
       parseCheckArgs(['--json', ...args, root]);
     } catch (error) {
+      if (error instanceof GitScopeCheckError)
+        return { status: 'incomplete', exitCode: 2, report: null, notes: notes || error.message };
       return invalidInput(notes || String(error));
     }
     return { status: 'incomplete', exitCode: 2, report: null, notes };

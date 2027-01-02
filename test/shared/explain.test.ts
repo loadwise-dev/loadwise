@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
+import { evaluateCommonJs } from '../types/evaluated-module.js';
 import { packageManifest } from '../../lib/shared/package-root.js';
 import { exampleFor as performanceExample } from '../../lib/editor/performance-examples.js';
 import { exampleFor as reliabilityExample } from '../../lib/editor/reliability-examples.js';
@@ -41,6 +42,47 @@ test('polyglot editor examples use the finding language', () => {
     assert.match(example.code, illustration);
     assert.equal(getExample(rule, 'typescript', ''), undefined);
   }
+});
+
+test('the pool example discards a connection after failed rollback and preserves the first error', async () => {
+  const example = reliabilityExample('pg-transaction-on-pool', 'typescript');
+  assert.ok(example);
+  const { run } = evaluateCommonJs<{
+    run: (pool: unknown, updateOrders: (client: unknown) => Promise<void>) => Promise<void>;
+  }>(`exports.run = async (pool, updateOrders) => {\n${example.code}\n};`);
+
+  for (const scenario of ['commit', 'rollback', 'failed rollback']) {
+    const statements: string[] = [];
+    const failedUpdate = new Error('Update failed');
+    const client = {
+      async query(statement: string) {
+        // Record completion to catch a release while COMMIT or ROLLBACK is still pending.
+        await Promise.resolve();
+        statements.push(statement);
+        if (statement === 'ROLLBACK' && scenario === 'failed rollback') throw new Error('Rollback failed');
+      },
+      release(discard = false) {
+        statements.push(discard ? 'DISCARD' : 'RELEASE');
+      },
+    };
+    const result = run({ connect: () => Promise.resolve(client) }, (active) => {
+      assert.equal(active, client);
+      statements.push('UPDATE');
+      return scenario === 'commit' ? Promise.resolve() : Promise.reject(failedUpdate);
+    });
+    if (scenario === 'commit') await result;
+    else await assert.rejects(result, (error: unknown) => error === failedUpdate);
+    const end = scenario === 'commit' ? 'COMMIT' : 'ROLLBACK';
+    const release = scenario === 'failed rollback' ? 'DISCARD' : 'RELEASE';
+    assert.deepEqual(statements, ['BEGIN', 'UPDATE', end, release]);
+  }
+});
+
+test('the Prisma loop read example stays off dependent writes', () => {
+  const example = (message: string) => performanceExample('prisma-query-in-loop', 'typescript', message);
+  const writes = 'This map can start many Prisma creates concurrently. Consider limiting active callbacks.';
+  assert.equal(example(writes), undefined);
+  assert.match(example('Prisma findUnique() runs once per iteration.')?.code ?? '', /findMany/);
 });
 
 test('the ORM save example uses the declared Sequelize key', () => {

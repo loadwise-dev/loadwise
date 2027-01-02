@@ -29,15 +29,38 @@ rule:
                   has:
                     stopBy: end
                     any:
-                      [
-                        { kind: class_declaration },
-                        { kind: interface_declaration },
-                        { kind: record_declaration },
-                        { kind: variable_declarator },
-                        { kind: formal_parameter },
-                        { kind: enhanced_for_statement },
-                      ]
+                      - kind: class_declaration
+                      - kind: interface_declaration
+                      - kind: record_declaration
+                      - kind: enhanced_for_statement
+                      - kind: variable_declarator
+                        not: { inside: { kind: local_variable_declaration } }
                     has: { field: name, regex: '^Pattern$' }
+            # A local in a sibling method cannot hide the imported type here.
+            - not:
+                inside:
+                  any: [{ kind: block }, { kind: constructor_body }]
+                  stopBy: end
+                  has:
+                    stopBy: end
+                    kind: local_variable_declaration
+                    has:
+                      kind: variable_declarator
+                      has: { field: name, regex: '^Pattern$' }
+            # Parameters shadow the import only inside the declaration that binds them.
+            - not:
+                inside:
+                  stopBy: end
+                  has:
+                    field: parameters
+                    any:
+                      - kind: identifier
+                        regex: '^Pattern$'
+                      - kind: inferred_parameters
+                        has: { kind: identifier, regex: '^Pattern$' }
+                      - has:
+                          kind: formal_parameter
+                          has: { field: name, regex: '^Pattern$' }
     - inside:
         any:
           - kind: for_statement
@@ -97,6 +120,13 @@ rule:
             - kind: lambda_expression
             - kind: class_body
             - kind: method_declaration
+    # The enhanced-for binding is fresh for each item, but can accumulate inside a nested loop.
+    - not:
+        inside:
+          kind: enhanced_for_statement
+          field: body
+          stopBy: { matches: loop }
+          has: { field: name, pattern: $ACC }
     - not:
         inside:
           stopBy: { matches: loop }
@@ -104,6 +134,8 @@ rule:
           follows:
             stopBy: end
             kind: local_variable_declaration
+            # A traditional for initializer runs only once.
+            not: { inside: { kind: for_statement, field: init } }
             has:
               kind: variable_declarator
               has: { field: name, pattern: $ACC }
@@ -208,7 +240,7 @@ rule:
                   stopBy: { kind: class_body }
                   has: { field: parameters, kind: identifier, pattern: $STMT }
         - inside:
-            kind: method_declaration
+            any: [{ kind: method_declaration }, { kind: constructor_declaration }]
             stopBy:
               any: [{ kind: lambda_expression }, { kind: class_body }]
             has:

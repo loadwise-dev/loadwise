@@ -7,7 +7,7 @@ const MAX_BRACE_DEPTH = 8;
 
 type GlobOptions = { characterClasses?: boolean };
 
-type CharacterClass = { end: number; source: string };
+type CharacterClass = { end: number; source?: string };
 
 // A class never matches a slash. Empty, slash-holding or invalid classes such as `[!]` or `[z-a]` stay literal.
 function characterClassAt(pattern: string, start: number, options: GlobOptions): CharacterClass | undefined {
@@ -17,14 +17,14 @@ function characterClassAt(pattern: string, start: number, options: GlobOptions):
   const body = pattern.slice(start + 1, end);
   const negated = body.startsWith('!') || body.startsWith('^');
   const members = negated ? body.slice(1) : body;
-  if (!members || members.includes('/')) return;
+  if (!members || members.includes('/')) return { end };
   // A leading hyphen stays literal rather than starting a range from the added slash.
   const memberSource = members.replaceAll(/[\\[^]/g, '\\$&').replace(/^-/, String.raw`\-`);
   const classSource = negated ? `[^/${memberSource}]` : `(?!/)[${memberSource}]`;
   try {
     new RegExp(classSource);
   } catch {
-    return;
+    return { end };
   }
   return { end, source: classSource };
 }
@@ -78,8 +78,36 @@ function characterClassTest(source: string): CharacterTest {
   return (character) => expression.test(character);
 }
 
-function parseGlob(rawPattern: string, options: GlobOptions = {}): GlobNode[] {
-  const pattern = rawPattern.replaceAll(/(?:\*\*\/)+/g, '**/').replaceAll(/\*{3,}/g, '**');
+function appendCharacterClass(sequence: GlobNode[], pattern: string, start: number, { source, end }: CharacterClass) {
+  if (source) {
+    sequence.push({ kind: 'one', accepts: characterClassTest(source) });
+    return;
+  }
+  // Invalid ranges must not turn their contents back into wildcards or brace alternatives.
+  for (let position = start; position <= end; position++) sequence.push(literal(pattern[position]));
+}
+
+// Collapse repeated stars only outside character classes and return the first unconsumed position.
+function appendStars(sequence: GlobNode[], pattern: string, start: number): number {
+  let end = start + 1;
+  if (pattern[end] !== '*') {
+    sequence.push({ kind: 'many', accepts: notSlash });
+    return end;
+  }
+  while (pattern[end] === '*') end++;
+  const anyDepth: GlobNode = { kind: 'many', accepts: notLineTerminator };
+  if (pattern[end] !== '/') {
+    sequence.push(anyDepth);
+    return end;
+  }
+  sequence.push({ kind: 'either', options: [[], [anyDepth, literal('/')]] });
+  end++;
+  const recursiveDirectory = '**/';
+  while (pattern.startsWith(recursiveDirectory, end)) end += recursiveDirectory.length;
+  return end;
+}
+
+function parseGlob(pattern: string, options: GlobOptions = {}): GlobNode[] {
   let sequence: GlobNode[] = [];
   const bracePairs = pairBraces(pattern, options);
   // Literal braces only mark their nesting; a group keeps its finished alternatives and the enclosing sequence.
@@ -87,18 +115,17 @@ function parseGlob(rawPattern: string, options: GlobOptions = {}): GlobNode[] {
   for (let index = 0; index < pattern.length;) {
     const character = pattern[index];
     const characterClass = characterClassAt(pattern, index, options);
-    const innermost = openBraces.at(-1);
-    let width = 1;
     if (characterClass) {
-      sequence.push({ kind: 'one', accepts: characterClassTest(characterClass.source) });
-      width = characterClass.end - index + 1;
-    } else if (character === '*' && pattern[index + 1] === '*') {
-      const slashFollows = pattern[index + 2] === '/';
-      const anyDepth: GlobNode = { kind: 'many', accepts: notLineTerminator };
-      sequence.push(slashFollows ? { kind: 'either', options: [[], [anyDepth, literal('/')]] } : anyDepth);
-      width = slashFollows ? 3 : 2;
-    } else if (character === '*') sequence.push({ kind: 'many', accepts: notSlash });
-    else if (character === '?') sequence.push({ kind: 'one', accepts: notSlash });
+      appendCharacterClass(sequence, pattern, index, characterClass);
+      index = characterClass.end + 1;
+      continue;
+    }
+    if (character === '*') {
+      index = appendStars(sequence, pattern, index);
+      continue;
+    }
+    const innermost = openBraces.at(-1);
+    if (character === '?') sequence.push({ kind: 'one', accepts: notSlash });
     else if (character === '{' && bracePairs.has(index)) {
       if (bracePairs.get(index) === true) {
         openBraces.push({ group: true, options: [], enclosing: sequence });
@@ -118,7 +145,7 @@ function parseGlob(rawPattern: string, options: GlobOptions = {}): GlobNode[] {
         sequence.push({ kind: 'either', options: innermost.options });
       } else sequence.push(literal('}'));
     } else sequence.push(literal(character));
-    index += width;
+    index++;
   }
   return sequence;
 }

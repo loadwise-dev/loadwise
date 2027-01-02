@@ -1,10 +1,134 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { checkRuleSamples, profilingSources, waitForProfiles, waitForScan } from './pgo-profile.mjs';
+import {
+  checkRuleSamples,
+  freshProfiles,
+  profilingSources,
+  waitForProfiles,
+  waitForScan,
+  withProfileWork,
+} from './pgo-profile.mjs';
+
+function profileFixture(context) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pgo-test-'));
+  context.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  context.mock.method(os, 'tmpdir', () => root);
+  return root;
+}
+
+test('only the successful automatic work folder is removed after merging', async (context) => {
+  const root = profileFixture(context);
+  const sibling = fs.mkdtempSync(path.join(root, 'loadwise-pgo-'));
+  const output = path.join(root, 'merged.pgo');
+  let automatic;
+  await withProfileWork(undefined, async (work) => {
+    automatic = work;
+    const profiles = freshProfiles(work);
+    fs.writeFileSync(path.join(profiles, 'run.start'), '');
+    await Promise.resolve();
+    fs.writeFileSync(path.join(profiles, 'run.pprof'), 'profile');
+    waitForProfiles(profiles);
+    fs.writeFileSync(output, 'merged');
+    return output;
+  });
+  assert.equal(fs.existsSync(automatic), false);
+  assert.equal(fs.existsSync(sibling), true);
+  assert.equal(fs.readFileSync(output, 'utf8'), 'merged');
+});
+
+test('a locked temporary file does not invalidate an already merged profile', async (context) => {
+  const root = profileFixture(context);
+  const output = path.join(root, 'merged.pgo');
+  const warning = context.mock.method(console, 'warn', () => {});
+  const removal = context.mock.method(fs, 'rmSync', () => {
+    throw new Error('file is busy');
+  });
+  try {
+    const merged = await withProfileWork(undefined, async () => {
+      fs.writeFileSync(output, 'merged');
+      return output;
+    });
+    assert.equal(merged, output);
+    assert.equal(fs.readFileSync(merged, 'utf8'), 'merged');
+    assert.match(warning.mock.calls[0].arguments[0], /file is busy/);
+  } finally {
+    removal.mock.restore();
+  }
+});
+
+test('a replacement at the automatic work path is left alone', async (context) => {
+  const root = profileFixture(context);
+  let replacement;
+  await withProfileWork(undefined, async (work) => {
+    fs.renameSync(work, path.join(root, 'moved'));
+    fs.mkdirSync(work);
+    replacement = path.join(work, 'unrelated');
+    fs.writeFileSync(replacement, 'keep');
+    const output = path.join(root, 'merged.pgo');
+    fs.writeFileSync(output, 'merged');
+    return output;
+  });
+  assert.equal(fs.readFileSync(replacement, 'utf8'), 'keep');
+});
+
+test('a failed merge preserves the automatic work folder', async (context) => {
+  profileFixture(context);
+  let partial;
+  await assert.rejects(
+    withProfileWork(undefined, async (work) => {
+      partial = path.join(freshProfiles(work), 'run.partial');
+      fs.writeFileSync(partial, 'diagnostic');
+      throw new Error('merge failed');
+    }),
+    /merge failed/,
+  );
+  assert.equal(fs.readFileSync(partial, 'utf8'), 'diagnostic');
+});
+
+test('a merged output inside automatic work survives', async (context) => {
+  profileFixture(context);
+  const output = await withProfileWork(undefined, async (work) => {
+    const file = path.join(work, 'merged.pgo');
+    fs.writeFileSync(file, 'merged');
+    return file;
+  });
+  assert.equal(fs.readFileSync(output, 'utf8'), 'merged');
+});
+
+test('explicit work isolates the binary, overlay and profiles on every run', async (context) => {
+  const root = profileFixture(context);
+  const requested = fs.mkdtempSync(path.join(root, 'loadwise-pgo-'));
+  const previous = path.join(freshProfiles(requested), 'earlier.pprof');
+  fs.writeFileSync(previous, 'earlier');
+  const overlay = path.join(requested, 'overlay');
+  fs.writeFileSync(overlay, 'existing overlay');
+  let current;
+  await withProfileWork(requested, async (work) => {
+    assert.equal(path.dirname(work), path.resolve(requested));
+    assert.deepEqual(fs.readdirSync(work), []);
+    fs.mkdirSync(path.join(work, 'overlay'));
+    const profiles = freshProfiles(work);
+    assert.deepEqual(fs.readdirSync(profiles), []);
+    current = path.join(profiles, 'run.pprof');
+    fs.writeFileSync(current, 'current');
+    const output = path.join(root, 'merged.pgo');
+    fs.writeFileSync(output, 'current');
+    return output;
+  });
+  await withProfileWork(requested, async (work) => {
+    assert.equal(path.dirname(work), path.resolve(requested));
+    assert.deepEqual(fs.readdirSync(work), []);
+    return current;
+  });
+  assert.equal(fs.readFileSync(overlay, 'utf8'), 'existing overlay');
+  assert.equal(fs.readFileSync(previous, 'utf8'), 'earlier');
+  assert.equal(fs.readFileSync(current, 'utf8'), 'current');
+});
 
 test('rule budgets require complete samples and tolerate a single noisy run', () => {
   const sample = '100000 ns/op 200000 B/op 2000 allocs/op';
@@ -41,6 +165,14 @@ test('the profiling overlay flushes explicit exits in each engine command', () =
       name,
     );
   }
+});
+
+test('profiling disables the early exit notice before the engine takes the launcher stream', () => {
+  const directory = path.resolve(import.meta.dirname, '../../engine/cmd/loadwise-engine');
+  const wrapper = profilingSources(directory).get('pgo_main.go');
+  const disable = wrapper.indexOf('os.Unsetenv(exitNoticeVariable)');
+  assert.ok(disable > wrapper.indexOf('loadwiseMain()'));
+  assert.ok(disable < wrapper.lastIndexOf('loadwiseMain()'));
 });
 
 test('a retained unique start marker owns each partial and finished filename', () => {

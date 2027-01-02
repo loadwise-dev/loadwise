@@ -642,6 +642,7 @@ test('SARIF omits unsafe, stale and conflicting replacement proposals without lo
     'second.ts': 'header;\nb;\ntail;\n',
     'third.ts': 'c;\n',
     'fourth.ts': 'd;\n',
+    'unsafe.ts': 'old;\n',
   });
   const outside = project(context, { 'other.ts': 'd;\n' });
   fs.symlinkSync(outside, path.join(directory, 'linked'), 'junction');
@@ -652,6 +653,7 @@ test('SARIF omits unsafe, stale and conflicting replacement proposals without lo
   const fixes: NonNullable<Finding['fix']>[] = [
     { changes: [{ ...first, before: 'a', after: 'b' }] },
     { changes: [first], requiresReview: true },
+    { changes: [{ file: 'unsafe.ts', line: 1, before: 'old;', after: 'new;' }], safety: 'unsafe' },
     { changes: [{ ...first, after: 'b;\nb;' }] },
     { changes: [{ file: 'new.ts', line: 1, before: '', after: 'x;', create: true }] },
     { changes: [{ file: 'linked/other.ts', line: 1, before: 'd;', after: 'x;' }] },

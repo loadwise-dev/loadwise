@@ -133,6 +133,8 @@ async function runCheck(args: readonly string[], directory: string): Promise<{ c
   // Only a check that ended before its scan prints no report, and then it says why.
   if (!run.stdout) throw new Error(run.stderr.trimEnd());
   process.stderr.write(run.stderr);
+  if (run.code !== 0 && run.code !== 1 && run.code !== incompleteScanCode)
+    throw new Error(`The engine returned unexpected exit code ${run.code}.`);
   return run;
 }
 
@@ -198,8 +200,10 @@ const existingCountUnavailableNotice =
   'The count of existing findings outside the changed lines is unavailable because the full scan was incomplete.';
 
 function gatingNotice(): string {
-  const explicit = LOADWISE_SCOPE === 'changed' || (LOADWISE_SCOPE !== 'all' && LOADWISE_CHANGED_ONLY === 'true');
-  return `Gating on changed lines only (scope: ${explicit ? 'changed' : 'auto'}). Set \`scope: all\` to gate on every finding.`;
+  const legacy = LOADWISE_CHANGED_ONLY === 'true';
+  const scope = LOADWISE_SCOPE === 'changed' || legacy ? 'changed' : 'auto';
+  const instruction = legacy ? 'Remove `changed-only` and set' : 'Set';
+  return `Gating on changed lines only (scope: ${scope}). ${instruction} \`scope: all\` to gate on every finding.`;
 }
 
 async function announceGating(): Promise<void> {
@@ -234,7 +238,7 @@ async function writeSarif(entries: ReportEntries): Promise<void> {
 }
 
 function printReports(entries: ReportEntries): void {
-  const output = annotate ? renderReports('github', entries) : upload ? '' : actionText(entries);
+  const output = annotate ? renderReports('github', entries) : actionText(entries);
   if (output) console.log(output);
 }
 
@@ -268,12 +272,12 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
     ? await checkReports(args, directory)
     : await printCheck(args, directory);
   const { entries } = check;
-  if (entries) printReports(entries);
   const coverage = comparison.incomplete ? 'incomplete' : check.coverage;
   // A failed checker can still return a partial report. Its own diagnostic explains the failure.
   const strictFailure =
     strictCoverage && !comparison.incomplete && check.code !== incompleteScanCode && coverage === 'incomplete';
   const exitCode = comparison.incomplete || strictFailure ? incompleteScanCode : check.code;
+  if (entries && (annotate || !upload || exitCode === incompleteScanCode)) printReports(entries);
   if (strictFailure) explainStrictFailure(entries);
   if (comparison.flags.length) await announceGating();
   if (comparison.flags.length && entries && exitCode !== incompleteScanCode) {
@@ -282,6 +286,10 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
   }
   if (entries && GITHUB_STEP_SUMMARY)
     await writeSummary(GITHUB_STEP_SUMMARY, comparison.incomplete ? withIncompleteReliability(entries) : entries);
+  return { exitCode: await prepareSarifUpload(entries, exitCode), coverage };
+}
+
+async function prepareSarifUpload(entries: ReportEntries | undefined, exitCode: number): Promise<number> {
   // Keep missing checkers in annotations and the summary without uploading empty runs to code scanning.
   const reportsForUpload = upload ? entries?.filter(({ report }) => report) : undefined;
   if (reportsForUpload?.length && exitCode !== incompleteScanCode) {
@@ -289,10 +297,11 @@ async function run(): Promise<{ exitCode: number; coverage: Coverage }> {
       await writeSarif(reportsForUpload);
     } catch (error) {
       reportError(error);
-      return { exitCode: incompleteScanCode, coverage };
+      if (!annotate) printReports(reportsForUpload);
+      return incompleteScanCode;
     }
   }
-  return { exitCode, coverage };
+  return exitCode;
 }
 
 run()

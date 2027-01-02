@@ -12,6 +12,7 @@ import {
   peakNodeMiB,
   readBaselineFile,
   scenarioNames,
+  summarize,
   type Measurements,
 } from '../../bench/perf-gate.js';
 import { tempDirectory } from './temp-project.js';
@@ -129,6 +130,16 @@ test('a time regression needs both the ratio and the absolute slack', () => {
   const fast = { medianMs: 100, peakRssMiB: 100 };
   assert.equal(compareScenario('warm', { medianMs: 200, peakRssMiB: 100 }, fast).timeRegressed, false);
   assert.equal(compareScenario('warm', { medianMs: 700, peakRssMiB: 100 }, fast).timeRegressed, true);
+});
+
+test('the gate compares unrounded time and RSS medians near regression boundaries', () => {
+  const measured = summarize([
+    { ms: 2500, peakRssMiB: 520 },
+    { ms: 2500.5, peakRssMiB: 520.0625 },
+  ]);
+  const comparison = compareScenario('cold', measured, baseline);
+  assert.equal(comparison.timeRegressed, true);
+  assert.equal(comparison.rssRegressed, true);
 });
 
 test('peak RSS regresses above the ratio only', () => {

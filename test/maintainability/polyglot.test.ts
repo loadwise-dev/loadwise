@@ -51,6 +51,45 @@ test(
   },
 );
 
+test('Python debugger parameters shadow only their function bodies and nested closures', nativeOnly, (context) => {
+  const { root, write } = fixture(context);
+  write(
+    'service.py',
+    `import pdb
+from pdb import set_trace
+def simulate(breakpoint, pdb: object, set_trace=None):
+    breakpoint()
+    def nested():
+        pdb.set_trace()
+        set_trace()
+        breakpoint()
+def serve():
+    breakpoint()
+    pdb.set_trace()
+    set_trace()
+class Service:
+    def simulate(self, breakpoint: object = None):
+        breakpoint()
+    def run(self):
+        breakpoint()
+breakpoint()
+def positional(*breakpoint: object):
+    breakpoint()
+def keywords(**pdb: object):
+    pdb.set_trace()
+def sibling():
+    breakpoint()
+    pdb.set_trace()
+`,
+  );
+  write('shadow.py', 'breakpoint = custom_hook\ndef serve():\n    breakpoint()\n');
+  const { findings } = scanPolyglotFolder(root);
+  assert.deepEqual(
+    findings.filter(({ ruleId }) => ruleId === 'python-interactive-debugger').map(({ file, line }) => [file, line]),
+    [10, 11, 12, 17, 18, 24, 25].map((line) => ['service.py', line]),
+  );
+});
+
 test('Python debugger imports respect function boundaries and attribute names', nativeOnly, (context) => {
   const { root, write } = fixture(context);
   write(

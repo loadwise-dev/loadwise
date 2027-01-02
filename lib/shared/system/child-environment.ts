@@ -97,14 +97,30 @@ export function networkEnvironment(overrides?: NodeJS.ProcessEnv): NodeJS.Proces
   return environment;
 }
 
+// The Go engine disables replay on these build servers even if CI is unset.
+// Preserve that decision across nested launches without passing vendor values.
+const buildServerNames = new Set(['TF_BUILD', 'JENKINS_URL', 'TEAMCITY_VERSION', 'CODEBUILD_BUILD_ID']);
+
+function omitBuildServerReplay(environment: NodeJS.ProcessEnv): void {
+  const canonical = (name: string) => (process.platform === 'win32' ? name.toUpperCase() : name);
+  const enabled = Object.keys(environment).filter(
+    (name) => canonical(name) === 'LOADWISE_REPLAY' && environment[name] === '1',
+  );
+  if (!enabled.length) return;
+  if (Object.keys(process.env).some((name) => buildServerNames.has(canonical(name)) && process.env[name])) {
+    for (const name of enabled) delete environment[name];
+  }
+}
+
 /** For the scan engine with `args`, which looks dependencies up itself under --online. */
 export function engineEnvironment(args: readonly string[], overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const endOfOptions = args.indexOf('--');
   const options = endOfOptions === -1 ? args : args.slice(0, endOfOptions);
-  if (!options.includes('--online')) return childEnvironment(overrides);
-  const environment = networkEnvironment(overrides);
+  const online = options.includes('--online');
+  const environment = online ? networkEnvironment(overrides) : childEnvironment(overrides);
+  omitBuildServerReplay(environment);
   // The option asks the same of this process as the variable does; the engine reads the variable.
-  if (process.execArgv.includes('--use-env-proxy')) environment.NODE_USE_ENV_PROXY = '1';
+  if (online && process.execArgv.includes('--use-env-proxy')) environment.NODE_USE_ENV_PROXY = '1';
   return environment;
 }
 

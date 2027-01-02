@@ -131,7 +131,7 @@ function targetResolver(
 ) {
   const project = path.resolve(projectDirectory);
   return (file: string): FixTarget | undefined => {
-    if (verification.incomplete || file.includes('\0')) return;
+    if (verification.incomplete || file.includes('\0') || !file.isWellFormed()) return;
     const absolute = path.resolve(root, file);
     const canonicalProject = canonicalPath(project, verification);
     if (!canonicalProject) return;
@@ -228,7 +228,7 @@ function verifyFix(
   fix: FindingFix | undefined,
   read: (file: string) => FixSource | undefined,
 ): VerifiedFix | undefined {
-  if (!Array.isArray(fix?.changes) || !fix.changes.length || needsFixReview(fix)) return;
+  if (!Array.isArray(fix?.changes) || !fix.changes.length || fix.safety === 'unsafe' || needsFixReview(fix)) return;
   const changes: VerifiedChange[] = [];
   for (const change of fix.changes) {
     const verified = verifyChange(change, read);

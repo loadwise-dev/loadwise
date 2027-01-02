@@ -225,13 +225,7 @@ test('an explicit file scan still hides accepted findings and leaves stale count
   assert.doesNotMatch(text, /fixed findings|run --write-baseline/i);
 });
 
-test('changed-line scans leave stale counts unknown for every checker', (context) => {
-  const root = project(context, {
-    'tsconfig.json': tsconfig,
-    'a.ts': slowSource,
-    'b.ts': complexFunction('dispatch'),
-    Dockerfile: 'FROM node:22\n',
-  });
+function commitFixture(root: string) {
   function git(...args: string[]) {
     const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true });
     assert.equal(run.status, 0, run.stderr);
@@ -249,6 +243,43 @@ test('changed-line scans leave stale counts unknown for every checker', (context
     '-qm',
     'fixture',
   );
+  return git;
+}
+
+test('changed-line baselines reserve unchanged copies before matching new ones', (context) => {
+  const copy = complexFunction('dispatch');
+  const original = '// start\n' + copy + '// end\n';
+  const root = project(context, { 'a.ts': original });
+  const git = commitFixture(root);
+  const written = maint(root, '--write-baseline');
+  assert.equal(written.code, 0, written.stderr);
+  for (const source of [original + copy, copy + original]) {
+    fs.writeFileSync(path.join(root, 'a.ts'), source);
+    const scan = maint(root, '--baseline', '--changed-since', 'HEAD', '--json');
+    assert.equal(scan.code, 1, scan.stderr);
+    const report = JSON.parse(scan.stdout);
+    const expectedLine = source.startsWith('// start') ? original.split('\n').length : 1;
+    assert.deepEqual(
+      complexityFindings(report).map((finding) => finding.line),
+      [expectedLine],
+    );
+    assert.equal(report.baselineHidden, 0);
+    assert.equal(report.baselineStale, null);
+  }
+  fs.writeFileSync(path.join(root, 'a.ts'), original.replace('console.log(0)', 'console.log(42)'));
+  git('add', 'a.ts');
+  const scoped = maintJson(root, '--baseline', '--staged');
+  assert.deepEqual([complexityFindings(scoped).length, scoped.baselineHidden, scoped.baselineStale], [0, 1, null]);
+});
+
+test('changed-line scans leave stale counts unknown for every checker', (context) => {
+  const root = project(context, {
+    'tsconfig.json': tsconfig,
+    'a.ts': slowSource,
+    'b.ts': complexFunction('dispatch'),
+    Dockerfile: 'FROM node:22\n',
+  });
+  const git = commitFixture(root);
   const written = loadwise(root, 'check', '--write-baseline');
   assert.equal(written.code, 0, written.stderr);
   fs.appendFileSync(path.join(root, 'a.ts'), '\n// A change outside the recorded findings.\n');

@@ -56,6 +56,27 @@ invalid:
 id: python-mutated-mutable-default
 valid:
   - |
+    def collect(value, items=[]):
+        items = items + [value]
+  - |
+    def collect(value, items=[]):
+        items = []
+        items += [value]
+  - |
+    def collect(value, items=()):
+        items += (value,)
+  - |
+    from vendor import list
+    def collect(value, items=list()):
+        items += [value]
+  - |
+    def collect(value, items={}, other=[]):
+        items += [value]
+  - |
+    def collect(value, items=[]):
+        for items in buckets:
+            items += [value]
+  - |
     def add(item, items=None):
         if items is None:
             items = []
@@ -70,6 +91,12 @@ valid:
     def add(item, items=list()):
         items.append(item)
 invalid:
+  - |
+    def collect(value, items=[]):
+        items += [value]
+  - |
+    def collect(values, items: list[int] = []):
+        items += values
   - |
     def add(item, items=[]):
         items.append(item)
@@ -87,7 +114,28 @@ valid:
     import requests
     def load(requests):
         return requests.get(key)
+  - |
+    import requests as client
+    def lookup(factory, key):
+        with factory() as client:
+            return client.get(key)
 invalid:
   - |
     import requests as client
     client.get(url)  # timeout=10
+  - |
+    import requests as client
+    def lookup(factory, url):
+        with factory() as cache:
+            return client.get(url)
+  - |
+    import requests as client
+    def lookup(factory, key):
+        with factory() as client:
+            return client.get(key)
+    def fetch(url):
+        return client.get(url)
+  - |
+    import requests as client
+    with client.get(url) as client:
+        consume(client)

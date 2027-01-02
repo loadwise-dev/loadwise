@@ -155,6 +155,59 @@ test('the pre-commit hook formats a fully staged source file with a space in its
   assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), expected);
 });
 
+test('the pre-commit hook formats staged Vue markup without overwriting later edits', (context) => {
+  const file = 'Card.vue';
+  const root = repository(context, { [file]: '<template></template>\n' });
+  const target = path.join(root, file);
+  fs.writeFileSync(target, '<template><p   >Hi</p></template>');
+  git(root, 'add', '--', file);
+  const working = '<template><p   >Later edit</p></template>';
+  fs.writeFileSync(target, working);
+  const hook = spawnSync(process.execPath, [path.join(hookDirectory, 'pre-commit.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(hook.status, 0, hook.stderr + hook.stdout);
+  assert.equal(git(root, 'show', `:${file}`), '<template><p>Hi</p></template>\n');
+  assert.equal(fs.readFileSync(target, 'utf8'), working);
+});
+
+test('the pre-commit hook refuses a settings deletion staged after formatting', (context) => {
+  const file = 'data.json';
+  const root = repository(context, { [file]: '{}\n' });
+  const staged = '{"number":1}\n';
+  const working = '{"number":2}\n';
+  fs.writeFileSync(path.join(root, file), staged);
+  git(root, 'add', '--', file);
+  fs.writeFileSync(path.join(root, file), working);
+  const probe = path.join(root, 'delete-settings.cjs');
+  fs.writeFileSync(
+    probe,
+    `
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const open = fs.openSync;
+fs.openSync = (target, flags, mode) => {
+  if (flags === 'wx' && target.endsWith('index.lock')) {
+    execFileSync('git', ['rm', '--cached', '--', '.prettierrc.json']);
+  }
+  return open(target, flags, mode);
+};
+`,
+  );
+  const hook = spawnSync(process.execPath, ['--require', probe, path.join(hookDirectory, 'pre-commit.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(hook.status, 1, hook.stderr);
+  assert.match(hook.stderr, /The staged files changed/);
+  assert.equal(git(root, 'ls-files', '--', '.prettierrc.json'), '');
+  assert.equal(git(root, 'show', ':' + file), staged);
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), working);
+});
+
 test('the pre-commit hook updates an alternate index without changing the repository index', (context) => {
   const file = 'entry.ts';
   const original = 'export const first = 1;\n';
@@ -576,6 +629,30 @@ test('the pre-commit hook syncs a fully staged JSON file from normal and upperca
     assert.equal(git(root, 'show', `:${file}`), formatted);
     assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), formatted);
   }
+});
+
+test('the pre-commit hook uses a staged rename to .prettierrc and preserves working edits', (context) => {
+  const file = 'entry.ts';
+  const root = repository(context, { [file]: "export const label = 'initial';\n" });
+  const stagedSettings = git(root, 'show', 'HEAD:.prettierrc.json');
+  git(root, 'mv', '.prettierrc.json', '.prettierrc');
+  fs.writeFileSync(path.join(root, file), 'export const label="staged"\n');
+  git(root, 'add', '--', file);
+  const workingSettings = '{"singleQuote":false}\n';
+  const workingSource = 'export const label="working"\n';
+  fs.writeFileSync(path.join(root, '.prettierrc'), workingSettings);
+  fs.writeFileSync(path.join(root, file), workingSource);
+
+  const result = spawnSync(process.execPath, [path.join(hookDirectory, 'pre-commit.mjs')], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.equal(git(root, 'show', `:${file}`), "export const label = 'staged';\n");
+  assert.equal(git(root, 'show', ':.prettierrc'), stagedSettings);
+  assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), workingSource);
+  assert.equal(fs.readFileSync(path.join(root, '.prettierrc'), 'utf8'), workingSettings);
 });
 
 test('the pre-commit hook leaves partially staged JSON working edits untouched from uppercase Windows cwd', (context) => {

@@ -63,6 +63,25 @@ test('changed scopes enforce production tsconfig strictness on the lines touched
   }
 });
 
+test('changed scopes keep strictness findings when Git suppresses config hunks', (context) => {
+  const nested = 'packages/app/tsconfig.build.json';
+  const config = '{"compilerOptions":{"strict":true}}\n';
+  const { git, report, write } = fixture(context, {
+    '.gitattributes': '*.json -diff\n',
+    'tsconfig.json': config,
+    [nested]: config,
+    'other.json': config,
+  });
+  for (const file of ['tsconfig.json', nested, 'other.json']) write(file, config.replace('true', 'false'));
+  git('add', '.');
+  for (const args of scopes) {
+    assert.deepEqual(report(...args).sort(), [
+      [nested, 'tsconfig-strict-disabled'],
+      ['tsconfig.json', 'tsconfig-strict-disabled'],
+    ]);
+  }
+});
+
 test('changed scopes enforce placement on rename-only destinations without inventing changed lines', (context) => {
   const allowed = 'src/routes/allowed.route.ts';
   const forbidden = 'src/other/new users.route.ts';

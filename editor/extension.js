@@ -1,9 +1,10 @@
+import path from 'node:path';
 import * as vscode from 'vscode';
 import languageClient from 'vscode-languageclient/node';
 import { registerCommentBox } from './comment-box.js';
 import { projectCli } from './project-cli.js';
 import { registerTabFix } from './tab-fix.js';
-import { ignoredInputGlob, inputGlob } from './startup-inputs.js';
+import { ignoredCreation, ignoredInputGlob, inputGlob } from './startup-inputs.js';
 
 let client;
 let starting;
@@ -13,6 +14,7 @@ let stopDiscovering;
 let commentBoxes;
 
 const inlayHintMethod = 'textDocument/inlayHint';
+const creationDelayMs = 250;
 
 async function stopCandidate(candidate) {
   try {
@@ -46,16 +48,18 @@ async function configuration(params, token, next) {
   );
 }
 
-function recommendationBoxesEnabled(document) {
+function recommendationMode(document) {
   const settings = vscode.workspace.getConfiguration('loadwise', document.uri);
-  return settings.get('recommendationBoxes', true) !== false && settings.get('inlineRecommendations', true) !== false;
+  if (settings.get('enabled', true) === false || settings.get('inlineRecommendations', true) === false) return 'off';
+  return settings.get('recommendationBoxes', true) === false ? 'hints' : 'boxes';
 }
 
 // A document that shows boxes must not also show the same recommendation as an inlay hint.
 // A document whose boxes could not be loaded keeps its hints so the recommendation is not lost.
 function provideInlayHints(document, range, token, next) {
-  const showsBoxes = recommendationBoxesEnabled(document) && !commentBoxes?.failedToLoad(document);
-  return showsBoxes ? [] : next(document, range, token);
+  const mode = recommendationMode(document);
+  if (mode === 'off' || (mode === 'boxes' && !commentBoxes?.failedToLoad(document))) return [];
+  return next(document, range, token);
 }
 
 // Makes the editor request this document's inlay hints again through the language client's own provider.
@@ -73,9 +77,12 @@ export function activate(context) {
   registerTabFix(vscode, context.subscriptions);
   const discovery = new vscode.CancellationTokenSource();
   const token = discovery.token;
-  const creationWatcher = vscode.workspace.createFileSystemWatcher(inputGlob, false, true, true);
+  // Moving a populated directory can produce just one create event for the directory.
+  const creationWatcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, true);
+  let creationTimer;
   function stopDiscovery() {
     if (token.isCancellationRequested) return;
+    clearTimeout(creationTimer);
     discovery.cancel();
     discovery.dispose();
     creationWatcher.dispose();
@@ -119,7 +126,7 @@ export function activate(context) {
             client = candidate;
             // The initial refresh needs a ready client even if no editor events follow startup.
             commentBoxes = registerCommentBox(vscode, context.subscriptions, {
-              enabled: recommendationBoxesEnabled,
+              enabled: (document) => recommendationMode(document) === 'boxes',
               recommendationsFor,
               onFallbackChange: refreshInlayHints,
             });
@@ -232,7 +239,15 @@ export function activate(context) {
     };
   context.subscriptions.push(
     { dispose: stopDiscovery },
-    creationWatcher.onDidCreate(retryOnInput),
+    creationWatcher.onDidCreate((uri) => {
+      if (creationTimer || startFailed || !vscode.workspace.isTrusted || uri.scheme !== 'file') return;
+      const folder = vscode.workspace.getWorkspaceFolder(uri);
+      if (!folder || ignoredCreation(path.relative(folder.uri.fsPath, uri.fsPath).split(path.sep))) return;
+      creationTimer = setTimeout(() => {
+        creationTimer = undefined;
+        retryOnInput();
+      }, creationDelayMs);
+    }),
     vscode.workspace.onDidOpenTextDocument(({ uri }) => {
       if (uri.scheme === 'file' && vscode.workspace.getWorkspaceFolder(uri)) retryOnInput();
     }),

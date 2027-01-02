@@ -3,7 +3,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { ignoredFolders, ignoredInputGlob, inputGlob, sourceSuffixes } from '../startup-inputs.js';
 
-// test/editor/startup-inputs.test.ts pins these lists to the server's own constants.
+// TestExtensionStartsForTheInputsTheServerScans pins these lists to the server's own constants.
 test('the startup globs cover every listed suffix in any letter case and skip every ignored folder', () => {
   for (const suffix of sourceSuffixes.split(' ')) {
     for (const filename of ['app.' + suffix, 'APP.' + suffix.toUpperCase()]) {
@@ -15,6 +15,19 @@ test('the startup globs cover every listed suffix in any letter case and skip ev
     assert.ok(path.matchesGlob(folder + '/pkg/app.ts', ignoredInputGlob), folder);
   }
   assert.ok(!path.matchesGlob('src/app.ts', ignoredInputGlob));
+});
+
+test('startup excludes build outputs relative to each workspace root and keeps nested source visible', () => {
+  for (const name of ['build', 'coverage', 'dist', 'target', 'vendor']) {
+    const filename = `packages/site/${name}/view.tsx`;
+    assert.ok(path.matchesGlob(filename, inputGlob), filename);
+    assert.ok(!path.matchesGlob(filename, ignoredInputGlob), filename);
+    const inNestedRoot = path.relative('packages/site', filename);
+    assert.ok(path.matchesGlob(inNestedRoot, ignoredInputGlob), inNestedRoot);
+  }
+  for (const name of ['.git', 'node_modules', '.next', '.nuxt', '.venv', 'venv', '__pycache__']) {
+    assert.ok(path.matchesGlob(`src/${name}/library/main.go`, ignoredInputGlob), name);
+  }
 });
 
 test('standalone infrastructure files recognized by Security can start the server', () => {

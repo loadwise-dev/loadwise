@@ -42,8 +42,10 @@ function installedProject(context: TestContext, { installed = true, folders = []
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
   for (const folder of folders) fs.mkdirSync(path.join(root, folder), { recursive: true });
   if (installed) {
-    fs.mkdirSync(path.dirname(path.join(root, hookScript)), { recursive: true });
-    fs.writeFileSync(path.join(root, hookScript), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+    for (const script of [hookScript, portableCli]) {
+      fs.mkdirSync(path.dirname(path.join(root, script)), { recursive: true });
+      fs.writeFileSync(path.join(root, script), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+    }
   }
   return { root, home };
 }
@@ -290,6 +292,24 @@ test('agent init without a local install explains how to enable the integrations
   assert.match(result.stderr, /npm install --save-dev loadwise/);
   assert.equal(fs.existsSync(path.join(project.root, '.claude')), false);
   assert.equal(fs.existsSync(path.join(project.root, '.mcp.json')), false);
+});
+
+test('agent init --no-edit-hooks checks only the MCP CLI and leaves existing hooks alone', (context) => {
+  const project = installedProject(context, { installed: false, folders: ['.claude'] });
+  const settings = path.join(project.root, '.claude/settings.json');
+  fs.writeFileSync(settings, '{"hooks":{}}');
+  const missing = init(project, '--no-edit-hooks');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stderr, /npm install --save-dev loadwise/);
+  assert.equal(fs.existsSync(path.join(project.root, '.mcp.json')), false);
+  const cli = path.join(project.root, portableCli);
+  fs.mkdirSync(path.dirname(cli), { recursive: true });
+  fs.writeFileSync(cli, '');
+  const configured = init(project, '--no-edit-hooks');
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.doesNotMatch(configured.stderr, /Install loadwise/);
+  assert.deepEqual(readJson(project.root, '.mcp.json').mcpServers.loadwise.args, portableServer.args);
+  assert.equal(fs.readFileSync(settings, 'utf8'), '{"hooks":{}}');
 });
 
 test('the hook command finds the install from a subfolder, passes the tool name and stays silent before install', (context) => {
@@ -539,9 +559,6 @@ test(
 test('the Codex MCP entry finds the installed CLI from a session folder below the project root', (context) => {
   const project = installedProject(context, { folders: ['.codex'] });
   const { root } = project;
-  const cli = path.join(root, portableCli);
-  fs.mkdirSync(path.dirname(cli), { recursive: true });
-  fs.writeFileSync(cli, 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   assert.equal(init(project).status, 0);
   const { args } = tomlServer(read(root, '.codex/config.toml'));
   const subfolder = path.join(root, 'packages', 'app');

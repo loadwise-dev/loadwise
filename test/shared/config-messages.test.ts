@@ -59,6 +59,16 @@ test('a syntax error in loadwise.config.json reports its line and column', (cont
   assert.throws(() => loadConfig({ directory }), /Invalid JSON in .*loadwise\.config\.json:3:\d+/);
 });
 
+test('non-string checker names report the config error without coercing objects', (context) => {
+  const directory = projectWith(context, {
+    'loadwise.config.json': { checkers: [{ toString: null }, 'typo'] },
+  });
+  assert.throws(
+    () => loadSettings({ directory }),
+    /Invalid .*loadwise\.config\.json:\n  - checkers must be an array of non-empty strings\.\n  - unknown checker "typo"/,
+  );
+});
+
 test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is noted once', (context) => {
   const jsoncOnly = projectWith(context, {
     'loadwise.config.jsonc': '{ "rules": { "large-module": "off" } } // policy',
@@ -71,7 +81,13 @@ test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is
   assert.equal(loadConfig({ directory: jsoncOnly })?.config.rules?.['large-module'], 'off');
   assert.equal(errors.mock.callCount(), 0);
 
-  const withJson = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
+  const withJson = projectWith(context, {
+    'loadwise.config.json': {},
+    'loadwise.config.jsonc': '{}',
+    'sub project/loadwise.config.json': {},
+    'sub project/loadwise.config.jsonc': '{"checkers":["maint"]}',
+  });
+  context.mock.method(process, 'cwd', () => withJson);
   assert.equal(loadSettings({ directory: withJson }).filename, path.join(withJson, 'loadwise.config.json'));
   loadSettings({ directory: withJson });
   assert.equal(errors.mock.callCount(), 1);
@@ -79,12 +95,15 @@ test('a lone loadwise.config.jsonc loads, and one beside loadwise.config.json is
     String(errors.mock.calls[0].arguments[0]),
     /loadwise\.config\.jsonc is ignored because loadwise\.config\.json .*--loadwise-config loadwise\.config\.jsonc/,
   );
-  const checkRun = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
+  const checkRun = path.join(withJson, 'sub project');
   loadSettings({ directory: checkRun, configFlag: '--config' });
   assert.match(
     String(errors.mock.calls[1].arguments[0]),
-    /select loadwise\.config\.jsonc with --config loadwise\.config\.jsonc/,
+    /select loadwise\.config\.jsonc with --config 'sub project\/loadwise\.config\.jsonc'/,
   );
+  assert.deepEqual(loadSettings({ directory: checkRun, explicit: 'sub project/loadwise.config.jsonc' }).checkers, [
+    'maint',
+  ]);
 
   const explicit = projectWith(context, { 'loadwise.config.json': {}, 'loadwise.config.jsonc': '{}' });
   loadSettings({ directory: explicit, explicit: path.join(explicit, 'loadwise.config.jsonc') });

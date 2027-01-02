@@ -19,11 +19,13 @@
 // the others instead, which is faster but holds more scans in memory at once.
 // Each scanned repo and pillar reports its wall time (text table, or `timings` with --json); with
 // parallel scans the times include contention, so use --concurrency 1 to compare them.
-// --labelled-scope scans only the workspace packages that hold labelled files (a repo with a label
-// outside every declared workspace, or listed in bench/corpus/scope-exclusions.json, scans fully). The
-// scope is saved with the reports. A scoped run cannot be promoted and its timings and counts are not
-// comparable with full scans. `--from <scopedReports> --compare-scope <fullReports>` replays both
-// directories and lists every label whose present/absent outcome differs, exiting 1 if any do.
+// --labelled-scope scans workspace packages that hold labelled files. It scans a repo fully if listed in
+// bench/corpus/scope-exclusions.json, if no workspace contains labels, or if the number or share of labels
+// outside workspaces exceeds the limits in selectLabelledScope. Otherwise those labels are listed as
+// uncovered and excluded from scoring. Reports record the scope. A scoped run cannot be promoted.
+// Its timings and counts are not comparable with full scans. To compare label outcomes, use
+// `--from <scopedReports> --compare-scope <fullReports>`. This replays both directories and lists
+// every label whose present/absent outcome differs, exiting 1 if any do.
 // --holdout requires --holdout-purpose and appends the run to bench/corpus/holdout/consultations.json, the
 // holdout's consultation budget log. The JSON report carries repo-clustered 95% intervals (`intervals`) and the
 // per-repo counts behind them (`ruleClusters`).
@@ -75,6 +77,7 @@ import {
   parseMinPrecision,
   overallPrecision,
   findBelowMinPrecision,
+  precisionForGate,
   precisionGate,
   checkerTotals,
   checkerFailures,
@@ -508,7 +511,7 @@ async function main(argv: readonly string[], scoresPath = SCORES_PATH): Promise<
   for (const key of belowFloor) console.log(`  ${key} precision ${current.rules[key].precision}`);
   if (belowMinPrecision.length > 0) console.log(`Below --min-precision (${minPrecision}):`);
   for (const key of belowMinPrecision) {
-    const value = key === 'overall' ? overallPrecision(current.rules) : current.rules[key].precision;
+    const value = precisionForGate(current.rules, key);
     console.log(`  ${key} precision ${value}`);
   }
   return exitCode;

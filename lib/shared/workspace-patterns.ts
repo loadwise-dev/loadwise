@@ -57,7 +57,10 @@ function pnpmBlockPattern(value: string, filename: string): string {
 
 // Read only the top-level packages list, which may use either sequence layout.
 function pnpmPatterns(text: string, filename: string): string[] {
-  const flow = /^packages[ \t]*:[ \t]*(?:(?:#[^\r\n]*)?\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]+)?(?=\[)/m.exec(text);
+  const flow =
+    /^(?:packages|'packages'|"packages")[ \t]*:[ \t]*(?:(?:#[^\r\n]*)?\r?\n(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*[ \t]+)?(?=\[)/m.exec(
+      text,
+    );
   if (flow) return pnpmFlowPatterns(text.slice(flow.index + flow[0].length), filename);
   const unsupported = `Unsupported packages list in ${filename}. Put each workspace glob on its own "- pattern" line under "packages:".`;
   const patterns: string[] = [];
@@ -71,8 +74,8 @@ function pnpmPatterns(text: string, filename: string): string[] {
     } else if (inPackages && /^(?:\s|-(?:\s|$))/.test(content)) {
       throw new Error(unsupported);
     } else if (/^\S/.test(content)) {
-      inPackages = /^packages\s*:(?:\s+#.*)?$/.test(content);
-      if (!inPackages && /^packages\s*:/.test(content)) throw new Error(unsupported);
+      inPackages = /^(?:packages|'packages'|"packages")\s*:(?:\s+#.*)?$/.test(content);
+      if (!inPackages && /^(?:packages|'packages'|"packages")\s*:/.test(content)) throw new Error(unsupported);
     }
   }
   return patterns;

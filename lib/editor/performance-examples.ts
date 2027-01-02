@@ -126,6 +126,8 @@ function specializedExample(ruleId: string, message: string, language: string): 
 // A Mongoose finding's message names a `schema.index(...)` fix; the SQL example would point at the
 // wrong database.
 function exampleFor(ruleId: string, languageId: string, message = ''): FixExample | undefined {
+  if (ruleId === 'prisma-query-in-loop' && message.startsWith('This map can start many Prisma creates concurrently.'))
+    return;
   if (Object.hasOwn(mongooseIndexExamples, ruleId) && message.includes('.index({'))
     return { ...mongooseIndexExamples[ruleId] };
   if (Object.hasOwn(standaloneExamples, ruleId)) return { ...standaloneExamples[ruleId] };

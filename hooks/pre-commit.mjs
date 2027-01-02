@@ -6,18 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { requireProgram } from '../.github/scripts/find-program.mjs';
 
-const stagedDiff = ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--diff-filter=AMT', '-z'];
+const stagedDiff = ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--diff-filter=ADMT', '-z'];
 const projectSettings = [
   '.editorconfig',
   '.gitattributes',
   '.gitignore',
   '.oxlintrc.json',
   '.prettierignore',
+  '.prettierrc',
   '.prettierrc.json',
   'tsconfig.json',
 ];
 const lintable = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
-const formattable = /\.(?:jsonc?|mdx?|ya?ml|html?|css)$/i;
+const formattable = /\.(?:jsonc?|mdx?|ya?ml|html?|css|vue)$/i;
 // The child starts directly, so Windows' native command length limit applies.
 const batchLimit = 12_000;
 

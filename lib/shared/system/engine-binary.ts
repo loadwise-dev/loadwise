@@ -271,10 +271,12 @@ function installedEngine(lookup: EngineLookup, platform: string, arch: string): 
  * What a user without an engine binary reads. A source checkout has not built it; an install is on a platform no
  * release serves, or has left the optional engine package out.
  */
-function missingEngineMessage(packageRoot: string, platform: string, arch: string): string {
+function missingEngineMessage({ packageRoot, cwd }: EngineLookup, platform: string, arch: string): string {
   const pinned = Object.keys(pinnedHashes(readManifest(path.join(packageRoot, 'package.json')))).sort(compareText);
-  if (!pinned.length && fs.existsSync(path.join(packageRoot, 'engine', 'go.mod')))
-    return `Loadwise needs the Go engine binary, and this checkout has not built it. Run npm run build:engine, or set ${binaryVariable} to a built binary.`;
+  if (!pinned.length && fs.existsSync(path.join(packageRoot, 'engine', 'go.mod'))) {
+    const location = path.relative(cwd, packageRoot) ? ` in the Loadwise checkout at "${packageRoot}"` : '';
+    return `Loadwise needs the Go engine binary, and this checkout has not built it. Run npm run build:engine${location}, or set ${binaryVariable} to a built binary.`;
+  }
   // A package built without pins still serves the platforms a release does.
   const supported = pinned.length ? pinned : releasePlatforms;
   const fromSource = `set ${binaryVariable} to an engine built from source.`;
@@ -308,7 +310,7 @@ function resolveEngineBinary(lookup: EngineLookup, required = true): string | un
   if (exists(built)) return built;
   const installed = installedEngine(lookup, platform, arch);
   if (installed || !required) return installed;
-  throw new EngineInstallError(missingEngineMessage(packageRoot, platform, arch));
+  throw new EngineInstallError(missingEngineMessage(lookup, platform, arch));
 }
 
 /** Forgets the installed packages inspected so far, for tests that change an install within one process. */

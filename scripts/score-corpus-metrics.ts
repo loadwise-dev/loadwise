@@ -179,9 +179,36 @@ interface LabelMatch {
 
 const isFpVerdict = (label: Label) => label.verdict === 'fp';
 
+// Resolve all disputes at this distance together. Removing one can otherwise hide the shortage
+// for another. Only pairs connected by a shared label or finding can compete with each other.
+function disputedPairs(nearest: readonly { label: Label; site: ScoredSite }[]) {
+  const byLabel = groupBy(nearest, ({ label }) => label);
+  const bySite = groupBy(nearest, ({ site }) => site);
+  const disputedLabels = new Set<Label>();
+  const disputedSites = new Set<ScoredSite>();
+  const visited = new Set<Label>();
+  for (const start of byLabel.keys()) {
+    if (visited.has(start)) continue;
+    const labels = new Set([start]);
+    const sites = new Set<ScoredSite>();
+    for (const label of labels) {
+      visited.add(label);
+      for (const { site } of byLabel.get(label) ?? []) {
+        if (sites.has(site)) continue;
+        sites.add(site);
+        for (const pair of bySite.get(site) ?? []) labels.add(pair.label);
+      }
+    }
+    if (![...labels].some((label) => isFpVerdict(label) !== isFpVerdict(start))) continue;
+    for (const label of labels) disputedLabels.add(label);
+    for (const site of sites) disputedSites.add(site);
+  }
+  return { disputedLabels, disputedSites };
+}
+
 // Pairs the competing labels and findings of one group one-to-one, nearest first. Ties break on the finding line
 // and then the label's file order, which only decides between labels of the same verdict class. When findings run
-// short and the nearest remaining pairs include both an FP label and a TP or missed label, the choice would decide
+// short and competing nearest pairs include both an FP label and a TP or missed label, the choice would decide
 // the score, so those labels are left unresolved and their findings stay unlabelled for review.
 function matchGroup(labels: readonly Label[], sites: readonly ScoredSite[], matches: Map<Label, LabelMatch>): void {
   let openLabels = labels.map((label, order) => ({ label, order }));
@@ -195,18 +222,17 @@ function matchGroup(labels: readonly Label[], sites: readonly ScoredSite[], matc
         (first, second) =>
           first.distance - second.distance || first.site.line - second.site.line || first.order - second.order,
       );
-    const nearest = pairs.filter(({ distance }) => distance === pairs[0].distance);
-    const short = openSites.length < openLabels.length;
-    const tiedLabels = new Set(nearest.map(({ label }) => label));
-    const mixedVerdicts = new Set([...tiedLabels].map(isFpVerdict)).size > 1;
-    if (short && mixedVerdicts) {
-      for (const label of tiedLabels) matches.set(label, { ambiguous: true });
-      const tiedSites = new Set(nearest.map(({ site }) => site));
-      openLabels = openLabels.filter(({ label }) => !tiedLabels.has(label));
-      openSites = openSites.filter((site) => !tiedSites.has(site));
-      continue;
+    if (openSites.length < openLabels.length && pairs[1]?.distance === pairs[0].distance) {
+      const nearest = pairs.filter(({ distance }) => distance === pairs[0].distance);
+      const { disputedLabels, disputedSites } = disputedPairs(nearest);
+      if (disputedLabels.size) {
+        for (const label of disputedLabels) matches.set(label, { ambiguous: true });
+        openLabels = openLabels.filter(({ label }) => !disputedLabels.has(label));
+        openSites = openSites.filter((site) => !disputedSites.has(site));
+        continue;
+      }
     }
-    const [{ label, site }] = nearest;
+    const [{ label, site }] = pairs;
     site.claimed = true;
     matches.set(label, site.line === label.line ? {} : { findingLine: site.line });
     openLabels = openLabels.filter((entry) => entry.label !== label);
@@ -214,8 +240,8 @@ function matchGroup(labels: readonly Label[], sites: readonly ScoredSite[], matc
   }
 }
 
-function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string | undefined): Map<string, Item[]> {
-  const groups = new Map<string, Item[]>();
+function groupBy<Item, Key>(items: readonly Item[], keyOf: (item: Item) => Key | undefined): Map<Key, Item[]> {
+  const groups = new Map<Key, Item[]>();
   for (const item of items) {
     const key = keyOf(item);
     if (key === undefined) continue;
@@ -363,6 +389,12 @@ function labelText({ repo, label }: Pick<LabelResult, 'repo' | 'label'>): string
   return `${repo} ${label.pillar}/${label.ruleId} ${label.file}:${label.line} [${label.verdict}] ${label.note}`;
 }
 
+// Stored scores are rounded to four places, which can hide a decline or move a result across a threshold.
+function exactRatio(positives: number, errors: number): number | null {
+  const total = positives + errors;
+  return total === 0 ? null : positives / total;
+}
+
 // Many labelled FPs are still reported today, so a label only regresses against its state in the
 // baseline.
 function findRegressions(
@@ -387,9 +419,10 @@ function findRegressions(
   for (const [key, before] of Object.entries(baseline.rules)) {
     const after = current.rules[key] ?? emptyRuleStats();
     for (const metric of ['precision', 'recall'] as const) {
-      const beforeValue = before[metric];
-      if (beforeValue === null || beforeValue === undefined) continue;
-      const afterValue = after[metric] ?? 0;
+      const errors = metric === 'precision' ? 'fp' : 'missed';
+      const beforeValue = exactRatio(before.tp, before[errors]);
+      if (beforeValue === null) continue;
+      const afterValue = exactRatio(after.tp, after[errors]) ?? 0;
       if (afterValue < beforeValue) regressions.push(`${key} ${metric} dropped ${beforeValue} -> ${afterValue}`);
     }
   }
@@ -472,26 +505,34 @@ function parseMinPrecision(raw: string | boolean | undefined): number | undefine
   return value;
 }
 
-function overallPrecision(rules: StatsByRule): number | null {
+function overallCounts(rules: StatsByRule) {
   let tp = 0;
   let fp = 0;
   for (const stats of Object.values(rules)) {
     tp += stats.tp;
     fp += stats.fp;
   }
+  return { tp, fp };
+}
+
+function overallPrecision(rules: StatsByRule): number | null {
+  const { tp, fp } = overallCounts(rules);
   return ratio(tp, tp + fp);
 }
 
+export function precisionForGate(rules: StatsByRule, key: string): number | null {
+  const { tp, fp } = key === 'overall' ? overallCounts(rules) : rules[key];
+  return exactRatio(tp, fp);
+}
+
 function findBelowMinPrecision(rules: StatsByRule, minPrecision: number): string[] {
-  const below = Object.keys(rules)
+  return Object.keys(rules)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .concat('overall')
     .filter((key) => {
-      const { precision } = rules[key];
+      const precision = precisionForGate(rules, key);
       return precision !== null && precision < minPrecision;
     });
-  const overall = overallPrecision(rules);
-  if (overall !== null && overall < minPrecision) below.push('overall');
-  return below;
 }
 
 function precisionGate(rules: StatsByRule, minimum: number | undefined) {

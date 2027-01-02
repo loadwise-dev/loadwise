@@ -45,6 +45,8 @@ function fixture() {
     },
     workspace: {
       isTrusted: true,
+      textDocuments: [editor.document],
+      fs: { readFile: async () => new TextEncoder().encode('old') },
       getConfiguration: () => ({ get: (_name, fallback) => fallback }),
       onDidChangeTextDocument: () => disposable,
       onDidSaveTextDocument: (callback) => {
@@ -134,6 +136,80 @@ test('Tab rechecks edits to other files and leaves withdrawn fixes alone', async
   assert.equal(requests.at(-1)[1], refreshed.edit);
 });
 
+test('Tab rejects a multi-file edit when a target changes during the provider recheck', async () => {
+  const { vscode, handlers, action, requests } = fixture();
+  const target = { uri: { toString: () => 'file:other.ts' }, version: 1 };
+  const unrelated = { uri: { toString: () => 'file:unrelated.ts' }, version: 1 };
+  const documents = vscode.workspace.textDocuments;
+  documents.push(target, unrelated);
+  const recheck = async (change) => {
+    vscode.actions = [multiFileAction(action)];
+    await handlers.get('selection')();
+    const refresh = Promise.withResolvers();
+    vscode.actions = refresh.promise;
+    const acceptance = handlers.get('loadwise.acceptTabAutofix')();
+    change();
+    const refreshed = multiFileAction(action);
+    refresh.resolve([refreshed]);
+    await acceptance;
+    return refreshed.edit;
+  };
+
+  await recheck(() => target.version++);
+  assert.deepEqual(requests.at(-1), ['tab']);
+  await recheck(() => documents.splice(documents.indexOf(target), 1, { ...target }));
+  assert.deepEqual(requests.at(-1), ['tab']);
+  assert.ok(!requests.some(([name]) => name === 'edit'));
+
+  const edit = await recheck(() => unrelated.version++);
+  assert.deepEqual(requests.at(-1), ['edit', edit]);
+});
+
+test('Tab detects a same-size rewrite of a closed target even when timestamps stay unchanged', async () => {
+  const { vscode, handlers, action, requests } = fixture();
+  let contents = 'old';
+  const checked = [];
+  vscode.workspace.fs.stat = async () => ({ type: 1, ctime: 1, mtime: 1, size: 3 });
+  vscode.workspace.fs.readFile = async (uri) => {
+    checked.push(uri.toString());
+    return new TextEncoder().encode(contents);
+  };
+  vscode.actions = [multiFileAction(action)];
+  await handlers.get('selection')();
+  assert.deepEqual(checked, []);
+  const execute = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (name, ...args) => {
+    const result = await execute(name, ...args);
+    if (name === 'vscode.executeCodeActionProvider') contents = 'new';
+    return result;
+  };
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(checked, ['file:other.ts', 'file:other.ts']);
+  assert.deepEqual(requests.at(-1), ['tab']);
+  assert.ok(!requests.some(([name]) => name === 'edit'));
+
+  await handlers.get('selection')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.equal(requests.at(-1)[0], 'edit');
+});
+
+test('Tab distinguishes an absent target from a newly created empty file', async () => {
+  const { vscode, handlers, action, requests } = fixture();
+  vscode.actions = [multiFileAction(action)];
+  const snapshots = [null, null, null, new Uint8Array()];
+  vscode.workspace.fs.readFile = async () => {
+    const contents = snapshots.shift();
+    if (contents !== null) return contents;
+    throw Object.assign(new Error('Missing file'), { code: 'FileNotFound' });
+  };
+  await handlers.get('selection')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.equal(requests.at(-1)[0], 'edit');
+  await handlers.get('selection')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+});
+
 test('a multi-file Tab refresh cannot apply after the user moves away', async () => {
   const { vscode, handlers, action, requests, editor } = fixture();
   const refresh = Promise.withResolvers();
@@ -200,6 +276,31 @@ test('Tab runs the existing Quick Fix command', async () => {
   await handlers.get('selection')();
   await handlers.get('loadwise.acceptTabAutofix')();
   assert.deepEqual(requests.at(-1), ['loadwise.applyFix', 'sample-fix']);
+});
+
+test('disabling Loadwise leaves Tab alone even while old diagnostics are visible', async () => {
+  const { vscode, handlers, context, ready, requests } = fixture();
+  await handlers.get('selection')();
+  assert.equal(context.get(ready), true);
+  vscode.workspace.getConfiguration = () => ({ get: (name, fallback) => (name === 'enabled' ? false : fallback) });
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['tab']);
+  await handlers.get('config')({ affectsConfiguration: () => true });
+  assert.equal(context.get(ready), false);
+  assert.equal(requests.at(-1)[0], 'tab');
+});
+
+test('Tab ignores same-title fixes attributed to a different diagnostic', async () => {
+  const { vscode, handlers, context, ready, action, requests, edit } = fixture();
+  const [problem] = vscode.languages.getDiagnostics();
+  const unrelated = { ...action, diagnostics: [{ ...problem, source: 'another provider' }] };
+  vscode.actions = [unrelated];
+  await handlers.get('selection')();
+  assert.ok(!context.get(ready));
+  vscode.actions = [unrelated, { ...action, diagnostics: [{ ...problem, code: 'sample' }] }];
+  await handlers.get('selection')();
+  await handlers.get('loadwise.acceptTabAutofix')();
+  assert.deepEqual(requests.at(-1), ['edit', edit]);
 });
 
 test('competing fixes leave Tab alone', async () => {

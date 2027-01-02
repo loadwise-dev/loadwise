@@ -13,7 +13,7 @@ interface MockState {
   folderListeners: Array<() => void>;
   trustListeners: Array<() => void>;
   openListeners: Array<(document: { uri: { scheme: string; fsPath: string } }) => void>;
-  createListeners: Array<() => void>;
+  createListeners: Array<(filename: string) => void>;
   configurationListeners: Array<
     (event: { affectsConfiguration: (section: string, scope: { scheme: string; fsPath: string }) => boolean }) => void
   >;
@@ -228,7 +228,7 @@ test('extension waits for an analyzable workspace and starts once when a support
   await extension.activate(context);
   assert.equal(state.startCalls, 0, 'unrelated trusted folder');
   state.filesByFolder.get('/notes')?.push('src/New.TS');
-  for (const listener of state.createListeners) listener();
+  for (const listener of state.createListeners) listener('/notes/src/New.TS');
   for (const listener of state.openListeners) listener({ uri: { scheme: 'file', fsPath: '/notes/src/New.TS' } });
   await settle();
   assert.equal(state.startCalls, 1, 'overlapping create and open events');
@@ -244,6 +244,62 @@ test('extension waits for an analyzable workspace and starts once when a support
   await settle();
   assert.equal(state.startCalls, 1, 'supported file opened without a creation notification');
   await extension.deactivate();
+});
+
+test('startup coalesces creates and discovers a populated folder from a directory-only event', async (context) => {
+  const extension = await loadExtension();
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    context.mock.timers.tick(1000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  for (const [event, file] of [
+    ['src', 'src/vendor/main.js'],
+    ['index.js', 'index.js'],
+  ]) {
+    reset();
+    state.workspaceFolders = [{ uri: { scheme: 'file', fsPath: '/notes' } }];
+    await extension.activate({ asAbsolutePath: (file) => file, subscriptions: [] });
+    const create = state.createListeners[0];
+    assert.ok(create);
+    for (const ignored of ['/notes/dist', '/notes/src/node_modules/lib', '/other/index.js']) create(ignored);
+    await settle();
+    assert.equal(state.checkedFolders.length, 1, 'ignored paths do not trigger discovery');
+    for (let i = 0; i < 20; i++) create('/notes/documents-' + i);
+    await settle();
+    assert.equal(state.checkedFolders.length, 2, 'one search for the burst of new directories');
+    state.filesByFolder.set('/notes', [file]);
+    create('/notes/' + event);
+    await settle();
+    assert.equal(state.startCalls, 1, event);
+    assert.equal(state.createListeners.length, 0);
+    for (const listener of state.configurationListeners) {
+      listener({ affectsConfiguration: (key) => key === 'loadwise.enabled' });
+    }
+    await settle();
+    assert.equal(state.startCalls, 1, 'the running client handles enabling scans');
+    await extension.deactivate();
+  }
+});
+
+test('directory discovery respects nested roots and drops queued creates after deactivation', async (context) => {
+  const extension = await loadExtension();
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const nested = '/notes/node_modules/package';
+  for (const dispose of [true, false]) {
+    reset();
+    state.workspaceFolders = ['/notes', nested].map((fsPath) => ({ uri: { scheme: 'file', fsPath } }));
+    await extension.activate({ asAbsolutePath: (file) => file, subscriptions: [] });
+    const create = state.createListeners[0];
+    assert.ok(create);
+    state.filesByFolder.set(nested, ['src/main.ts']);
+    create(nested + '/src');
+    if (dispose) await extension.deactivate();
+    context.mock.timers.tick(1000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(state.startCalls, dispose ? 0 : 1);
+    if (!dispose) await extension.deactivate();
+  }
 });
 
 test('extension finds unopened inputs in other local roots and defers probing until workspace trust', async () => {
@@ -330,7 +386,7 @@ test('a failed server start is retried by a trust change but not by every opened
   }
   assert.equal(state.startCalls, 1);
   for (const listener of state.openListeners) listener({ uri: { scheme: 'file', fsPath: '/repo/src/app.ts' } });
-  for (const listener of state.createListeners) listener();
+  for (const listener of state.createListeners) listener('/repo/src/app.ts');
   await settle();
   assert.equal(state.startCalls, 1, 'opening or creating a file does not retry a failed start');
   for (const section of ['loadwise.cli', 'loadwise.enabled']) {

@@ -211,6 +211,77 @@ test('hash matching picks the nearest label whatever the label order', (context)
   }
 });
 
+test('equally close matches at independent sites survive a shortage in every input order', (context) => {
+  const repo = makeRepo(context, ['old();', 'dup();', 'old();', 'old();', 'old();', 'dup();'].join('\n'));
+  const code = hashLabelLine('dup();');
+  const positive = label({ line: 1, code });
+  const negative = label({ line: 5, code, verdict: 'fp' });
+  const distant = label({ line: 20, code });
+  for (const labels of [
+    [positive, negative, distant],
+    [negative, positive, distant],
+    [positive, distant, negative],
+    [negative, distant, positive],
+    [distant, positive, negative],
+    [distant, negative, positive],
+  ]) {
+    for (const findings of [
+      [finding(2), finding(6)],
+      [finding(6), finding(2)],
+    ]) {
+      const result = score(labels, findings, repo);
+      const stats = result.rules['rel/rule-x'];
+      assert.deepEqual([stats.tp, stats.fp, stats.missed, stats.unlabelled], [1, 1, 1, 0]);
+      assert.ok(result.labelResults.every(({ ambiguous }) => !ambiguous));
+      const claimed = new Map(result.labelResults.map(({ label, findingLine }) => [label, findingLine]));
+      assert.equal(claimed.get(positive), 2);
+      assert.equal(claimed.get(negative), 6);
+    }
+  }
+});
+
+test('separate disputes at the same distance stay ambiguous even with a spare distant finding', (context) => {
+  const repo = makeRepo(context, 'old();\ndup();\nold();\nold();\ndup();\nold();\nold();\ndup();\nold();');
+  const code = hashLabelLine('dup();');
+  const first = [label({ line: 1, code }), label({ line: 3, code, verdict: 'fp' })];
+  const second = [label({ line: 7, code }), label({ line: 9, code, verdict: 'fp' })];
+  for (const labels of [
+    [...first, ...second],
+    [...second.toReversed(), ...first.toReversed()],
+    [first[1], second[0], first[0], second[1]],
+    [second[1], first[0], second[0], first[1]],
+  ]) {
+    for (const findings of [
+      [finding(2), finding(5), finding(8)],
+      [finding(8), finding(5), finding(2)],
+    ]) {
+      const result = score(labels, findings, repo);
+      const stats = result.rules['rel/rule-x'];
+      assert.deepEqual([stats.tp, stats.fp, stats.missed, stats.unlabelled], [0, 0, 0, 3]);
+      assert.ok(result.labelResults.every(({ ambiguous, present, viaHash }) => ambiguous && !present && !viaHash));
+    }
+  }
+});
+
+test('a chain of disputed findings stays ambiguous without excluding an independent match', (context) => {
+  const repo = makeRepo(context, 'old();\ndup();\nold();\ndup();\nold();\nold();\nold();\ndup();');
+  const code = hashLabelLine('dup();');
+  const disputed = [label({ line: 1, code }), label({ line: 3, code }), label({ line: 5, code, verdict: 'fp' })];
+  const independent = label({ line: 7, code });
+  for (const labels of [
+    [...disputed, independent],
+    [independent, ...disputed.toReversed()],
+  ]) {
+    const result = score(labels, [finding(8), finding(4), finding(2)], repo);
+    const stats = result.rules['rel/rule-x'];
+    assert.deepEqual([stats.tp, stats.fp, stats.missed, stats.unlabelled], [1, 0, 0, 2]);
+    for (const match of result.labelResults) {
+      if (match.label === independent) assert.equal(match.findingLine, 8);
+      else assert.equal(match.ambiguous, true);
+    }
+  }
+});
+
 test('an equidistant match between opposite verdicts is left unresolved for review', (context) => {
   // The labelled lines 10 and 20 changed, so both labels moved and the hash fallback applies.
   const repo = makeRepo(

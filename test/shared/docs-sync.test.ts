@@ -27,6 +27,17 @@ const binEntry = path.join(root, 'dist/bin/loadwise.js');
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replaceAll('\r\n', '\n');
 const packageJson: { files: string[] } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
+test('the Zed license and public copyright notices match the root license', () => {
+  const license = fs.readFileSync(path.join(root, 'LICENSE'), 'utf8');
+  assert.equal(fs.readFileSync(path.join(root, 'integrations/zed/LICENSE'), 'utf8'), license);
+  const notice = license.match(/^\s*Copyright (\d{4}(?:-\d{4})? .+)$/m);
+  assert.ok(notice, 'missing copyright notice in LICENSE');
+  const footer = `Copyright © ${notice[1]}.`;
+  assert.ok(readme.includes(footer), 'README copyright differs from LICENSE');
+  const homepage = fs.readFileSync(path.join(root, 'docs/index.mdx'), 'utf8');
+  assert.ok(homepage.includes(footer), 'docs copyright differs from LICENSE');
+});
+
 test('the README covers the commands in root, scan, fix, and agent help', () => {
   const helpText = [[], ['check'], ['fix'], ['agent']]
     .map((command) => {
@@ -174,6 +185,14 @@ test('rule page configuration examples use supported settings', () => {
   }
 });
 
+test('a rule page has at most one default visibility notice in What it flags', () => {
+  for (const { page } of pages) {
+    const flags = page.body.replaceAll('\r\n', '\n').split('## What it flags\n')[1]?.split('\n## ')[0];
+    const notices = flags?.match(/^This rule is (?:shown|hidden) by default\b/gm) ?? [];
+    assert.ok(notices.length <= 1, `Duplicate visibility notice for ${page.id}`);
+  }
+});
+
 test('every supported rule option is described on its canonical rule page', () => {
   // Older configurations accept these keys even though they do not change detection.
   const compatibilityOnly = new Set([
@@ -316,7 +335,19 @@ test('selected rule examples are current and preserve the editor language and re
 test('rule example writes retain authored formatting and refuse edits saved after rendering', async (context) => {
   const originals = await renderRuleExamples(root, pages);
   const rulePath = 'docs/rules/performance/array-repeated-membership.md';
-  const authored = '## Authored notes\r\n\r\n-   Deliberate formatting.\r\n\r\n';
+  const authored = [
+    '## Authored notes',
+    '',
+    '-   Deliberate formatting.',
+    '',
+    '```text',
+    'This rule is hidden by default in my custom config.',
+    '```',
+    '',
+    'This rule is shown by default in the example above.',
+    '',
+    '',
+  ].join('\r\n');
   const files = Object.fromEntries([...originals].map(([file, { source }]) => [file, source]));
   files['.prettierrc.json'] = fs.readFileSync(path.join(root, '.prettierrc.json'), 'utf8');
   files[rulePath] = files[rulePath]

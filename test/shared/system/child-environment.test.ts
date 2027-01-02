@@ -38,6 +38,31 @@ test('childEnvironment copies the parent environment without its connection stri
   assert.deepEqual(environment, { PATH: '/usr/bin', PWD: '/work' });
 });
 
+test('vendor-only build environments disable replay across direct and nested checks', () => {
+  for (const name of ['TF_BUILD', 'JENKINS_URL', 'TEAMCITY_VERSION', 'CODEBUILD_BUILD_ID']) {
+    const parent = { LOADWISE_REPLAY: '1', [name]: 'build-server' };
+    withParent(parent, 'linux', () => {
+      for (const command of ['check', 'cli', 'lsp', 'watch', 'tui']) {
+        assert.deepEqual(engineEnvironment([command], {}), {}, command);
+      }
+      assert.deepEqual(cliEnvironment(['check'], {}), {});
+      assert.deepEqual(engineEnvironment(['check', '--online'], { CI: 'custom' }), { CI: 'custom' });
+      assert.deepEqual(engineEnvironment(['check'], { LOADWISE_REPLAY: '0' }), { LOADWISE_REPLAY: '0' });
+    });
+  }
+});
+
+test('build replay detection respects empty values, explicit opt-in and Windows casing', () => {
+  const check = () => engineEnvironment(['check'], {});
+  const parent = { LOADWISE_REPLAY: '1', TF_BUILD: '', teamcity_version: 'builder' };
+  assert.deepEqual(withParent(parent, 'linux', check), { LOADWISE_REPLAY: '1' });
+  const windows = { loadwise_replay: '1', teamcity_version: 'builder', ci: '' };
+  assert.deepEqual(withParent(windows, 'win32', check), { ci: '' });
+  const override = () => engineEnvironment(['cli'], { LOADWISE_REPLAY: '1' });
+  assert.deepEqual(withParent({ TF_BUILD: 'true' }, 'linux', override), {});
+  assert.deepEqual(withParent({}, 'linux', override), { LOADWISE_REPLAY: '1' });
+});
+
 test('childEnvironment applies overrides on top of the copy, including removals', () => {
   const parent = { NO_COLOR: '0', FORCE_COLOR: '1' };
   const environment = withParent(parent, 'linux', () =>

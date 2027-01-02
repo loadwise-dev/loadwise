@@ -24,15 +24,20 @@ test('palette commands start a trusted workspace client and invoke the existing 
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const refreshDelayMilliseconds = 400;
   const uri = { scheme: 'file', toString: () => 'file:///repo/app.ts' };
+  const disabledUri = { scheme: 'file', toString: () => 'file:///disabled/app.ts' };
+  const folderSettings = new Map([[disabledUri, { enabled: false }]]);
+  let provideInlayHints;
   const callbacks = new Map();
   const requests = [];
   const messages = [];
   const notifications = [];
   const disposable = { dispose() {} };
   const workspace = {
-    workspaceFolders: [{ uri: { scheme: 'file' } }],
+    workspaceFolders: [{ uri: { scheme: 'file' } }, { uri: { scheme: 'file' } }],
     isTrusted: false,
-    getConfiguration: () => ({ get: (_name, fallback) => fallback }),
+    getConfiguration: (_section, resource) => ({
+      get: (name, fallback) => folderSettings.get(resource)?.[name] ?? fallback,
+    }),
     createFileSystemWatcher: () => ({ ...disposable, onDidCreate: () => disposable }),
     onDidChangeWorkspaceFolders: () => disposable,
     onDidChangeConfiguration: () => disposable,
@@ -64,11 +69,16 @@ test('palette commands start a trusted workspace client and invoke the existing 
       onDidChangeActiveTextEditor: () => disposable,
       onDidChangeTextEditorSelection: () => disposable,
       onDidChangeVisibleTextEditors: () => disposable,
-      visibleTextEditors: [{ document: { uri, languageId: 'typescript' } }],
+      visibleTextEditors: [uri, disabledUri].map((resource) => ({
+        document: { uri: resource, languageId: 'typescript' },
+      })),
     },
     languageClient: {
       TransportKind: { stdio: 0 },
       LanguageClient: class {
+        constructor(_id, _name, _server, options) {
+          provideInlayHints = options.middleware.provideInlayHints;
+        }
         async start() {}
         async stop() {}
         onNotification() {}
@@ -112,4 +122,13 @@ test('palette commands start a trusted workspace client and invoke the existing 
   assert.deepEqual(requests.slice(commands.length), [
     ['loadwise/recommendations', { textDocument: { uri: uri.toString() } }],
   ]);
+
+  const hints = [{ label: 'Manual' }];
+  const provide = () => provideInlayHints({ uri: disabledUri }, {}, {}, () => hints);
+  folderSettings.set(disabledUri, { enabled: false, recommendationBoxes: false });
+  assert.deepEqual(provide(), []);
+  folderSettings.set(disabledUri, { inlineRecommendations: false });
+  assert.deepEqual(provide(), []);
+  folderSettings.set(disabledUri, { recommendationBoxes: false });
+  assert.equal(provide(), hints);
 });

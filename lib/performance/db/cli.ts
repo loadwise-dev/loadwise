@@ -453,7 +453,7 @@ function printText(write: (line: string) => unknown, result: DbResult, options: 
     : '';
   write(`${result.engine} ${result.serverVersion}: ${result.findings.length} finding(s).${roundTrip}`);
   if (result.contextualCount && !options['include-contextual']) {
-    write(hiddenFindingsLine(result.contextualCount, { triage: false }));
+    write(hiddenFindingsLine(result.contextualCount));
   }
 }
 

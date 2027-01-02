@@ -29,7 +29,7 @@ inputs:
     description: Passed to --fail-on (contract or all). Empty keeps each checker's own default. Findings of rules set to warn and contextual findings never fail the run.
     default: ''
   strict-coverage:
-    description: Set to true to fail with exit code 2 if a selected checker did not return a report. Explicitly inapplicable checks are exempt.
+    description: Set to true to fail with exit code 2 and withhold SARIF if a selected checker returns no report or leaves selected files unchecked. Explicitly inapplicable checks are exempt.
     default: 'false'
   upload-sarif:
     description: Set to true to upload the findings to GitHub code scanning. The job needs the security-events write permission.

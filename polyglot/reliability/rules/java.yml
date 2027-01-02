@@ -267,24 +267,38 @@ rule:
                         - has:
                             field: arguments
                             has: { pattern: $VAR }
-                    - kind: try_with_resources_statement
-                      has:
-                        kind: resource_specification
-                        has: { stopBy: end, pattern: $VAR }
+                    - matches: managed-resource
                     - kind: return_statement
                       has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
                     - matches: ownership-assignment
                       inside: { kind: block, inside: { kind: finally_clause } }
-            - kind: try_with_resources_statement
-              has:
-                kind: resource_specification
-                has: { stopBy: end, pattern: $VAR }
+            - matches: managed-resource
             - kind: return_statement
               has: { pattern: $VAR, stopBy: { not: { kind: parenthesized_expression } } }
             - matches: ownership-assignment
             - matches: unconditional-container
               has: { stopBy: { not: { matches: unconditional-container } }, matches: ownership-assignment }
 utils:
+  managed-resource:
+    kind: try_with_resources_statement
+    has:
+      kind: resource_specification
+      has:
+        stopBy: end
+        pattern: $VAR
+        # Passing the stream to a wrapper can transfer ownership. Reading its bytes does not.
+        # Managing the channel closes the stream, but managing a lock acquired from it does not.
+        not:
+          inside:
+            stopBy: { not: { kind: parenthesized_expression } }
+            kind: method_invocation
+            field: object
+            not:
+              all:
+                - has: { field: name, regex: '^getChannel$' }
+                - inside:
+                    kind: resource
+                    stopBy: { not: { kind: parenthesized_expression } }
   ownership-assignment:
     kind: expression_statement
     has:

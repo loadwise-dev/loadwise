@@ -51,7 +51,8 @@ function localPath(relative: string): string | undefined {
 
 // File-less findings and files outside the repository have no location a CI consumer can point at.
 function repositoryFilePath(repositoryPath: RepositoryPath, file: string | undefined): string | undefined {
-  if (!file) return;
+  // A lone surrogate cannot form a URI and may resolve to a different file after UTF-8 conversion.
+  if (typeof file !== 'string' || !file || !file.isWellFormed()) return;
   try {
     return localPath(repositoryPath(file));
   } catch {

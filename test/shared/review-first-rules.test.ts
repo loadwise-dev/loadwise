@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { loadSettings } from '../../lib/shared/config.js';
 import {
+  additionalConfirmation,
   defaultAdmittedRules,
   isDefaultHidingReason,
   isRuleHiddenByDefault,
@@ -48,6 +49,11 @@ test('the engine evidence takes every confirmed exception from the rule data', (
   const read = Array.from(source.matchAll(/ShownWhenConfirmed\["([a-z0-9-]+)"\]/g), ([, ruleId]) => ruleId);
   assert.deepEqual(read.sort(), [...shownWhenConfirmed.keys()].sort());
   for (const sentence of shownWhenConfirmed.values()) assert.ok(!source.includes(sentence), sentence);
+  for (const [ruleId, sentence] of additionalConfirmation) {
+    assert.ok(shownWhenConfirmed.has(ruleId), ruleId);
+    assert.ok(source.includes(`AdditionalConfirmation["${ruleId}"]`), ruleId);
+    assert.ok(sentence && !source.includes(sentence), sentence);
+  }
 });
 
 test('the default policy knows which rules and reasons are its own', () => {

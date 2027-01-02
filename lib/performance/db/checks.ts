@@ -172,11 +172,19 @@ function buildMysqlModel({ tables = [], indexes = [], foreignKeys = [] }: MysqlC
         unique: Number(row.non_unique) === 0,
         primary: row.index_name === 'PRIMARY',
         method: String(row.index_type).toLowerCase(),
+        usable: true,
       };
       byName.set(row.index_name, index);
       table.indexes.push(index);
     }
+    // Every key part must agree. Missing visibility cannot establish optimizer coverage.
+    if (row.is_visible !== 'YES') index.usable = false;
     const key: IndexKey = row.column_name ? { column: row.column_name } : { expression: row.expression ?? undefined };
+    const prefixLength = toNumber(row.sub_part);
+    if (row.sub_part === null) key.prefixLength = null;
+    else if (prefixLength !== undefined && Number.isSafeInteger(prefixLength) && prefixLength > 0) {
+      key.prefixLength = prefixLength;
+    }
     if (row.collation === 'D') key.direction = 'desc';
     index.keys.push(key);
   }

@@ -15,10 +15,13 @@ import type { LoadwiseSettings } from './types/settings.js';
 import { terminalSafe } from './system/terminal-safe.js';
 import { CliUsageError } from './system/sentry.js';
 
+// Failure to run Git leaves the scope unknown, whereas a negative Git answer can rule it out.
+class GitScopeCheckError extends Error {}
+
 // Outside a work tree, git diff falls back to comparing two paths and prints its whole usage, so check first.
 function requireWorkTree(directory: string, flag: string): void {
   const inside = runGit(directory, ['rev-parse', '--is-inside-work-tree'], { useCwd: true });
-  if (inside.error) throw inside.error;
+  if (inside.error) throw new GitScopeCheckError(inside.error.message, { cause: inside.error });
   if (inside.stdout.trim() === 'true') return;
   // Git's first line says why, such as a missing repository.
   const reason = inside.stderr.trim().split(/\r?\n/, 1)[0];
@@ -135,7 +138,7 @@ function applyGitScope(directory: string, values: ParsedCheckValues): void {
     requireWorkTree(directory, values.staged ? '--staged' : '--changed-since');
   if (!values.uncommitted) return;
   const head = runGit(directory, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { useCwd: true });
-  if (head.error) throw head.error;
+  if (head.error) throw new GitScopeCheckError(head.error.message, { cause: head.error });
   if (head.status !== 0) throw new Error('--uncommitted requires a Git repository with an existing HEAD commit.');
   values['changed-since'] = 'HEAD';
 }
@@ -182,4 +185,4 @@ function parseCheckArgs(args: readonly string[]) {
   return { values, format, directory, selected: selectCheckers(values, settings), settings, baselineOptions };
 }
 
-export { parseCheckArgs, requireFullScan };
+export { GitScopeCheckError, parseCheckArgs, requireFullScan };

@@ -72,6 +72,7 @@ on:
       - 'engine/internal/plan/standalone_exclusions_test.go'
       - 'engine/internal/rule/failure.go'
       - 'engine/internal/rules/a11y/corerules/rules.go'
+      - 'engine/internal/rules/maint/analysismodule/scan.go'
       - 'engine/internal/rules/perf/requestnode/sibling_configs_test.go'
       - 'engine/internal/rules/rel/migrations/project.go'
       - 'engine/internal/secfiles/tracked_inventory_test.go'

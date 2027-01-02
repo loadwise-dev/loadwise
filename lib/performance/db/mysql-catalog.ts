@@ -13,7 +13,7 @@ FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 
 ORDER BY TABLE_NAME`,
   indexes: `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS table_name, INDEX_NAME AS index_name,
   NON_UNIQUE AS non_unique, SEQ_IN_INDEX AS position, COLUMN_NAME AS column_name, EXPRESSION AS expression,
-  INDEX_TYPE AS index_type, COLLATION AS collation
+  INDEX_TYPE AS index_type, COLLATION AS collation, SUB_PART AS sub_part, IS_VISIBLE AS is_visible
 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
   foreignKeys: `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS table_name, CONSTRAINT_NAME AS constraint_name,

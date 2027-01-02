@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { buildOptions } from './build.mjs';
-import { releaseTargets } from './common.mjs';
+import { binaryPath, releaseTargets } from './common.mjs';
 
 test('plain and release builds keep distinct output targets', () => {
   const local = buildOptions([]);
@@ -26,6 +26,28 @@ test('custom paths and porting units preserve explicit build choices', () => {
   assert.equal(selected.output, path.resolve('bin/my engine'));
   assert.equal(selected.pgo, false);
   assert.equal(buildOptions(['--no-pgo']).pgo, false);
+});
+
+test('a cross-build with a custom path cannot replace the checkout engine', () => {
+  for (const { platform, arch } of releaseTargets) {
+    const target = `${platform}-${arch}`;
+    const args = ['--target', target, '--out'];
+    if (platform === process.platform && arch === process.arch) {
+      assert.equal(buildOptions([...args, binaryPath()]).output, binaryPath());
+    } else {
+      assert.throws(() => buildOptions([...args, binaryPath()]), /--out.*local engine.*--target/);
+    }
+    const destination = path.resolve('bin', target);
+    assert.equal(buildOptions([...args, destination]).output, destination);
+  }
+});
+
+test('--out rejects existing directories for local and cross builds', () => {
+  assert.throws(() => buildOptions(['--out', '.']), /--out.*directory/);
+  for (const { platform, arch } of releaseTargets) {
+    const args = ['--target', `${platform}-${arch}`, '--out', process.cwd()];
+    assert.throws(() => buildOptions(args), /--out.*directory/);
+  }
 });
 
 test('ambiguous or missing arguments cannot overwrite the wrong binary', () => {

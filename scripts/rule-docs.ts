@@ -48,6 +48,7 @@ import {
   securityRules,
 } from '../lib/shared/rules/security/rule-ids.js';
 import {
+  additionalConfirmation,
   defaultAdmittedRules,
   isRuleHiddenByDefault,
   reviewFirstRules,
@@ -99,7 +100,7 @@ const publishedExampleLanguages = new Map([
 
 // Each rule page states whether its findings show by default, at the end of its "What it flags" section.
 const HIDDEN_BY_DEFAULT_LINK = '[Rules hidden by default](/false-positives#rules-hidden-by-default)';
-const VISIBILITY_PARAGRAPH = /^This rule is (?:hidden|shown) by default\b.*\n\n?/gm;
+const VISIBILITY_PARAGRAPH = /\n\nThis rule is (?:hidden|shown) by default\b.*\n*$/;
 const WHAT_IT_FLAGS_HEADING = '## What it flags\n';
 // Only `loadwise perf db` reports these, and it reads neither the Loadwise config nor the default-hiding policy.
 const databaseOnlyRules: ReadonlySet<string> = new Set(databaseRules);
@@ -118,7 +119,6 @@ const allFindingsOnlyRules: ReadonlySet<string> = new Set([
 const visibilityText = {
   admitted: `This rule is shown by default: labelled sites from projects Loadwise was not tuned on admitted it. See ${HIDDEN_BY_DEFAULT_LINK}.`,
   unproven: `This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with \`--all-findings\` and in \`loadwise agent triage --include-review-first\`, which lists findings the rule marks \`confidence: "confirmed"\` first. Set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
-  confirmedShown: `This rule is hidden by default, except for the findings it marks \`confidence: "confirmed"\`, which show: in those, a request handler pipes a file or network stream and nothing handles its error, so one failed stream crashes the program. Its other findings appear with \`--all-findings\` and in \`loadwise agent triage --include-review-first\`. Set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show all of them by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
   reviewFirst: `This rule is hidden by default because it is often wrong without project context that Loadwise cannot see. Show its findings with \`--all-findings\`, or set it to \`"warn"\` or \`"error"\` under \`rules\` in the Loadwise config to show it by default. See ${HIDDEN_BY_DEFAULT_LINK}.`,
 };
 
@@ -142,22 +142,26 @@ function visibilityFor(ruleId: string): string | undefined {
   if (!isRuleHiddenByDefault(ruleId)) return undefined;
   const proof = shownWhenConfirmed.get(ruleId);
   if (!proof) return visibilityText.unproven;
-  if (ruleId === 'stream-pipe-unhandled-error') return visibilityText.confirmedShown;
+  const alternative = additionalConfirmation.get(ruleId);
+  if (alternative) {
+    return `This rule is shown by default for two confirmed patterns. ${proof} ${alternative} Other findings appear with \`--all-findings\`. See ${HIDDEN_BY_DEFAULT_LINK}.`;
+  }
   return `This rule is hidden by default except when Loadwise confirms the following behavior. ${proof} Other findings appear with \`--all-findings\`. See ${HIDDEN_BY_DEFAULT_LINK}.`;
 }
 
 /** The page text with its visibility paragraph regenerated; `text` uses LF line endings. */
 function withVisibility(text: string, ruleId: string): string {
-  const withoutVisibility = text.replaceAll(VISIBILITY_PARAGRAPH, '');
+  const sectionStart = text.indexOf(WHAT_IT_FLAGS_HEADING);
+  if (sectionStart === -1) return text;
+  const nextHeading = text.indexOf('\n## ', sectionStart + WHAT_IT_FLAGS_HEADING.length);
+  const sectionEnd = nextHeading === -1 ? text.length : nextHeading;
+  // Similar wording in examples and authored notes is not a generated notice.
+  const section = text.slice(sectionStart, sectionEnd);
+  const body = section.replace(VISIBILITY_PARAGRAPH, '');
   const paragraph = visibilityFor(ruleId);
-  if (!paragraph) return withoutVisibility;
-  const sectionStart = withoutVisibility.indexOf(WHAT_IT_FLAGS_HEADING);
-  if (sectionStart === -1) return withoutVisibility;
-  const nextHeading = withoutVisibility.indexOf('\n## ', sectionStart + WHAT_IT_FLAGS_HEADING.length);
-  if (nextHeading === -1) return withoutVisibility.trimEnd() + '\n\n' + paragraph + '\n';
-  return (
-    withoutVisibility.slice(0, nextHeading).trimEnd() + '\n\n' + paragraph + '\n' + withoutVisibility.slice(nextHeading)
-  );
+  if (!paragraph && body === section) return text;
+  const notice = paragraph ? '\n\n' + paragraph : '';
+  return text.slice(0, sectionStart) + body.trimEnd() + notice + '\n' + text.slice(sectionEnd);
 }
 
 interface NavigationGroup {
@@ -353,6 +357,14 @@ function indexBlock(checker: string, groupKey: string, pages: readonly RulePage[
   ].join('\n');
 }
 
+// A missing end marker can make a block consume authored text up to the next block's end.
+function checkRuleMarkers(file: string, text: string, blockPattern: RegExp): void {
+  const markers = text.match(/(?:<!--|\{\/\*) loadwise:rules:(?:start checker=|end\b)/g);
+  if (!markers) return;
+  const blocks = text.match(blockPattern) ?? [];
+  if (markers.length !== blocks.length * 2) throw new Error(`${file}: nested or unpaired rule markers`);
+}
+
 // Pages that no README marker covers would be missing from the index, so they fail the build.
 function uncoveredPages(readme: string, pages: readonly RulePage[]): string[] {
   const covered = new Set([...readme.matchAll(MARKER_PATTERN)].map((match) => `${match[1]}/${match[2]}`));
@@ -360,6 +372,7 @@ function uncoveredPages(readme: string, pages: readonly RulePage[]): string[] {
 }
 
 async function renderReadme(readmePath: string, readme: string, pages: readonly RulePage[]): Promise<string> {
+  checkRuleMarkers(readmePath, readme, MARKER_PATTERN);
   const uncovered = uncoveredPages(readme, pages);
   if (uncovered.length > 0) {
     throw new Error(`No README marker block covers the checker and group of: ${uncovered.join(', ')}`);
@@ -472,6 +485,7 @@ async function renderSitePages(rootDir: string, pages: readonly RulePage[]): Pro
     const filePath = path.join(rootDir, SITE_DIR, name);
     const source = fs.readFileSync(filePath, 'utf8');
     const text = source.replaceAll('\r\n', '\n');
+    checkRuleMarkers(name, text, SITE_MARKER_PATTERN);
     let hasMarkers = false;
     const withLinks = text.replaceAll(SITE_MARKER_PATTERN, (_block, checker: string, groupKey: string) => {
       hasMarkers = true;

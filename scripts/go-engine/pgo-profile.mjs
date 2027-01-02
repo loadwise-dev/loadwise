@@ -5,6 +5,7 @@
 //                                          [--concurrency <scans at once>]
 //   node scripts/go-engine/pgo-profile.mjs --profile-rules
 // The rule benchmarks include parsing one file per operation and never regenerate default.pgo.
+// Pass --work to keep each run in a new folder under that directory. Failed runs keep their diagnostics too.
 //
 // It builds a profiling copy of the engine without PGO, runs `loadwise check` with every checker over each repo, once
 // by default and once with --all-findings, and merges the CPU profiles of every engine process into one. The profiling
@@ -32,7 +33,10 @@ const flushWaitMs = 60 * 1000;
 
 function option(name, fallback) {
   const index = process.argv.indexOf(name);
-  return index === -1 ? fallback : process.argv[index + 1];
+  if (index === -1) return fallback;
+  const value = process.argv[index + 1];
+  if (!value?.trim() || value.startsWith('--')) throw new Error(`${name} requires a value`);
+  return value;
 }
 
 // The overlay wraps main and flushes before explicit exits, including the normal findings exit.
@@ -59,6 +63,11 @@ func main() {
 	if directory == "" {
 		loadwiseMain()
 		return
+	}
+	// Wait for process exit instead of letting the launcher leave on the early
+	// status notice. On Windows its exit can kill us before StopCPUProfile.
+	if err := os.Unsetenv(exitNoticeVariable); err != nil {
+		panic(err)
 	}
 	// The marker stays on disk, so even a reused PID cannot claim this name again.
 	marker, err := os.CreateTemp(directory, strconv.Itoa(os.Getpid())+"-*.start")
@@ -218,6 +227,29 @@ function profileRules(go) {
   checkRuleSamples(stdout);
 }
 
+export async function withProfileWork(requested, generate) {
+  const parent = requested === undefined ? os.tmpdir() : path.resolve(requested);
+  if (requested !== undefined) fs.mkdirSync(parent, { recursive: true });
+  // Isolate the binary and source overlay as well as the individual profiles on every run.
+  const work = fs.mkdtempSync(path.join(parent, 'loadwise-pgo-'));
+  console.error(`profiling in ${work}`);
+  if (requested !== undefined) return generate(work);
+
+  const created = fs.lstatSync(work, { bigint: true });
+  // Never clean up on failure: a rejected worker can still have peers writing profiles.
+  const output = await generate(work);
+  try {
+    const current = fs.lstatSync(work, { bigint: true });
+    if (!current.isDirectory() || current.dev !== created.dev || current.ino !== created.ino) return output;
+    const relative = path.relative(fs.realpathSync(work), fs.realpathSync(output));
+    const outside = path.isAbsolute(relative) || relative.startsWith('..' + path.sep);
+    if (outside) fs.rmSync(work, { recursive: true, maxRetries: 3 });
+  } catch (error) {
+    console.warn(`Profile written. Could not remove temporary files in ${work}: ${error.message}`);
+  }
+  return output;
+}
+
 async function main() {
   const go = goCommand();
   if (!go) throw new Error('Go is not installed; set LOADWISE_GO to the Go command.');
@@ -227,9 +259,12 @@ async function main() {
   }
   const corpus = path.resolve(option('--corpus', path.join(repositoryRoot, '..', 'loadwise-corpus')));
   const repos = option('--repos', defaultRepos.join(',')).split(',');
-  const work = path.resolve(option('--work') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'loadwise-pgo-')));
+  if (repos.some((repo) => !repo.trim())) throw new Error('--repos requires nonempty repository names');
+  const requested = option('--work');
   const output = path.resolve(option('--out', path.join(mainPackage, 'default.pgo')));
   const concurrency = Number(option('--concurrency', '1'));
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+    throw new Error('--concurrency requires a positive integer');
   const cli = path.join(repositoryRoot, 'dist', 'bin', 'loadwise.js');
   if (!fs.existsSync(cli)) throw new Error(`${cli} does not exist: run npm run build first.`);
   for (const repo of repos)
@@ -237,16 +272,24 @@ async function main() {
 
   run(process.execPath, [path.join(import.meta.dirname, 'pin.mjs')]);
   embedLibpgQuery();
-  const binary = buildProfilingEngine(go, work);
+  await withProfileWork(requested, (work) => generateProfile({ go, work, output, corpus, repos, concurrency, cli }));
+}
+
+export function freshProfiles(work) {
   const profiles = path.join(work, 'profiles');
-  fs.rmSync(profiles, { recursive: true, force: true });
-  fs.mkdirSync(profiles, { recursive: true });
+  fs.mkdirSync(profiles);
+  return profiles;
+}
+
+async function generateProfile({ go, work, output, corpus, repos, concurrency, cli }) {
+  const binary = buildProfilingEngine(go, work);
+  const profiles = freshProfiles(work);
   const env = scanEnvironment(binary, profiles);
   const queue = repos.flatMap((repo) => modes.map((mode) => ({ repo, mode })));
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) await profileScan(cli, corpus, env, next);
   };
-  await Promise.all(Array.from({ length: concurrency }, worker));
+  await Promise.all(Array.from({ length: Math.min(queue.length, concurrency) }, worker));
   waitForProfiles(profiles);
   // Sorted, so the same profiles always merge in the same order.
   const collected = fs
@@ -265,6 +308,7 @@ async function main() {
   if (merged.status !== 0) throw new Error(`go tool pprof exited with ${merged.status}: ${merged.stderr}`);
   fs.writeFileSync(output, merged.stdout);
   console.error(`merged ${collected.length} profiles into ${path.relative(process.cwd(), output)}`);
+  return output;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();

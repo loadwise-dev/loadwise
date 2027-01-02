@@ -7,21 +7,47 @@ invalid:
 ---
 id: csharp-string-concat-in-loop
 valid:
+  - 'using String = System.Int32; class X { void Run(int[] items) { String? count = 0; foreach (var n in items) { count += n; } } }'
+  - 'namespace N { using String = System.Int32; class X { void Run(String? count, int[] items) { foreach (var n in items) { count = count + n; } } } }'
   - 'class X { void Run() { int count = 0; foreach (var n in items) { count += n; } } }'
+  - 'class X { void Run(int[] items) { int? count = 0; foreach (var n in items) { count += n; } } }'
 invalid:
+  - 'using String = System.String; class X { void Run(String? msg, string[] items) { foreach (var s in items) { msg += s; } } }'
+  - 'using String = System.Int32; class X { void Run(string? msg, string[] items) { foreach (var s in items) { msg += s; } } }'
+  - 'class X { void Run(string[] items) { string? msg = ""; foreach (var s in items) { msg += s; } } }'
+  - 'class X { void Run(System.String? msg, string[] items) { foreach (var s in items) { msg = msg + s; } } }'
   - 'class X { void Run() { string msg = ""; foreach (var s in items) { msg += s; } } }'
   - 'class X<T> : Parent, IWorker { public void Run() { string msg = ""; foreach (var s in items) { msg += s; } } }'
 ---
 id: csharp-ef-count-materialized
 valid:
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run(CancellationToken ct) => await orders.CountAsync(ct); }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run(CancellationToken ct) => (await orders.ToListAsync(ct)).Count(order => order.Active); }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run(IQueryable<Order> orders, CancellationToken ct) => (await orders.ToListAsync(ct)).Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { async Task<int> Run(IQueryable<Order> orders, CancellationToken ct) => (await orders.ToArrayAsync(ct)).Length; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToListAsync(pageSize: 10)).Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToArrayAsync(10)).Length; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToListAsync(false)).Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class Outer { DbSet<Order> Orders; class Inner { List<Order> Orders { get; set; } int Run() => Orders.ToList().Count; } }'
   - 'using Microsoft.EntityFrameworkCore; class X { int Run(List<Order> orders) => orders.ToList().Count; }'
 invalid:
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run(CancellationToken ct) => (await orders.ToListAsync(ct)).Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { async Task<int> Run(AppDbContext db, CancellationToken ct) => (await db.Orders.ToArrayAsync(cancellationToken: ct)).Length; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToListAsync()).Count; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToArrayAsync(CancellationToken.None)).Length; }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> orders; async Task<int> Run() => (await orders.ToListAsync(default)).Count; }'
   - 'using Microsoft.EntityFrameworkCore; class X : DbContext { DbSet<Order> orders; int Run() => orders.ToList().Count; }'
   - 'using Microsoft.EntityFrameworkCore; class X : DbContext { public DbSet<Order> Orders { get; set; } int Run() => Orders.ToArray().Length; }'
 ---
 id: csharp-ef-query-in-loop
 valid:
+  - 'using Microsoft.EntityFrameworkCore; class Outer { DbSet<Order> Orders; class Inner { IQueryable<Order> Orders { get; set; } void Run() { foreach (var id in ids) { Orders.AsNoTracking().FirstOrDefault(row => row.Id == id); } } } }'
   - 'using Microsoft.EntityFrameworkCore; class X { void Run(List<Order> rows) { foreach (var id in ids) { rows.FirstOrDefault(row => row.Id == id); } } }'
+  - 'using Microsoft.EntityFrameworkCore; class X { IQueryable<Order> rows; void Run() { foreach (var id in ids) { rows.AsNoTracking().FirstOrDefault(row => row.Id == id); } } }'
+  - 'using Microsoft.EntityFrameworkCore; class X { void Run(AppDbContext db) { foreach (var id in ids) { db.Rows.AsNoTracking().FirstOrDefault(row => row.Id == id); } } }'
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> rows; void Run() { foreach (var id in ids) { rows.AsNoTracking().FirstOrDefault(row => row.Active); } } }'
 invalid:
+  - 'using Microsoft.EntityFrameworkCore; class X { DbSet<Order> rows; async Task Run() { foreach (var id in ids) { await rows.AsNoTracking().FirstOrDefaultAsync(row => row.Id == id); } } }'
+  - 'using Microsoft.EntityFrameworkCore; class X { public DbSet<Order> Orders { get; set; } void Run() { foreach (var id in ids) { Orders.AsNoTracking().Where(row => row.Id == id).ToList(); } } }'
   - 'using Microsoft.EntityFrameworkCore; class X : DbContext { DbSet<Order> rows; void Run() { foreach (var id in ids) { rows.FirstOrDefault(row => row.Id == id); } } }'
   - 'using Microsoft.EntityFrameworkCore; class X : DbContext { public DbSet<Order> Orders { get; set; } void Run() { foreach (var id in ids) { Orders.FirstOrDefault(row => row.Id == id); } } }'

@@ -6,6 +6,7 @@ import { EngineInstallError } from '../lib/shared/system/engine-binary.js';
 import { crashReportsWanted } from '../lib/shared/system/launcher-request.js';
 
 const usageExitCode = 2;
+const crashReportOption = '--report-crashes';
 
 // A missing engine, or an installed one that is not the one this release pins, stops here with its fix instead of a
 // stack.
@@ -25,14 +26,18 @@ function goCheckOrExit(argv: readonly string[]): GoCheck | undefined {
 
 // The Go engine runs every command but `--version` and `perf db`, and exits here before the CLI loads anything else.
 const argv = process.argv.slice(2);
-if (argv[0] === 'help' && argv.length <= 2) {
-  argv.shift();
-  argv.push('--help');
+if (argv.includes('help')) {
+  const { words, positions } = commandLine(argv);
+  const first = words[0] === crashReportOption ? 1 : 0;
+  if (words[first] === 'help' && words.length <= first + 2 && !words.includes('--')) {
+    // Keep trailing global options in place so a missing concurrency value stays missing.
+    argv.splice(positions[words.length - 1] + 1, 0, '--help');
+    argv.splice(positions[first], 1);
+  }
 }
 const goCheckRun = goCheckOrExit(argv);
 if (goCheckRun) process.exit(await runGoCheck(goCheckRun));
 
-const crashReportOption = '--report-crashes';
 const versionOptions = new Set(['--version', '-v']);
 const unknownOptionMessage = /^Unknown option '--([^'=]+)/;
 const longOptionPattern = /--[a-z][a-z0-9-]*/g;
@@ -87,8 +92,8 @@ async function reportFailure(error: unknown, command: string, reportCrashesFlag:
   }
 }
 
-const reportCrashesFlag = argv[0] === crashReportOption;
 const { words, concurrency } = commandLine(argv);
+const reportCrashesFlag = words[0] === crashReportOption;
 if (concurrency !== undefined) process.env.LOADWISE_CONCURRENCY = concurrency;
 const commandArgs = reportCrashesFlag ? words.slice(1) : words;
 const command = commandTag(commandArgs[0]);

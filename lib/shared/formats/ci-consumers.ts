@@ -73,12 +73,17 @@ function gitlabCoverage(entry: ReportEntry) {
 const gitlabSeverity = { low: 'minor', medium: 'major', high: 'critical', critical: 'blocker' };
 
 export function formatGitlab(entries: readonly ReportEntry[]): string {
-  const problems = entries.flatMap(locatedRows).flatMap(({ finding, file, line, level, pillar }) => {
-    const fingerprint =
-      finding.id ??
-      createHash('sha256')
+  const firstColumn = new Map<string, number>();
+  const fallbacks: { index: number; column: number }[] = [];
+  const problems = entries.flatMap(locatedRows).map(({ finding, file, line, column, level, pillar }, index) => {
+    let fingerprint = finding.id;
+    if (fingerprint == null) {
+      fingerprint = createHash('sha256')
         .update(JSON.stringify([pillar, file, finding.ruleId, line, finding.message]))
         .digest('hex');
+      firstColumn.set(fingerprint, Math.min(firstColumn.get(fingerprint) ?? column, column));
+      fallbacks.push({ index, column });
+    }
     const severity =
       level === 'note'
         ? 'info'
@@ -87,16 +92,24 @@ export function formatGitlab(entries: readonly ReportEntry[]): string {
           : level === 'error'
             ? 'major'
             : 'minor';
-    return [
-      {
-        description: finding.message,
-        check_name: finding.ruleId,
-        fingerprint,
-        severity,
-        location: { path: file, lines: { begin: line } },
-      },
-    ];
+    return {
+      description: finding.message,
+      check_name: finding.ruleId,
+      fingerprint,
+      severity,
+      location: { path: file, lines: { begin: line } },
+    };
   });
+  // Keep the legacy fingerprint at the leftmost position regardless of report order.
+  for (const { index, column } of fallbacks) {
+    const problem = problems[index];
+    const legacy = problem.fingerprint;
+    if (column > (firstColumn.get(legacy) ?? column)) {
+      problem.fingerprint = createHash('sha256')
+        .update(JSON.stringify([legacy, column]))
+        .digest('hex');
+    }
+  }
   return JSON.stringify([...problems, ...entries.flatMap(gitlabCoverage)], null, 2);
 }
 

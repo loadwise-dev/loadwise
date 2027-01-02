@@ -14,6 +14,7 @@ const policy = readRuleData<{
   secretRules: string[];
   dependencyRule: string;
   shownWhenConfirmed: Table;
+  additionalConfirmation: Table;
   undismissableRules: string[];
 }>('policy.json');
 
@@ -45,6 +46,7 @@ test('every rule id the rule data names is a registered rule', () => {
     ...policy.secretRules,
     policy.dependencyRule,
     ...Object.keys(policy.shownWhenConfirmed),
+    ...Object.keys(policy.additionalConfirmation),
     ...policy.undismissableRules,
     ...exampleRuleIds(),
   ];

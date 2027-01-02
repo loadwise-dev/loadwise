@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { parse } from 'yaml';
+import { workflowTestBash } from './workflow-test-bash.mjs';
 
 function workflow(name) {
   return parse(fs.readFileSync(new URL(`../workflows/${name}.yml`, import.meta.url), 'utf8'));
@@ -298,7 +299,7 @@ function evaluate(expression, { github = {}, inputs = {}, needs = {} }) {
   return new Function(...names, `return (${source});`)(github, inputs, needs, format, JSON.parse);
 }
 
-const bash = process.env.LOADWISE_TEST_BASH || 'bash';
+const bash = workflowTestBash();
 const scopeStep = check.jobs.scope.steps.find(({ id }) => id === 'scope');
 
 // Answers for the three GitHub reads of the scope step; an empty answer reads as "no queue delay, no earlier run".

@@ -93,6 +93,11 @@ export interface CheckerResult {
   findings: ScanFinding[];
   engine?: 'js' | 'native' | 'go';
   scannedFiles?: number;
+  /**
+   * Counts contextual sites before baseline exclusions, then subtracts duplicates when the remaining
+   * sites share a repair. Selecting explicit IDs preserves separate sites. This count can differ
+   * from the number of contextual findings displayed after baseline filtering.
+   */
   contextualFindingCount?: number;
   /**
    * Present when a default report left unproven rules unrun; `contextualFindingCount` then counts only the rules that

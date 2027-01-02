@@ -105,10 +105,6 @@ language: Rust
 severity: warning
 message: This standard-library MutexGuard remains live across an await. Release the lock before awaiting unless the caller requires it to stay held.
 utils:
-  suspension:
-    kind: await_expression
-    not:
-      has: { kind: identifier, pattern: $GUARD, stopBy: end }
   scope-boundary:
     any: [{ kind: closure_expression }, { kind: function_item }, { kind: async_block }]
   possible-guard-move:
@@ -117,6 +113,10 @@ utils:
       pattern: $GUARD
       stopBy: end
       not: { inside: { kind: reference_expression } }
+  suspension:
+    kind: await_expression
+    # A direct borrow in the awaited call leaves ownership with the caller.
+    not: { matches: possible-guard-move }
   standard-mutex:
     any:
       - regex: '^(&\s*(mut\s+)?)?(::)?std::sync::Mutex\s*<'

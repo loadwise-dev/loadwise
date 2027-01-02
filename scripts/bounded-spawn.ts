@@ -65,6 +65,7 @@ export function createBoundedCapture(requestedBytes: number): BoundedCapture {
 
 interface CapturedRun {
   stdout: string;
+  stderrNotice: string | undefined;
   status: number;
 }
 
@@ -76,7 +77,8 @@ export function spawnCaptured(
   {
     maxOutputBytes = MAX_OUTPUT_BYTES,
     timeoutMs = RUN_TIMEOUT_MS,
-  }: { maxOutputBytes?: number; timeoutMs?: number } = {},
+    detectNotice,
+  }: { maxOutputBytes?: number; timeoutMs?: number; detectNotice?: (chunk: Buffer) => string | undefined } = {},
 ): Promise<CapturedRun> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -87,15 +89,19 @@ export function spawnCaptured(
       reject(new Error(`${label}: timed out`));
     }, timeoutMs);
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
-    child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+    let stderrNotice: string | undefined;
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr.push(chunk);
+      stderrNotice ??= detectNotice?.(chunk);
+    });
     child.on('error', (error: Error) => {
       clearTimeout(timer);
       reject(new Error(`${label}: ${error.message}`));
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      const errText = stderr.text().trim();
-      const errSuffix = errText ? `: ${errText}${stderr.truncated ? ' (stderr truncated)' : ''}` : '';
+      const errText = stderrNotice ?? stderr.text().trim();
+      const errSuffix = errText ? `: ${errText}${!stderrNotice && stderr.truncated ? ' (stderr truncated)' : ''}` : '';
       if (stdout.truncated) {
         reject(new Error(`${label}: stdout exceeded ${capturableBytes(maxOutputBytes)} bytes (truncated)${errSuffix}`));
         return;
@@ -112,7 +118,7 @@ export function spawnCaptured(
           return;
         }
       }
-      resolve({ stdout: stdout.text(), status: code });
+      resolve({ stdout: stdout.text(), stderrNotice, status: code });
     });
   });
 }

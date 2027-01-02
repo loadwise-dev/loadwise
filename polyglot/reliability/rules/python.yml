@@ -198,6 +198,18 @@ rule:
     - has:
         any:
           - pattern: $PARAM.$MUTATOR($$$ARGS)
+          # Only a literal list default proves += extends the shared object in place.
+          - all:
+              - pattern: { context: '$PARAM += $VALUES', selector: augmented_assignment }
+              - inside:
+                  kind: function_definition
+                  stopBy: { matches: scope-boundary }
+                  has:
+                    field: parameters
+                    has:
+                      all:
+                        - has: { field: name, pattern: $PARAM }
+                        - has: { field: value, kind: list }
           - kind: assignment
             all:
               - has: { field: right, pattern: $WRITE_VALUE }
@@ -284,7 +296,14 @@ severity: warning
 message: The direct requests call has no visible timeout. Review the caller’s timeout, retry, and streaming requirements before setting one.
 utils:
   request-unpacking-target:
-    any: [{ kind: pattern_list }, { kind: tuple_pattern }, { kind: list_pattern }, { kind: list_splat_pattern }]
+    any:
+      [
+        { kind: pattern_list },
+        { kind: tuple_pattern },
+        { kind: list_pattern },
+        { kind: list_splat_pattern },
+        { kind: as_pattern_target },
+      ]
   request-binding-target:
     any:
       - { kind: identifier, pattern: $CLIENT }
@@ -328,6 +347,17 @@ rule:
           has:
             matches: request-scope-binding
             stopBy: { matches: request-scope-boundary }
+    # Entering the context binds the alias after evaluating the manager expression.
+    - not:
+        inside:
+          kind: with_statement
+          field: body
+          stopBy: { kind: class_definition }
+          has:
+            kind: as_pattern
+            stopBy: { kind: block }
+            inside: { kind: with_item }
+            has: { field: alias, matches: request-binding-target }
     - not:
         inside:
           kind: class_definition

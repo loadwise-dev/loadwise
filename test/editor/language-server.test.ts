@@ -926,7 +926,37 @@ test('deleting a folder clears diagnostics for its children with one delete noti
     'the scan after a probed folder disappeared',
   );
   const registrations = client.serverRequests.filter(({ method }) => method === 'client/registerCapability');
-  assert.match(JSON.stringify(registrations), /"globPattern":"\*\*\/\*","kind":4/);
+  assert.match(JSON.stringify(registrations), /"globPattern":"\*\*\/\*","kind":5/);
+});
+
+test('a directory-only move between workspace roots discovers new source inputs', async (context) => {
+  const base = temporaryBase();
+  const file = 'src/orders.ts';
+  const shop = createWorkspace(base, 'shop', { [file]: ordersText });
+  const billing = createWorkspace(base, 'billing', { 'notice.html': '<p>Billing</p>' });
+  const finding = { file, line: 1, column: 1, ruleId: 'deep-nesting', message: 'Nested.' };
+  writeReport(shop, 'maint.json', [finding]);
+  writeReport(billing, 'a11y.json', [{ ...finding, file: 'notice.html', ruleId: 'a11y-html-missing-lang' }]);
+  const client = await startServer(context, shop);
+  client.notify('workspace/didChangeWorkspaceFolders', {
+    event: { added: [{ uri: billing.uri, name: 'billing' }], removed: [] },
+  });
+  const source = fileUri(shop, file);
+  const destination = fileUri(billing, file);
+  await until(() => client.diagnostics.get(source)?.length === 1, 'the original finding');
+  await until(() => client.diagnostics.get(fileUri(billing, 'notice.html'))?.length === 1, 'the markup-only root');
+
+  fs.renameSync(path.join(shop.root, 'src'), path.join(billing.root, 'src'));
+  writeReport(shop, 'maint.json', []);
+  writeReport(billing, 'maint.json', [finding]);
+  client.notify('workspace/didChangeWatchedFiles', {
+    changes: [
+      { uri: fileUri(shop, 'src'), type: 3 },
+      { uri: fileUri(billing, 'src'), type: 1 },
+    ],
+  });
+  await until(() => client.diagnostics.get(source)?.length === 0, 'the old finding to clear');
+  await until(() => codes(client.diagnostics.get(destination)).includes('deep-nesting'), 'the finding in its new root');
 });
 
 test('the CLI honors a dismissal saved by the language server and shows its reason on request', async (context) => {
@@ -1475,6 +1505,31 @@ AbortSignal.timeout = (delay) => timeout(delay === productionProbeMs ? fixturePr
   );
   return ['--require', probeDeadline];
 }
+
+test('a directory named like a source file refreshes cached input kinds after a single create', async (context) => {
+  const workspace = createWorkspace(temporaryBase(), 'directory-create', {
+    'tsconfig.json': '{}',
+    'orders.ts': ordersText,
+  });
+  writeReport(workspace, 'watch.json', [finding('orders.ts', 'array-repeated-find')]);
+  const client = await startServer(context, workspace, { nodeArgs: polyglotFixtureArgs(workspace) });
+  const ordersUri = fileUri(workspace, 'orders.ts');
+  await until(() => client.diagnostics.get(ordersUri)?.length === 1, 'the initial TypeScript scan');
+
+  const file = 'next.js/sample.py';
+  const rule = 'python-copy-growing-list';
+  fs.mkdirSync(path.join(workspace.root, 'next.js'));
+  fs.writeFileSync(path.join(workspace.root, file), 'print("ready")\n');
+  writeReport(workspace, 'perf-polyglot.json', [finding(file, rule)]);
+  client.notify('workspace/didChangeWatchedFiles', {
+    changes: [{ uri: fileUri(workspace, 'next.js'), type: 1 }],
+  });
+  await until(
+    () => codes(client.diagnostics.get(fileUri(workspace, file))).includes(rule),
+    'the Python finding inside the new directory',
+    rescanTimeoutMs,
+  );
+});
 
 test('edits known to affect only existing JS or TS files keep completed polyglot findings', async (context) => {
   const workspace = createWorkspace(temporaryBase(), 'mixed', {

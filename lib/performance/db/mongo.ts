@@ -253,8 +253,8 @@ async function inspectMongo(gateway: MongoGateway, { now = Date.now() }: { now?:
   }
   const operations = (await profiledCollectionScans(gateway, notes)).map(({ ns, docsExamined, nreturned }) => ({
     ns,
-    docsExamined: Number(docsExamined) || 0,
-    nreturned: Number(nreturned) || 0,
+    docsExamined,
+    nreturned,
   }));
   const findings = inspectCatalog({ engine: 'mongo', databaseName, now, collections: catalog, operations });
   return { serverVersion: String(build?.version ?? ''), findings, notes, tables };

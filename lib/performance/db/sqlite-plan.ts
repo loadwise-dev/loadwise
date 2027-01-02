@@ -74,7 +74,7 @@ export async function inspectSqlite(directory: string, databaseFile: string, que
         // scanned. Other entries (USE TEMP B-TREE FOR ORDER BY) read no table.
         const accesses = details.filter((detail) => tableAccess.test(detail));
         if (accesses.length !== 1) continue;
-        const scannedTable = /^SCAN (?:TABLE )?([a-z_]\w*)$/i.exec(accesses[0])?.[1]?.toLowerCase();
+        const scannedTable = /^SCAN (?:TABLE )?(?:main\.)?([a-z_]\w*)$/i.exec(accesses[0])?.[1]?.toLowerCase();
         if (!filteredTable || scannedTable !== filteredTable) continue;
         const table = tables.get(filteredTable);
         if (!table) continue;
