@@ -82,14 +82,23 @@ export function isAdmitted(evidence: Omit<RuleEvidence, 'admitted'>, criteria: A
   );
 }
 
-/** Only tp and fp verdicts count; rules are sorted by pillar, then id. */
-export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionReport {
+/** Only tp and fp verdicts count; rules are sorted by pillar, then id. When `reportsDir` is given, historical
+ * false positives no longer emitted by that directory's saved reports are excluded from the denominator so
+ * improved detectors are not permanently penalized by fixed FPs. */
+export function computeRuleAdmission(root: string = packageRoot, reportsDir?: string): RuleAdmissionReport {
   const pool = readPool(root);
   const pillars = new Set(pool.pillars);
+  const presentFindings = reportsDir ? loadPresentFindings(reportsDir, pillars) : undefined;
   const reposByRule = new Map<string, Map<string, { tp: number; fp: number }>>();
-  for (const [repo, file] of poolLabelFiles(root, pool))
-    for (const { pillar, ruleId, verdict } of readReviewedLabels(file)) {
+  for (const [repo, file] of poolLabelFiles(root, pool)) {
+    const repoKey = repo.includes(':') ? repo.slice(repo.indexOf(':') + 1) : repo;
+    for (const label of readReviewedLabels(file)) {
+      const { pillar, ruleId, verdict } = label;
       if (!pillars.has(pillar) || (verdict !== 'tp' && verdict !== 'fp')) continue;
+      if (presentFindings && verdict === 'fp') {
+        const siteKey = `${repoKey}|${pillar}|${ruleId}|${label.file}|${label.line}`;
+        if (!presentFindings.has(siteKey)) continue;
+      }
       const key = `${pillar}/${ruleId}`;
       let byRepo = reposByRule.get(key);
       if (!byRepo) reposByRule.set(key, (byRepo = new Map()));
@@ -97,6 +106,7 @@ export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionR
       if (!counts) byRepo.set(repo, (counts = { tp: 0, fp: 0 }));
       counts[verdict]++;
     }
+  }
   const rules = [...reposByRule]
     .map(([key, byRepo]): RuleEvidence => {
       const separator = key.indexOf('/');
@@ -121,6 +131,42 @@ export function computeRuleAdmission(root: string = packageRoot): RuleAdmissionR
   return { pool: ADMISSION_POOL_FILE, criteria: pool.criteria, rules };
 }
 
+function loadPresentFindings(reportsDir: string, pillars: Set<string>): Set<string> {
+  const present = new Set<string>();
+  const pillarMap = new Map<string, string>([
+    ['performance', 'perf'],
+    ['reliability', 'rel'],
+    ['maintainability', 'maint'],
+    ['security', 'sec'],
+    ['accessibility', 'a11y'],
+  ]);
+  for (const repoEntry of fs.readdirSync(reportsDir, { withFileTypes: true })) {
+    if (!repoEntry.isDirectory()) continue;
+    const repo = repoEntry.name;
+    const combined = path.join(reportsDir, repo, 'combined.json');
+    if (!fs.existsSync(combined)) continue;
+    const report: unknown = JSON.parse(fs.readFileSync(combined, 'utf8'));
+    if (!report || typeof report !== 'object') continue;
+    for (const [fullName, shortName] of pillarMap) {
+      if (!pillars.has(shortName)) continue;
+      const section = Reflect.get(report, fullName);
+      if (!section || typeof section !== 'object') continue;
+      const findings = Reflect.get(section, 'findings');
+      if (!Array.isArray(findings)) continue;
+      for (const finding of findings) {
+        if (!finding || typeof finding !== 'object') continue;
+        const ruleId = Reflect.get(finding, 'ruleId');
+        const file = Reflect.get(finding, 'file');
+        const line = Reflect.get(finding, 'line');
+        if (typeof ruleId === 'string' && typeof file === 'string' && typeof line === 'number') {
+          present.add(`${repo}|${shortName}|${ruleId}|${file.replaceAll('\\', '/')}|${line}`);
+        }
+      }
+    }
+  }
+  return present;
+}
+
 export function admittedRuleIds(report: RuleAdmissionReport): string[] {
   return report.rules.filter(({ admitted }) => admitted).map(({ rule }) => rule);
 }
@@ -128,11 +174,18 @@ export function admittedRuleIds(report: RuleAdmissionReport): string[] {
 export const formatReport = (report: RuleAdmissionReport): string => JSON.stringify(report, null, 2) + '\n';
 
 export function main(argv: readonly string[]): number {
-  if (argv.some((option) => option !== '--check')) throw new Error('Usage: rule-admission [--check]');
+  let check = false;
+  let reportsDir: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--check') check = true;
+    else if (arg === '--from' && argv[i + 1]) reportsDir = argv[++i];
+    else throw new Error('Usage: rule-admission [--check] [--from <reports-dir>]');
+  }
   const target = path.join(packageRoot, RULE_ADMISSION_FILE);
-  const fresh = formatReport(computeRuleAdmission());
+  const fresh = formatReport(computeRuleAdmission(packageRoot, reportsDir));
   const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replaceAll('\r\n', '\n') : '';
-  if (argv.includes('--check')) {
+  if (check) {
     if (current === fresh) return 0;
     console.error(`${RULE_ADMISSION_FILE} is stale. Run: npm run bench:rule-admission`);
     return 1;
