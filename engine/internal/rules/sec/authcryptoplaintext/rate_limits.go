@@ -7,6 +7,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
@@ -392,43 +393,39 @@ func ReportUnlimited(node *ast.Node, context *model.SecurityRuleContext, options
 			}
 		}
 	}
-	// Decided from the evidence alone; the settings keep a finding with a remaining reason contextual.
-	details := confirmedDetails(options.Handlers, context)
+	reason := options.PathReason
 	switch {
 	case coverage == injection.CoverageConditional:
-		context.Report(node, rateLimitsRuleId, routeMessage, conditionalLimiterReason, details)
+		reason = conditionalLimiterReason
 	case limiterMissesRoute:
-		context.Report(node, rateLimitsRuleId, routeMessage, uncoveredLimiterReason, details)
+		reason = uncoveredLimiterReason
 	case summary.AppliedFiles.Has(fileName) || injection.AppliedInFile(summary, fileName):
-		context.Report(node, rateLimitsRuleId, routeMessage, otherReceiverReason, details)
+		reason = otherReceiverReason
 	case injection.LimiterIsConnected(summary, fileName):
-		context.Report(node, rateLimitsRuleId, routeMessage, elsewhereReason, details)
+		reason = elsewhereReason
 	case isSetupRegistration(node, context.Checker):
-		context.Report(
-			node,
-			rateLimitsRuleId,
-			"This registration endpoint has no visible rate limiter. Verify that it closes after initial setup.",
-			setupRegistrationReason,
-			details,
-		)
-	default:
-		context.Report(node, rateLimitsRuleId, routeMessage, options.PathReason, details)
+		routeMessage = "This registration endpoint has no visible rate limiter. Verify that it closes after initial setup."
+		reason = setupRegistrationReason
 	}
+	context.Report(node, rateLimitsRuleId, routeMessage, reason, confirmedDetails(node, options, reason != "", context))
 }
 
 // A handler that verifies the submitted credentials is a brute-force target, so the finding is confirmed. Nil is the
-// TypeScript's undefined.
-func confirmedDetails(handlers []*ast.Node, context *model.SecurityRuleContext) *rule.Object {
-	if handlers == nil {
+// TypeScript's undefined. A contextual finding keeps its evidence: the settings decide whether it shows.
+func confirmedDetails(node *ast.Node, options UnlimitedReportOptions, contextual bool, context *model.SecurityRuleContext) *rule.Object {
+	if options.Handlers == nil {
 		return nil
 	}
-	verifier, found := secexposure.CredentialVerifier(handlers, context.Checker)
-	if !found || verifier == "" {
+	verifier, found := secexposure.CredentialVerifier(options.Handlers, context.Checker)
+	if !found || verifier == "" || attemptsAreBounded(node, options, context) ||
+		!contextual && projectLimitsRequests(node, context) {
 		return nil
 	}
-	return rule.NewObject().
-		Set("confidence", "confirmed").
-		Set("confidenceReason", "The handler verifies the submitted credentials ("+verifier+") and no rate limiter covers the route.")
+	return confirmation(ruleproof.UnlimitedCredentialCheck)
+}
+
+func confirmation(reason string) *rule.Object {
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", reason)
 }
 
 func decoratorsOf(node *ast.Node) []*ast.Node {
@@ -543,6 +540,7 @@ func checkNestRoute(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	ReportUnlimited(call, context, UnlimitedReportOptions{
+		RoutePath:  fullPath,
 		Handlers:   []*ast.Node{method},
 		PathReason: TokenExchangeReasonFor(fullPath, []*ast.Node{method}),
 	})

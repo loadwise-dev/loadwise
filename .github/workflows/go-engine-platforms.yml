@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/go-engine-platforms.yml'
+      - '.go-version'
       - '.github/actions/prepare-go-tests/**'
       - 'engine/**/*_windows*.go'
       - 'engine/**/*_unix*.go'
@@ -90,6 +91,7 @@ on:
     paths:
       - 'engine/**'
       - '!engine/release-pins.json'
+      - '.go-version'
       - '.github/workflows/go-engine-platforms.yml'
       - '.github/actions/prepare-go-tests/**'
   schedule:
@@ -129,7 +131,7 @@ jobs:
       - name: go vet
         working-directory: engine
         env:
-          GOFLAGS: -mod=readonly
+          GOFLAGS: -mod=readonly -pgo=off
           GOOS: ${{ matrix.goos }}
         run: go vet ./...
       - name: Keep the compiled packages

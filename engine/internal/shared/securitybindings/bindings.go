@@ -434,7 +434,11 @@ func signatureModule(call *ast.Node, receiver *ast.Node, context *rule.Context) 
 		}
 		var candidates []*model.ModuleBinding
 		if !calleeType.IsUnion() {
-			for _, signature := range context.Checker.GetSignaturesOfType(calleeType, checker.SignatureKindCall) {
+			kind := checker.SignatureKindCall
+			if ast.IsNewExpression(call) {
+				kind = checker.SignatureKindConstruct
+			}
+			for _, signature := range context.Checker.GetSignaturesOfType(calleeType, kind) {
 				candidates = append(candidates, declarationModule(signature.Declaration(), receiver, context))
 			}
 		}

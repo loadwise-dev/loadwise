@@ -43,6 +43,7 @@ const rangePrefixLength = 5
 const suggestedBcryptCost = 12
 const weakHashMessage = "A fast unsalted hash is used for a password; leaked hashes can be cracked at billions of guesses per second. Use `argon2`, `bcrypt` or `crypto.scrypt`."
 
+var brokenDigests = map[string]bool{"md5": true, "sha1": true}
 var passwordNamePattern = jsre.MustCompile(`password|passwd`, "i")
 var keyDerivationPattern = jsre.MustCompile(`\b(?:createCipheriv|createDecipheriv|EVP_BytesToKey)\b`, "i")
 var keyDerivationFunctionName = jsre.MustCompile(`^(?:getKeyAndIv|deriveKey|evpBytesToKey)$`, "i")
@@ -90,7 +91,7 @@ func stringValue(value *string) string {
 }
 
 func isPasswordName(name string) bool {
-	if name == "" {
+	if !secexposure.ContainsFold(name, "pass") && !secexposure.ContainsFold(name, "pwd") {
 		return false
 	}
 	words := secexposure.NameWords(name)
@@ -394,7 +395,8 @@ func isTokenDerivationFunction(node *ast.Node) bool {
 	return ok && name != "" && tokenSuffix.Test(name)
 }
 
-func reportWeakHash(node *ast.Node, top *ast.Node, inputs []*ast.Node, context *model.SecurityRuleContext) {
+func reportWeakHash(node *ast.Node, digest *weakDigestResult, context *model.SecurityRuleContext) {
+	top, inputs := digest.top, digest.inputs
 	if isBcryptInput(top, context) || isComparedInConstantTime(top, context) {
 		return
 	}
@@ -405,7 +407,7 @@ func reportWeakHash(node *ast.Node, top *ast.Node, inputs []*ast.Node, context *
 		return
 	}
 	if slices.ContainsFunc(inputs, containsPasswordName) || digestLandsInPasswordName(top) {
-		context.Report(node, "weak-password-hash", weakHashMessage, "", nil)
+		context.Report(node, "weak-password-hash", weakHashMessage, "", passwordDigestProof(top, inputs, digest.broken, context))
 	}
 }
 
@@ -448,6 +450,8 @@ func packageHashAlgorithm(info *model.LibraryCall) string {
 type weakDigestResult struct {
 	top    *ast.Node
 	inputs []*ast.Node
+	// broken is set for MD5 and SHA-1, which are unfit for passwords whatever surrounds them.
+	broken bool
 }
 
 func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestResult {
@@ -459,7 +463,7 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 		coresyntaxast.IsUnshadowedGlobal(tsx.Unreparse(tsx.Unreparse(callee.Expression()).Expression()), "crypto", context.Checker) {
 		algorithm, input := astkit.Argument(call, 0), astkit.Argument(call, 1)
 		if input != nil && ast.IsStringLiteralLike(algorithm) && weakAlgorithms[secexposure.DigestName(algorithm.Text())] {
-			return &weakDigestResult{top: call, inputs: []*ast.Node{input}}
+			return &weakDigestResult{top: call, inputs: []*ast.Node{input}, broken: brokenDigests[secexposure.DigestName(algorithm.Text())]}
 		}
 	}
 	info := secexposure.LibraryInfo(call, context)
@@ -467,8 +471,8 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 		return nil
 	}
 	if *info.Module != "crypto" {
-		if packageHashAlgorithm(info) != "" && len(callArguments(call)) > 0 {
-			return &weakDigestResult{top: call, inputs: []*ast.Node{astkit.Argument(call, 0)}}
+		if name := packageHashAlgorithm(info); name != "" && len(callArguments(call)) > 0 {
+			return &weakDigestResult{top: call, inputs: []*ast.Node{astkit.Argument(call, 0)}, broken: brokenDigests[name]}
 		}
 		return nil
 	}
@@ -487,7 +491,7 @@ func weakDigest(call *ast.Node, context *model.SecurityRuleContext) *weakDigestR
 		return nil
 	}
 	top, updates := hashChain(call)
-	return &weakDigestResult{top: top, inputs: updates}
+	return &weakDigestResult{top: top, inputs: updates, broken: brokenDigests[secexposure.DigestName(algorithm.Text())]}
 }
 
 // The innermost call of a chain such as `createHash('md5').update(data).digest('hex')`.
@@ -506,8 +510,8 @@ func chainStart(expression *ast.Node) *ast.Node {
 // `const hash = (data) => createHash('md5').update(data).digest('hex')`: the parameter indexes a
 // project helper returns a weak digest of. A helper whose own input is password-named is reported
 // inside it instead.
-func weakDigestParameters(fn *ast.Node, context *model.SecurityRuleContext) []int {
-	indexes := []int{}
+func weakDigestParameters(fn *ast.Node, context *model.SecurityRuleContext) (indexes []int, broken bool) {
+	indexes = []int{}
 	for _, expression := range queryloopsguard.ReturnedExpressions(fn) {
 		start := chainStart(expression)
 		var digest *weakDigestResult
@@ -524,10 +528,11 @@ func weakDigestParameters(fn *ast.Node, context *model.SecurityRuleContext) []in
 			})
 			if index >= 0 && !slices.Contains(indexes, index) {
 				indexes = append(indexes, index)
+				broken = broken || digest.broken
 			}
 		}
 	}
-	return indexes
+	return indexes, broken
 }
 
 // One call deep: `security.hash(req.body.password)` where the project helper computes a fast
@@ -548,7 +553,8 @@ func checkLocalWeakHash(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	inputs := []*ast.Node{}
-	for _, index := range weakDigestParameters(fn, context) {
+	indexes, broken := weakDigestParameters(fn, context)
+	for _, index := range indexes {
 		if input := astkit.Argument(call, index); input != nil {
 			inputs = append(inputs, input)
 		}
@@ -564,7 +570,7 @@ func checkLocalWeakHash(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	if slices.ContainsFunc(inputs, containsPasswordName) || digestLandsInPasswordName(call) {
-		context.Report(call, "weak-password-hash", weakHashMessage, "", nil)
+		context.Report(call, "weak-password-hash", weakHashMessage, "", passwordDigestProof(call, inputs, broken, context))
 	}
 }
 
@@ -576,7 +582,7 @@ func CheckWeakPasswordHash(call *ast.Node, context *model.SecurityRuleContext) {
 		digest = weakDigest(call, context)
 	}
 	if digest != nil {
-		reportWeakHash(call, digest.top, digest.inputs, context)
+		reportWeakHash(call, digest, context)
 		return
 	}
 	checkLocalWeakHash(call, context)

@@ -300,3 +300,12 @@ func TestHookText(t *testing.T) {
 		}
 	}
 }
+
+// A session of another agent can be started from a Claude Code terminal and inherit the folder of that session's project.
+func TestOnlyTheClaudeHookReadsClaudesProjectFolder(t *testing.T) {
+	for _, tool := range []string{"claude", "copilot", "gemini", "codex", "cursor", "devin", "cline", "cline-cli"} {
+		if reads := strings.Contains(hookCommand(tool), "CLAUDE_PROJECT_DIR"); reads != (tool == "claude") {
+			t.Errorf("%s: reads CLAUDE_PROJECT_DIR: %v", tool, reads)
+		}
+	}
+}

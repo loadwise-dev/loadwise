@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
@@ -533,6 +534,15 @@ func keyLooksAsymmetric(keyNode *ast.Node, context *model.SecurityRuleContext) b
 	return asymmetricKeyName.Test(coreText(key))
 }
 
+// A key that is certainly public or looked up per token. A file read alone may load an HMAC secret.
+func isPublicVerificationKey(keyNode *ast.Node, context *model.SecurityRuleContext) bool {
+	key := ast.SkipOuterExpressions(keyNode, ast.OEKAll)
+	if ast.IsCallExpression(key) {
+		return false
+	}
+	return keyLooksAsymmetric(key, context)
+}
+
 // `jwt.verify(token, key, cb)`: a function in the last position is the callback, not the options.
 func isCallbackArgument(call *ast.Node, index int, typeChecker *checker.Checker) bool {
 	argument := astkit.Argument(call, index)
@@ -631,14 +641,19 @@ func checkJsonwebtokenVerify(call *ast.Node, context *model.SecurityRuleContext)
 		return
 	}
 	reason := sharedSecretReason
-	if keyLooksAsymmetric(astkit.Argument(call, 1), context) {
+	key := astkit.Argument(call, 1)
+	if keyLooksAsymmetric(key, context) {
 		reason = ""
 	}
 	var details *rule.Object
+	if reason == "" && isPublicVerificationKey(key, context) && declaresOldJsonwebtoken(context) {
+		details = confirmed(evidence.UnpinnedPublicKey)
+	}
 	if algorithm, found := signingAlgorithm(call, context); found && algorithm != "" {
-		details = rule.NewObject().
-			Set("signingAlgorithm", algorithm).
-			Set("signingSourceHash", signingSourceHash(context))
+		if details == nil {
+			details = rule.NewObject()
+		}
+		details.Set("signingAlgorithm", algorithm).Set("signingSourceHash", signingSourceHash(context))
 	}
 	context.Report(call, "jwt-verify-without-algorithms", messageVerify, reason, details)
 }
@@ -914,5 +929,9 @@ func checkJsonwebtokenSign(call *ast.Node, context *model.SecurityRuleContext) {
 	} else if moduleExpiry == nil {
 		reason = "The injected JwtService might inherit an expiry from its module."
 	}
-	context.Report(call, "jwt-sign-without-expiry", messageExpiry, reason, nil)
+	var proof *rule.Object
+	if reason == "" && namesSubject(payload) && !expiryIsDeliberate(call, payload, optionsIndex, options.literal, context) {
+		proof = confirmed(evidence.UnexpiringSubjectToken)
+	}
+	context.Report(call, "jwt-sign-without-expiry", messageExpiry, reason, proof)
 }

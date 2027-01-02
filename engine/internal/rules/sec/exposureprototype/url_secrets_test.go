@@ -13,7 +13,7 @@ import (
 func urlHasCredential(expression string) bool {
 	options := ast.SourceFileParseOptions{FileName: "/p/a.ts", Path: "/p/a.ts"}
 	file := parser.ParseSourceFile(options, expression, core.ScriptKindTS)
-	return hasCredentialInUrl(file.Statements.Nodes[0].Expression())
+	return len(credentialsInUrl(file.Statements.Nodes[0].Expression())) > 0
 }
 
 func TestCredentialInUrl(t *testing.T) {

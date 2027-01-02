@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
@@ -574,8 +575,72 @@ func scriptNodes(step *yamlkit.Map, document *yamlkit.Document) []stringAt {
 	return []stringAt{script}
 }
 
-// ghaReport is `(ruleId, offset, message, contextualReason?) => void`; "" stands for no reason.
-type ghaReport func(ruleID string, offset int, message string, contextualReason string)
+// ghaReport is `(ruleId, offset, message, contextualReason?) => void`; "" stands for no reason. It returns the finding.
+type ghaReport func(ruleID string, offset int, message string, contextualReason string) *rule.Finding
+
+// ghaOutsiderEvents pairs the events anyone can raise with the repository's token with the fields that carry their
+// text. `pull_request` is left out: a fork's run gets a read-only token and no secrets.
+var ghaOutsiderEvents = []struct {
+	trigger string
+	fields  *jsre.Regexp
+}{
+	{"pull_request_target", jsre.MustCompile(`^github\.(?:head_ref$|event\.pull_request\.(?:title|body|head\.(?:ref|label))$)`, "i")},
+	{"issues", jsre.MustCompile(`^github\.event\.issue\.(?:title|body)$`, "i")},
+	{"issue_comment", jsre.MustCompile(`^github\.event\.(?:issue\.(?:title|body)|comment\.body)$`, "i")},
+	{"discussion", jsre.MustCompile(`^github\.event\.discussion\.(?:title|body)$`, "i")},
+	{"discussion_comment", jsre.MustCompile(`^github\.event\.(?:discussion\.(?:title|body)|comment\.body)$`, "i")},
+}
+
+var (
+	// ghaAuthorGuard is an `if:` that may limit who reaches the step, itself or through an earlier job or step.
+	ghaAuthorGuard = jsre.MustCompile(`author_association|github\.(?:triggering_)?actor|\.sender\.|\.user\.(?:login|id|type)|head\.repo|\.label|\b(?:needs|steps)\.`, "i")
+	ghaEventTest   = jsre.MustCompile(`github\.event_name\b`, "i")
+	// ghaMaintainerActivity are the activity types only someone with access to the repository can cause.
+	ghaMaintainerActivity = jsre.MustCompile(`^(?:labeled|unlabeled|assigned|unassigned|milestoned|demilestoned|locked|unlocked|pinned|unpinned|transferred|answered|unanswered|category_changed|review_requested|review_request_removed|auto_merge_enabled|auto_merge_disabled|enqueued|dequeued)$`, "")
+)
+
+// outsiderTriggers are the events of a workflow that an outside account can raise itself.
+func outsiderTriggers(on any, document *yamlkit.Document) []string {
+	events := yamlkit.AsMap(on)
+	if events == nil {
+		return triggersOf(on)
+	}
+	return slices.DeleteFunc(triggersOf(on), func(trigger string) bool {
+		settings := events.Get(trigger, true)
+		if alias := yamlkit.AsAlias(settings); alias != nil {
+			settings = alias.Resolve(document)
+		}
+		event := yamlkit.AsMap(settings)
+		if event == nil {
+			return false
+		}
+		// `types` is a list or one name, the two forms triggersOf reads.
+		types := triggersOf(event.Get("types", true))
+		return len(types) > 0 && !slices.ContainsFunc(types, func(activity string) bool { return !ghaMaintainerActivity.Test(activity) })
+	})
+}
+
+// runsOnEvent: no condition on the event's name excludes this trigger.
+func runsOnEvent(trigger string, conditions []string) bool {
+	return !slices.ContainsFunc(conditions, func(condition string) bool {
+		return ghaEventTest.Test(condition) && !strings.Contains(condition, "== '"+trigger+"'")
+	})
+}
+
+// outsiderFieldTest reports whether an outside account chooses the text of a field in this workflow.
+type outsiderFieldTest func(field string) bool
+
+func outsiderFieldsOf(triggers []string, conditions ...string) outsiderFieldTest {
+	guarded := slices.ContainsFunc(conditions, ghaAuthorGuard.Test)
+	return func(field string) bool {
+		return !guarded && slices.ContainsFunc(ghaOutsiderEvents, func(event struct {
+			trigger string
+			fields  *jsre.Regexp
+		}) bool {
+			return event.fields.Test(field) && slices.Contains(triggers, event.trigger) && runsOnEvent(event.trigger, conditions)
+		})
+	}
+}
 
 // ghaSource is the file text with its UTF-16 units, which the YAML ranges count, and its parsed document.
 type ghaSource struct {
@@ -652,7 +717,7 @@ func untrustedSourceIn(text string, environment taintedEnvironment) string {
 	return ""
 }
 
-func reportScriptInjections(step *yamlkit.Map, environment taintedEnvironment, source *ghaSource, report ghaReport) {
+func reportScriptInjections(step *yamlkit.Map, environment taintedEnvironment, source *ghaSource, outsider outsiderFieldTest, report ghaReport) {
 	for _, node := range scriptNodes(step, source.document) {
 		// Expressions sit on one source line, so the raw scalar text keeps their positions.
 		if !node.scalar.HasRange {
@@ -674,12 +739,19 @@ func reportScriptInjections(step *yamlkit.Map, environment taintedEnvironment, s
 			if !node.hasAliasAt {
 				offset = start + offsets.at(match.Index)
 			}
-			report(
+			finding := report(
 				ruleScriptInjection,
 				offset,
 				"`${{ "+found.field+" }}`"+origin+" is expanded into the script before it runs, so its author can inject commands. Pass it through `env:` and read the variable instead.",
 				"",
 			)
+			field := found.field
+			if found.source != "" {
+				field = found.source
+			}
+			if outsider(field) && finding.String("contextualReason") == "" {
+				finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.OutsiderTextInScript)
+			}
 		}
 	}
 	if len(environment) != 0 {
@@ -1053,18 +1125,20 @@ func CheckGithubActions(file string, text string, repository *model.WorkflowRepo
 	if root == nil {
 		return findings
 	}
-	report := func(ruleID string, offset int, message string, ruleReason string) {
+	report := func(ruleID string, offset int, message string, ruleReason string) *rule.Finding {
 		position := lineCounter.LinePos(offset)
 		contextualReason := ruleReason
 		if !repository.RunsWorkflows {
 			contextualReason = notRunReason
 		}
-		findings = append(findings, rule.EmptyFinding().
+		finding := rule.EmptyFinding().
 			Set("ruleId", ruleID).
 			Set("line", position.Line).
 			Set("column", position.Column).
 			Set("message", message).
-			SetIf(contextualReason != "", "contextualReason", contextualReason))
+			SetIf(contextualReason != "", "contextualReason", contextualReason)
+		findings = append(findings, finding)
+		return finding
 	}
 	on := root.Get("on", true)
 	if alias := yamlkit.AsAlias(on); alias != nil {
@@ -1079,10 +1153,13 @@ func CheckGithubActions(file string, text string, repository *model.WorkflowRepo
 	}
 	source := &ghaSource{text: text, units: utf16.Encode([]rune(text)), document: document}
 	groups := stepGroups(root)
+	outsiderEvents := outsiderTriggers(on, document)
 	var usesNodes []any
 	for _, group := range groups {
 		for _, step := range group.steps {
-			reportScriptInjections(step, environmentOf(step.Get("env", true), group.environment), source, report)
+			stepCondition, _ := conditionOf(step)
+			outsider := outsiderFieldsOf(outsiderEvents, group.condition, stepCondition)
+			reportScriptInjections(step, environmentOf(step.Get("env", true), group.environment), source, outsider, report)
 			if privilegedTrigger == "" {
 				continue
 			}

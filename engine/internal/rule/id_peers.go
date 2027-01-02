@@ -13,7 +13,7 @@ import (
 func (a *Analyzer) AnalyzeWithIDPeers(context *Context) {
 	a.AnalyzeFile(context)
 	if len(context.Scan.ProofOnlyRules) == 0 || len(context.findings) == 0 ||
-		(a.Pillar != "performance" && a.Pillar != "reliability") {
+		(a.Pillar != "performance" && a.Pillar != "reliability" && a.Pillar != "security") {
 		return
 	}
 	selected := map[string]bool{}

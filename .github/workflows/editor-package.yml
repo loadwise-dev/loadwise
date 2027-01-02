@@ -24,8 +24,7 @@ permissions:
   contents: read
 
 env:
-  # The toolchain of go-engine.yml, so the packaged binaries are byte for byte the ones a release publishes.
-  GO_VERSION: '1.27.5'
+  # Only the toolchain .go-version names, so the packaged binaries are byte for byte the ones a release publishes.
   GOTOOLCHAIN: local
 
 jobs:

@@ -109,7 +109,7 @@ func CheckPredictableIdLibrary(call *ast.Node, context *model.SecurityRuleContex
 	if generator == generatorNone {
 		return
 	}
-	if includesSecret(landingNames(call, context, 0)) {
-		context.Report(call, "insecure-random-for-secret", predictableIdMessages[generator], "", nil)
+	if includesSecret(landingNames(call, context)) {
+		context.Report(call, "insecure-random-for-secret", predictableIdMessages[generator], "", unguessableDetails(call, context))
 	}
 }

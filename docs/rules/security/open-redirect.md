@@ -24,7 +24,7 @@ Request data comes from Express, Fastify, Koa, Hono, NestJS, Next.js, Remix, tRP
 
 The rule also traces a whole URL object returned by h3's `getRequestURL(event)` when it is used as a destination, directly or through a local alias. Individual properties use the existing field rules. Host and origin depend on how the server and any trusted proxy derive the incoming request URL. An unconditional assignment of a complete HTTP(S) literal to a local alias's `href` fixes the destination before use. A host-only assignment can preserve the original port. [h3 request utilities](https://v1.h3.dev/utils/request) · [H3 migration guide](https://h3.dev/migration)
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The redirect target is a request query or body value used as it is, and nothing before the redirect limits which host it names. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

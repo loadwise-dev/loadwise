@@ -31,6 +31,20 @@ func FileMentions(sourceFile *ast.SourceFile, fragments []string) bool {
 	return slices.ContainsFunc(fragments, mentions.contains)
 }
 
+// ContainsFold tells whether text has the fragment in any letter case. The fragment is lower-case ASCII.
+func ContainsFold(text string, fragment string) bool {
+	for start := 0; start+len(fragment) <= len(text); start++ {
+		matched := 0
+		for matched < len(fragment) && lowerASCII(text[start+matched]) == fragment[matched] {
+			matched++
+		}
+		if matched == len(fragment) {
+			return true
+		}
+	}
+	return false
+}
+
 // fileMentions holds one file's answers. Programs share parsed files and run on different goroutines, and nearly every
 // question repeats an earlier one, so a new answer replaces the map and a known one is read without a lock.
 type fileMentions struct {
@@ -348,6 +362,13 @@ func isASCIIUpper(character byte) bool {
 
 func isASCIIAlphanumeric(character byte) bool {
 	return isASCIIUpper(character) || character >= 'a' && character <= 'z' || character >= '0' && character <= '9'
+}
+
+func lowerASCII(letter byte) byte {
+	if isASCIIUpper(letter) {
+		return letter + ('a' - 'A')
+	}
+	return letter
 }
 
 func lowerASCIIWord(word string) string {

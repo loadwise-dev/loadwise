@@ -20,7 +20,7 @@ Use `--all-findings` to see sender-validation advice for listeners whose only pr
 
 A development-only route loader does not change a listener's visibility. An import can render the route component independently of the loader, and scoped or batched scans can omit that import.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. The posted object has a token, password or secret field and the target origin is `'*'`, so whatever page holds the target window receives it. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

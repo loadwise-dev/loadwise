@@ -104,6 +104,21 @@ func TestNamespacedRubyModelIsVisibleOnlyWithinItsRailsApp(t *testing.T) {
 	}
 }
 
+// withoutMissingSpellings leaves out a path that differs from an earlier one only in letter case and names no file. The
+// two spellings are one file where the disk ignores case; elsewhere only the first exists.
+func withoutMissingSpellings(directory string, paths []string) []string {
+	var kept []string
+	for _, path := range paths {
+		if slices.ContainsFunc(kept, func(earlier string) bool { return strings.EqualFold(earlier, path) }) {
+			if _, err := os.Stat(filepath.Join(directory, filepath.FromSlash(path))); os.IsNotExist(err) {
+				continue
+			}
+		}
+		kept = append(kept, path)
+	}
+	return kept
+}
+
 // The cases are every library scan of the former TypeScript tests with its raw result: hidden rules included, and the
 // errors for bad inputs and broken sources.
 func TestScans(t *testing.T) {
@@ -136,7 +151,7 @@ func TestScans(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got := scanProject(directory, current.Kind, current.Paths, nil)
+			got := scanProject(directory, current.Kind, withoutMissingSpellings(directory, current.Paths), nil)
 			if !reflect.DeepEqual(got, current.Want) && !(current.Want.Error != "" && got.Error == current.Want.Error) {
 				t.Errorf("%s %v:\n got %+v\nwant %+v", current.Kind, current.Paths, got, current.Want)
 			}

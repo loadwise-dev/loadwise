@@ -16,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/seccore"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -43,6 +44,9 @@ var chainableMethods = map[string]bool{"basePath": true, "use": true}
 // The patterns below have no classes, anchors or lookaround, so Go's regexp matches like JavaScript.
 var koaSessionPattern = regexp.MustCompile(`['"](?:koa-session|koa-generic-session)['"]`)
 var nestCookieMiddlewarePattern = regexp.MustCompile(`['"](?:cookie-parser|express-session|cookie-session|@fastify\/cookie|@fastify\/session|@fastify\/secure-session)['"]`)
+
+// frameworkModuleNames are in every text frameworkImportPattern matches, and much cheaper to look for.
+var frameworkModuleNames = []string{"koa-router", "@koa/router", "hono", "@nestjs/common"}
 var frameworkImportPattern = regexp.MustCompile(`['"](?:@koa\/router|koa-router|hono(?:\/tiny|\/quick)?|@nestjs\/common)['"]`)
 
 const frameworkMessage = "This state-changing route reads a cookie session or credential cookie without a verified CSRF check. Add CSRF protection or set the cookie to `sameSite: \"strict\"`."
@@ -766,7 +770,7 @@ func reportNode(node *ast.Node, context *model.SecurityRuleContext) *reportTarge
 }
 
 func CheckFrameworkCookieAuthCsrf(sourceFile *ast.SourceFile, context *model.SecurityRuleContext) {
-	if !frameworkImportPattern.MatchString(sourceFile.Text()) {
+	if !secexposure.FileMentions(sourceFile, frameworkModuleNames) || !frameworkImportPattern.MatchString(sourceFile.Text()) {
 		return
 	}
 	if seccore.IsTestSource(context.FS(), context.Scan.CurrentDirectory, sourceFile.FileName()) {

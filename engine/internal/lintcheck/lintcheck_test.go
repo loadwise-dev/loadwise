@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// Strict mode also rejects the remaining migration placeholders.
-const strictEnvironment = "LOADWISE_LINT_STRICT"
-
 const sampleSource = `package sample
 
 import (
@@ -139,24 +136,10 @@ func TestBinaryUsesNoForbiddenFileSystemCalls(t *testing.T) {
 	}
 }
 
-func permitsMigrationPlaceholders(violations []Violation, _ bool) bool {
-	return len(violations) == 0
-}
-
-func TestMigrationPlaceholdersAreRestricted(t *testing.T) {
-	remaining := Violation{File: "engine/internal/analyzers/sec/analyze.go"}
-	if permitsMigrationPlaceholders([]Violation{remaining}, false) ||
-		permitsMigrationPlaceholders([]Violation{remaining}, true) ||
-		permitsMigrationPlaceholders([]Violation{{File: "engine/internal/rules/example.go"}}, false) ||
-		!permitsMigrationPlaceholders(nil, false) {
-		t.Fatal("no migration placeholders should be permitted")
-	}
-}
-
 func TestBinaryHasNoNotPortedCalls(t *testing.T) {
 	_, notPorted := binaryViolations(t)
 	report(t, "rule.NotPorted calls in packages the binary links", notPorted)
-	if !permitsMigrationPlaceholders(notPorted, os.Getenv(strictEnvironment) == "1") {
+	if len(notPorted) > 0 {
 		t.Fail()
 	}
 }

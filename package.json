@@ -145,6 +145,7 @@
     "build:sentry": "tsc -p tsconfig.sentry.json",
     "changelog": "npm run build && node dist/scripts/changelog.js",
     "docs:rules": "npm run build && node dist/scripts/rule-docs.js",
+    "docs:release": "npm run build && node dist/scripts/release-docs.js",
     "pack:smoke": "npm run build && node dist/scripts/pack-smoke.js",
     "editor:package": "tsc -p editor/tsconfig.package.json && node editor/package-vsix.mjs",
     "editor:package:compiled": "node editor/package-vsix.mjs",

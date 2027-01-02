@@ -142,10 +142,14 @@ jobs:
       - uses: ./.github/actions/prepare-go-tests
         id: go
         with:
-          cache: coverage-linux
+          # What go-engine.yml saves. Coverage recompiles only the package under test.
+          cache: test
+      # On a pull request go-engine.yml already runs every test, so one package proves that this job works.
       - name: Run Go tests with coverage
-        working-directory: engine
+        env:
+          PACKAGES: ${{ github.event_name == 'pull_request' && 'internal/rule' || 'internal/...' }}
         run: |
-          go test -vet=off -coverprofile="$RUNNER_TEMP/go-coverage.out" ./internal/...
+          bash .github/actions/prepare-go-tests/go-test.sh -coverprofile="$RUNNER_TEMP/go-coverage.out"
+          cd engine
           total=$(go tool cover -func="$RUNNER_TEMP/go-coverage.out" | tail -n 1)
           echo "Go coverage: $total" | tee -a "$GITHUB_STEP_SUMMARY"

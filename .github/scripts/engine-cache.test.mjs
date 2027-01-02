@@ -49,6 +49,14 @@ test('changing anything the engine is built from changes its cache key', (contex
   assert.notEqual(engineBuildDigest(root), original, 'a new source file');
 });
 
+test('a toolchain bump rebuilds every cached engine and compiled package', () => {
+  assert.ok(buildFiles.includes('.go-version'));
+  for (const name of ['prepare-go-tests', 'build-scan-engine']) {
+    const action = fs.readFileSync(new URL(`../actions/${name}/action.yml`, import.meta.url), 'utf8');
+    assert.match(action, /hashFiles\('\.go-version'/, name);
+  }
+});
+
 test('files the engine is not built from leave its cache key alone', (context) => {
   const { root, write } = checkout(context);
   const original = engineBuildDigest(root);

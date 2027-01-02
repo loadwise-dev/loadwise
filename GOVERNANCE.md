@@ -23,13 +23,13 @@ The [rotation](CONTRIBUTING.md#automatic-ai-review) checks each new head commit 
 
 ## Continuity
 
-If either maintainer is lost, the other can, within one week, triage and close issues and merge pull requests. Publishing a release needs GitHub write access to push the tag and npm access to approve the staged version; GitHub admin is only for changing rulesets, secrets, workflow settings and collaborators. Both maintainers already hold every access in the table below, so neither depends on the other to grant it.
+If either maintainer is lost, the other can, within one week, triage and close issues and merge pull requests. Publishing a release needs GitHub write access to push the tag, which publishes to npm through Trusted Publishing, and npm access to fix a trusted publisher; GitHub admin is only for changing rulesets, secrets, workflow settings and collaborators. Both maintainers already hold every access in the table below, so neither depends on the other to grant it.
 
 | Access                                  | Needed for                                                  | Lead maintainer | Co-maintainer                                                             |
 | --------------------------------------- | ----------------------------------------------------------- | --------------- | ------------------------------------------------------------------------- |
 | GitHub write on `loadwise-dev/loadwise` | Triage issues, merge pull requests, push a `vX.Y.Z` tag     | Yes (owner)     | Yes, as an owner of the `loadwise-dev` organization (accepted 2026-12-07) |
 | GitHub admin                            | Edit rulesets, secrets, workflow settings and collaborators | Yes (owner)     | Yes, as an owner of the `loadwise-dev` organization (accepted 2026-12-07) |
-| npm maintainer of `loadwise`, with 2FA  | Approve a staged release on npmjs.com so it goes live       | Yes             | Yes, npm user `hafez` (checked on npmjs.com on 2026-12-06)                |
+| npm maintainer of `loadwise`, with 2FA  | Manage the trusted publisher settings on npmjs.com          | Yes             | Yes, npm user `hafez` (checked on npmjs.com on 2026-12-06)                |
 | `SENTRY_AUTH_TOKEN` repository secret   | The optional Sentry release step only                       | Yes             | Not needed; a failed Sentry step does not block npm or GitHub publication |
 
 No private signing key exists to hand over. npm publishing uses Trusted Publishing through the workflow's GitHub OIDC identity (`id-token: write`, `npm publish --provenance`), so no npm token is stored. The editor packages are signed with Sigstore build provenance (`actions/attest-build-provenance`) through the same OIDC identity. Any maintainer who can push a release tag can therefore produce a fully signed release.

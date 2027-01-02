@@ -21,7 +21,9 @@ These packages count when imported, required (also `require('notevil')['eval']`)
 
 `isolated-vm` is not reported: it runs code in a separate V8 isolate and is the recommended fix. notevil's `Function`/`FunctionFactory` exports are not checked yet.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only two proven forms show: data traced to an untrusted source that Node `vm` runs as code, and `new NodeVM` or `new VM` from `vm2`. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is shown by default for two confirmed patterns. Data the analysis traced to an untrusted source reaches Node `vm`, which is not a security boundary. This code creates a `vm2` sandbox, and `vm2` has known escapes into the host process. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

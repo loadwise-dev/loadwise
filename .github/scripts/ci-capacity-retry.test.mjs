@@ -80,6 +80,13 @@ test('the workflow starts the retry job up to the same attempt limit as the scri
   assert.equal(Number(limit?.[1]), MAX_RUN_ATTEMPTS);
 });
 
+test('the workflow listens to workflows that exist', () => {
+  const folder = new URL('../workflows/', import.meta.url);
+  const read = (file) => parse(fs.readFileSync(new URL(file, folder), 'utf8'));
+  const names = new Set(fs.readdirSync(folder).map((file) => read(file).name));
+  for (const name of read('ci-capacity-retry.yml').on.workflow_run.workflows) assert.ok(names.has(name), name);
+});
+
 test('retries up to attempt 4, stops at attempt 5, and ignores runs that passed', () => {
   const jobs = [job(2, 'VSIX', 'cancelled')];
   const annotationsByJobId = { 2: [capacityMessage] };

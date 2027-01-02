@@ -11,9 +11,10 @@ import { releaseTargets, repositoryRoot } from '../../../scripts/go-engine/commo
 import { sha256Of } from '../../../scripts/go-engine/platform-binary.mjs';
 import { engineSourceDigest } from '../../../scripts/go-engine/release-pins.mjs';
 
-// What decides the binary besides engine/. The action holds the Go version; the build script holds the flags. The
+// What decides the binary besides engine/. The build script holds the flags. The
 // PostgreSQL parser comes from node_modules, but the build accepts only the bytes engine/libpg-query.pin.json names.
 export const buildFiles = [
+  '.go-version',
   '.github/actions/build-scan-engine/action.yml',
   'scripts/go-engine/build.mjs',
   'scripts/go-engine/build-stamp.mjs',

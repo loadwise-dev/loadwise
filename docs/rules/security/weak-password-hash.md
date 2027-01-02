@@ -22,7 +22,9 @@ Only literal values, constants (also through a shorthand option such as `{ memor
 
 Not covered: Web Crypto `subtle.deriveBits` with PBKDF2 and the crypto-js `PBKDF2` helper (their key-derivation use is hard to tell apart from password storage), and scrypt's block size and parallelization.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+By default only one proven form shows: an MD5 or SHA-1 digest of a value named like a password, also through a one-line project helper. A cache key, a password from `process.env`, a breach lookup, and a function that also uses bcrypt, argon2, scrypt or PBKDF2 (an upgrade from old hashes) are not proven. The other findings are hidden, because the rule's precision on them is not yet proven. They appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+
+This rule is hidden by default except when Loadwise confirms the following behavior. A password is hashed with MD5 or SHA-1, which an attacker who reads the hashes can compute billions of times a second. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

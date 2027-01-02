@@ -19,6 +19,17 @@ func Matches(ruleID, reason string) bool {
 
 // The sentences the rules write, by what each one proves.
 var (
+	// UncheckedRequestHost proves that a caller picks the host and nothing on the way can refuse it.
+	UncheckedRequestHost = ShownWhenConfirmed["ssrf-request-url"]
+	// BareCredentialCookie proves that nothing in the call or its library adds a flag to a credential cookie.
+	BareCredentialCookie = ShownWhenConfirmed["cookie-missing-security-flags"]
+
+	// UnlimitedCredentialCheck, GuessableCredential, UnhashedPasswordWrite and LoggedCredential prove security findings.
+	UnlimitedCredentialCheck = ShownWhenConfirmed["auth-route-without-rate-limit"]
+	GuessableCredential      = ShownWhenConfirmed["insecure-random-for-secret"]
+	UnhashedPasswordWrite    = ShownWhenConfirmed["plaintext-password-storage"]
+	LoggedCredential         = ShownWhenConfirmed["secret-in-log"]
+
 	ExternalListReads          = ShownWhenConfirmed["sequential-http-in-loop"]
 	StaleFetchResult           = ShownWhenConfirmed["react-fetch-in-effect-no-abort"]
 	ElectronWindowUpdate       = ShownWhenConfirmed["node-sync-process-in-async"]
@@ -91,4 +102,51 @@ var (
 	UnindexedOwnedRows  = ShownWhenConfirmed["index-missing-filter"]
 	EveryAccountListed  = ShownWhenConfirmed["unbounded-list-query"]
 	UnindexedOwnerKey   = ShownWhenConfirmed["index-missing-foreign-key"]
+	// UnrestrictedRedirect is a redirect whose target is a request value that nothing examines.
+	UnrestrictedRedirect = ShownWhenConfirmed["open-redirect"]
+	// ClientShapedQuery is a MongoDB query that takes a request field with no conversion or schema check.
+	ClientShapedQuery = ShownWhenConfirmed["nosql-operator-injection"]
+	// ExponentialRegex is request text on a pattern with nested repetition and no visible length check.
+	ExponentialRegex = ShownWhenConfirmed["regex-catastrophic-backtracking"]
+	// RequestTextInSQL is a request value written into SQL text; every SQL text rule shares the sentence.
+	RequestTextInSQL = ShownWhenConfirmed["sequelize-dynamic-query-text"]
+	// Proofs for the file checks and request code, by what each one shows.
+	RootByDefaultImage    = ShownWhenConfirmed["dockerfile-runs-as-root"]
+	UnlockedInstall       = ShownWhenConfirmed["dockerfile-npm-install"]
+	UnversionedBaseImage  = ShownWhenConfirmed["dockerfile-unpinned-base-image"]
+	ShippedSecretFile     = ShownWhenConfirmed["dockerfile-secret-in-build"]
+	SharedComposeKey      = ShownWhenConfirmed["compose-hardcoded-secret"]
+	OutsiderTextInScript  = ShownWhenConfirmed["github-actions-script-injection"]
+	AdminPortOpenToAll    = ShownWhenConfirmed["terraform-admin-port-open-to-world"]
+	LegacyProtocolAllowed = ShownWhenConfirmed["web-server-legacy-tls"]
+	RequestRunAsCode      = ShownWhenConfirmed["code-injection"]
+	// UnexpiringSubjectToken is a signed token that names a person or account and never expires.
+	UnexpiringSubjectToken = ShownWhenConfirmed["jwt-sign-without-expiry"]
+	// UnpinnedPublicKey is a verification by an old `jsonwebtoken` with a public key or key lookup and no algorithm list.
+	UnpinnedPublicKey = ShownWhenConfirmed["jwt-verify-without-algorithms"]
+	// BrokenPasswordDigest is a password hashed with MD5 or SHA-1.
+	BrokenPasswordDigest = ShownWhenConfirmed["weak-password-hash"]
+	// UnconditionalTLSBypass is disabled verification that no caller or user setting chooses.
+	UnconditionalTLSBypass = ShownWhenConfirmed["tls-verification-disabled"]
+	AnonymousModelSpend    = ShownWhenConfirmed["server-action-missing-auth"]
+	UntrustedVmCode        = ShownWhenConfirmed["vm-sandbox-escape"]
+	Vm2Sandbox             = AdditionalConfirmation["vm-sandbox-escape"]
+	// DurableSecretInURL rests on a parameter name that only a long-lived credential has.
+	DurableSecretInURL = ShownWhenConfirmed["secret-in-url-query"]
+	// SignInCredentialInWebStorage rests on the stored value being named as a token or password.
+	SignInCredentialInWebStorage = ShownWhenConfirmed["frontend-storage-secret-token"]
+	// DatabaseErrorInResponse ties the sent error to an awaited database client call or a driver error type.
+	DatabaseErrorInResponse = ShownWhenConfirmed["database-error-in-response"]
+	// CredentialPostedToAnyOrigin rests on a credential the receiving window does not already hold.
+	CredentialPostedToAnyOrigin = ShownWhenConfirmed["postmessage-missing-origin-check"]
+	// AnyOriginReflectedWithCredentials rests on CORS options that accept every origin and allow credentials.
+	AnyOriginReflectedWithCredentials = ShownWhenConfirmed["cors-credentials-any-origin"]
+	// OriginPatternAdmitsOtherHosts rests on the pattern deciding a credentialed or tested request origin.
+	OriginPatternAdmitsOtherHosts = ShownWhenConfirmed["cors-origin-regex-unanchored"]
+	// PageTemplatesUnescaped ties the disabled escaping to an engine that renders web pages.
+	PageTemplatesUnescaped = ShownWhenConfirmed["template-autoescape-disabled"]
+	// ErrorStackInResponse proves that an error's own stack, or the middleware that sends it, is unguarded.
+	ErrorStackInResponse = ShownWhenConfirmed["error-stack-in-response"]
+	// RequestDTOKeepsExtraFields ties a pipe without whitelist to a class-validator request body.
+	RequestDTOKeepsExtraFields = ShownWhenConfirmed["nest-validation-without-whitelist"]
 )

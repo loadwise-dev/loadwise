@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -63,7 +64,7 @@ type cookieAssessment struct {
 	definite bool
 }
 
-func isSensitiveName(name string) bool {
+func nameWords(name string) []string {
 	spaced := cookiesAcronymBoundary.Replace(name, func(match *jsre.Match) string {
 		first, _ := match.Group(1)
 		second, _ := match.Group(2)
@@ -74,7 +75,11 @@ func isSensitiveName(name string) bool {
 		second, _ := match.Group(2)
 		return first + " " + second
 	})
-	return slices.ContainsFunc(wordSeparator.Split(jskit.ToLowerCase(spaced)), sensitiveNameWord.Test)
+	return wordSeparator.Split(jskit.ToLowerCase(spaced))
+}
+
+func isSensitiveName(name string) bool {
+	return slices.ContainsFunc(nameWords(name), sensitiveNameWord.Test)
 }
 
 // isSensitiveCookie: valueArgument is nil where the TS has undefined.
@@ -306,7 +311,7 @@ func isScriptReadableMetadataCookie(nameArgument *ast.Node, valueArgument *ast.N
 	return isSerializedMetadata(valueArgument, typeChecker, 0)
 }
 
-func cookiesReport(node *ast.Node, context *rule.Context, assessment cookieAssessment) {
+func cookiesReport(node *ast.Node, context *rule.Context, assessment cookieAssessment, details *rule.Object) {
 	if len(assessment.missing) == 0 {
 		return
 	}
@@ -320,7 +325,7 @@ func cookiesReport(node *ast.Node, context *rule.Context, assessment cookieAsses
 	if assessment.definite {
 		reason = ""
 	}
-	context.Report(node, cookiesRuleId, message, reason, nil)
+	context.Report(node, cookiesRuleId, message, reason, details)
 }
 
 // `res.cookie(name, value, options)`, `reply.setCookie(...)`, `ctx.cookies.set(...)`, Next's
@@ -364,7 +369,8 @@ func serializeForm(call *ast.Node, context *rule.Context) *CookieDefaults {
 	return nil
 }
 
-func checkCookieWrite(write *CookieWrite, context *rule.Context) {
+// call is the `res.cookie(...)` style call behind write, nil for a framework's own writer.
+func checkCookieWrite(write *CookieWrite, call *ast.Node, context *rule.Context) {
 	nameArgument, valueArgument, optionsArgument := write.Name, write.Value, write.Options
 	if !write.AlwaysSensitive && (nameArgument == nil || !isSensitiveCookie(nameArgument, valueArgument)) {
 		return
@@ -382,12 +388,16 @@ func checkCookieWrite(write *CookieWrite, context *rule.Context) {
 	scriptReadable := nameArgument != nil &&
 		(scriptReadableNamePattern.Test(astkit.StaticName(nameArgument)) ||
 			(valueArgument != nil && isScriptReadableMetadataCookie(nameArgument, valueArgument, options, context.Checker)))
-	cookiesReport(write.Node, context, assess(options, cookieFlagContext{CookieDefaults: write.Defaults, scriptReadable: scriptReadable}))
+	var details *rule.Object
+	if !scriptReadable && call != nil && isBareCredentialWrite(call, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.BareCredentialCookie)
+	}
+	cookiesReport(write.Node, context, assess(options, cookieFlagContext{CookieDefaults: write.Defaults, scriptReadable: scriptReadable}), details)
 }
 
 func checkCookieCall(call *ast.Node, context *rule.Context) {
 	if framework := FrameworkCookieWrite(call, context); framework != nil {
-		checkCookieWrite(framework, context)
+		checkCookieWrite(framework, nil, context)
 		return
 	}
 	defaults := cookieCallForm(call, context)
@@ -406,7 +416,7 @@ func checkCookieCall(call *ast.Node, context *rule.Context) {
 		Value:    argumentAt(arguments, 1),
 		Options:  argumentAt(arguments, 2),
 		Defaults: *defaults,
-	}, context)
+	}, call, context)
 }
 
 // sessionOptionsOf is `{ options, module }` of sessionOptions; found is false where the TS returns undefined.
@@ -474,7 +484,7 @@ func checkSessionCall(call *ast.Node, context *rule.Context) {
 	}
 	cookiesReport(flaggedNode, context, assess(flaggedOptions, cookieFlagContext{
 		CookieDefaults: CookieDefaults{HttpOnlyDefault: true, UndefinedKeepsDefault: undefinedKeepsDefaultModules[session.module]},
-	}))
+	}), nil)
 }
 
 // `cookie.stringifySetCookie({ name, value, ...flags })` (cookie v1) states the flags in one object.
@@ -515,7 +525,7 @@ func checkStringifySetCookie(call *ast.Node, context *rule.Context) {
 	cookiesReport(callee, context, assess(options, cookieFlagContext{
 		CookieDefaults: CookieDefaults{HttpOnlyDefault: false},
 		scriptReadable: scriptReadable,
-	}))
+	}), nil)
 }
 
 var setCookieWriters = map[string]bool{"setHeader": true, "set": true, "header": true, "append": true, "appendHeader": true}
@@ -630,7 +640,7 @@ func checkHeaderCookie(node *ast.Node, value *ast.Node, context *rule.Context) {
 	if !isSensitiveName(cookie.name) {
 		return
 	}
-	cookiesReport(node, context, assessHeader(cookie.attributes, scriptReadableNamePattern.Test(cookie.name)))
+	cookiesReport(node, context, assessHeader(cookie.attributes, scriptReadableNamePattern.Test(cookie.name)), nil)
 }
 
 func checkHeaderValue(node *ast.Node, value *ast.Node, context *rule.Context) {

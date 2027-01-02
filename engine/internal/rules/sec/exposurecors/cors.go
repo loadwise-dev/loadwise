@@ -6,7 +6,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -182,7 +184,13 @@ func checkOptions(optionsExpression *ast.Node, context *model.SecurityRuleContex
 	if UnderDevelopmentGuard(optionsExpression, context) || UnderDevelopmentGuard(origin.Property, context) {
 		return
 	}
-	context.Report(origin.Property, RuleId, Message, "", nil)
+	var details *rule.Object
+	// A literal "*" is refused by browsers with credentials; true and an always-allowing callback send the caller's
+	// own origin back.
+	if !ast.IsStringLiteralLike(origin.Value) && !underEnvironmentCondition(optionsExpression) && !underEnvironmentCondition(origin.Property) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.AnyOriginReflectedWithCredentials)
+	}
+	context.Report(origin.Property, RuleId, Message, "", details)
 }
 
 func isCorsMiddleware(call *ast.Node, context *model.SecurityRuleContext) bool {

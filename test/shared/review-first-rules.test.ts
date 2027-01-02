@@ -25,7 +25,7 @@ import {
 } from '../../scripts/rule-admission.js';
 import type { RuleAdmissionReport } from '../../scripts/rule-admission.js';
 import type { Finding } from '../../lib/shared/types.js';
-import { tempDirectory } from './temp-project.js';
+import { tempDirectory, tempProject } from './temp-project.js';
 
 const unprovenRule = 'array-repeated-find';
 const shownMaintainabilityRule = 'unused-import';
@@ -47,7 +47,13 @@ test('migration, API contract and --fail-on contract rules, which the user reque
 test('the engine evidence takes every confirmed exception from the rule data', () => {
   const source = fs.readFileSync(path.join(packageRoot, 'engine/internal/shared/evidence/evidence.go'), 'utf8');
   const read = Array.from(source.matchAll(/ShownWhenConfirmed\["([a-z0-9-]+)"\]/g), ([, ruleId]) => ruleId);
-  assert.deepEqual(read.sort(), [...shownWhenConfirmed.keys()].sort());
+  // Rules that prove the same thing share a sentence, which the engine reads once.
+  const sentences = new Set(read.map((ruleId) => shownWhenConfirmed.get(ruleId)));
+  assert.ok(!sentences.has(undefined), 'a sentence is read by an unknown rule id');
+  assert.deepEqual(
+    [...shownWhenConfirmed].filter(([, sentence]) => !sentences.has(sentence)).map(([ruleId]) => ruleId),
+    [],
+  );
   for (const sentence of shownWhenConfirmed.values()) assert.ok(!source.includes(sentence), sentence);
   for (const [ruleId, sentence] of additionalConfirmation) {
     assert.ok(shownWhenConfirmed.has(ruleId), ruleId);
@@ -81,6 +87,32 @@ test('the admitted allowlist equals the admitted rules in the committed evidence
 test('the committed admission evidence matches a fresh computation from the label files', () => {
   const committed = fs.readFileSync(path.join(packageRoot, RULE_ADMISSION_FILE), 'utf8').replaceAll('\r\n', '\n');
   assert.equal(committed, formatReport(computeRuleAdmission(packageRoot)), 'Run: npm run bench:rule-admission');
+});
+
+test('saved reports drop only the false positives a complete scan no longer shows', (context) => {
+  const fp = (line: number) => ({ pillar: 'perf', ruleId: 'rule', file: 'a.ts', line, verdict: 'fp' });
+  const labels = JSON.stringify([fp(1), fp(2), { ...fp(3), verdict: 'tp' }]);
+  const criteria = { minLabelledSites: 1, minRepos: 1, minPrecision: 0, minLowerBound: 0 };
+  const pool = {
+    holdoutLabels: 'labels',
+    blindLabels: [],
+    devLabels: 'labels',
+    devRepos: [],
+    pillars: ['perf'],
+    criteria,
+  };
+  const report = { performance: { findings: [{ ruleId: 'rule', file: 'a.ts', line: 1 }], scannedFiles: 1 } };
+  const root = tempProject(context, {
+    'bench/corpus/admission-pool.json': JSON.stringify(pool),
+    'labels/scanned.json': labels,
+    'labels/unscanned.json': labels,
+    'labels/failed.json': labels,
+    'reports/scanned.perf.json': JSON.stringify(report),
+    'reports/failed.perf.failed.json': JSON.stringify({ ...report, _corpusIncompleteReason: 'timed out' }),
+  });
+  const counts = (reports?: string) => computeRuleAdmission(root, reports).rules.map(({ tp, n }) => [tp, n]);
+  assert.deepEqual(counts(), [[3, 9]]);
+  assert.deepEqual(counts(path.join(root, 'reports')), [[3, 8]]);
 });
 
 test('the review-first list holds only accessibility and maintainability rules', () => {

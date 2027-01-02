@@ -4,7 +4,8 @@
 # turns the race detector on.
 set -euo pipefail
 cd "$(dirname "$0")/../../../engine"
-export GOFLAGS=-mod=readonly
+# default.pgo next to the engine's main package would compile every package it links a second time.
+export GOFLAGS='-mod=readonly -pgo=off'
 
 if [[ -n "${PACKAGES:-}" ]]; then
   packages=$(printf './%s ' $PACKAGES)

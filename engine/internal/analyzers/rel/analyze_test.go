@@ -7,11 +7,9 @@ import (
 )
 
 func TestAnalyzerRegisteredForReliability(t *testing.T) {
-	if pillar != "reliability" {
-		t.Fatalf("unexpected pillar %q", pillar)
-	}
-	if len(order[HookFile]) == 0 {
-		t.Fatal("expected reliability checks registered on HookFile")
+	analyzer := rule.AnalyzerFor("reliability")
+	if analyzer == nil || analyzer.AnalyzeFile == nil || len(analyzer.Order[HookFile]) == 0 {
+		t.Fatalf("expected reliability checks registered on HookFile, got %+v", analyzer)
 	}
 }
 

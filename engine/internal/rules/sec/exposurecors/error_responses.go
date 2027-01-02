@@ -10,9 +10,11 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -226,7 +228,14 @@ func importedProductionGuard(read *ast.Node, typeChecker *checker.Checker) strin
 func CheckStackReads(body *ast.Node, context *model.SecurityRuleContext) {
 	for _, read := range findStackReads(body, nil) {
 		if !secexposure.UnderNonProductionGuard(read) && !isApplicationDataStack(read, context.Checker) {
-			context.Report(read, errorResponsesRuleId, stackMessage, importedProductionGuard(read, context.Checker), nil)
+			reason := importedProductionGuard(read, context.Checker)
+			var details *rule.Object
+			// `.stack` can be any property (a technology stack, a call stack the app keeps); only an error's is proven.
+			if owner := unwrap(read.Expression()); reason == "" && sentAsText(read, body) && ast.IsIdentifier(owner) &&
+				isWholeError(owner, context.Checker) && !underEnvironmentCondition(read) {
+				details = confirmedStack()
+			}
+			context.Report(read, errorResponsesRuleId, stackMessage, reason, details)
 		}
 	}
 }
@@ -243,15 +252,66 @@ func CheckBody(body *ast.Node, context *model.SecurityRuleContext) {
 	}
 }
 
+// sentAsText reports whether the read itself ends up in body. A call may hash, redact or test the stack, and a
+// condition may keep it out of most responses.
+func sentAsText(read, body *ast.Node) bool {
+	for node := sharedmisc.OutermostExpression(read); node != nil; node = sharedmisc.OutermostExpression(node) {
+		if unwrap(node) == unwrap(body) {
+			return true
+		}
+		parent := tsx.Parent(node)
+		switch {
+		case ast.IsPropertyAssignment(parent), ast.IsObjectLiteralExpression(parent), ast.IsArrayLiteralExpression(parent),
+			ast.IsTemplateSpan(parent), ast.IsTemplateExpression(parent):
+		case ast.IsBinaryExpression(parent):
+			switch parent.AsBinaryExpression().OperatorToken.Kind {
+			case ast.KindPlusToken, ast.KindBarBarToken, ast.KindQuestionQuestionToken:
+			default:
+				return false
+			}
+		case ast.IsCallExpression(parent):
+			if callee := nodeText(unwrap(parent.Expression())); callee != "String" && callee != "JSON.stringify" {
+				return false
+			}
+		default:
+			return false
+		}
+		node = parent
+	}
+	return false
+}
+
+func confirmedStack() *rule.Object {
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.ErrorStackInResponse)
+}
+
 const errorhandlerMiddlewareMessage = "The `errorhandler` middleware sends full error stack traces to clients and is registered outside a development-only guard. Wrap it in a `NODE_ENV === 'development'` check or remove it in production."
+
+func registersMiddleware(call *ast.Node) bool {
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	method, _ := secexposure.MethodName(call)
+	return method == "use"
+}
+
+func reportErrorhandler(call *ast.Node, context *model.SecurityRuleContext) {
+	if secexposure.UnderNonProductionGuard(call) {
+		return
+	}
+	var details *rule.Object
+	// Held in a variable, it may be registered under a condition elsewhere.
+	if registersMiddleware(tsx.Parent(sharedmisc.OutermostExpression(call))) && !underEnvironmentCondition(call) {
+		details = confirmedStack()
+	}
+	context.Report(call, errorResponsesRuleId, errorhandlerMiddlewareMessage, "", details)
+}
 
 func errorResponsesCheckCall(call *ast.Node, context *model.SecurityRuleContext) {
 	callee := unwrap(call.Expression())
 	if ast.IsIdentifier(callee) {
 		if binding := securitybindings.ImportedFrom(callee, context.Checker); binding != nil && binding.Module == "errorhandler" {
-			if !secexposure.UnderNonProductionGuard(call) {
-				context.Report(call, errorResponsesRuleId, errorhandlerMiddlewareMessage, "", nil)
-			}
+			reportErrorhandler(call, context)
 			return
 		}
 	}
@@ -534,6 +594,99 @@ func databaseErrorConfidence(use *ast.Node, context *model.SecurityRuleContext) 
 	return ""
 }
 
+// Receivers that name a database client. The wider pattern of isDatabaseCall also takes `manager` or `connection`,
+// which a socket or state object can be.
+var databaseClientName = jsre.MustCompile(`^(?:db|database|knex|pg|mysql2?|dataSource|entityManager)$|prisma|typeorm|sequelize|mongoose|drizzle|Repository$`, "i")
+
+// A `githubRepository` or `apiRepository` answers from somewhere else.
+var remoteRepositoryName = jsre.MustCompile(`(?:git|hub|lab|http|api|remote|docker|package|registry).*Repository$`, "i")
+
+// `languageModel`, `viewModel` and `gitRepo` end like a data model or repository too, so these need a query method.
+var maybeDatabaseName = jsre.MustCompile(`(?:Repo|Model)$`, "")
+
+// queryMethods leaves out the `create`, `save` and `destroy` of ormMethods: any class can have those.
+func queryMethods(name string) bool {
+	return ormMethods(name) && name != "create" && name != "save" && name != "destroy"
+}
+
+// holdsProvenDatabaseError is the evidence that the error can be the driver's: a type test or annotation names a
+// driver error class, or the try block that caught it awaits a call on a database client.
+func holdsProvenDatabaseError(use *ast.Node, context *model.SecurityRuleContext) bool {
+	declaration := errorValueDeclaration(use, context.Checker)
+	if declaration == nil || isReplaced(use, declaration, context) {
+		return false
+	}
+	named := typeLastName(securitybindings.TypeAnnotationOf(declaration))
+	provenClass := driverErrorNames(named) && named != genericDriverErrorName
+	for _, condition := range enclosingConditions(use, use.Text()) {
+		errorClass := testedClass(condition, use.Text())
+		switch {
+		case errorClass == nil:
+			// A test such as `isPublicError(err)` or `err.expose` may have picked the errors that are safe to send.
+			return false
+		case isDriverErrorClass(errorClass):
+			provenClass = provenClass || nodeText(unwrap(errorClass)) != genericDriverErrorName || importsDriverError(errorClass, context)
+		}
+	}
+	return provenClass || isCatchVariable(declaration) && awaitsClientCall(tsx.Parent(tsx.Parent(declaration)).AsTryStatement().TryBlock, context)
+}
+
+// genericDriverErrorName is also what applications call their own wrapper with a safe message.
+const genericDriverErrorName = "DatabaseError"
+
+func importsDriverError(errorClass *ast.Node, context *model.SecurityRuleContext) bool {
+	binding := securitybindings.ImportedFrom(unwrap(errorClass), context.Checker)
+	return binding != nil && databaseModulePattern.Test(binding.Module)
+}
+
+// isReplaced reports whether the handler assigns the error variable, as in `err = toPublicError(err)`.
+func isReplaced(use, declaration *ast.Node, context *model.SecurityRuleContext) bool {
+	scope := tsx.Parent(declaration)
+	return slices.ContainsFunc(coresyntaxast.ReferencesOf(use, scope, context.Checker), func(reference *ast.Node) bool {
+		return ast.IsAssignmentTarget(sharedmisc.OutermostExpression(reference))
+	})
+}
+
+func awaitsClientCall(node *ast.Node, context *model.SecurityRuleContext) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	if ast.IsAwaitExpression(node) {
+		awaited := unwrap(node.Expression())
+		if ast.IsCallExpression(awaited) && isClientCall(awaited, context) {
+			return true
+		}
+	}
+	if ast.IsTryStatement(node) {
+		// An inner catch that does not throw keeps its errors from this one.
+		inner := node.AsTryStatement()
+		if inner.CatchClause != nil && !strings.Contains(nodeText(inner.CatchClause), "throw") {
+			return awaitsClientCall(inner.CatchClause, context) || inner.FinallyBlock != nil && awaitsClientCall(inner.FinallyBlock, context)
+		}
+	}
+	return tsx.ForEachChildUntil(node, func(child *ast.Node) bool { return awaitsClientCall(child, context) })
+}
+
+func isClientCall(call *ast.Node, context *model.SecurityRuleContext) bool {
+	names := chainNames(call.Expression())
+	// `prisma.user.findMany().catch(() => [])` never rejects with the driver's error.
+	if slices.Contains(names, "catch") {
+		return false
+	}
+	if rootIdentifier := chainRootIdentifier(call.Expression()); rootIdentifier != nil {
+		if binding := securitybindings.ImportedFrom(rootIdentifier, context.Checker); binding != nil && databaseModulePattern.Test(binding.Module) {
+			return true
+		}
+	}
+	if len(names) < 2 {
+		return false
+	}
+	receivers, method := names[:len(names)-1], names[len(names)-1]
+	return slices.ContainsFunc(receivers, func(name string) bool {
+		return databaseClientName.Test(name) && !remoteRepositoryName.Test(name) || maybeDatabaseName.Test(name) && queryMethods(method)
+	}) || startsWithUppercase.Test(names[0]) && queryMethods(method)
+}
+
 // err in a Hono app.onError((err, c) => ...) handler.
 func isHonoErrorParameter(declaration *ast.Node, context *model.SecurityRuleContext) bool {
 	if !ast.IsParameterDeclaration(declaration) {
@@ -710,7 +863,11 @@ func CheckDatabaseBody(body *ast.Node, context *model.SecurityRuleContext, throw
 		} else if throwsServerException && hasGlobalServerErrorFilter(context) {
 			reason = globalFilterReason
 		}
-		context.Report(use.report, databaseRuleId, databaseMessage, reason, nil)
+		var details *rule.Object
+		if reason == "" && holdsProvenDatabaseError(use.identifier, context) && !underEnvironmentCondition(use.report) {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DatabaseErrorInResponse)
+		}
+		context.Report(use.report, databaseRuleId, databaseMessage, reason, details)
 	}
 }
 

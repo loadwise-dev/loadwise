@@ -8,9 +8,13 @@ import (
 	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/injection"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
@@ -129,6 +133,22 @@ func globalFunctionName(callee *ast.Node, names map[string]bool, typeChecker *ch
 	return ""
 }
 
+var vmModuleNames = []string{"node:vm", "'vm'", `"vm"`, "`vm`"}
+var vmPrograms = rule.NewKey[bool]("filesinjection.programLoadsVM")
+
+// mayRunVM spares a program without Node's `vm` from resolving the library of every plain call. A default report
+// also leaves out a file that reaches `vm` only through another file's alias.
+func mayRunVM(context *model.SecurityRuleContext) bool {
+	if context.Scan.ProofOnly(codeInjectionRuleId) {
+		return secexposure.FileMentions(context.File, vmModuleNames)
+	}
+	return vmPrograms.InProgram(context.Program, func() bool {
+		return slices.ContainsFunc(context.Program.TS.GetSourceFiles(), func(source *ast.SourceFile) bool {
+			return queryloopsguard.IsProjectSource(source) && secexposure.FileMentions(source, vmModuleNames)
+		})
+	})
+}
+
 // The arguments evaluated as code by this call or `new` expression.
 func codeInputs(node *ast.Node, context *model.SecurityRuleContext) []*ast.Node {
 	arguments := astkit.Arguments(node)
@@ -158,6 +178,9 @@ func codeInputs(node *ast.Node, context *model.SecurityRuleContext) []*ast.Node 
 		return nil
 	}
 	if ast.IsPropertyAccessExpression(callee) && !vmFunctions[callee.Name().Text()] {
+		return nil
+	}
+	if !mayRunVM(context) {
 		return nil
 	}
 	library := context.LibraryCall(node)
@@ -251,7 +274,12 @@ func CheckCode(node *ast.Node, context *model.SecurityRuleContext) {
 			continue
 		}
 		trace := context.Taint.Trace(input, model.SinkKindCode, nil)
-		if trace != nil {
+		// A value carried through two or more functions gets its own hiding reason from ReportTraced. `require`,
+		// `import` and a timer do not run the value itself as code.
+		if trace != nil && trace.SourceKind == "request" && trace.Hops < 2 && isEvaluatorCall(node, context) {
+			details := rule.NewObject().Set("taint", trace).Set("confidence", "confirmed").Set("confidenceReason", evidence.RequestRunAsCode)
+			context.Report(input, codeInjectionRuleId, codeMessage(trace.Label), "", details)
+		} else if trace != nil {
 			injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: codeInjectionRuleId, Message: codeMessage(trace.Label), Trace: trace})
 		} else if isEvaluatorCall(node, context) && derivesFromParameter(input, context.Checker) {
 			injection.ReportTraced(context, model.TracedReport{Node: input, RuleID: codeInjectionRuleId, Message: codeMessage(context.NodeText(input)), ContextualReason: stringPointer(parameterReason)})

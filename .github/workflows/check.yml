@@ -171,7 +171,7 @@ jobs:
             if [[ "$HAS_FULL_CI_LABEL" != "true" ]] && git diff --quiet --no-renames "$base" HEAD -- \
               editor/ lib/editor/ package.json package-lock.json npm-shrinkwrap.json ':(top,glob)tsconfig*.json' \
               .github/workflows/editor-package.yml .github/scripts/smoke-editor-package.mjs \
-              .github/actions/prepare-engine-packaging/ \
+              .github/actions/prepare-engine-packaging/ .go-version \
               bin/ lib/shared/ polyglot/ README.md LICENSE; then
               build_vsix=false
             fi
@@ -185,7 +185,7 @@ jobs:
               lib/shared/check-watch-process.ts lib/shared/reporting/spawn-checker.ts
               package.json package-lock.json ':(top,glob)tsconfig*.json'
               .github/workflows/check.yml .github/workflows/editor-package.yml .github/actions/build-scan-engine/
-              .github/actions/scan-engine/ .github/actions/prepare-engine-packaging/
+              .github/actions/scan-engine/ .github/actions/prepare-engine-packaging/ .go-version
               .github/scripts/smoke-editor-package.mjs .github/scripts/find-program.mjs
               ':(exclude,glob)scripts/go-engine/*.test.mjs' ':(exclude,glob)scripts/go-engine/compare-engines.*'
               ':(exclude,glob)scripts/go-engine/cpu-*' ':(exclude)scripts/go-engine/cpu-probe'

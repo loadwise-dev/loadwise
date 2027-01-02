@@ -14,14 +14,19 @@ const project = {
     include: ['*.ts'],
   }),
 };
-// Findings of rules hidden by default only: a shell command and a redirect built from the query string.
+// Findings of rules hidden by default only: a shell command, and a redirect to a value that something looks at first.
 const hiddenOnlySource = `import express from 'express';
 import { exec } from 'node:child_process';
+declare function review(target: string): void;
 const app = express();
 app.get('/run', (req, res) => {
   exec('ls ' + req.query.cmd, () => res.send('ok'));
 });
-app.get('/go', (req, res) => res.redirect(String(req.query.next)));
+app.get('/go', (req, res) => {
+  const next = String(req.query.next);
+  review(next);
+  res.redirect(next);
+});
 app.listen(3000);
 `;
 const githubToken = 'ghp_' + 'q7Zr3KvX9mBw2LdT5nYc8HfJ4sGa1PeU6oIy';

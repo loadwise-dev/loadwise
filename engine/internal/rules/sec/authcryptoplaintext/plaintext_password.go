@@ -9,6 +9,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
@@ -22,6 +23,8 @@ const plaintextPasswordRuleId = "plaintext-password-storage"
 const traceSinkKind = model.SinkKindHTML
 
 var passwordKeys = map[string]bool{"password": true, "passwd": true, "pwd": true, "userpassword": true, "userpasswd": true, "user_password": true}
+
+var passwordSpellings = []string{"passw", "Passw", "PASSW", "pwd", "Pwd", "PWD"}
 
 // A value named like one of these words is already a digest or ciphertext.
 var hashedWords = map[string]bool{"hash": true, "hashed": true, "digest": true, "encrypted": true, "crypt": true, "cipher": true, "bcrypt": true, "argon": true, "salted": true}
@@ -249,7 +252,12 @@ func modelKey(name string) string {
 	return jskit.ToLowerCase(modelKeySuffix.Replace(name, func(match *jsre.Match) string { return "" }))
 }
 
-var beforeOrPre = jsre.MustCompile(`before|\.pre\b`, "i")
+var preMethod = jsre.MustCompile(`\.pre\b`, "i")
+
+// mayRegisterHook looks for `before` or `.pre` in any case, and leaves the expression for files with a `.pre`.
+func mayRegisterHook(text string) bool {
+	return secexposure.ContainsFold(text, "before") || (secexposure.ContainsFold(text, ".pre") && preMethod.Test(text))
+}
 
 // Only a hash written by this model's lifecycle callback can excuse a matching ORM write.
 func hashingHooks(context *model.SecurityRuleContext) map[string]bool {
@@ -266,7 +274,7 @@ func hashingHooks(context *model.SecurityRuleContext) map[string]bool {
 			tsx.ForEachChild(node, visit)
 		}
 		for _, source := range context.Program.TS.GetSourceFiles() {
-			if queryloopsguard.IsProjectSource(source) && beforeOrPre.Test(source.Text()) {
+			if queryloopsguard.IsProjectSource(source) && mayRegisterHook(source.Text()) {
 				visit(source.AsNode())
 			}
 		}
@@ -347,22 +355,29 @@ func describeWrite(label string, delegated delegatedUpdateKind) string {
 }
 
 // A value that reaches the write from the request is a finding; a bare password parameter is only
-// contextual.
-func checkStoredValue(value *ast.Node, context *model.SecurityRuleContext, delegated delegatedUpdateKind) {
+// contextual. hookless says nothing between this write and the database can hash the value.
+func checkStoredValue(value *ast.Node, context *model.SecurityRuleContext, delegated delegatedUpdateKind, hookless func() bool, hashedByHook func() bool) {
 	if isHashedName(lastSegmentOrEmpty(value)) || isHashedName(nodeText(value)) {
 		return
 	}
 	traced := context.Taint.Trace(value, traceSinkKind, nil)
 	if traced != nil {
+		if hashedByHook() {
+			return
+		}
 		message := describeWrite(traced.Label, delegated)
 		reason := ""
 		if traced.Hops >= 2 {
 			reason = secondHopReason
 		}
-		context.Report(value, plaintextPasswordRuleId, message, reason, rule.NewObject().Set("taint", traced))
+		details := rule.NewObject().Set("taint", traced)
+		if reason == "" && delegated == delegatedNone && hookless() && !hashedOnTheWay(value, context.Checker) {
+			details.Set("confidence", "confirmed").Set("confidenceReason", ruleproof.UnhashedPasswordWrite)
+		}
+		context.Report(value, plaintextPasswordRuleId, message, reason, details)
 		return
 	}
-	if !context.Taint.IsUntracedParameter(value) || !isPasswordKey(lastSegmentOrEmpty(value)) {
+	if !context.Taint.IsUntracedParameter(value) || !isPasswordKey(lastSegmentOrEmpty(value)) || hashedByHook() {
 		return
 	}
 	context.Report(value, plaintextPasswordRuleId, describeWrite("a function parameter", delegated), untracedReason, nil)
@@ -433,7 +448,7 @@ func onlyUsedForHashing(parameter *ast.Node, body *ast.Node, key string, typeChe
 	return hashed
 }
 
-func checkOrmWrite(call *ast.Node, context *model.SecurityRuleContext) {
+func checkOrmWrite(call *ast.Node, context *model.SecurityRuleContext, hashedByHook func() bool) {
 	method, hasMethod := secexposure.MethodName(call)
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if !hasMethod || method == "" || !ormWriteMethods[method] || !ast.IsPropertyAccessExpression(callee) {
@@ -443,7 +458,7 @@ func checkOrmWrite(call *ast.Node, context *model.SecurityRuleContext) {
 		return
 	}
 	for index, argument := range tsx.Arguments(call) {
-		checkWriteArgument(call, index, argument, context)
+		checkWriteArgument(call, index, argument, context, hashedByHook)
 	}
 }
 
@@ -638,7 +653,7 @@ func delegatedUpdate(call *ast.Node, index int, context *model.SecurityRuleConte
 	return delegatedForwarded
 }
 
-func checkWriteArgument(call *ast.Node, index int, argument *ast.Node, context *model.SecurityRuleContext) {
+func checkWriteArgument(call *ast.Node, index int, argument *ast.Node, context *model.SecurityRuleContext, hashedByHook func() bool) {
 	for _, literal := range writtenObjects(argument, context.Checker, 0) {
 		for _, password := range passwordValues(literal) {
 			isArgument := literal == sharedmisc.UnwrapExpression(argument)
@@ -652,14 +667,16 @@ func checkWriteArgument(call *ast.Node, index int, argument *ast.Node, context *
 			if isArgument {
 				delegated = delegatedUpdate(call, index, context)
 			}
-			checkStoredValue(password.value, context, delegated)
+			checkStoredValue(password.value, context, delegated, func() bool {
+				return !describesConnection(literal) && writesWithoutHooks(call, index, context)
+			}, hashedByHook)
 		}
 	}
 }
 
 // `user.password = req.body.password; await user.save()`: assignments to the saved document in the
 // same function.
-func checkAssignThenSave(call *ast.Node, context *model.SecurityRuleContext) {
+func checkAssignThenSave(call *ast.Node, context *model.SecurityRuleContext, hashedByHook func() bool) {
 	callee := sharedmisc.UnwrapExpression(call.Expression())
 	if method, _ := secexposure.MethodName(call); method != "save" || !ast.IsPropertyAccessExpression(callee) {
 		return
@@ -687,7 +704,8 @@ func checkAssignThenSave(call *ast.Node, context *model.SecurityRuleContext) {
 		if assignment.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
 			continue
 		}
-		checkStoredValue(sharedmisc.UnwrapExpression(assignment.AsBinaryExpression().Right), context, delegatedNone)
+		// `save()` belongs to a model, whose hooks can hash the value.
+		checkStoredValue(sharedmisc.UnwrapExpression(assignment.AsBinaryExpression().Right), context, delegatedNone, func() bool { return false }, hashedByHook)
 	}
 }
 
@@ -713,7 +731,7 @@ func sqlText(expression *ast.Node) (text string, ok bool) {
 
 // Raw `INSERT`/`UPDATE` on a password column: a bound parameter or interpolation named like the
 // password.
-func checkRawSql(call *ast.Node, context *model.SecurityRuleContext) {
+func checkRawSql(call *ast.Node, context *model.SecurityRuleContext, hashedByHook func() bool) {
 	method, hasMethod := secexposure.MethodName(call)
 	arguments := tsx.Arguments(call)
 	var firstArgument, secondArgument *ast.Node
@@ -740,23 +758,26 @@ func checkRawSql(call *ast.Node, context *model.SecurityRuleContext) {
 	}
 	for _, value := range values {
 		if isPasswordKey(lastSegmentOrEmpty(value)) {
-			checkStoredValue(sharedmisc.UnwrapExpression(value), context, delegatedNone)
+			checkStoredValue(sharedmisc.UnwrapExpression(value), context, delegatedNone, func() bool { return storesAsGiven(statement) }, hashedByHook)
 		}
 	}
 }
 
 func CheckPlaintextPassword(node *ast.Node, context *model.SecurityRuleContext) {
-	if !ast.IsCallExpression(node) {
+	// The written column is named in this file; without it the search for hashing model hooks is not worth starting.
+	if !ast.IsCallExpression(node) || !secexposure.FileMentions(context.File, passwordSpellings) {
 		return
 	}
-	callee := sharedmisc.UnwrapExpression(node.Expression())
-	if ast.IsPropertyAccessExpression(callee) && ormWriteMethods[callee.Name().Text()] {
-		modelName := lastSegmentOrEmpty(callee.Expression())
-		if modelName != "" && hashingHooks(context)[modelKey(modelName)+"."+callee.Name().Text()] {
-			return
+	// The search reads every file of the program, so it waits for a write that would be reported.
+	hashedByHook := func() bool {
+		callee := sharedmisc.UnwrapExpression(node.Expression())
+		if !ast.IsPropertyAccessExpression(callee) || !ormWriteMethods[callee.Name().Text()] {
+			return false
 		}
+		modelName := lastSegmentOrEmpty(callee.Expression())
+		return modelName != "" && hashingHooks(context)[modelKey(modelName)+"."+callee.Name().Text()]
 	}
-	checkOrmWrite(node, context)
-	checkAssignThenSave(node, context)
-	checkRawSql(node, context)
+	checkOrmWrite(node, context, hashedByHook)
+	checkAssignThenSave(node, context, hashedByHook)
+	checkRawSql(node, context, hashedByHook)
 }

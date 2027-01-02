@@ -10,6 +10,9 @@ const manifest = JSON.parse(fs.readFileSync(path.join(extension, 'package.json')
 const expectedVersion = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
 assert.equal(manifest.version, expectedVersion);
 assert.ok(fs.statSync(path.join(extension, manifest.main)).isFile());
+// Nothing the extension runs reads these parts of the npm package.
+for (const folder of ['agent', 'examples', 'integrations'])
+  assert.ok(!fs.existsSync(path.join(extension, 'server', folder)), `The extension must not ship server/${folder}`);
 
 const cli = path.join(extension, 'server', 'dist', 'bin', 'loadwise.js');
 const project = fs.mkdtempSync(path.join(fs.realpathSync.native(process.env.RUNNER_TEMP), 'loadwise-vsix-smoke-'));
@@ -74,7 +77,7 @@ fs.writeFileSync(
   JSON.stringify({ rules: { 'array-repeated-membership': 'error' } }),
 );
 const source = path.join(analysis, 'slow.ts');
-fs.copyFileSync(path.join(extension, 'server/examples/slow.ts'), source);
+fs.copyFileSync('examples/slow.ts', source);
 const analyzed = spawnSync(process.execPath, [cli, 'perf', '--json'], {
   cwd: analysis,
   encoding: 'utf8',

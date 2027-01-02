@@ -74,7 +74,7 @@ func importedType(expression *ast.Node, checkerInstance *checker.Checker) *model
 	return nil
 }
 
-var knexPackageTypeKey rule.Key[func(node *ast.Node, packages []string, typeNames []string) bool]
+var knexPackageTypeKey = rule.NewKey[func(node *ast.Node, packages []string, typeNames []string) bool]("relcore.knexPackageType")
 
 func isKnexConnection(expression *ast.Node, context *rule.Context) bool {
 	isPackageType := knexPackageTypeKey.InFile(context, func() func(node *ast.Node, packages []string, typeNames []string) bool {

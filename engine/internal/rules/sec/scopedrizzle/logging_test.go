@@ -40,3 +40,33 @@ func TestLoggedSecretVariablesAndDevelopmentOnlyLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyCredentialNamesConfirmALoggedSecret(t *testing.T) {
+	for source, confirmed := range map[string]bool{
+		"console.log(password);":                                                 true,
+		"console.log(`${user.accessToken}`);":                                    true,
+		"console.log({ apiKey });":                                               true,
+		"console.log({ key: process.env.DB_PASSWORD });":                         true,
+		"console.log(token);":                                                    false,
+		"console.log({ apiKey: record.id });":                                    false,
+		"console.log({ apiKey: record });":                                       false,
+		"console.log(cookie);":                                                   false,
+		"if (process.env.NODE_ENV === 'development') { console.log(password); }": false,
+	} {
+		project := testprogram.New(t, map[string]string{"main.ts": "export function handle(password: string, token: string, apiKey: string, cookie: string, user: any, record: { id: string }) { " + source + " }"})
+		file := project.File(t, "main.ts")
+		got := false
+		context := currentContext(&rule.Context{
+			Scan: project.Engine.Scan, Program: project.Engine, Checker: project.Checker, File: file,
+			Reporter: func(_ *rule.Context, report rule.Report) { got = got || report.Details != nil },
+		})
+		tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+			if ast.IsCallExpression(node) {
+				loggingCheck(node, context)
+			}
+		})
+		if got != confirmed {
+			t.Errorf("%s: confirmed %v, want %v", source, got, confirmed)
+		}
+	}
+}

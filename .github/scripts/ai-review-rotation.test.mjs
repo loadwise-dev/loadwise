@@ -1883,7 +1883,7 @@ test('short jobs share the original budget and preserve the reviewer windows', (
   assert.equal(job.strategy['fail-fast'], false);
   assert.equal(job.strategy['max-parallel'], 4);
   assert.equal(job.strategy.matrix.include, '${{ fromJSON(needs.current-head.outputs.targets) }}');
-  assert.deepEqual(definition.on.schedule, [{ cron: '0 * * * *' }]);
+  assert.deepEqual(definition.on.schedule, [{ cron: '2-59/5 * * * *' }]);
   assert.equal(TOTAL_BUDGET_MINUTES, 65);
   for (const reviewer of enabledReviewers()) assert.equal(reviewer.timeoutMinutes, 15);
   const reviewMinutes = enabledReviewers().reduce((minutes, reviewer) => minutes + reviewer.timeoutMinutes, 0);

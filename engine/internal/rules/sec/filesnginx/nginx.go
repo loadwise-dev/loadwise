@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/sec/filesindex"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -735,8 +736,10 @@ func checkNginx(text string) []model.FileFinding {
 }
 
 func legacyTlsFinding(protocols []string, line int, column int) model.FileFinding {
-	return newFileFinding(legacyTlsRule, line, column,
+	finding := newFileFinding(legacyTlsRule, line, column,
 		"The TLS configuration enables "+strings.Join(protocols, ", ")+", which are deprecated (RFC 8996) and open to downgrade attacks. Allow only TLSv1.2 and TLSv1.3.")
+	finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.LegacyProtocolAllowed)
+	return finding
 }
 
 // apacheLegacyProtocols: Apache's `all` always includes TLSv1 and TLSv1.1 (SSLv3 depends on the OpenSSL build), so

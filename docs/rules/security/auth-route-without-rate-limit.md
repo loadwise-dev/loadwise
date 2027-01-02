@@ -27,7 +27,14 @@ Catch-all routes such as `[...nextauth]` and files that import an auth library o
 
 A finding is marked `confidence: "confirmed"`, which puts it first in `loadwise agent triage`, when the route's middleware or handler verifies the submitted credentials, directly or through project functions it calls: bcrypt, bcryptjs or argon2 password checks, `crypto.scrypt` or `crypto.pbkdf2` compared with a stored hash in the same function, `crypto.timingSafeEqual` on a submitted password, secret or code (not an HMAC or hash digest), an otplib or speakeasy OTP check, or `passport.authenticate("local")`. Token verification with `jsonwebtoken` or `jose` does not confirm a route: it checks an existing session rather than a guess. A route that only renders a page or redirects is not confirmed.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+These withhold the confirmation:
+
+- The handler, its middleware, its Nest guards or a project function they call counts attempts, locks the account, checks a CAPTCHA or answers with status 429.
+- The project installs such a check for every request with `app.use`, `addHook`, `consumer.apply`, `useGlobalGuards`, `APP_GUARD` or a framework middleware file.
+- An nginx, Traefik, ingress or similar configuration file in the repository sets a request limit.
+- The path is a registration, a password reset, the setup of a second factor or an internal route.
+
+This rule is hidden by default except when Loadwise confirms the following behavior. The handler verifies a submitted password or one-time code, and the scanned code shows no rate limiter, CAPTCHA or failed-attempt counter for the route. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Configuration
 

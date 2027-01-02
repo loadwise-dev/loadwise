@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/filesci"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 	"github.com/loadwise-dev/loadwise/engine/internal/yamlkit"
@@ -38,9 +39,18 @@ var (
 	quotedWhole       = jsre.MustCompile(`^(["'])(.*)\1$`, "")
 	doubleQuoteEscape = jsre.MustCompile(`\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))`, "g")
 	// A quoted scalar ends at its closing quote, so a ` #` inside it belongs to the value.
-	quotedScalar        = jsre.MustCompile(`^"((?:[^"\\]|\\.)*)"|^'((?:[^']|'')*)'`, "")
-	listPrefix          = jsre.MustCompile(`^\s*-\s+`, "")
-	trailingComment     = jsre.MustCompile(`(?<!\s)\s+#.*$`, "")
+	quotedScalar    = jsre.MustCompile(`^"((?:[^"\\]|\\.)*)"|^'((?:[^']|'')*)'`, "")
+	listPrefix      = jsre.MustCompile(`^\s*-\s+`, "")
+	trailingComment = jsre.MustCompile(`(?<!\s)\s+#.*$`, "")
+	// applicationKey names a key the application signs or encrypts with, so knowing it forges sessions or reads data. A
+	// bare SECRET_KEY is one; with another prefix it is often a vendor's credential, such as STRIPE_SECRET_KEY.
+	applicationKey = jsre.MustCompile(`(?:^|_)(?:JWT_SECRET(?:_KEY)?|(?:NEXT)?AUTH_SECRET|SESSION_SECRET|COOKIE_SECRET|ENCRYPTION_KEY|KEY_VAULTS_SECRET|SECRET_KEY_BASE)$|^(?:(?:APP|DJANGO|FLASK)_)?SECRET_KEY$`, "")
+	// keptRunning is a service that comes back after a crash or reboot, so the file describes a deployment.
+	keptRunning = jsre.MustCompile(`^\s*restart:\s*["']?(?:always|unless-stopped)\b`, "")
+	// developmentMode is a service of a development setup.
+	developmentMode = jsre.MustCompile(`\bNODE_ENV["']?\s*[:=]\s*["']?development\b`, "")
+	// throwawayValue says itself that it is not for a deployment.
+	throwawayValue      = jsre.MustCompile(`(?:^|[-_ ])(?:dev|development|local|test|testing|demo|example)(?:[-_ ]|$)`, "i")
 	localDevComposeFile = jsre.MustCompile(`(?:(?:^|\/)(?:e2e|tests?|__tests__|fixtures?|examples?|sandbox|local|dev)\/)|(?:[._-](?:dev|development|test|local)\.ya?ml$)`, "i")
 )
 
@@ -253,9 +263,10 @@ func entryOf(line string) (composeEntry, bool) {
 type serviceRegion struct {
 	end       int
 	datastore bool
+	deployed  bool
 }
 
-// serviceImages answers runsDatastoreImage. Headers of one indent in one service share its region, so the service's
+// serviceImages answers regionOf. Headers of one indent in one service share its region, so the service's
 // lines are read once instead of once per header.
 type serviceImages struct {
 	lines []string
@@ -263,15 +274,15 @@ type serviceImages struct {
 	byIndent map[int]serviceRegion
 }
 
-// runsDatastoreImage is true when the service that owns the environment block at headerIndex runs a stock datastore
-// image.
-func (services *serviceImages) runsDatastoreImage(headerIndex int, headerIndent int) bool {
+// regionOf is the service that owns the environment block at headerIndex: whether it runs a stock datastore image, and
+// whether it is set up as a deployment.
+func (services *serviceImages) regionOf(headerIndex int, headerIndent int) serviceRegion {
 	region, known := services.byIndent[headerIndent]
 	if !known || headerIndex >= region.end {
 		region = readServiceRegion(services.lines, headerIndex, headerIndent)
 		services.byIndent[headerIndent] = region
 	}
-	return region.datastore
+	return region
 }
 
 func readServiceRegion(lines []string, headerIndex int, headerIndent int) serviceRegion {
@@ -289,7 +300,12 @@ func readServiceRegion(lines []string, headerIndex int, headerIndent int) servic
 	for end < len(lines) && !isServiceBoundary(lines[end]) {
 		end++
 	}
-	return serviceRegion{end: end, datastore: slices.ContainsFunc(lines[first:end], isSiblingImage)}
+	service := lines[first:end]
+	return serviceRegion{
+		end:       end,
+		datastore: slices.ContainsFunc(service, isSiblingImage),
+		deployed:  slices.ContainsFunc(service, keptRunning.Test) && !slices.ContainsFunc(service, developmentMode.Test),
+	}
 }
 
 func contextualReasonFor(value string, datastoreService bool, file string) string {
@@ -308,21 +324,26 @@ func contextualReasonFor(value string, datastoreService bool, file string) strin
 // CheckCompose is checkCompose.
 func CheckCompose(text string, file string) []*rule.Finding {
 	var findings []*rule.Finding
-	checkEntry := func(entry environmentEntry, datastore bool) {
+	checkEntry := func(entry environmentEntry, service serviceRegion) {
 		if !filesci.IsSecretKey(entry.key) || filesci.IsPlaceholderValue(entry.value, entry.key) {
 			return
 		}
-		contextualReason := contextualReasonFor(entry.value, datastore, file)
+		contextualReason := contextualReasonFor(entry.value, service.datastore, file)
 		finding := rule.EmptyFinding().Set("ruleId", "compose-hardcoded-secret").Set("line", entry.line).Set("column", entry.column)
 		finding.SetIf(contextualReason != "", "contextualReason", contextualReason)
 		finding.Set("message", `Compose environment sets "`+entry.key+`" to a literal value (`+filesci.RedactedValueNote(entry.value)+`). Read it from an env file or a secret instead.`)
+		// A `$` means the value, or part of it, comes from the environment.
+		if contextualReason == "" && service.deployed && applicationKey.Test(entry.key) &&
+			!strings.Contains(entry.value, "$") && !throwawayValue.Test(entry.value) {
+			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.SharedComposeKey)
+		}
 		findings = append(findings, finding)
 	}
 
 	lines := lineBreak.Split(text)
 	services := &serviceImages{lines: lines, byIndent: map[int]serviceRegion{}}
 	environmentIndent := -1
-	datastoreService := false
+	service := serviceRegion{}
 	multilineIndent := -1
 	openQuote := ""
 	for index, line := range lines {
@@ -349,12 +370,12 @@ func CheckCompose(text string, file string) []*rule.Finding {
 			if !flow && environmentIndent < 0 {
 				continue
 			}
-			isDatastore := datastoreService
+			owner := service
 			if flow {
-				isDatastore = services.runsDatastoreImage(index, indent)
+				owner = services.regionOf(index, indent)
 			}
 			for _, entry := range yamlEntries(lines, index, indent, flow) {
-				checkEntry(entry, isDatastore)
+				checkEntry(entry, owner)
 			}
 			continue
 		}
@@ -363,14 +384,14 @@ func CheckCompose(text string, file string) []*rule.Finding {
 		}
 		if header := environmentHeader.Exec(line); header != nil {
 			environmentIndent = tsx.UTF16Len(header.Groups[1])
-			datastoreService = services.runsDatastoreImage(index, environmentIndent)
+			service = services.regionOf(index, environmentIndent)
 			continue
 		}
 		if environmentIndent < 0 {
 			continue
 		}
 		if entry, found := entryOf(line); found {
-			checkEntry(environmentEntry{key: entry.key, value: entry.value, line: index + 1, column: indent + 1}, datastoreService)
+			checkEntry(environmentEntry{key: entry.key, value: entry.value, line: index + 1, column: indent + 1}, service)
 		}
 	}
 	return findings

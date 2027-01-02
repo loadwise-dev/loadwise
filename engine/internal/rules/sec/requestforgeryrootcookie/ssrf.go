@@ -8,8 +8,10 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/queryloopsguard"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestforgeryupload"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/secexposure"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/secmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/securitybindings"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -690,6 +692,9 @@ func contextualReason(call *ast.Node, expression *ast.Node, hostOnly bool, contr
 }
 
 func CheckRequestUrl(call *ast.Node, context *model.SecurityRuleContext) {
+	if context.Scan.ProofOnly(ssrfRuleId) && !secexposure.FileMentions(context.File, requestPayloadReads) {
+		return
+	}
 	client := clientCall(call, context)
 	if client == nil {
 		return
@@ -717,7 +722,11 @@ func CheckRequestUrl(call *ast.Node, context *model.SecurityRuleContext) {
 		confirmed := taintpath.IsThirdPartyControllable(trace) && !taintpath.IsRequestTarget(trace)
 		details := rule.NewObject().Set("taint", trace)
 		if confirmed {
-			details.Set("confidence", confirmedConfidence).Set("confidenceReason", confirmedConfidenceReason)
+			proof := confirmedConfidenceReason
+			if reason == "" && isUncheckedRequestHost(call, candidate.expression, client, trace, context) {
+				proof = evidence.UncheckedRequestHost
+			}
+			details.Set("confidence", confirmedConfidence).Set("confidenceReason", proof)
 		}
 		context.Report(call, ssrfRuleId, ssrfMessage(trace.Label), reason, details)
 		return

@@ -433,7 +433,7 @@ func nosqlReportValue(node *ast.Node, context *model.SecurityRuleContext, contex
 		}
 		trace := ObjectValueTrace(leaf, context)
 		if trace != nil {
-			injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: nosqlRuleId, Message: nosqlMessage(trace.Label), Trace: trace, ContextualReason: contextualReason})
+			reportQueryInput(context, model.TracedReport{Node: node, RuleID: nosqlRuleId, Message: nosqlMessage(trace.Label), Trace: trace, ContextualReason: contextualReason}, clientObjectSource)
 			return
 		}
 	}
@@ -442,7 +442,7 @@ func nosqlReportValue(node *ast.Node, context *model.SecurityRuleContext, contex
 func reportWhere(value *ast.Node, context *model.SecurityRuleContext, contextualReason *string) {
 	trace := context.Taint.Trace(value, model.SinkKindCode, nil)
 	if trace != nil {
-		injection.ReportTraced(context, model.TracedReport{Node: value, RuleID: nosqlRuleId, Message: whereMessage(trace.Label), Trace: trace, ContextualReason: contextualReason})
+		reportQueryInput(context, model.TracedReport{Node: value, RuleID: nosqlRuleId, Message: whereMessage(trace.Label), Trace: trace, ContextualReason: contextualReason}, clientTextSource)
 	}
 }
 
@@ -648,7 +648,7 @@ func checkWhereOnly(filter *ast.Node, context *model.SecurityRuleContext) {
 func nosqlReportWhole(node *ast.Node, context *model.SecurityRuleContext, contextualReason *string) {
 	trace := WholeObjectTrace(node, context)
 	if trace != nil {
-		injection.ReportTraced(context, model.TracedReport{Node: node, RuleID: nosqlRuleId, Message: nosqlMessage(trace.Label), Trace: trace, ContextualReason: contextualReason})
+		reportQueryInput(context, model.TracedReport{Node: node, RuleID: nosqlRuleId, Message: nosqlMessage(trace.Label), Trace: trace, ContextualReason: contextualReason}, clientObjectSource)
 	}
 }
 
@@ -664,7 +664,7 @@ func WholeObjectTrace(node *ast.Node, context *model.SecurityRuleContext) *model
 // NosqlCheck expects node to be a CallExpression.
 func NosqlCheck(call *ast.Node, context *model.SecurityRuleContext) {
 	method := injection.MethodName(call)
-	if method == "" {
+	if method == "" || (context.Scan.ProofOnly(nosqlRuleId) && !mayTakeClientFilter(call, context)) {
 		return
 	}
 	if ormFilters, isOrmCall := ormFilterArguments(call, method, context); isOrmCall {

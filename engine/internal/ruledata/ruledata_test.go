@@ -70,7 +70,22 @@ func TestEvidenceSentencesComeFromThePolicy(t *testing.T) {
 		evidence.LoggedCrash, evidence.SocketParseCrash, evidence.ServerCrash, evidence.CountedForExistence,
 		evidence.DefeatedExpression, evidence.LeadingWildcard, evidence.UnindexedOwnedRows, evidence.EveryAccountListed,
 		evidence.UnindexedOwnerKey,
-		evidence.NestedFilter, evidence.UnreleasedVueResize, evidence.PreferenceReset, evidence.RepeatedLiteralList}
+		evidence.NestedFilter, evidence.UnreleasedVueResize, evidence.PreferenceReset, evidence.RepeatedLiteralList,
+		evidence.UncheckedRequestHost, evidence.BareCredentialCookie, evidence.UnlimitedCredentialCheck, evidence.GuessableCredential,
+		evidence.UnhashedPasswordWrite, evidence.LoggedCredential, evidence.UnrestrictedRedirect, evidence.ClientShapedQuery,
+		evidence.ExponentialRegex, evidence.RootByDefaultImage, evidence.UnlockedInstall,
+		evidence.UnversionedBaseImage, evidence.ShippedSecretFile, evidence.SharedComposeKey, evidence.OutsiderTextInScript,
+		evidence.AdminPortOpenToAll, evidence.LegacyProtocolAllowed, evidence.RequestRunAsCode, evidence.UnexpiringSubjectToken,
+		evidence.UnpinnedPublicKey, evidence.BrokenPasswordDigest, evidence.UnconditionalTLSBypass, evidence.AnonymousModelSpend,
+		evidence.UntrustedVmCode, evidence.DurableSecretInURL, evidence.SignInCredentialInWebStorage, evidence.DatabaseErrorInResponse,
+		evidence.CredentialPostedToAnyOrigin, evidence.AnyOriginReflectedWithCredentials, evidence.OriginPatternAdmitsOtherHosts, evidence.PageTemplatesUnescaped,
+		evidence.ErrorStackInResponse, evidence.RequestDTOKeepsExtraFields}
+	// Every SQL text rule shares one sentence.
+	for _, sentence := range ruledata.Policy().ShownWhenConfirmed {
+		if sentence == evidence.RequestTextInSQL {
+			sentences = append(sentences, sentence)
+		}
+	}
 	if slices.Contains(sentences, "") || len(sentences) != len(ruledata.Policy().ShownWhenConfirmed) {
 		t.Fatal("a sentence of the evidence package and the policy differ")
 	}

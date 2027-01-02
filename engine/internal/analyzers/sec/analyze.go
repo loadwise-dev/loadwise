@@ -4,6 +4,7 @@ package sec
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -87,8 +88,8 @@ func declaresProjectModels(policy *rule.Policy) bool {
 }
 
 // fileTestSourceReason is `fileContext.testSourceReason` of createFileContext: "Test or example source." when the
-// file is a test, fixture, sample, story or seed source, "" otherwise. Until LinkFileTestSourceReason is called the
-// engine reports the file as blocked by H-sec-core.
+// file is a test, fixture, sample, story or seed source, "" otherwise. A build that never calls
+// LinkFileTestSourceReason is broken, so the analyzer stops.
 var fileTestSourceReason = func(context *rule.Context) string {
 	panic("analyzers/sec: LinkFileTestSourceReason was not called")
 }
@@ -307,6 +308,24 @@ func AnalyzeWith(checks map[rule.Hook][]*rule.Entry) func(context *rule.Context)
 	}
 }
 
+var proofOnly = rule.NewKey[map[*rule.Entry]bool]("sec.proof-only-entries")
+
+// proofOnlyEntries are the entries that report nothing but rules a default report shows with a proof alone. report
+// gives their findings in a test source a contextual reason, which hides them. The moved rules keep other reasons.
+func proofOnlyEntries(scan *rule.Scan) map[*rule.Entry]bool {
+	return proofOnly.InScan(scan, func() map[*rule.Entry]bool {
+		entries := map[*rule.Entry]bool{}
+		for hook := range order {
+			for _, entry := range rule.Entries(hook) {
+				entries[entry] = len(entry.Rules) > 0 && !slices.ContainsFunc(entry.Rules, func(ruleID string) bool {
+					return movedRuleIDs[ruleID] || !scan.ProofOnly(ruleID) && !scan.SkipRules[ruleID]
+				})
+			}
+		}
+		return entries
+	})
+}
+
 func analyzeWith(context *rule.Context, run func(hook rule.Hook, node *ast.Node)) {
 	// The context is built before the walk: createFileContext and `projectModels(program, policy)`, which resolves the
 	// declarations of `security.models`.
@@ -314,6 +333,9 @@ func analyzeWith(context *rule.Context, run func(hook rule.Hook, node *ast.Node)
 		panic("analyzers/sec: LinkSecurityContext was not called for project models")
 	}
 	context.Reporter = report
+	if len(context.Scan.ProofOnlyRules) > 0 && linkedTestSourceReason && fileTestSourceReason(context) != "" {
+		context.Unshown = proofOnlyEntries(context.Scan)
+	}
 	var visit func(node *ast.Node)
 	visit = func(node *ast.Node) {
 		if hook, ok := hookOf(node.Kind); ok {
