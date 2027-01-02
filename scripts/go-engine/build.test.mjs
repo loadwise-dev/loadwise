@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildOptions } from './build.mjs';
@@ -48,6 +49,13 @@ test('--out rejects existing directories for local and cross builds', () => {
     const args = ['--target', `${platform}-${arch}`, '--out', process.cwd()];
     assert.throws(() => buildOptions(args), /--out.*directory/);
   }
+});
+
+test('--out allows the temporary directory and rejects paths outside allowed roots', () => {
+  const tempOut = path.join(os.tmpdir(), 'loadwise-test-engine');
+  assert.equal(buildOptions(['--out', tempOut]).output, path.resolve(tempOut));
+  const outside = path.resolve(path.parse(process.cwd()).root, 'loadwise-outside-out');
+  assert.throws(() => buildOptions(['--out', outside]), /working directory, repository, or temporary directory/);
 });
 
 test('ambiguous or missing arguments cannot overwrite the wrong binary', () => {

@@ -18,6 +18,7 @@
 // how the compiler inlines and lays out code, never what the engine outputs. --unit builds skip it: they link a subset
 // of the engine and PGO makes each compile slower and larger.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { writeBuildStamp } from './build-stamp.mjs';
@@ -29,6 +30,7 @@ import {
   goCommand,
   releaseBinaryPath,
   releaseTargets,
+  repositoryRoot,
   run,
 } from './common.mjs';
 
@@ -47,6 +49,31 @@ function selectedTargets({ all, target: named }) {
   return [target];
 }
 
+function resolveOutputPath(rawOut) {
+  if (!rawOut.trim()) throw new Error('--out requires a file path.');
+  const output = path.resolve(rawOut);
+  const cwd = path.resolve(process.cwd());
+  const repo = path.resolve(repositoryRoot);
+  const tmp = path.resolve(os.tmpdir());
+  const cwdPrefix = cwd.endsWith(path.sep) ? cwd : cwd + path.sep;
+  const repoPrefix = repo.endsWith(path.sep) ? repo : repo + path.sep;
+  const tmpPrefix = tmp.endsWith(path.sep) ? tmp : tmp + path.sep;
+  if (
+    output !== cwd &&
+    !output.startsWith(cwdPrefix) &&
+    output !== repo &&
+    !output.startsWith(repoPrefix) &&
+    output !== tmp &&
+    !output.startsWith(tmpPrefix)
+  ) {
+    throw new Error('--out must stay inside the working directory, repository, or temporary directory.');
+  }
+  // Go appends the executable name to a directory, bypassing the local binary check below.
+  if (fs.statSync(output, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error('--out points to a directory. Specify the output file name.');
+  return output;
+}
+
 export function buildOptions(args) {
   const { values } = parseArgs({
     args,
@@ -62,16 +89,12 @@ export function buildOptions(args) {
   });
   if (values.all && values.target !== undefined) throw new Error('Choose either --all or --target.');
   if (values.all && values.out !== undefined) throw new Error('--out cannot name one binary for --all targets.');
-  if (values.out !== undefined && !values.out.trim()) throw new Error('--out requires a file path.');
   if (values.with !== undefined && values.unit === undefined) throw new Error('--with requires --unit.');
   const units =
     values.unit === undefined ? [] : [values.unit, ...(values.with?.split(',') ?? [])].map((unit) => unit.trim());
   if (units.includes('')) throw new Error('--unit and --with require nonempty unit names.');
   const targets = selectedTargets(values);
-  const output = values.out && path.resolve(values.out);
-  // Go appends the executable name to a directory, bypassing the local binary check below.
-  if (output && fs.statSync(output, { throwIfNoEntry: false })?.isDirectory())
-    throw new Error('--out points to a directory. Specify the output file name.');
+  const output = values.out === undefined ? undefined : resolveOutputPath(values.out);
   if (output && path.relative(binaryPath(), output) === '') {
     const [target] = targets;
     if (target.platform !== process.platform || target.arch !== process.arch)
