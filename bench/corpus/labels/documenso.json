@@ -482,8 +482,8 @@
     "file": "packages/ee/server-only/signing/csc/hono/session-status.ts",
     "line": 38,
     "code": "3eb1fea05c23",
-    "verdict": "tp",
-    "note": "session token compared with === to query token"
+    "verdict": "fp",
+    "note": "Compares the caller's own signed cookie with the caller's own query parameter. The cookie value is readable next to its signature, so the timing reveals nothing the caller lacks."
   },
   {
     "pillar": "sec",
@@ -491,8 +491,8 @@
     "file": "packages/ee/server-only/signing/csc/hono/session-status.ts",
     "line": 45,
     "code": "9dbc3687987d",
-    "verdict": "tp",
-    "note": "recipient token compared with === to query token"
+    "verdict": "fp",
+    "note": "Compares a field of the caller's own signed cookie with the caller's own query parameter, so the timing reveals nothing the caller lacks."
   },
   {
     "pillar": "sec",
@@ -1121,8 +1121,8 @@
     "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
     "line": 144,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document completion message includes a recipient token inside data. The sender should restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The tokens come from the `token` query parameters of the URL the embedding page chose, so the parent that receives the message already has them."
   },
   {
     "pillar": "sec",
@@ -1139,8 +1139,8 @@
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 178,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The token is the one in the URL path the embedding page chose (`/embed/v0/sign/<token>`), so the parent that receives the message already has it."
   },
   {
     "pillar": "sec",
@@ -1148,8 +1148,8 @@
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 224,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The token is the one in the URL path the embedding page chose (`/embed/v0/sign/<token>`), so the parent that receives the message already has it."
   },
   {
     "pillar": "sec",
@@ -1157,8 +1157,8 @@
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 306,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The token is the one in the URL path the embedding page chose (`/embed/v0/sign/<token>`), so the parent that receives the message already has it."
   },
   {
     "pillar": "sec",
@@ -1166,8 +1166,8 @@
     "file": "apps/remix/app/components/embed/embed-document-signing-page-v1.tsx",
     "line": 322,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document-completed message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The token is the one in the URL path the embedding page chose (`/embed/v0/sign/<token>`), so the parent that receives the message already has it."
   },
   {
     "pillar": "sec",
@@ -1175,7 +1175,7 @@
     "file": "apps/remix/app/routes/embed+/v1+/multisign+/_index.tsx",
     "line": 161,
     "code": "424627542b6c",
-    "verdict": "missed",
-    "note": "The document-rejected message sends a recipient token inside data to the parent with a wildcard target origin. Restrict delivery to the intended parent origin."
+    "verdict": "fp",
+    "note": "The tokens come from the `token` query parameters of the URL the embedding page chose, so the parent that receives the message already has them."
   }
 ]
