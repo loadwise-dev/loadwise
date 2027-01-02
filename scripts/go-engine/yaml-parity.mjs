@@ -3,8 +3,8 @@
 //   node scripts/go-engine/yaml-parity.mjs [--corpus <folder>] [--goldens <folder>] [--binary <yaml-dump>]
 //                                          [--files <list file>] [--limit <n>] [--show <n>] [--no-hand] [--no-goldens]
 //
-// Inputs: every *.yml / *.yaml under the corpus (default ~/Desktop/Projects/loadwise-corpus, no node_modules or
-// .git), every YAML file inside the `files` map of the goldens (default the fixture-export folder),
+// Inputs: every *.yml / *.yaml under --corpus (or LOADWISE_CORPUS_DIR, no node_modules or .git),
+// every YAML file inside the `files` map of --goldens (or LOADWISE_YAML_GOLDENS),
 // a hand set of tricky documents, and the paths of --files. Each input goes through `engine/cmd/yaml-dump`
 // (--binary, else built from this checkout into the temporary folder) and through the JavaScript
 // Lexer, Parser and LineCounter; the two canonical dumps must be equal: every lexeme, the line starts and the full
@@ -18,15 +18,8 @@ import readline from 'node:readline';
 import { Lexer, LineCounter, Parser } from 'yaml';
 import { goCommand, repositoryRoot } from './common.mjs';
 
-const defaultCorpus = path.join(os.homedir(), 'Desktop', 'Projects', 'loadwise-corpus');
-const defaultGoldens = path.join(
-  os.homedir(),
-  'Desktop',
-  'AI Output',
-  'loadwise-speed-experiments',
-  'go-port-research',
-  'fixture-export',
-);
+const defaultCorpus = process.env.LOADWISE_CORPUS_DIR || undefined;
+const defaultGoldens = process.env.LOADWISE_YAML_GOLDENS || undefined;
 const defaultShown = 5;
 const keyOrderDocumentless = new Set(['error', 'directive', 'document', 'doc-end']);
 const collectionTypes = new Set(['document', 'block-map', 'block-seq', 'flow-collection']);
@@ -274,9 +267,9 @@ async function main() {
 async function runParity(options, scratch) {
   const inputs = [];
   const corpusFiles = [];
-  collectYamlFiles(options.corpus, corpusFiles);
+  if (options.corpus) collectYamlFiles(options.corpus, corpusFiles);
   for (const file of corpusFiles) inputs.push({ group: 'corpus', label: file, file });
-  if (options.useGoldens) {
+  if (options.useGoldens && options.goldens) {
     for (const file of exportGoldenYaml(options.goldens, scratch)) inputs.push({ group: 'golden', label: file, file });
   }
   if (options.hand) {

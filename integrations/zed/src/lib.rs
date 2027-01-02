@@ -85,6 +85,76 @@ function missingEngine(packageRoot, manifest) {
         return true;
     }
 }
+function compareSemver(a, b) {
+    if (a.major !== b.major) return a.major - b.major;
+    if (a.minor !== b.minor) return a.minor - b.minor;
+    if (a.patch !== b.patch) return a.patch - b.patch;
+    if (!a.prerelease && !b.prerelease) return 0;
+    if (!a.prerelease) return 1;
+    if (!b.prerelease) return -1;
+    const left = a.prerelease.split('.');
+    const right = b.prerelease.split('.');
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        if (left[i] === undefined) return -1;
+        if (right[i] === undefined) return 1;
+        const leftNum = /^\d+$/.test(left[i]);
+        const rightNum = /^\d+$/.test(right[i]);
+        if (leftNum && rightNum) {
+            const diff = Number(left[i]) - Number(right[i]);
+            if (diff !== 0) return diff;
+        } else if (leftNum !== rightNum) {
+            return leftNum ? -1 : 1;
+        } else if (left[i] !== right[i]) {
+            return left[i] < right[i] ? -1 : 1;
+        }
+    }
+    return 0;
+}
+function satisfiesComparator(actual, token) {
+    const match = /^(>=|<=|>|<|=|\^|~)?(.+)$/.exec(token.trim());
+    if (!match) return false;
+    const op = match[1] || '=';
+    const parts = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9a-z.-]+))?$/i.exec(match[2].trim());
+    if (!parts) return false;
+    const target = {
+        major: Number(parts[1]),
+        minor: parts[2] === undefined ? 0 : Number(parts[2]),
+        patch: parts[3] === undefined ? 0 : Number(parts[3]),
+        prerelease: parts[4],
+    };
+    const cmp = compareSemver(actual, target);
+    if (op === '>=') return cmp >= 0;
+    if (op === '<=') return cmp <= 0;
+    if (op === '>') return cmp > 0;
+    if (op === '<') return cmp < 0;
+    if (op === '=') return cmp === 0;
+    if (op === '~') {
+        const upper = parts[2] === undefined
+            ? { major: target.major + 1, minor: 0, patch: 0 }
+            : { major: target.major, minor: target.minor + 1, patch: 0 };
+        return cmp >= 0 && compareSemver(actual, upper) < 0;
+    }
+    if (op === '^') {
+        const upper = target.major > 0
+            ? { major: target.major + 1, minor: 0, patch: 0 }
+            : target.minor > 0
+                ? { major: 0, minor: target.minor + 1, patch: 0 }
+                : { major: 0, minor: 0, patch: target.patch + 1 };
+        return cmp >= 0 && compareSemver(actual, upper) < 0;
+    }
+    return false;
+}
+function satisfiesNodeRange(version, range) {
+    if (typeof range !== 'string') return false;
+    const actual = parseSemver(version);
+    if (!actual) return false;
+    const trimmed = range.trim();
+    if (!trimmed || trimmed === '*') return true;
+    return trimmed.split('||').some(clause => {
+        const tokens = clause.trim().split(/\s+/).filter(Boolean);
+        return tokens.length > 0 && tokens.every(token => satisfiesComparator(actual, token));
+    });
+}
 function packageCli(directory, referenceVersion) {
     if (!directory) return;
     try {
@@ -95,9 +165,7 @@ function packageCli(directory, referenceVersion) {
         const { name, version, bin, engines } = manifest;
         if (name !== 'loadwise' || !versionCompatible(version, referenceVersion)) return;
         if (engines?.node !== undefined) {
-            // Resolve the CLI's own semver dependency, independent of the editor's cwd.
-            const { satisfies } = require('node:module').createRequire(manifestFile)('semver');
-            if (typeof engines.node !== 'string' || !satisfies(process.versions.node, engines.node)) return;
+            if (!satisfiesNodeRange(process.versions.node, engines.node)) return;
         }
         if (typeof bin?.loadwise !== 'string' || path.isAbsolute(bin.loadwise)) return;
         const script = fs.realpathSync.native(path.resolve(root, bin.loadwise));
@@ -596,6 +664,34 @@ mod tests {
         }
         assert_eq!(run(&pinned, false), "local");
         assert_eq!(run(&source, false), "local");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn engines_node_range_works_without_semver_dependency() {
+        let root = std::env::temp_dir().join(format!("zed engines {}", std::process::id()));
+        let package = root.join(LOCAL_PACKAGE);
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("local.mjs"), "console.log('local')").unwrap();
+        let run = |node_range: &str| {
+            let manifest = MANIFEST.replace(
+                r#""bin""#,
+                &format!(r#""engines":{{"node":"{node_range}"}},"bin""#),
+            );
+            fs::write(package.join("package.json"), manifest).unwrap();
+            let output = with_package(&package)
+                .args(["node", "-e", "console.log('fallback')"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        // No node_modules/semver exists in this isolated temp directory.
+        assert_eq!(run(">=20.0.0"), "local");
+        assert_eq!(run(">=1.0.0 <999.0.0"), "local");
+        assert_eq!(run("<1.0.0 || >=20.0.0"), "local");
+        assert_eq!(run(">=999.0.0"), "fallback");
+        assert_eq!(run("<1.0.0"), "fallback");
         fs::remove_dir_all(root).unwrap();
     }
 
