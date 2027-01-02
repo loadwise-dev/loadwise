@@ -105,7 +105,19 @@ func TestReferenceChangedLines(t *testing.T) {
 	got, _ := SourcePillarOutput(result, SourceOptions{
 		Format: "text", ChangedLines: true, FixCommand: jsString(changed.Get("fixCommand")),
 	})
-	if want := jsString(changed.Get("stdout")); got != want {
+	// The reference predates the individual review warning for this single marked fix.
+	const reviewedCommand = "  fix:     npx loadwise perf -p . --id bbbbbbbbbbbb\n"
+	before, after, found := strings.Cut(jsString(changed.Get("stdout")), reviewedCommand)
+	if !found {
+		t.Fatal("missing review-marked command in changed-lines reference")
+	}
+	// Both recorded reports contain blocking findings without an available edit.
+	manualSummary := func(text string) string {
+		return strings.Replace(text, "Apply fixes, then", "Resolve the findings, then", 1)
+	}
+	want := before + "  Review this fix individually before applying it.\n" + reviewedCommand + manualSummary(after) +
+		"1 finding(s) are warnings and do not affect the exit code.\n"
+	if got != want {
 		t.Errorf("source changed-lines output differs\n%s", firstDifference(got, want))
 	}
 
@@ -116,7 +128,7 @@ func TestReferenceChangedLines(t *testing.T) {
 	}
 	report := jsv.NewObject(jsv.Member{Key: "findings", Value: maint.Get("findings")})
 	got, _ = MaintOutput(report, MaintOptions{Format: "text", ChangedLines: true, Values: staged, Windows: true})
-	if want := jsString(maint.Get("stdout")); got != want {
+	if want := manualSummary(jsString(maint.Get("stdout"))); got != want {
 		t.Errorf("maintainability changed-lines output differs\n%s", firstDifference(got, want))
 	}
 }

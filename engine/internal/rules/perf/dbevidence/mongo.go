@@ -306,15 +306,54 @@ func duplicateIndexFindings(target string, collection string, specs []any) []*ru
 }
 
 type scanGroup struct {
-	namespace                 string
-	count, examined, returned float64
+	namespace          string
+	count              float64
+	examined, returned profileCounter
 }
 
-func orZeroNumber(number float64) float64 {
-	if math.IsNaN(number) {
-		return 0
+type profileCounter struct {
+	maximum, samples float64
+}
+
+func (counter *profileCounter) observe(value any) {
+	if text, ok := value.(string); ok && jskit.Trim(text) != "" {
+		value = jskit.NumberOrNaN(text)
 	}
-	return number
+	measured, err := count(value, "profile counter", false)
+	if err != nil {
+		return
+	}
+	counter.samples++
+	counter.maximum = math.Max(counter.maximum, measured)
+}
+
+func (counter profileCounter) summary(label string) string {
+	if counter.samples == 0 {
+		return " The profiler did not report " + label + "."
+	}
+	if counter.samples == 1 {
+		return " The only recorded count for " + label + " was " + formatCount(counter.maximum) + "."
+	}
+	return " The highest recorded count for " + label + " was " + formatCount(counter.maximum) +
+		" across " + formatCount(counter.samples) + " measurements."
+}
+
+func (group *scanGroup) measurements() string {
+	if group.examined.samples == group.count && group.returned.samples == group.count {
+		return ", examining up to " + formatCount(group.examined.maximum) + " documents (measured) to return up to " +
+			formatCount(group.returned.maximum) + "."
+	}
+	return "." + group.examined.summary("documents examined") + group.returned.summary("documents returned")
+}
+
+func (group *scanGroup) contextualReason() string {
+	if group.examined.maximum >= sizeGateRows {
+		return ""
+	}
+	if group.examined.samples < group.count {
+		return "Incomplete profiler counts do not establish whether any scan reached the " + formatCount(sizeGateRows) + "-document threshold."
+	}
+	return "The scans examined at most " + formatCount(group.examined.maximum) + " documents (measured), below the " + formatCount(sizeGateRows) + "-document threshold."
 }
 
 func collectionScanFindings(databaseName string, operations []any) []*rule.Finding {
@@ -332,8 +371,8 @@ func collectionScanFindings(databaseName string, operations []any) []*rule.Findi
 			groups = append(groups, group)
 		}
 		group.count++
-		group.examined = math.Max(group.examined, orZeroNumber(toNumber(member(operation, "docsExamined"))))
-		group.returned = math.Max(group.returned, orZeroNumber(toNumber(member(operation, "nreturned"))))
+		group.examined.observe(memberOf(operation, "docsExamined"))
+		group.returned.observe(memberOf(operation, "nreturned"))
 	}
 	findings := make([]*rule.Finding, 0, len(groups))
 	for _, group := range groups {
@@ -345,11 +384,10 @@ func collectionScanFindings(databaseName string, operations []any) []*rule.Findi
 			Set("target", target).
 			Set("ruleId", "mongo-collection-scan-observed").
 			Set("message", formatCount(group.count)+" profiled operations on `"+group.namespace+"` scanned the whole collection (COLLSCAN, "+
-				"measured by the profiler), examining up to "+formatCount(group.examined)+" documents (measured) to return up "+
-				"to "+formatCount(group.returned)+". Index the fields those queries filter on, and confirm with "+
+				"measured by the profiler)"+group.measurements()+" Index the fields those queries filter on, and confirm with "+
 				"`explain(\"executionStats\")` and `loadwise perf plan`.")
-		if group.examined < sizeGateRows {
-			finding.Set("contextualReason", "The scans examined at most "+formatCount(group.examined)+" documents (measured), below the "+formatCount(sizeGateRows)+"-document threshold.")
+		if reason := group.contextualReason(); reason != "" {
+			finding.Set("contextualReason", reason)
 		}
 		findings = append(findings, finding)
 	}

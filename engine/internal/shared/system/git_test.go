@@ -1,7 +1,8 @@
 package system
 
 import (
-	"encoding/json"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,7 +123,7 @@ func TestGitConfig(t *testing.T) {
 func TestGitInventoryNodeParity(t *testing.T) {
 	corpus := os.Getenv("LOADWISE_GIT_TEST_CORPUS")
 	if corpus == "" {
-		t.Skip("set LOADWISE_GIT_TEST_CORPUS and build dist to compare Node inventories")
+		t.Skip("set LOADWISE_GIT_TEST_CORPUS to compare the pinned Node inventories")
 	}
 	defer scanservice.EnableGit()()
 	root := t.TempDir()
@@ -142,30 +143,30 @@ func TestGitInventoryNodeParity(t *testing.T) {
 	if output, err := exec.Command("node", "-e", "require('fs').symlinkSync(...process.argv.slice(1))", nested, filepath.Join(root, "alias"), linkType).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, output)
 	}
-	for _, directory := range []string{root, filepath.Join(corpus, "rallly"), filepath.Join(corpus, "dittofeed"), filepath.Join(corpus, "documenso")} {
-		t.Run(filepath.Base(directory), func(t *testing.T) {
-			const compare = "import {listFiles} from './dist/lib/shared/system/project-files.js';console.log(JSON.stringify(listFiles(process.argv[1])))"
-			command := exec.Command("node", "--input-type=module", "-e", compare, directory)
-			command.Dir = "../../../.."
-			output, err := command.CombinedOutput()
+	actual, err := ListFiles(osvfs.FS(), filepath.ToSlash(root), InventoryOptions{})
+	if err != nil || !slices.Equal(actual, []string{"index.ts", "nested/index.ts"}) {
+		t.Fatalf("nested repository with an alias: %q, %v", actual, err)
+	}
+
+	// The Node inventory was removed. These are its sorted, slash-normalized
+	// paths at e94ba2e71, joined with NUL for each clean corpus checkout.
+	for _, sample := range []struct {
+		name, revision, digest string
+		count                  int
+	}{
+		{"rallly", "3eb3a970", "41c6893d35cd2053c7db737517796f7b0a9f7c344092647be8200071fa5738b1", 2802},
+		{"dittofeed", "91277939", "ffa8f4d53fc2e8e7f497bd8f43a07a667597c509ace0af15f1f4cbdb108059c7", 1474},
+		{"documenso", "80550e78", "1f2cac6c96b10ead6e79ad3fcd61bdb0e154e27ac387cb0723cc20bbea578648", 3114},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			files, err := ListFiles(osvfs.FS(), filepath.ToSlash(filepath.Join(corpus, sample.name)), InventoryOptions{})
 			if err != nil {
-				t.Fatalf("%v %.300s", err, output)
-			}
-			var expected []string
-			if err := json.Unmarshal(output, &expected); err != nil {
 				t.Fatal(err)
 			}
-			actual, err := ListFiles(osvfs.FS(), filepath.ToSlash(directory), InventoryOptions{})
-			if err != nil {
-				t.Fatal(err)
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(files, "\x00"))))
+			if len(files) != sample.count || digest != sample.digest {
+				t.Fatalf("expected the Node inventory at %s (%d files), got %d files with digest %s", sample.revision, sample.count, len(files), digest)
 			}
-			for index, file := range expected {
-				expected[index] = filepath.ToSlash(file)
-			}
-			if !slices.Equal(expected, actual) {
-				t.Fatalf("Node %d and Go %d inventories differ", len(expected), len(actual))
-			}
-			t.Logf("%d files", len(actual))
 		})
 	}
 }

@@ -32,6 +32,43 @@ func TestBoundTabindexLiterals(t *testing.T) {
 	}
 }
 
+func TestNullImageAltBindings(t *testing.T) {
+	const vue, svelte = "/app/Page.vue", "/app/Page.svelte"
+	const ruleID = "a11y-img-missing-alt"
+	for _, example := range []struct {
+		page, source string
+		want         int
+	}{
+		{vue, `<template><img src="chart.png" :alt="null" /></template>`, 1},
+		{vue, `<template><img src="chart.png" v-bind:alt=" null " /></template>`, 1},
+		{vue, `<template><img :alt.attr="null" /></template>`, 1},
+		{vue, `<template><img v-bind:alt.attr="null" /></template>`, 1},
+		{vue, `<template><img :alt.attr="name" /></template>`, 0},
+		{vue, `<template><img :alt.prop="null" /></template>`, 0},
+		{vue, `<template><img v-bind:alt.custom="null" /></template>`, 0},
+		{vue, `<template><img :alt="'null'" /></template>`, 0},
+		{vue, `<template><img alt="null" /></template>`, 0},
+		{vue, `<template><img :alt="''" /></template>`, 0},
+		{vue, `<template><img :alt="ready ? name : null" /></template>`, 0},
+		{vue, `<template><img :alt="null" v-bind="attrs" /></template>`, 0},
+		{vue, `<template><img :alt="null" role="presentation" /></template>`, 0},
+		{vue, `<template><Picture :alt="null" /></template>`, 0},
+		{svelte, `<img src="chart.png" alt={null} />`, 1},
+		{svelte, `<img src="chart.png" alt={ null } />`, 1},
+		{svelte, `<img alt={'null'} />`, 0},
+		{svelte, `<img alt="null" />`, 0},
+		{svelte, `<img alt="" />`, 0},
+		{svelte, `<img alt={name} />`, 0},
+		{svelte, `<img {...attrs} alt={null} />`, 0},
+		{svelte, `<img alt={null} aria-label="Chart" />`, 0},
+		{svelte, `<Picture alt={null} />`, 0},
+	} {
+		if got := countFindings(map[string]string{example.page: example.source}, example.page, ruleID); got != example.want {
+			t.Errorf("%q: got %d findings, want %d", example.source, got, example.want)
+		}
+	}
+}
+
 func TestAutocompleteInDisabledFieldset(t *testing.T) {
 	const page = "/app/Page.tsx"
 	const field = `<input name="email" type="email" />`
@@ -48,6 +85,8 @@ func TestAutocompleteInDisabledFieldset(t *testing.T) {
 		{`<fieldset disabled><div>` + field + `</div></fieldset>`, 0},
 		{`<fieldset disabled><legend>` + field + `</legend></fieldset>`, 1},
 		{`<fieldset disabled><legend>Name</legend><legend>` + field + `</legend></fieldset>`, 0},
+		{`<fieldset disabled>{showName && <legend>Name</legend>}<legend>` + field + `</legend></fieldset>`, 1},
+		{`<fieldset disabled><Intro /><legend>` + field + `</legend></fieldset>`, 1},
 		{`<fieldset disabled><fieldset disabled><legend>` + field + `</legend></fieldset></fieldset>`, 0},
 		{`<fieldset disabled={saving}>` + field + `</fieldset>`, 1},
 		{stringFalse, 0},

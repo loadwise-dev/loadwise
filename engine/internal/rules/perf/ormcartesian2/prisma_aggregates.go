@@ -7,10 +7,12 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/analyzers/perf"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormprisma"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -94,15 +96,20 @@ func checkDistinct(call, access, options *ast.Node, paged bool, context *rule.Co
 	if modelName == "" {
 		return
 	}
-	// The nearest project's schema decides, as `prisma generate` would.
+	// A shared generated client may enable nativeDistinct even when the
+	// calling package's own schema does not.
 	directory := tspath.GetDirectoryPath(tspath.NormalizeSlashes(ast.GetSourceFileOfNode(call).FileName()))
 	root := schema.FindProjectRoot(context.FS(), directory)
 	prismaSchema := ormprisma.LoadPrismaSchema(context.FS(), root)
-	if prismaSchema == nil {
-		prismaSchema = ormprisma.PrismaSchemaFor(context.FS(), access, modelName, context.Checker)
-	}
 	if prismaSchema != nil && prismaSchema.NativeDistinct {
 		return
+	}
+	clientSchema := ormprisma.PrismaSchemaFor(context.FS(), access, modelName, context.Checker)
+	if clientSchema != nil && clientSchema.NativeDistinct {
+		return
+	}
+	if prismaSchema == nil {
+		prismaSchema = clientSchema
 	}
 	primaryKey := primaryKeyOf(prismaSchema, modelName)
 	// Rows already differ on the resolved primary key (or conventional `id` when schema is absent).
@@ -114,14 +121,50 @@ func checkDistinct(call, access, options *ast.Node, paged bool, context *rule.Co
 	}
 	list := strings.Join(fields, ", ")
 	var details *rule.Object
-	// Without nativeDistinct the engine cannot put LIMIT in the SQL, so a page still reads every match. Only the schema
-	// shows that the feature is off.
-	if paged && prismaSchema != nil {
+	// Only a schema can establish that nativeDistinct is off. A page still reads every match.
+	if prismaSchema != nil && (paged || len(tsx.Arguments(call)) == 1 &&
+		wholeColumnDistinct(options, prismaSchema, modelName, fields) && ormprisma.ConsumesPrismaQuery(call, context.Checker)) {
 		details = confirmedDetails(evidence.UnboundedDistinctPage)
 	}
 	context.Report(access.Name(), prismaDistinctRuleID,
-		modelName+".findMany({ distinct: ["+list+"] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy({ by: ["+list+"], where })` when only those fields are selected, or a raw `SELECT DISTINCT`/`DISTINCT ON` query otherwise. Ignore this if the schema enables the nativeDistinct preview feature.",
+		modelName+".findMany({ distinct: ["+list+"] }) reads every matching row and removes duplicates inside Prisma's query engine, not with SQL DISTINCT, so the database still returns all duplicates. Use `groupBy` or `SELECT DISTINCT` only when selecting exactly the distinct fields. For extra fields, preserve which row wins per key and apply pagination after deduplication. Ignore this if the schema enables the nativeDistinct preview feature.",
 		"", details)
+}
+
+// A query selecting just the distinct field across the entire table can move
+// deduplication into SQL without deciding which other values to keep.
+func wholeColumnDistinct(options *ast.Node, prismaSchema *model.PrismaSchema, modelName string, fields []string) bool {
+	if len(fields) != 1 || len(options.Properties()) != 2 {
+		return false
+	}
+	for _, property := range options.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			return false
+		}
+	}
+	selected := propertyValue(optionProperty(options, "select"))
+	if selected == nil || !ast.IsObjectLiteralExpression(selected) || len(selected.Properties()) != 1 {
+		return false
+	}
+	field := fields[0]
+	selection := optionProperty(selected, field)
+	if enabled := propertyValue(selection); selection != selected.Properties()[0] || enabled == nil || enabled.Kind != ast.KindTrueKeyword {
+		return false
+	}
+	table, ok := prismaSchema.Models.Get(modelName)
+	if !ok || !ormprisma.SupportsPrismaQueries(table) || (table.Complete != nil && !*table.Complete) {
+		return false
+	}
+	column, ok := table.Columns.Get(field)
+	if !ok || column.Array || (column.Type != "String" && column.Type != "enum") {
+		return false
+	}
+	for _, index := range table.Indexes {
+		if (index.Primary || index.Unique) && len(index.Keys) == 1 && index.Keys[0].Column == field {
+			return false
+		}
+	}
+	return true
 }
 
 // Relation names listed in `_count: { select: { rel: true } }`; nil for `_count: true` (every relation).
@@ -190,14 +233,85 @@ func confirmedDetails(reason string) *rule.Object {
 	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", reason)
 }
 
-// A page of one row is a lookup, not a list whose counts grow with the page.
-func isSingleRow(take *ast.Node) bool {
+func takeValue(take *ast.Node, context *rule.Context) *ast.Node {
 	value := propertyValue(take)
-	return value != nil && ast.IsNumericLiteral(value) && value.Text() == "1"
+	if take != nil && ast.IsShorthandPropertyAssignment(take) {
+		value = take.Name()
+	}
+	const maxAliasHops = 3
+	for hop := 0; hop < maxAliasHops && value != nil && ast.IsIdentifier(value); hop++ {
+		initial := sharedmisc.ConstInitializer(value, context.Checker)
+		if initial == nil {
+			break
+		}
+		value = initial
+	}
+	return value
 }
 
-func checkRelationCount(access, options, take *ast.Node, context *rule.Context) {
+// A page of one row is a lookup in either pagination direction.
+func singleRowPage(pageSize *ast.Node) bool {
+	if pageSize == nil {
+		return false
+	}
+	value := ast.SkipOuterExpressions(pageSize, ast.OEKAll)
+	if ast.IsPrefixUnaryExpression(value) {
+		unary := value.AsPrefixUnaryExpression()
+		if unary.Operator == ast.KindMinusToken || unary.Operator == ast.KindPlusToken {
+			value = unary.Operand
+		}
+	}
+	size, known := collectionanalysis.SmallLiteralValue(value)
+	return known && size == 1
+}
+
+// A compound key bounds the parent page even when take is large. Require
+// non-null literal equality on every component: undefined may omit a filter,
+// and a nullable unique key may admit many rows containing null.
+func matchesCompoundKey(access, options *ast.Node, modelName string, context *rule.Context) bool {
+	where := propertyValue(optionProperty(options, "where"))
+	if where == nil || !ast.IsObjectLiteralExpression(where) {
+		return false
+	}
+	properties := where.Properties()
+	if len(properties) == 0 || (len(properties) == 1 && !ast.IsSpreadAssignment(properties[0])) {
+		return false
+	}
+	client := ormprisma.PrismaSchemaFor(context.FS(), access, modelName, context.Checker)
+	if client == nil {
+		return false
+	}
+	table, found := client.Models.Get(modelName)
+	if !found || (table.Complete != nil && !*table.Complete) {
+		return false
+	}
+	for _, index := range table.Indexes {
+		if !(index.Primary || index.Unique) || len(index.Keys) < 2 || index.Predicate != "" || index.Unenforced {
+			continue
+		}
+		if !slices.ContainsFunc(index.Keys, func(key model.SchemaIndexKey) bool {
+			return key.Expression != "" || !table.Columns.Has(key.Column) || !literalKeyEquality(where, key.Column)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+func literalKeyEquality(where *ast.Node, column string) bool {
+	value := propertyValue(optionProperty(where, column))
+	if value != nil && ast.IsObjectLiteralExpression(value) && len(value.Properties()) == 1 {
+		value = propertyValue(optionProperty(value, "equals"))
+	}
+	return value != nil && (ast.IsStringLiteralLike(value) || ast.IsNumericLiteral(value) ||
+		value.Kind == ast.KindBigIntLiteral || value.Kind == ast.KindTrueKeyword || value.Kind == ast.KindFalseKeyword)
+}
+
+func checkRelationCount(access, options, pageSize *ast.Node, context *rule.Context) {
 	countProperty := relationCountProperty(options)
+	if countProperty == nil {
+		countProperty = namedRelationCountProperty(options, context)
+	}
 	if countProperty == nil {
 		return
 	}
@@ -218,11 +332,13 @@ func checkRelationCount(access, options, take *ast.Node, context *rule.Context) 
 		counted = label + " " + strings.Join(relations, ", ")
 	}
 	var details *rule.Object
-	if !isSingleRow(take) {
+	if !singleRowPage(pageSize) && !matchesCompoundKey(access, options, modelName, context) {
 		details = confirmedDetails(evidence.PagedRelationCount)
 	}
 	context.Report(access.Name(), prismaRelationCountRuleID,
-		"Paged "+modelName+".findMany() selects `_count` of "+counted+". Prisma computes it with a LEFT JOIN on a GROUP BY over the whole related table, not just this page, so cost grows with the related table instead of `take`. Fetch the page, then run `groupBy({ by: ['fk'], where: { fk: { in: pageIds } }, _count: { _all: true } })` and merge the counts by id. Ignore this if the related table stays small.",
+		"Paged "+modelName+".findMany() selects `_count` for "+counted+". Check the generated SQL and execution plan before rewriting. "+
+			"If counting rows for parents outside the page is costly, try fetching the page first and using `groupBy` on the foreign key for those page IDs. "+
+			"Preserve each relation's filters, use zero for missing groups and keep both reads on the same snapshot.",
 		"", details)
 }
 
@@ -240,15 +356,16 @@ func PrismaAggregatesCheck(context *rule.Context, node *ast.Node) {
 		return
 	}
 	take := optionProperty(options, "take")
-	if value := propertyValue(take); value != nil && coresyntaxast.StaticFalsy(value, context.Checker) {
+	pageSize := takeValue(take, context)
+	if pageSize != nil && coresyntaxast.StaticFalsy(pageSize, context.Checker) {
 		// An omitted limit leaves distinct unbounded. A zero limit returns no rows.
-		if !coresyntaxast.StaticNullish(value, context.Checker) {
+		if !coresyntaxast.StaticNullish(pageSize, context.Checker) {
 			return
 		}
 		take = nil
 	}
 	checkDistinct(node, access, options, take != nil, context)
 	if take != nil {
-		checkRelationCount(access, options, take, context)
+		checkRelationCount(access, options, pageSize, context)
 	}
 }

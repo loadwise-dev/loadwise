@@ -50,13 +50,14 @@ func patternUses(importers []string, usages []model.ModuleUsage, isToolingFile f
 	return uses
 }
 
-func reasonOfPattern(file string, uses []patternUse, packages func() PackageReach) (string, bool) {
+func reasonOfPattern(file, runtimeName string, uses []patternUse, packages func() PackageReach) (string, bool) {
 	if len(uses) == 0 {
 		return "", false
 	}
-	module := "./" + ModulePath(file)
+	// File globs match the index filename even when a module import can omit it.
+	filename := "./" + runtimeName
 	position := slices.IndexFunc(uses, func(use patternUse) bool {
-		return strings.HasSuffix(file, use.extension) && matchesPath(module, use.path) &&
+		return strings.HasSuffix(file, use.extension) && matchesPath(filename, use.path) &&
 			(packages == nil || packages().PackageOf(file) == packages().PackageOf(use.file))
 	})
 	if position < 0 {

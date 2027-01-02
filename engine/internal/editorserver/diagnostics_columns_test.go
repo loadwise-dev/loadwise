@@ -33,6 +33,40 @@ func reportedAt(file string, line, column int, ruleID, message string) map[strin
 	return map[string]any{"file": file, "line": float64(line), "column": float64(column), "ruleId": ruleID, "message": message}
 }
 
+func TestRemovingIndentKeepsBothDiagnosticsAndTheirIdentities(t *testing.T) {
+	server, _, folder := fixture(t, map[string]string{
+		"orders.ts":  "        a();b();",
+		"related.cs": "/*😀*/ b();",
+	})
+	first := reportedAt("orders.ts", 1, 9, "await-in-loop", "Sequential await.")
+	second := reportedAt("orders.ts", 1, 13, "await-in-loop", "Sequential await.")
+	// C# counts the emoji as one code point. The editor counts it as two UTF-16 units.
+	first["related"] = []any{map[string]any{"file": "related.cs", "line": 1.0, "column": 7.0}}
+	folder.session.reportList = []*checkerReport{report(perfSource, first, second)}
+	server.republish(folder)
+	saved := server.entriesFor(fileURI(filepath.Join(folder.root, "orders.ts")))
+	open := showUnsaved(server, folder, "orders.ts", "a();b();", 2)
+	showUnsaved(server, folder, "related.cs", "\t/*😀*/ b();", 2)
+	server.republish(folder)
+	live := server.entriesFor(open.uri)
+	if len(saved) != 2 || len(live) != 2 {
+		t.Fatalf("expected two distinct findings, got %d saved and %d live", len(saved), len(live))
+	}
+	for index, start := range []int{0, 4} {
+		entry := live[index]
+		if got := entry.diagnostic.Range.Start.Character; got != start {
+			t.Errorf("finding %d starts at %d, want %d", index, got, start)
+		}
+		if entry.diagnostic.Data != saved[index].diagnostic.Data || entry.anchor.dismissal.key() != saved[index].anchor.dismissal.key() {
+			t.Errorf("finding %d changed identity after reindentation", index)
+		}
+	}
+	related := live[0].diagnostic.RelatedInformation
+	if related == nil || len(*related) != 1 || (*related)[0].Location.Range.Start.Character != 8 {
+		t.Errorf("related location did not follow the tab and emoji: %+v", related)
+	}
+}
+
 func TestFallbackRangeSpansTheWholeSupplementaryCharacter(t *testing.T) {
 	root := t.TempDir()
 	document := newDocument(filepath.Join(root, "example.ts"), "a\U0001F600b", "", nil, false)

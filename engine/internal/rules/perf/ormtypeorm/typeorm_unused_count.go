@@ -15,8 +15,8 @@ var methods = map[string]struct {
 	owners      []string
 	replacement string
 }{
-	"findAndCount":    {[]string{"Repository"}, "find"},
-	"findAndCountBy":  {[]string{"Repository"}, "findBy"},
+	"findAndCount":    {[]string{"Repository", "EntityManager"}, "find"},
+	"findAndCountBy":  {[]string{"Repository", "EntityManager"}, "findBy"},
 	"getManyAndCount": {[]string{"SelectQueryBuilder"}, "getMany"},
 }
 

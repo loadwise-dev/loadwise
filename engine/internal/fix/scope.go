@@ -17,6 +17,8 @@ import (
 
 // Scope is the part of the project a run may edit.
 type Scope struct {
+	// Caller is where relative workspace selectors were entered. Git and edits use Directory.
+	Caller     string
 	Directory  string
 	Workspaces []string
 	Staged     bool
@@ -62,7 +64,11 @@ func (guard *Guard) workspaceRoots() ([]string, error) {
 	if len(guard.scope.Workspaces) == 0 {
 		return nil, nil
 	}
-	folders, err := workspace.SelectedDirectories(guard.scope.Directory, guard.scope.Workspaces)
+	caller := guard.scope.Caller
+	if caller == "" {
+		caller = guard.scope.Directory
+	}
+	folders, err := workspace.SelectedDirectoriesFrom(caller, guard.scope.Directory, guard.scope.Workspaces)
 	if err != nil {
 		return nil, err
 	}

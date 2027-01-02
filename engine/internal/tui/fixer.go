@@ -296,10 +296,18 @@ func (fixer runFixer) run(request FixRequest, process *runProcess) Result {
 	if err == nil {
 		return Result{Code: code, Stdout: stdout.String(), Stderr: stderr.String()}
 	}
-	failure, isUsage := errors.AsType[*lwconfig.Error](err)
-	if !isUsage {
+	return failedFixResult(err, stdout.String())
+}
+
+func failedFixResult(err error, stdout string) Result {
+	failure, known := errors.AsType[*lwconfig.Error](err)
+	if !known {
 		failure = &lwconfig.Error{Message: err.Error()}
 	}
+	// A refused selection can emit a complete JSON report before returning a usage error.
+	if !failure.Usage {
+		stdout = ""
+	}
 	// The notes before the failure are not its reason.
-	return Result{Code: lwconfig.InvalidInputCode, Stderr: failure.Stderr()}
+	return Result{Code: lwconfig.InvalidInputCode, Stdout: stdout, Stderr: failure.Stderr()}
 }

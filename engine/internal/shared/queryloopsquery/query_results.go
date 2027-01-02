@@ -84,20 +84,37 @@ func FirstElementRead(receiver *ast.Node) *ast.Node {
 	if !ast.IsElementAccessExpression(access) ||
 		expressionOf(access) != expression ||
 		!ast.IsNumericLiteral(tsx.Unreparse(access.AsElementAccessExpression().ArgumentExpression)) ||
-		tsx.Unreparse(access.AsElementAccessExpression().ArgumentExpression).Text() != "0" {
+		tsx.Unreparse(access.AsElementAccessExpression().ArgumentExpression).Text() != "0" || !readsSelectedRow(access) {
 		return nil
 	}
+	return access
+}
 
+// PostgresFirstIndex returns the diagnostic location for rows[0] or rows.at(0).
+// Keep FirstElementRead restricted to element access for other drivers and fixes.
+func PostgresFirstIndex(rows *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if read := FirstElementRead(rows); read != nil {
+		return read.AsElementAccessExpression().ArgumentExpression
+	}
+	call := ChainedMethod(rows)
+	if call == nil || expressionOf(call).Name().Text() != "at" || len(tsx.Arguments(call)) != 1 {
+		return nil
+	}
+	index := sharedmisc.UnwrapExpression(tsx.Arguments(call)[0])
+	if !ast.IsNumericLiteral(index) || index.Text() != "0" || !readsSelectedRow(call) || !collections.IsStandardArrayCall(call, typeChecker) {
+		return nil
+	}
+	return index
+}
+
+func readsSelectedRow(access *ast.Node) bool {
 	// A write can target either the array slot or a field on the selected row.
 	use := outsideWrappers(access)
 	for (ast.IsPropertyAccessExpression(parentOf(use)) || ast.IsElementAccessExpression(parentOf(use))) &&
 		expressionOf(parentOf(use)) == use {
 		use = outsideWrappers(parentOf(use))
 	}
-	if !ast.IsAssignmentTarget(use) && !ast.IsDeleteExpression(parentOf(use)) && !IsDiscardedValue(use) {
-		return access
-	}
-	return nil
+	return !ast.IsAssignmentTarget(use) && !ast.IsDeleteExpression(parentOf(use)) && !IsDiscardedValue(use)
 }
 
 func standardPromiseConsumer(argument *ast.Node, typeChecker *checker.Checker, single bool) bool {
@@ -609,7 +626,11 @@ func topKSort(call *ast.Node, typeChecker *checker.Checker) (sorted sortedField,
 			arguments[0].Text() == "0" &&
 			positiveLimit(arguments[1], typeChecker)
 	}
-	if FirstElementRead(call) == nil && !slicesTopRows() {
+	if expressionOf(call).Name().Text() == "toSorted" {
+		if typeChecker == nil || !slicesTopRows() || !collections.IsStandardArrayCall(call, typeChecker) || !collections.IsStandardArrayCall(slice, typeChecker) {
+			return sortedField{}, false
+		}
+	} else if FirstElementRead(call) == nil && !slicesTopRows() {
 		return sortedField{}, false
 	}
 	callback := callbackResult(call, 2)
@@ -636,6 +657,15 @@ func topKSort(call *ast.Node, typeChecker *checker.Checker) (sorted sortedField,
 
 // ClientSideQuery returns nil when the receiver is not filtered or sorted on the client. A nil checker is allowed.
 func ClientSideQuery(receiver *ast.Node, typeChecker *checker.Checker) *ClientSideQueryResult {
+	return clientSideQuery(receiver, typeChecker, false)
+}
+
+// PostgresClientSideQuery also recognizes a non-mutating top-k read on pg rows.
+func PostgresClientSideQuery(receiver *ast.Node, typeChecker *checker.Checker) *ClientSideQueryResult {
+	return clientSideQuery(receiver, typeChecker, true)
+}
+
+func clientSideQuery(receiver *ast.Node, typeChecker *checker.Checker, allowToSorted bool) *ClientSideQueryResult {
 	call := ChainedMethod(receiver)
 	if call == nil || IsDiscardedValue(call) {
 		return nil
@@ -647,7 +677,7 @@ func ClientSideQuery(receiver *ast.Node, typeChecker *checker.Checker) *ClientSi
 		}
 		return nil
 	}
-	if method.Text() == "sort" {
+	if method.Text() == "sort" || allowToSorted && method.Text() == "toSorted" {
 		if sorted, ok := topKSort(call, typeChecker); ok {
 			return &ClientSideQueryResult{Method: method, Field: sorted.field, Direction: sorted.direction}
 		}

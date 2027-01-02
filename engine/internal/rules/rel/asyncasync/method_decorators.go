@@ -12,8 +12,7 @@ import (
 
 // replacedByDecorator reports a callee whose method a decorator may swap for one that returns nothing, as a store
 // mutation does. NestJS decorators only record metadata; a project decorator is read for what it installs.
-func replacedByDecorator(call *ast.Node, context *rule.Context) bool {
-	symbol := calleeSymbol(call, context)
+func replacedByDecorator(symbol *ast.Symbol, context *rule.Context) bool {
 	if symbol == nil {
 		return false
 	}

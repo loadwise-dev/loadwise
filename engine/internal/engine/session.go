@@ -3,6 +3,7 @@ package engine
 import (
 	"sync"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -27,7 +28,12 @@ type Session struct {
 
 // NewSession starts a session over the disk.
 func NewSession() *Session {
-	return &Session{fs: newDiskScanFS(), parses: &sharedParses{}}
+	return NewSessionWithFunctions(nil)
+}
+
+// NewSessionWithFunctions shares the optional index across requests from one check.
+func NewSessionWithFunctions(functions *functioncache.Index) *Session {
+	return &Session{fs: newDiskScanFS(), parses: &sharedParses{functions: functions}}
 }
 
 // SetOmitInputs disables SHA-256 input digest calculation for session-level file reads

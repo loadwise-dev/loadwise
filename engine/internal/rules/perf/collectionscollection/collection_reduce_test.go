@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/compiler"
@@ -168,10 +169,118 @@ class Table {
 		arguments := tsx.Arguments(call)
 		callback := arguments[0]
 		copySite := callback.Body().Expression().Expression()
-		results = append(results, copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copySite, typeChecker))
+		results = append(results, copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, []*ast.Node{copySite}, typeChecker))
 	})
 	if len(results) != 3 || !results[0] || results[1] || results[2] {
 		t.Errorf("instance row methods = %v, want [true false false]", results)
+	}
+}
+
+func TestCopiesArrayPrefixAcrossBranches(t *testing.T) {
+	statements, typeChecker := reducerStatements(t, `
+interface Array<T> {length: number; [index: number]: T;}
+interface Group { values?: number[]; }
+declare const config: number[];
+function flatten(rows: Group[] | number[], mixed: Group[] | string) {
+  rows.reduce((acc: number[], row: Group | number) => {
+    if (typeof row === "number") return [...acc, row];
+    return [...acc, ...row.values!];
+  }, []);
+  rows.reduce((acc, row) => row ? [...acc, row] : [...acc, ...config], []);
+  rows.reduce((acc, row: any) => row ? [...acc, row] : [...acc, ...(row.values as number[])], []);
+  rows.reduce((acc, row) => {
+    if (!row) return [];
+    return row.ok ? [...acc, row] : [...acc, row.value];
+  }, []);
+  rows.reduce((acc, row) => row ? [...acc, row] : [...acc, observe(acc)], []);
+  mixed.reduce((acc, row) => row ? [...acc, row] : [...acc, 0], []);
+  rows.reduce((acc, row, index) => index >= 2 ? acc : row ? [...acc, row] : [...acc, 0], []);
+  rows.reduce((acc, row, index) => index >= 2 ? [...acc, row] : [...acc, 0], []);
+}`)
+	body := tsx.Statements(statements[3].Body())
+	for index, want := range []bool{true, false, false, false, false, false, false, true} {
+		call := body[index].Expression()
+		arguments := tsx.Arguments(call)
+		callback := arguments[0]
+		copies := returnedCopies(callback, typeChecker)
+		if len(copies) != 2 {
+			t.Fatalf("case %d: got %d copies, want two", index, len(copies))
+		}
+		if got := copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copies, typeChecker); got != want {
+			t.Errorf("case %d: copiesArrayPrefix = %t, want %t", index, got, want)
+		}
+	}
+}
+
+func TestCopiesNestedRowBatch(t *testing.T) {
+	const source = `
+	type Item = { value: number };
+	type Group = { body: { items?: number[] } };
+	declare const other: number[];
+	function collect(groups: Group[]) {
+		return groups.reduce((acc: Item[], group) => {
+			if (!group.body.items) return acc;
+			return acc.concat(group.body.items.reduce((acc: Item[], value) => {
+				if (value < 0) return acc;
+				return acc.concat({value});
+			}, []));
+		}, []);
+	}`
+	samples := []struct {
+		file, before, after string
+		want                bool
+	}{
+		{"nested.ts", "", "", true},
+		{"indexUnused.ts", "", "", true},
+		{"indexCaptured.ts", "value < 0", "index > 0", false},
+		{"indexAlias.ts", "value < 0", "skip", false},
+		{"spread.ts", "return acc.concat({value})", "return [...acc, {value}]", true},
+		{"other.ts", "group.body.items.reduce", "other.reduce", false},
+		{"short.ts", "groups: Group[]", "groups: Group[] = [{body:{items:[1]}}]", false},
+		{"fixed.ts", "groups: Group[]", "groups: [Group, Group]", false},
+		{"limited.ts", "return groups.reduce", "groups = groups.slice(0, 2); return groups.reduce", false},
+		{"local.ts", "return groups.reduce", "const local = groups.slice(0, 2); return local.reduce", false},
+		{"reset.ts", "value < 0) return acc", "value < 0) return []", false},
+		{"empty.ts", "return acc.concat({value})", "return acc", false},
+		{"captured.ts", "(acc: Item[], group) => {", "(outer: Item[], group) => {", false},
+	}
+	files := make(map[string]string)
+	for _, sample := range samples {
+		text := strings.Replace(source, sample.before, sample.after, 1)
+		if strings.HasPrefix(sample.file, "index") {
+			text = strings.Replace(text, "group) =>", "group, index) =>", 1)
+			text = strings.Replace(text, "items?:", "items:", 1)
+			prelude := ""
+			if sample.file == "indexAlias.ts" {
+				prelude = "const skip = index > 0;"
+			}
+			text = strings.Replace(text, "if (!group.body.items) return acc;", prelude, 1)
+		}
+		if sample.file == "captured.ts" {
+			text = strings.Replace(text, "return acc;", "return outer;", 1)
+			text = strings.Replace(text, "return acc.concat(group", "return outer.concat(group", 1)
+			text = strings.Replace(text, "value < 0", "value < outer.length", 1)
+		}
+		files[sample.file] = "export {};\n" + text
+	}
+	project := testprogram.New(t, files)
+	for _, sample := range samples {
+		file := project.File(t, sample.file)
+		call := testprogram.Find(file, func(node *ast.Node) bool {
+			return ast.IsCallExpression(node) && ast.IsPropertyAccessExpression(node.Expression()) && node.Expression().Name().Text() == "reduce"
+		})
+		if call == nil {
+			t.Fatalf("%s: missing reduce call", sample.file)
+		}
+		arguments := tsx.Arguments(call)
+		callback := arguments[0]
+		copies := returnedCopies(callback, project.Checker)
+		if len(copies) != 1 {
+			t.Fatalf("%s: expected one outer copy, got %d", sample.file, len(copies))
+		}
+		if got := copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copies, project.Checker); got != sample.want {
+			t.Errorf("%s: got %t, want %t", sample.file, got, sample.want)
+		}
 	}
 }
 
@@ -181,7 +290,44 @@ func TestCopiesArrayPrefix(t *testing.T) {
 		want    bool
 	}{
 		{"(acc, item) => [...acc, item]", true},
+		{"function (acc, item) { return [...acc, item]; }", true},
+		{"function (acc, item) { return [...acc, this.value]; }", false},
+		{"function (acc, item) { return [...acc, arguments[1]]; }", false},
+		{"function (acc, item) { arguments[0] = []; return [...acc, item]; }", false},
+		{"function (acc, item) { return [...acc, project(item)]; }", false},
+		{"function (acc, item) { return [...acc, ...item]; }", false},
+		{"function (acc, item) { return acc.concat(item); }", false},
+		{"function (acc, item, index) { return index < 2 ? [...acc, item] : acc; }", false},
+		{"function* (acc, item) { return [...acc, item]; }", false},
+		{"async function (acc, item) { return [...acc, item]; }", false},
 		{"(acc, item) => item.ok ? [...acc, item] : acc", true},
+		{"(acc, item, index) => index !== 0 ? [...acc, item] : acc", true},
+		{"(acc, item, index) => 1 === index ? acc : [...acc, item]", true},
+		{"(acc, item, index) => { if (index !== 0) return [...acc, item]; return acc; }", true},
+		{"(acc, item, index) => { if (1 === index) return acc; return [...acc, item]; }", true},
+		{"(acc, item, index) => { if (index !== 0) return acc; return [...acc, item]; }", false},
+		{"(acc, item, index) => { if (index != 0) return [...acc, item]; return acc; }", false},
+		{"(acc, item, index) => { index = 0; if (index !== 0) return acc; return [...acc, item]; }", false},
+		{"(acc, item, index) => { if (index !== 0) { if (item) return acc; } return [...acc, item]; }", false},
+		{"(acc, item, index) => { if (index === 0) return acc; else return acc; return [...acc, item]; }", false},
+		{"(acc, item, index) => index === 0 ? [...acc, item] : acc", false},
+		{"(acc, item, index) => index != 0 ? [...acc, item] : acc", false},
+		{"(acc, item, index) => index !== last ? [...acc, item] : acc", false},
+		{"(acc, item, index) => { index = 0; return index !== 0 ? [...acc, item] : acc; }", false},
+		{"(acc, item, index) => { index = 0; return index === 0 ? [...acc, item] : acc; }", false},
+		{"(acc, item, index) => { const slot = index < 2 ? 1 : 0; return slot !== 0 ? [...acc, item] : acc; }", false},
+		{"(acc, item, index) => { const skip = index >= 2; if (skip) return acc; return [...acc, item]; }", false},
+		{"(acc, item, index) => { if (last >= 1) return acc; last = index; return [...acc, item]; }", false},
+		{"(acc, item, index) => { if (last >= 1) return acc; return [...acc, last = index]; }", false},
+		{"(acc, item, index) => { if (last >= 1) return acc; kept.push({source: last = index}); return acc.concat([item]); }", false},
+		{"(acc, item, index) => { if (!item.active) return acc; return acc.concat({value: item, position: index}); }", true},
+		{"(acc, item, index) => { const result = project(item); if (!result) return acc; kept.push({source: index}); return acc.concat([result]); }", true},
+		{"(acc, item, index) => { if (index >= 2) return acc; kept.push({source: index}); return acc.concat([item]); }", false},
+		{"(acc, item, index) => { const skip = index >= 2; if (skip) return acc; return acc.concat({value: item, position: index}); }", false},
+		{"(acc, item, index) => item.active ? [...acc, index] : acc", true},
+		{"(acc, item, index) => index >= 2 ? acc : [...acc, index]", false},
+		{"(acc, item, index) => item.index >= 2 ? acc : [...acc, item]", true},
+		{"(acc, item, index) => [...acc, index]", true},
 		{"(acc, item) => { if (!item.ok) return acc; return acc.concat([item]); }", true},
 		{"(acc, item) => { if (item.ok) return [...acc, item]; return []; }", false},
 		{"(acc, item) => { acc.length = 0; return [...acc, item]; }", false},
@@ -192,13 +338,13 @@ func TestCopiesArrayPrefix(t *testing.T) {
 		{"(acc, item) => [...item, ...acc]", false},
 	}
 	var source strings.Builder
-	source.WriteString("interface Array<T> {length: number; [index: number]: T;} declare const rows: number[];\n")
+	source.WriteString("interface Array<T> {length: number; [index: number]: T;} declare const rows: number[]; let last = -1;\n")
 	for _, example := range examples {
 		source.WriteString("rows.reduce(" + example.reducer + ", []);\n")
 	}
 	statements, typeChecker := reducerStatements(t, source.String())
 	for index, example := range examples {
-		call := statements[index+2].Expression()
+		call := statements[index+3].Expression()
 		arguments := tsx.Arguments(call)
 		callback := arguments[0]
 		var copySite *ast.Node
@@ -215,7 +361,7 @@ func TestCopiesArrayPrefix(t *testing.T) {
 		if copySite == nil {
 			t.Fatalf("missing copy in %s", example.reducer)
 		}
-		if got := copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, copySite, typeChecker); got != example.want {
+		if got := copiesArrayPrefix(call.Expression().Expression(), arguments[1], callback, []*ast.Node{copySite}, typeChecker); got != example.want {
 			t.Errorf("%s: copiesArrayPrefix = %t, want %t", example.reducer, got, example.want)
 		}
 	}

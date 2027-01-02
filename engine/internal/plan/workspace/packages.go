@@ -435,6 +435,9 @@ func (p *planner) scopedWorkspaceDirectories(
 		return names
 	}
 	for _, selector := range selectors {
+		if jskit.Trim(selector) == "" {
+			throw("--workspace needs a name.")
+		}
 		paths := []string{resolveFrom(p.cwd, selector)}
 		if byRoot := resolveFrom(root, selector); byRoot != paths[0] {
 			paths = append(paths, byRoot)
@@ -467,7 +470,7 @@ func (p *planner) scopedWorkspaceDirectories(
 			}
 		}
 		if !explicitPath {
-			matches = addNamedMatches(matches, namedWorkspaces(), selector)
+			matches = p.addNamedMatches(matches, namedWorkspaces(), selector)
 		}
 		if len(matches) == 0 {
 			if leavesProject {
@@ -489,30 +492,37 @@ func (p *planner) scopedWorkspaceDirectories(
 }
 
 // addNamedMatches adds the packages a selector names; an unscoped name counts only when nothing else matched.
-func addNamedMatches(matches, workspaces []Directory, selector string) []Directory {
+func (p *planner) addNamedMatches(matches, workspaces []Directory, selector string) []Directory {
 	for _, workspace := range workspaces {
 		if workspace.Name == selector {
 			matches = append(matches, workspace)
 		}
 	}
 	if len(matches) == 0 {
-		return append(matches, matchUnscopedName(workspaces, selector)...)
+		return p.matchUnscopedName(workspaces, selector)
 	}
 	return matches
 }
 
 // matchUnscopedName lets `web` select `@org/web` when it is the only package with that unscoped name.
-func matchUnscopedName(workspaces []Directory, selector string) []Directory {
+func (p *planner) matchUnscopedName(workspaces []Directory, selector string) []Directory {
 	matches := []Directory{}
 	for _, workspace := range workspaces {
 		if strings.HasPrefix(workspace.Name, "@") && workspace.Name[strings.Index(workspace.Name, "/")+1:] == selector {
 			matches = append(matches, workspace)
 		}
 	}
-	if len(matches) == 1 {
+	if len(matches) < 2 {
 		return matches
 	}
-	return nil
+	// Keep all declared paths when they point to the same package.
+	target := p.fs.realTarget(matches[0].Directory, 0)
+	for _, match := range matches[1:] {
+		if p.fs.realTarget(match.Directory, 0) != target {
+			return nil
+		}
+	}
+	return matches
 }
 
 const maxListedNames = 10

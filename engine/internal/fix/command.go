@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/fix/edit"
 	"github.com/loadwise-dev/loadwise/engine/internal/fixhistory"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -170,10 +171,15 @@ func (session *Session) fix(c *command, selection Selection, contextual bool) (i
 		return 0, err
 	}
 	requireAll := c.ids != nil || c.recordReversal
-	if requireAll && len(classified.OutsideScope) > 0 {
-		return 0, usage(classified.outsideReasons())
-	}
 	approved, pending := classified.Approved(c.approval)
+	if requireAll && len(classified.OutsideScope) > 0 {
+		err := usage(classified.outsideReasons())
+		if c.json {
+			report := outcome{Written: refusedSelection(classified.OutsideScope, Candidates(approved)), manual: classified.Manual, pending: pending}
+			session.print(jsv.MustStringify(report.jsonReport(c, err.Error()), 0) + "\n")
+		}
+		return 0, err
+	}
 	approval := c.approval
 	if c.interactive {
 		// Every fix that is applied was seen and chosen.
@@ -215,6 +221,18 @@ func (session *Session) fix(c *command, selection Selection, contextual bool) (i
 		},
 	})
 	if err != nil {
+		if c.ids != nil && c.json && o.Written == nil {
+			// A staged hunk can combine several findings. Report the batch failure without blaming a particular ID.
+			if refusal, ok := errors.AsType[*edit.Refused](err); ok {
+				o.Written = &Written{Refused: batchRefusals(approved, refusal.Reason)}
+			}
+		}
+		if requireAll && c.json && o.Written != nil && len(o.Refused) > 0 {
+			session.print(jsv.MustStringify(o.jsonReport(c, err.Error()), 0) + "\n")
+			if len(o.Skipped) > 0 {
+				return skippedFilesCode, nil
+			}
+		}
 		return 0, err
 	}
 	o.Refused = append(classified.OutsideScope, o.Refused...)

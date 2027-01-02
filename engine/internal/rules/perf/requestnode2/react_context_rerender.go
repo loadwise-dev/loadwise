@@ -6,6 +6,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -25,7 +26,8 @@ func rerendersWithoutValueChange(node, owner, value *ast.Node, context *rule.Con
 	if len(parameters) == 0 || !ast.IsObjectBindingPattern(parameters[0].Name()) || body == nil || !ast.IsBlock(body) {
 		return false
 	}
-	if !passesChildren(tsx.Parent(node).AsJsxElement().Children.Nodes, parameters[0].Name(), context) {
+	if !passesChildren(tsx.Parent(node).AsJsxElement().Children.Nodes, parameters[0].Name(), context) ||
+		hasDynamicProviderKey(node, context) {
 		return false
 	}
 	read := namesReadByValue(value, body)
@@ -34,7 +36,40 @@ func rerendersWithoutValueChange(node, owner, value *ast.Node, context *rule.Con
 			continue
 		}
 		for _, declaration := range statement.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
-			if declaresUnreadRenderTrigger(declaration, body, read, context) {
+			if declaresRenderTrigger(declaration, body, value, read, context) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A changed key remounts the consumers even if the provider value is memoized.
+func hasDynamicProviderKey(node *ast.Node, context *rule.Context) bool {
+	for _, attribute := range node.Attributes().Properties() {
+		if ast.IsJsxSpreadAttribute(attribute) {
+			object := sharedmisc.UnwrapExpression(attribute.Expression())
+			if !ast.IsObjectLiteralExpression(object) {
+				continue
+			}
+			options := coresyntaxast.EffectivePropertyOptions{Checker: context.Checker, GuardSpreadGetters: true}
+			property, _ := coresyntaxast.EffectiveProperty(object, "key", &options, 0)
+			if property == nil {
+				continue
+			}
+			if !ast.IsPropertyAssignment(property) {
+				return true
+			}
+			attribute = property
+		} else if !ast.IsIdentifier(attribute.Name()) || attribute.Name().Text() != "key" {
+			continue
+		}
+		value := attribute.Initializer()
+		if value != nil && ast.IsJsxExpression(value) {
+			value = value.Expression()
+		}
+		if value != nil {
+			if _, literal := coresyntaxast.LiteralKey(sharedmisc.UnwrapExpression(value)); !literal {
 				return true
 			}
 		}
@@ -47,10 +82,10 @@ func hasSeveralFields(value *ast.Node) bool {
 	return len(properties) > 1 || (len(properties) == 1 && ast.IsSpreadAssignment(properties[0]))
 }
 
-// declaresUnreadRenderTrigger accepts React state that is also set somewhere, a status flag returned by
+// declaresRenderTrigger accepts React state that is also set somewhere, a status flag returned by
 // another hook, and the router's current location. All change while the component is mounted; other hook
 // results may be constant.
-func declaresUnreadRenderTrigger(declaration, body *ast.Node, read map[string]bool, context *rule.Context) bool {
+func declaresRenderTrigger(declaration, body, value *ast.Node, read map[string]bool, context *rule.Context) bool {
 	initial := declaration.Initializer()
 	if initial == nil {
 		return false
@@ -65,10 +100,20 @@ func declaresUnreadRenderTrigger(declaration, body *ast.Node, read map[string]bo
 			return false
 		}
 		elements := name.Elements()
-		return len(elements) == 2 && unreadBinding(elements[0], read) && usedElsewhere(elements[1], body)
+		if len(elements) != 2 {
+			return false
+		}
+		if unreadBinding(elements[0], read) && usedElsewhere(elements[1], body) {
+			return true
+		}
+		return react == "useState" && declaration.Parent.Flags&ast.NodeFlagsConst != 0 &&
+			providesListSummary(value, call, elements, context)
 	}
 	if ast.IsIdentifier(name) {
-		return !read[name.Text()] && (isStatusFlag(name, context) || readsLocation(call, context))
+		if !read[name.Text()] {
+			return isStatusFlag(name, context) || readsLocation(call, context)
+		}
+		return readsLocation(call, context) && refreshesAfterNavigation(name, body, value, context)
 	}
 	if !ast.IsObjectBindingPattern(name) {
 		return false
@@ -84,6 +129,73 @@ func declaresUnreadRenderTrigger(declaration, body *ast.Node, read map[string]bo
 		}
 	}
 	return false
+}
+
+// A passive effect cannot refresh state until the navigation render has committed.
+// Ordinary input tracing also follows the effect's calls, including the later state update.
+func refreshesAfterNavigation(location, body, value *ast.Node, context *rule.Context) bool {
+	references := coresyntaxast.ReferencesOf(location, body, context.Checker)
+	if len(references) != 1 {
+		return false
+	}
+	dependencies := tsx.Parent(references[0])
+	if ast.IsPropertyAccessExpression(dependencies) {
+		dependencies = tsx.Parent(dependencies)
+	}
+	if !ast.IsArrayLiteralExpression(dependencies) || len(dependencies.Elements()) != 1 {
+		return false
+	}
+	effect := tsx.Parent(dependencies)
+	if !ast.IsCallExpression(effect) || len(tsx.Arguments(effect)) != 2 || tsx.Arguments(effect)[1] != dependencies ||
+		!ast.IsExpressionStatement(tsx.Parent(effect)) || tsx.Parent(tsx.Parent(effect)) != body {
+		return false
+	}
+	hook, imported := collections.ImportedName(effect.Expression(), context.Checker, collections.REACT_MODULES)
+	if !imported || hook != "useEffect" {
+		return false
+	}
+	for _, property := range value.Properties() {
+		var field *ast.Node
+		switch {
+		case ast.IsShorthandPropertyAssignment(property):
+			field = property.Name()
+		case ast.IsPropertyAssignment(property) && ast.IsIdentifier(property.Name()):
+			field = property.Initializer()
+		default:
+			return false
+		}
+		if !ast.IsIdentifier(field) || !stateOrStableCallback(field, body, context) {
+			return false
+		}
+	}
+	return true
+}
+
+func stateOrStableCallback(field, body *ast.Node, context *rule.Context) bool {
+	symbol := sharedmisc.SymbolOf(field, context.Checker)
+	if symbol == nil || symbol.ValueDeclaration == nil {
+		return false
+	}
+	declaration := symbol.ValueDeclaration
+	tuple := ast.IsBindingElement(declaration)
+	if tuple {
+		pattern := tsx.Parent(declaration)
+		if !ast.IsArrayBindingPattern(pattern) || len(pattern.Elements()) != 2 ||
+			declaration.Initializer() != nil || declaration.AsBindingElement().DotDotDotToken != nil {
+			return false
+		}
+		declaration = tsx.Parent(pattern)
+	}
+	if !ast.IsVariableDeclaration(declaration) || declaration.Parent.Flags&ast.NodeFlagsConst == 0 ||
+		tsx.Parent(tsx.Parent(tsx.Parent(declaration))) != body || declaration.Initializer() == nil {
+		return false
+	}
+	call := sharedmisc.UnwrapExpression(declaration.Initializer())
+	if !ast.IsCallExpression(call) {
+		return false
+	}
+	hook, imported := collections.ImportedName(call.Expression(), context.Checker, collections.REACT_MODULES)
+	return imported && ((tuple && hook == "useState") || (!tuple && hook == "useCallback" && stableCallback(call)))
 }
 
 func readsLocation(call *ast.Node, context *rule.Context) bool {

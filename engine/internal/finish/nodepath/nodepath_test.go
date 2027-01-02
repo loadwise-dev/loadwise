@@ -74,6 +74,21 @@ func TestMatchesNodePath(t *testing.T) {
 	}
 }
 
+func TestWin32ResolveWithoutWorkingDirectory(t *testing.T) {
+	// With no working directory, a rooted path has no drive to inherit.
+	for _, sample := range []struct {
+		base, file, want string
+	}{
+		{"/src", "../lib", `\lib`},
+		{"src", "index.ts", `src\index.ts`},
+		{"", "", "."},
+	} {
+		if got := Win32.Resolve("", sample.base, sample.file); got != sample.want {
+			t.Errorf("resolve(%q, %q) = %q, want %q", sample.base, sample.file, got, sample.want)
+		}
+	}
+}
+
 func TestNormalizeDeepParentTraversal(t *testing.T) {
 	const depth = 512
 	traversal := strings.Repeat("src/α/./", depth) + strings.Repeat("../../", depth) + "../main.ts"

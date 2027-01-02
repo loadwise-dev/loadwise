@@ -699,7 +699,7 @@ func CheckUnusedModules(input UnusedModulesInput) []*rule.Finding {
 				contextualReason, hasContext = architecture.UnresolvedReason(missing), true
 			}
 			if !hasContext {
-				contextualReason, hasContext = reasonOfPattern(file, patterns, packages)
+				contextualReason, hasContext = reasonOfPattern(file, runtimeName, patterns, packages)
 			}
 			finding := rule.NewFinding(file, 1, 1, "unreferenced-file",
 				"No scanned file imports this module. Check deployment commands, framework discovery and manual scripts before removing it. For a tool entry point, check its package.json or nest-cli.json configuration.")

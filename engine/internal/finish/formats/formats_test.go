@@ -102,6 +102,66 @@ func TestPosixRepositoryPaths(t *testing.T) {
 	}
 }
 
+func TestGitlabSameLineFingerprints(t *testing.T) {
+	host := Host{FS: memFS{
+		"/repo/.git/HEAD":     "ref",
+		"/repo/ui/page.html":  "<img><img>",
+		"/repo/web/page.html": "<img><img>",
+	}, Cwd: "/repo"}
+	report := parseObject(t, `{"findings":[
+		{"file":"page.html","line":1,"column":6,"ruleId":"missing-alt","message":"Missing alt"},
+		{"file":"page.html","line":1,"column":2,"ruleId":"missing-alt","message":"Missing alt"},
+		{"file":"page.html","line":1,"column":1,"ruleId":"missing-alt","message":"Missing alt","id":"provided"}
+	]}`)
+	unique := parseObject(t, `{"findings":[
+		{"file":"page.html","line":1,"column":6,"ruleId":"missing-alt","message":"Missing alt"},
+		{"file":"page.html","line":1,"ruleId":"missing-alt","message":"Other"}
+	]}`)
+	output, err := Render("gitlab", []Entry{
+		{Pillar: "accessibility", Root: "/repo/ui", Report: report},
+		{Pillar: "accessibility", Root: "/repo/web", Report: unique},
+	}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := jsv.Parse(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := value.([]any)
+	if len(rows) != 5 {
+		t.Fatalf("expected five findings, got %d", len(rows))
+	}
+	// These inputs match the TypeScript formatter's compatibility test.
+	legacy := sha256Hex(`["accessibility","ui/page.html","missing-alt",1,"Missing alt"]`)
+	want := []string{
+		sha256Hex(`["` + legacy + `",6]`),
+		legacy,
+		"provided",
+		sha256Hex(`["accessibility","web/page.html","missing-alt",1,"Missing alt"]`),
+		sha256Hex(`["accessibility","web/page.html","missing-alt",1,"Other"]`),
+	}
+	for index, expected := range want {
+		if got := rows[index].(*jsv.Object).Str("fingerprint"); got != expected {
+			t.Errorf("row %d fingerprint = %q, want %q", index, got, expected)
+		}
+	}
+}
+
+func TestSarifOmitsUnsafeReplacementWithoutReviewFlag(t *testing.T) {
+	host := Host{FS: memFS{"/work/source.ts": "old\n"}, Cwd: "/work"}
+	report := parseObject(t, `{"findings":[
+		{"file":"source.ts","ruleId":"example","message":"Review this change","fix":{"safety":"unsafe",
+			"changes":[{"file":"source.ts","line":1,"before":"old","after":"new"}]}}]}`)
+	output, err := Render("sarif", []Entry{{Pillar: "performance", Root: "/work", Report: report}}, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "Review this change") || strings.Contains(output, `"fixes"`) {
+		t.Fatalf("expected the finding without a replacement: %s", output)
+	}
+}
+
 func TestMissingRepositoryFallsBackToTheScanDirectory(t *testing.T) {
 	host := Host{FS: memFS{"/work/src/x.ts": ""}, Cwd: "/work", Windows: false}
 	report := parseObject(t, `{"findings":[{"file":"src/x.ts","line":3,"ruleId":"r","message":"m"}]}`)
@@ -201,6 +261,9 @@ func TestGithubResolvesOnlyVisibleAnnotations(t *testing.T) {
 	}
 	if !strings.HasPrefix(output, "::warning file=priority.ts,") || !strings.Contains(output, "12 more annotations are not shown") {
 		t.Fatalf("wrong priority or omitted count:\n%s", output)
+	}
+	if !strings.Contains(output, "--format json instead of --format github") || strings.Contains(output, "job summary") {
+		t.Errorf("missing standalone CLI guidance for omitted annotations:\n%s", output)
 	}
 	if len(files.sources) != warningLimit {
 		t.Errorf("resolved %d source paths for %d displayed warnings", len(files.sources), warningLimit)

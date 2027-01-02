@@ -439,7 +439,7 @@ func WithReversalLock(directory, runID string, run func() error) error {
 	return fixwrite.WithReversalLock(store, runID, run)
 }
 
-// Reversal is one reversible receipt. State is "", "applying", "applied" or "reversing".
+// Reversal is one reversible receipt. State is "", "applying", "applied", "reversing" or "reversed".
 type Reversal struct {
 	Proof   jsv.Value
 	State   string
@@ -448,29 +448,35 @@ type Reversal struct {
 	receipt *jsv.Object
 }
 
+func (undo *Reversal) assertCurrent() error {
+	current, err := readReceipt(undo.store, undo.file)
+	if err != nil {
+		return err
+	}
+	if jsv.MustStringify(current, 0) != jsv.MustStringify(undo.receipt, 0) {
+		return errors.New("This reversal receipt changed while processing it.")
+	}
+	return nil
+}
+
 // SetState records how far the reversal got, unless the receipt changed meanwhile.
 func (undo *Reversal) SetState(state string) error {
 	next := undo.receipt.Clone()
 	next.Set("reversalState", state)
-	err := publish(filepath.Join(undo.store, undo.file), next, func() error {
-		current, err := readReceipt(undo.store, undo.file)
-		if err != nil {
-			return err
-		}
-		if jsv.MustStringify(current, 0) != jsv.MustStringify(undo.receipt, 0) {
-			return errors.New("This reversal receipt changed while processing it.")
-		}
-		return nil
-	})
+	err := publish(filepath.Join(undo.store, undo.file), next, undo.assertCurrent)
 	if err == nil {
 		undo.receipt = next
+		undo.State = state
 	}
 	return err
 }
 
 // Discard removes the receipt of an apply that failed and restored every file.
 func (undo *Reversal) Discard() error {
-	err := os.Remove(filepath.Join(undo.store, undo.file))
+	err := undo.assertCurrent()
+	if err == nil {
+		err = os.Remove(filepath.Join(undo.store, undo.file))
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

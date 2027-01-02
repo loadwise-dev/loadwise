@@ -20,18 +20,30 @@ import (
 // reads pathspecs; with any of them set Git lists the folder itself.
 var listingOverrides = append([]string{"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}, gitLocationOverrides...)
 
-// nativeListing is listingArguments' output for directory without running `ls-files`: the index is read from disk and
-// the untracked files are found by walking the folder in parallel with Git's exclude rules, where `git ls-files
-// --others --exclude-standard` costs seconds in a large Windows checkout. It reports false when Git must list the
-// folder itself: on any failure and wherever the walk meets something whose treatment it does not reproduce (links,
-// nested repositories, unreadable folders, split or sparse indexes, names Git would compose and unusual exclude
-// settings).
-func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
+// Workspace validation and the native listing need the same repository root.
+// Share the two parallel Git queries, but validate the root before walking it.
+func (tree *WorkingTree) nativeQueries(directory string) (gitResult, gitResult, bool) {
+	if tree.GitUntracked {
+		return gitResult{}, gitResult{}, false
+	}
 	for _, name := range listingOverrides {
 		if _, set := os.LookupEnv(name); set {
-			return gitResult{}, false
+			return gitResult{}, gitResult{}, false
 		}
 	}
+	key := filepath.Clean(directory)
+	tree.mu.Lock()
+	probe := tree.probes[key]
+	if probe == nil {
+		probe = sync.OnceValues(func() (gitResult, gitResult) { return queryRepository(directory) })
+		tree.probes[key] = probe
+	}
+	tree.mu.Unlock()
+	top, config := probe()
+	return top, config, true
+}
+
+func queryRepository(directory string) (gitResult, gitResult) {
 	var top, config gitResult
 	var group parallel.Group
 	group.Go(func() {
@@ -41,6 +53,46 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 		config = runGit(directory, []string{"config", "-z", "--get-regexp", `^(core\.(excludesfile|ignorecase|sparsecheckout|precomposeunicode)|extensions\.objectformat)$`}, defaultGitBuffer)
 	})
 	group.Wait()
+	return top, config
+}
+
+func (tree *WorkingTree) matchesRepositoryRoot(root, scope string) bool {
+	top, config, available := tree.nativeQueries(scope)
+	if available {
+		if fields := repositoryFields(top); fields != nil {
+			return filepath.Clean(fields[0]) == root
+		}
+		if top.notFound || errors.Is(top.err, system.ErrGitTimeout) || errors.Is(config.err, system.ErrGitTimeout) {
+			return false
+		}
+	}
+	// Explicit Git listings and older Git versions still need a root check.
+	top = runGit(scope, []string{"rev-parse", "--show-toplevel"}, defaultGitBuffer)
+	return top.status == 0 && filepath.Clean(trimLineEnding(top.stdout)) == root
+}
+
+func repositoryFields(top gitResult) []string {
+	if top.status != 0 || top.err != nil || top.stderr != "" {
+		return nil
+	}
+	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(top.stdout, "\r\n", "\n"), "\n"), "\n")
+	if len(lines) != 4 || !filepath.IsAbs(lines[0]) || !filepath.IsAbs(lines[1]) || !filepath.IsAbs(lines[2]) {
+		return nil
+	}
+	return lines
+}
+
+// nativeListing is listingArguments' output for directory without running `ls-files`: the index is read from disk and
+// the untracked files are found by walking the folder in parallel with Git's exclude rules, where `git ls-files
+// --others --exclude-standard` costs seconds in a large Windows checkout. It reports false when Git must list the
+// folder itself: on any failure and wherever the walk meets something whose treatment it does not reproduce (links,
+// nested repositories, unreadable folders, split or sparse indexes, names Git would compose and unusual exclude
+// settings).
+func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
+	top, config, available := tree.nativeQueries(directory)
+	if !available {
+		return gitResult{}, false
+	}
 	// A Git that timed out would most likely stall the full listing too; the check already reports itself incomplete.
 	for _, query := range []gitResult{top, config} {
 		if errors.Is(query.err, system.ErrGitTimeout) {
@@ -51,11 +103,8 @@ func nativeListing(directory string, tree *WorkingTree) (gitResult, bool) {
 		// Not a repository, or Git is missing: the full listing fails the same way.
 		return top, top.notFound || notARepository(top.stderr)
 	}
-	if top.stderr != "" || (config.status != 0 && config.status != 1) || config.stderr != "" {
-		return gitResult{}, false
-	}
-	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(top.stdout, "\r\n", "\n"), "\n"), "\n")
-	if len(lines) != 4 {
+	lines := repositoryFields(top)
+	if lines == nil || (config.status != 0 && config.status != 1) || config.stderr != "" {
 		return gitResult{}, false
 	}
 	settings, ok := parseCoreSettings(config.stdout)

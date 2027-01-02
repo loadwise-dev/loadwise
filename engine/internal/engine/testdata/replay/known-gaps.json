@@ -145,7 +145,6 @@
  "perf/performance/site-fix-diagnostics#4.1": "test injects its own analyzer, rule or fix builder",
  "perf/performance/site-fixes-collections#6.0": "intended change: the short-list reason now says which names it means, because options, filters and roles are not configuration",
  "perf/performance/skipped-files#5.0": "test injects its own analyzer, rule or fix builder",
- "perf/performance/vue-markup-coverage#13.2": "real difference: the Go fix reader has no 1 MiB limit for a file that grew after the scan",
  "perf/shared/workspaces#10.0": "the call planned no program",
  "perf/shared/workspaces#10.1": "the call planned no program",
  "perf/shared/workspaces#10.5": "the call planned no program",

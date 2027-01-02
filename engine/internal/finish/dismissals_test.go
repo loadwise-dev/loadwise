@@ -85,11 +85,17 @@ func TestDismissalBeforeChangedLinesAndBaseline(t *testing.T) {
 		outcome := env.FinishMaint(MaintRun{
 			Report: report, Root: env.Cwd, Settings: NewSettings(env, SettingsInput{}),
 			IncludeContextual: all, FailOnAll: true, ChangedLines: true,
-			FilterFindings: func(findings []*jsv.Object) []*jsv.Object { return findings[1:] },
-			Baseline: func(_ *jsv.Object, findings []*jsv.Object) BaselineResult {
+			FilterFindings: func(findings []*jsv.Object) []*jsv.Object {
+				return append(findings[:0], findings[1:]...)
+			},
+			Baseline: func(scoped *jsv.Object, findings []*jsv.Object) BaselineResult {
 				baselineCalled = true
-				if all && (len(findings) != 1 || findings[0] != second) || !all && len(findings) != 0 {
-					t.Errorf("unexpected baseline input: %v", findings)
+				shown := Findings(scoped)
+				if all && (len(shown) != 1 || shown[0] != second) || !all && len(shown) != 0 {
+					t.Errorf("unexpected scoped report: %v", shown)
+				}
+				if all && (len(findings) != 2 || findings[0] != first || findings[1] != second) || !all && len(findings) != 0 {
+					t.Errorf("unexpected baseline input including unchanged reservations: %v", findings)
 				}
 				return BaselineResult{Findings: findings, Note: &text.Baseline{}}
 			},
@@ -98,6 +104,31 @@ func TestDismissalBeforeChangedLinesAndBaseline(t *testing.T) {
 		if !baselineCalled || outcome.Code != 0 || env.Dismissals.Count() != 1 || strings.Contains(outcome.Stdout, dismissalReason) != all {
 			t.Errorf("all=%t: %+v", all, outcome)
 		}
+		shown := Findings(report)
+		if all && (len(shown) != 1 || shown[0] != second) || !all && len(shown) != 0 || report.Get("baselineHidden") != float64(0) {
+			t.Errorf("reservation leaked into the report: %v, hidden %v", shown, report.Get("baselineHidden"))
+		}
+	}
+	// A hidden, dismissed occurrence outside the diff must not claim a baseline entry.
+	env.Dismissals = NewDismissals(env, env.Cwd)
+	report := jsv.NewObject()
+	report.Set("mode", "source")
+	first, second := dismissalSite("app.ts", "slow", 1), dismissalSite("app.ts", "slow", 3)
+	SetFindings(report, []*jsv.Object{first, second})
+	outcome := env.FinishMaint(MaintRun{
+		Report: report, Root: env.Cwd, Settings: NewSettings(env, SettingsInput{}),
+		FailOnAll: true, ChangedLines: true,
+		FilterFindings: func(findings []*jsv.Object) []*jsv.Object { return findings[:1] },
+		Baseline: func(_ *jsv.Object, findings []*jsv.Object) BaselineResult {
+			if len(findings) != 1 || findings[0] != first {
+				t.Errorf("dismissed copy reached baseline: %v", findings)
+			}
+			return BaselineResult{Note: &text.Baseline{Hidden: 1}}
+		},
+		Output: text.MaintOptions{Format: "json"},
+	})
+	if outcome.Code != 0 || env.Dismissals.Count() != 1 || len(Findings(report)) != 0 || report.Get("baselineHidden") != float64(1) {
+		t.Errorf("changed copy should match the baseline: %+v", outcome)
 	}
 }
 

@@ -122,6 +122,35 @@ import { late } from './helpers';`
 	}
 }
 
+func TestUnusedBindingsDistinguishIntrinsicTagsFromReads(test *testing.T) {
+	const file = "/project/src/view.tsx"
+	const declarations = `import { section } from "./kit";
+const header = 1;
+function footer() {}
+import { Card, ui } from "./kit";
+export const view = `
+	for _, sample := range []struct {
+		view string
+		want []string
+	}{
+		{`<section><header/><Card/><ui.Button/><footer/></section>`, []string{"unused-import", "unused-local-variable", "unused-local-function"}},
+		{`<section><Card {...{section, header, footer}}/><ui.Button/></section>`, nil},
+		{`<section><Card onClick={footer}/><ui.Button/>{section}{header}</section>`, nil},
+	} {
+		source := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: file, Path: file}, declarations+sample.view, core.ScriptKindTSX)
+		findings := CheckUnusedBindings(source, "src/view.tsx", &core.CompilerOptions{Jsx: core.JsxEmitReactJSX})
+		if len(findings) != len(sample.want) {
+			test.Errorf("%s: got %d findings, want %d", sample.view, len(findings), len(sample.want))
+			continue
+		}
+		for index, finding := range findings {
+			if finding.RuleID() != sample.want[index] || finding.Line() != index+1 {
+				test.Errorf("%s: got %s on line %d, want %s on line %d", sample.view, finding.RuleID(), finding.Line(), sample.want[index], index+1)
+			}
+		}
+	}
+}
+
 func TestUnusedLocalVariablesKeepJSXFactories(test *testing.T) {
 	const file = "/project/src/view.tsx"
 	for _, sample := range []*struct {

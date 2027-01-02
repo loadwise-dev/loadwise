@@ -3,6 +3,7 @@
 package template
 
 import (
+	"html"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -76,7 +77,7 @@ func hasInterpolation(dialect TemplateDialect, value string) bool {
 // a panel from reaching a backdrop. It does not activate the element but still allows a button to submit its form.
 // Each whitespace run has one place to match, so a long run of spaces cannot make the test backtrack. The arrow
 // parameter starts with a name or a parenthesis, never a space, for the same reason.
-var propagationOnlyHandler = jsre.MustCompile(`^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?(?:\{\s*)?(?:[\w$]+\.(?:stopPropagation|preventDefault)\(\)\s*(?:;\s*)?)+(?:\}\s*)?$`, "")
+var propagationOnlyHandler = jsre.MustCompile(`^\s*(?:(?:\([\w$]*\)|[\w$]+)\s*=>\s*)?(?:\{\s*)?(?:[\w$]+\.(?:stopPropagation|stopImmediatePropagation|preventDefault)\(\)\s*(?:;\s*)?)+(?:\}\s*)?$`, "")
 
 // `@click="() => {}"` does nothing, so it is no more a way to activate the element than a propagation-only handler. A
 // Svelte `on:click={…}` value keeps its closing brace, hence the optional second one.
@@ -147,16 +148,27 @@ func withoutModifiers(argument string) string {
 	return strings.SplitN(argument, ".", 2)[0]
 }
 
+// Preserve nonblank source text so consumers that resolve references do not decode it twice.
+func normalizeBlankName(dialect TemplateDialect, text string) string {
+	if dialect == DialectHTML && strings.Contains(text, "&") && jskit.Trim(html.UnescapeString(text)) == "" {
+		return ""
+	}
+	return text
+}
+
 func plainAttribute(dialect TemplateDialect, name string, rawValue string, isBraced bool) normalizedAttribute {
 	if isBraced || (rawValue != "" && hasInterpolation(dialect, rawValue)) {
 		return dynamicAttribute(name)
 	}
 	source := rawValue
-	// Decode literal values before comparing browser-recognized roles, focus and input-type tokens.
-	needsDecoding := name == "role" || name == "tabindex" || (dialect == DialectHTML && name == "type")
+	// Decode literal values before comparing roles, heading levels, focus and input-type tokens.
+	needsDecoding := name == "role" || name == "tabindex" || (dialect == DialectHTML && name == "type") ||
+		(name == "aria-level" && (dialect == DialectHTML || dialect == DialectVue))
 	text := source
 	if needsDecoding && strings.Contains(source, "&") {
 		text = DecodeCharacterReferences(source, nil)
+	} else if name == "aria-label" || name == "title" {
+		text = normalizeBlankName(dialect, source)
 	}
 	return normalizedAttribute{kind: normalizedAttributeKind, name: name, value: MarkupAttributeValue{Kind: MarkupValueStatic, Text: text}}
 }
@@ -473,7 +485,8 @@ func svelteAttribute(name string, rawValue string, isBraced bool, plain func() n
 	if name == "onclick" && isBraced {
 		return svelteClick(rawValue)
 	}
-	if KeyboardHandlerNames.Has(name) && isBraced && rawValue != "" && emptyHandler.Test(rawValue) {
+	if KeyboardHandlerNames.Has(name) && isBraced && rawValue != "" &&
+		(emptyHandler.Test(rawValue) || propagationOnlyHandler.Test(rawValue)) {
 		return ignored
 	}
 	if name == "tabindex" && isBraced {

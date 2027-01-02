@@ -111,24 +111,25 @@ func mergeNamedImport(lines []string, change Change) (mergedImport, bool) {
 	if len(unique) <= len(original.names) || !containsAll(wanted.names, original.names) {
 		return mergedImport{}, false
 	}
-	for row, line := range lines {
-		current, ok := parseNamedImport(line)
-		if !ok || current.module != wanted.module || jskit.Trim(current.head) != jskit.Trim(wanted.head) ||
-			!containsAll(current.names, original.names) {
-			continue
-		}
-		added := namesMissingFrom(current.names, wanted.names)
-		switch {
-		case len(added) == 0:
-			return mergedImport{applied: true}, true
-		case !distinctImportBindings(slices.Concat(current.names, added)):
-			return mergedImport{}, false
-		case len(current.names) == 0:
-			return mergedImport{row: row, line: current.head + wanted.namesText + current.tail}, true
-		}
-		return mergedImport{row: row, line: current.with(added)}, true
+	row := locateRow(change.Line-1, len(lines)-1, false, func(row int) bool {
+		candidate, ok := parseNamedImport(lines[row])
+		return ok && candidate.module == wanted.module && jskit.Trim(candidate.head) == jskit.Trim(wanted.head) &&
+			containsAll(candidate.names, original.names)
+	})
+	if row == -1 {
+		return mergedImport{}, false
 	}
-	return mergedImport{}, false
+	current, _ := parseNamedImport(lines[row])
+	added := namesMissingFrom(current.names, wanted.names)
+	switch {
+	case len(added) == 0:
+		return mergedImport{applied: true}, true
+	case !distinctImportBindings(slices.Concat(current.names, added)):
+		return mergedImport{}, false
+	case len(current.names) == 0:
+		return mergedImport{row: row, line: current.head + wanted.namesText + current.tail}, true
+	}
+	return mergedImport{row: row, line: current.with(added)}, true
 }
 
 func collectImportChange(lines []string, change Change, merged *jskit.Map[int, string]) error {

@@ -24,6 +24,9 @@ func rejectingOperation(call *ast.Node, context *rule.Context) bool {
 		}
 		receiver := skipOuterExpressions(expressionOf(callee))
 		switch callee.Name().Text() {
+		case "race":
+			return coresyntaxast.IsUnshadowedGlobal(receiver, "Promise", context.Checker) &&
+				timedRaceMayReject(call, context)
 		case "reject":
 			return coresyntaxast.IsUnshadowedGlobal(receiver, "Promise", context.Checker)
 		case "write", "close":
@@ -62,15 +65,41 @@ func stableFunction(helper *ast.Node, context *rule.Context) bool {
 }
 
 func discardedRejection(call, helper *ast.Node, context *rule.Context) bool {
+	return discardedRejectionForSymbol(call, helper, calleeSymbol(call, context), context)
+}
+
+var rootRejections = rule.NewKey[*recoveryMemo]("asyncasync.rootRejections")
+
+// Only a completed root search is independent of recursion depth and active
+// ancestors. Leave argument checks and the synchronous throw fallback per call.
+func rootMayReject(call, target *ast.Node, context *rule.Context) bool {
+	var completed *recoveryMemo
+	if len(astkit.Arguments(call)) == 0 && ast.IsFunctionDeclaration(target) && len(tsx.Parameters(target)) == 0 &&
+		!hasAsteriskToken(target) && ast.IsIdentifier(skipOuterExpressions(expressionOf(call))) {
+		completed = recoveryFacts(context, rootRejections)
+		if rejects, known := completed.lookup(target); known {
+			return rejects
+		}
+	}
+	rejects := implementationMayReject(call, target, context, newRejectionSearch())
+	// The search already required a stable declaration for a positive result.
+	if completed != nil && (rejects || stableFunction(target, context)) {
+		completed.remember(target, rejects)
+	}
+	return rejects
+}
+
+func discardedRejectionForSymbol(call, helper *ast.Node, symbol *ast.Symbol, context *rule.Context) bool {
 	// A decorator that replaces the method may hand the caller nothing to await or catch.
-	if replacedByDecorator(call, context) {
+	if replacedByDecorator(symbol, context) {
 		return false
 	}
 	if rejectingOperation(call, context) || ioCall(call, context) {
 		return true
 	}
-	if target := calleeImplementation(call, context); target != nil && coresyntaxast.IsAsyncFunction(target) &&
-		implementationMayReject(call, target, context, newRejectionSearch()) {
+	// The helper may be a guarded overload or filtered out by its parameter shape.
+	if target := singleImplementation(symbol); target != nil && coresyntaxast.IsAsyncFunction(target) &&
+		rootMayReject(call, target, context) {
 		return true
 	}
 	if helper == nil || !coresyntaxast.IsAsyncFunction(helper) {

@@ -3,6 +3,7 @@ package quality
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -11,6 +12,7 @@ import (
 const (
 	streamBridgeReason = "This call passes a web stream to Node's Readable.fromWeb. The web and Node declarations can describe the same stream differently."
 	socketFlagReason   = "This server request only probes the TLS socket flag. The request type exposes a plain socket, which has no encrypted property."
+	mockFactoryReason  = "This cast adapts a local mock factory behind an explicit environment flag. Check that the mock implements the operations its callers use."
 )
 
 // Resolve the binding at the cast so aliases work without mistaking a shadowing parameter for a Node API.
@@ -60,7 +62,35 @@ func interopCastReason(typeChecker func() *checker.Checker, assertion *ast.Node)
 	if socketFlagProbe(parent, target, value) && serverRequestSocket(typeChecker(), value.Expression()) {
 		return socketFlagReason
 	}
+	if ast.IsReturnStatement(parent) && ast.IsArrowFunction(value) && ast.IsNewExpression(value.Body()) &&
+		guardedMockFactory(parent, value.Body().Expression(), typeChecker) {
+		return mockFactoryReason
+	}
 	return ""
+}
+
+// The switch can also be enabled outside tests. Only the direct return
+// inside its positive branch gets context, never the production fallback.
+func guardedMockFactory(statement, constructor *ast.Node, typeChecker func() *checker.Checker) bool {
+	branch := statement
+	if ast.IsBlock(statement.Parent) {
+		branch = statement.Parent
+	}
+	guard := branch.Parent
+	if !ast.IsIfStatement(guard) || guard.AsIfStatement().ThenStatement != branch || !ast.IsBinaryExpression(guard.Expression()) {
+		return false
+	}
+	check := guard.Expression().AsBinaryExpression()
+	flag := check.Left
+	if check.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || !ast.IsStringLiteral(check.Right) || check.Right.Text() != "true" ||
+		!ast.IsPropertyAccessExpression(flag) || !strings.Contains("_"+flag.Name().Text()+"_", "_MOCK_") ||
+		!isProcessMember(flag.Expression(), "env") || !ast.IsIdentifier(constructor) {
+		return false
+	}
+	isolated := typeChecker()
+	module := castImport(isolated, constructor, constructor.Text())
+	return strings.HasPrefix(module, ".") && strings.HasSuffix(module, "/mock") &&
+		coresyntaxast.IsUnshadowedGlobal(flag.Expression().Expression(), "process", isolated)
 }
 
 func socketFlagProbe(access, target, value *ast.Node) bool {

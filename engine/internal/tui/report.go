@@ -226,25 +226,21 @@ func resolveFindingPath(projectDir, file, cwd string) string {
 	return fromProject
 }
 
-func coverageNotes(report *jsv.Object) ([]string, error) {
+func coverageNotes(report *jsv.Object) (incomplete, notApplicable []string, err error) {
 	value := report.Get("_coverage")
-	notes := []string{}
 	if jsv.IsUndefined(value) {
-		return notes, nil
+		return nil, nil, nil
 	}
 	coverage, ok := object(value)
 	if !ok {
-		return nil, errors.New("invalid checker coverage")
+		return nil, nil, errors.New("invalid checker coverage")
 	}
 	for _, member := range coverage.Members() {
 		entry, ok := object(member.Value)
 		if !ok {
-			return nil, errors.New("invalid coverage entry")
+			return nil, nil, errors.New("invalid coverage entry")
 		}
 		status := stringField(entry, "status")
-		if status != "incomplete" && status != "not-applicable" {
-			return nil, errors.New("invalid coverage status")
-		}
 		note := member.Key + " " + status
 		if reason := stringField(entry, "reason"); reason != "" {
 			note += ": " + reason
@@ -252,9 +248,16 @@ func coverageNotes(report *jsv.Object) ([]string, error) {
 		if code, ok := entry.Get("exitCode").(float64); ok {
 			note += " (exit " + formatNumber(code) + ")"
 		}
-		notes = append(notes, note)
+		switch status {
+		case "incomplete":
+			incomplete = append(incomplete, note)
+		case "not-applicable":
+			notApplicable = append(notApplicable, note)
+		default:
+			return nil, nil, errors.New("invalid coverage status")
+		}
 	}
-	return notes, nil
+	return incomplete, notApplicable, nil
 }
 
 func reportedSkipCount(value jsv.Value) (int, bool) {
@@ -315,10 +318,11 @@ func ParseReport(rawJSON, projectDir, cwd string) (*Report, error) {
 	if !ok {
 		return nil, errors.New("expected a Loadwise check report")
 	}
-	report := &Report{Findings: []*Finding{}}
-	if report.Coverage, err = coverageNotes(parsed); err != nil {
+	incomplete, notApplicable, err := coverageNotes(parsed)
+	if err != nil {
 		return nil, err
 	}
+	report := &Report{Findings: []*Finding{}, Coverage: incomplete}
 	filePaths := map[string]string{}
 	projectRoot := nodePath().Resolve(cwd, filepath.FromSlash(projectDir))
 	for _, checker := range checkers {
@@ -354,6 +358,8 @@ func ParseReport(rawJSON, projectDir, cwd string) (*Report, error) {
 	if report.Selected == 0 {
 		return nil, errors.New("no checker reports found")
 	}
+	// The status bar shows only the first note. Show coverage gaps before checkers that do not apply.
+	report.Coverage = append(report.Coverage, notApplicable...)
 	slices.SortStableFunc(report.Findings, compareFindings)
 	return report, nil
 }

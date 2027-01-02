@@ -389,6 +389,10 @@ func astSemanticsIsFunctionWithBody(node *ast.Node) bool {
 	return false
 }
 
+func IsGeneratorFunction(node *ast.Node) bool {
+	return asteriskToken(node) != nil
+}
+
 // asteriskToken is node.asteriskToken of a function-like node; nil for the kinds that have none.
 func asteriskToken(node *ast.Node) *ast.Node {
 	switch node.Kind {

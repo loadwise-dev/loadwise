@@ -3,6 +3,7 @@ package coresuspicious
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	sharedcoreresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
@@ -217,10 +218,17 @@ func invalidTypeofComparison(node *ast.Node) *hit {
 	if literal == nil {
 		return nil
 	}
+	outcome := "can never match"
+	if node.Kind == ast.KindBinaryExpression {
+		switch binaryOperator(node) {
+		case ast.KindExclamationEqualsToken, ast.KindExclamationEqualsEqualsToken:
+			outcome = "is always true"
+		}
+	}
 	return &hit{
 		at:      literal,
 		ruleID:  "invalid-typeof-comparison",
-		message: "typeof never returns '" + literal.Text() + "', so this comparison can never match. Compare with one of " + strings.Join(typeofNames, ", ") + ".",
+		message: "typeof never returns '" + literal.Text() + "', so this comparison " + outcome + ". Compare with one of " + strings.Join(typeofNames, ", ") + ".",
 	}
 }
 
@@ -760,11 +768,12 @@ func checkSuspiciousLogic(context *rule.Context, file string, options *core.Comp
 	if unchecked {
 		detectors = append(detectors, invalidTypeofComparison)
 	}
-	if options.AllowUnreachableCode != core.TSFalse && !fixtureFolder.Test(system.NormalizeSlashes(file)) {
+	checkUnreachable := options.AllowUnreachableCode != core.TSFalse && !fixtureFolder.Test(system.NormalizeSlashes(file))
+	if checkUnreachable {
 		detectors = append(detectors, unreachableCode)
 	}
 	findings := []*rule.Finding{}
-	walkNodes(context.File.AsNode(), func(node *ast.Node) bool {
+	visit := func(node *ast.Node) bool {
 		for _, detect := range detectors {
 			found := detect(node)
 			if found == nil {
@@ -775,6 +784,44 @@ func checkSuspiciousLogic(context *rule.Context, file string, options *core.Comp
 			findings = append(findings, finding.SetIf(found.contextualReason != "", "contextualReason", found.contextualReason))
 		}
 		return false
+	}
+	root := context.File.AsNode()
+	if context.Scan == nil || context.Scan.Functions == nil {
+		walkNodes(root, visit)
+		return findings
+	}
+	index := context.Scan.Functions
+	visit(root)
+	tsx.ForEachChild(root, func(declaration *ast.Node) {
+		if declaration.Kind != ast.KindFunctionDeclaration || declaration.Body() == nil {
+			walkNodes(declaration, visit)
+			return
+		}
+		if index.Unchanged(context.File, declaration, functioncache.NoSuspiciousLogic) {
+			return
+		}
+		before := len(findings)
+		reusable := true
+		walkNodes(declaration, func(node *ast.Node) bool {
+			reusable = reusable && stableSuspiciousLogic(node, checkUnreachable)
+			return visit(node)
+		})
+		if reusable && len(findings) == before {
+			index.Remember(context.File, declaration, functioncache.NoSuspiciousLogic)
+		}
 	})
 	return findings
+}
+
+// Loop bounds and NaN comparisons depend on the current checker. Equality and
+// case clauses also cover typeof checks that may be disabled by a file pragma.
+func stableSuspiciousLogic(node *ast.Node, checkUnreachable bool) bool {
+	switch node.Kind {
+	case ast.KindForStatement, ast.KindCaseClause:
+		return false
+	case ast.KindBinaryExpression:
+		return !sharedcoreresource.IsEqualityOperator(binaryOperator(node))
+	}
+	// A different project may enable unreachable-code checks for this file.
+	return checkUnreachable || unreachableRun(containerStatements(node)) == nil
 }

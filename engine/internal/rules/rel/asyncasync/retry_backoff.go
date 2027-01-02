@@ -37,7 +37,13 @@ const axiosRetryPackage = "axios-retry"
 
 var axiosRetryExports = jskit.SetOf("default", "axiosRetry")
 var delayName = jsre.MustCompile(`sleep|delay|backoff|^wait|settimeout|^pause|throttle`, "i")
-var immediateRetryBlocks = rule.NewKey[map[*ast.Node]bool]("asyncasync.immediateRetryBlocks")
+
+type retryTiming struct {
+	eligible  bool
+	firstWait *ast.Node
+}
+
+var immediateRetryBlocks = rule.NewKey[map[*ast.Node]retryTiming]("asyncasync.immediateRetryBlocks")
 
 func isRetryLoopKind(node *ast.Node) bool {
 	return node.Kind == ast.KindForStatement || node.Kind == ast.KindWhileStatement || node.Kind == ast.KindDoStatement
@@ -206,32 +212,109 @@ func discardsDelay(call, loop *ast.Node, typeChecker *checker.Checker) bool {
 	return true
 }
 
-func waitsInside(loop *ast.Node, typeChecker *checker.Checker) bool {
-	found := false
-	var visit func(child *ast.Node)
-	visit = func(child *ast.Node) {
-		if found {
-			return
-		}
+// A for-loop runs its incrementor even after continue. Both sides of a comma
+// expression run, but a conditional branch or an uncalled helper may not.
+func awaitsRetryIncrement(expression *ast.Node, typeChecker *checker.Checker) bool {
+	if expression == nil {
+		return false
+	}
+	step := skipOuterExpressions(expression)
+	if ast.IsBinaryExpression(step) && step.AsBinaryExpression().OperatorToken.Kind == ast.KindCommaToken {
+		sequence := step.AsBinaryExpression()
+		return awaitsRetryIncrement(sequence.Left, typeChecker) || awaitsRetryIncrement(sequence.Right, typeChecker)
+	}
+	if !ast.IsAwaitExpression(step) {
+		return false
+	}
+	call := skipOuterExpressions(expressionOf(step))
+	return ast.IsCallExpression(call) && !ast.IsOptionalChain(call) && delayName.Test(callName(call)) &&
+		isThenable(typeChecker, typeChecker.GetTypeAtLocation(call))
+}
+
+// An error-specific continue at the start of catch bypasses its following
+// delay. Restrict this to a direct retry loop so no outer cleanup or loop
+// condition can delay or redirect that continue.
+func bypassesCatchDelay(loop, tryBlock, delay *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsWhileStatement(loop) || loop.Expression().Kind != ast.KindTrueKeyword {
+		return false
+	}
+	attempt := tsx.Parent(tryBlock)
+	if singleBranchStatement(loop.Statement()) != attempt || attempt.AsTryStatement().FinallyBlock != nil {
+		return false
+	}
+	handler := attempt.AsTryStatement().CatchClause.AsCatchClause()
+	steps := tsx.Statements(handler.Block)
+	if len(steps) != 2 || steps[1] != delay || !ast.IsIfStatement(steps[0]) {
+		return false
+	}
+	guard := steps[0].AsIfStatement()
+	jump := singleBranchStatement(guard.ThenStatement)
+	if guard.ElseStatement != nil || !ast.IsContinueStatement(jump) || !continuesLoop(jump, loop) {
+		return false
+	}
+	// A nested catch may already consume the request failure. Only follow a
+	// direct fetch, whose network failures reject with a TypeError.
+	result := singleBranchStatement(tryBlock)
+	if !ast.IsReturnStatement(result) || result.Expression() == nil || !ast.IsAwaitExpression(result.Expression()) {
+		return false
+	}
+	request := skipOuterExpressions(result.Expression().Expression())
+	if !ast.IsCallExpression(request) || !coresyntaxast.IsUnshadowedGlobal(request.Expression(), "fetch", typeChecker) {
+		return false
+	}
+	// Evaluating a request argument can pace every attempt, even through a
+	// custom thenable with no visible delay call in the loop.
+	if awaitsInside(request) {
+		return false
+	}
+	// An unrelated flag or a check of the attempt number may only permit
+	// one immediate retry. A network failure can repeat on every attempt.
+	condition := skipOuterExpressions(guard.Expression)
+	if !ast.IsBinaryExpression(condition) || handler.VariableDeclaration == nil {
+		return false
+	}
+	test := condition.AsBinaryExpression()
+	if test.OperatorToken.Kind != ast.KindInstanceOfKeyword || !ast.IsIdentifier(test.Left) ||
+		!ast.IsIdentifier(handler.VariableDeclaration.Name()) || test.Left.Text() != handler.VariableDeclaration.Name().Text() {
+		return false
+	}
+	return coresyntaxast.IsUnshadowedGlobal(test.Right, "Error", typeChecker) ||
+		coresyntaxast.IsUnshadowedGlobal(test.Right, "TypeError", typeChecker)
+}
+
+// A delay statement in the try block runs only if earlier awaits succeeded.
+func retryWaits(loop, tryBlock *ast.Node, typeChecker *checker.Checker) retryTiming {
+	var firstWait *ast.Node
+	var otherWait func(child *ast.Node) bool
+	otherWait = func(child *ast.Node) bool {
 		if child.Kind == ast.KindCallExpression && delayName.Test(callName(child)) &&
 			!inUnusedHelper(child, loop, typeChecker) && !discardsDelay(child, loop, typeChecker) {
-			found = true
-		} else {
-			tsx.ForEachChild(child, visit)
+			awaited := tsx.Parent(sharedmisc.OutermostExpression(child))
+			if !ast.IsAwaitExpression(awaited) {
+				return true
+			}
+			statement := tsx.Parent(sharedmisc.OutermostExpression(awaited))
+			if !ast.IsExpressionStatement(statement) {
+				return true
+			}
+			if tsx.Parent(statement) != tryBlock {
+				return !bypassesCatchDelay(loop, tryBlock, statement, typeChecker)
+			}
+			if firstWait == nil {
+				firstWait = statement
+			}
+			return false
 		}
+		return tsx.ForEachChildUntil(child, otherWait)
 	}
-	visit(loop.Statement())
-	return found
+	if otherWait(loop.Statement()) || ast.IsForStatement(loop) && awaitsRetryIncrement(loop.AsForStatement().Incrementor, typeChecker) {
+		return retryTiming{}
+	}
+	return retryTiming{eligible: true, firstWait: firstWait}
 }
 
 // `continue` with no label targets the nearest loop, so one inside a nested loop restarts that loop instead.
 func continuesLoop(block *ast.Node, loop *ast.Node) bool {
-	label := ""
-	hasLabel := false
-	if parent := tsx.Parent(loop); parent != nil && parent.Kind == ast.KindLabeledStatement {
-		label = parent.Label().Text()
-		hasLabel = true
-	}
 	found := false
 	var visit func(child *ast.Node, insideNestedLoop bool)
 	visit = func(child *ast.Node, insideNestedLoop bool) {
@@ -239,10 +322,17 @@ func continuesLoop(block *ast.Node, loop *ast.Node) bool {
 			return
 		}
 		if child.Kind == ast.KindContinueStatement {
-			if continued := child.Label(); continued != nil {
-				found = hasLabel && continued.Text() == label
-			} else {
+			continued := child.Label()
+			if continued == nil {
 				found = !insideNestedLoop
+				return
+			}
+			// Every consecutive label names this loop, even from a nested loop.
+			for parent := tsx.Parent(loop); parent != nil && parent.Kind == ast.KindLabeledStatement; parent = tsx.Parent(parent) {
+				if parent.Label().Text() == continued.Text() {
+					found = true
+					break
+				}
 			}
 			return
 		}
@@ -253,23 +343,39 @@ func continuesLoop(block *ast.Node, loop *ast.Node) bool {
 	return found
 }
 
-// A catch that ends in `throw`, `return` or `break` gives up instead of starting another attempt, unless it can
-// `continue` the loop first, as in `if (attempt < max) continue; throw error;`.
-func catchStartsNextAttempt(tryStatement *ast.Node, loop *ast.Node) bool {
-	catchClause := tryStatement.AsTryStatement().CatchClause
-	if catchClause == nil {
+// A terminal exit in finally overrides even an explicit continue in catch.
+// A continue within the same block can still bypass its final exit.
+func allowsNextAttempt(block, loop *ast.Node) bool {
+	if block == nil {
 		return true
 	}
-	catchBlock := catchClause.AsCatchClause().Block
-	statements := tsx.Statements(catchBlock)
+	statements := tsx.Statements(block)
 	if len(statements) == 0 {
 		return true
 	}
 	last := statements[len(statements)-1]
-	if !(last.Kind == ast.KindThrowStatement || last.Kind == ast.KindReturnStatement || last.Kind == ast.KindBreakStatement) {
+	if !(last.Kind == ast.KindThrowStatement || last.Kind == ast.KindReturnStatement ||
+		last.Kind == ast.KindBreakStatement && collections.BreaksOutOf(last, loop) ||
+		collections.BranchEndsLoop(last, loop)) {
 		return true
 	}
-	return continuesLoop(catchBlock, loop)
+	return continuesLoop(block, loop)
+}
+
+func retryPathOpen(attempt, loop *ast.Node) bool {
+	if !allowsNextAttempt(attempt.AsTryStatement().CatchClause.AsCatchClause().Block, loop) {
+		return false
+	}
+	// A surrounding try/finally also runs before control reaches the loop.
+	for child, parent := attempt.AsTryStatement().CatchClause, attempt; parent != loop; child, parent = parent, tsx.Parent(parent) {
+		if parent.Kind == ast.KindTryStatement {
+			cleanup := parent.AsTryStatement().FinallyBlock
+			if cleanup != child && !allowsNextAttempt(cleanup, loop) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func retriesImmediately(node *ast.Node, context *rule.Context) bool {
@@ -280,17 +386,23 @@ func retriesImmediately(node *ast.Node, context *rule.Context) bool {
 			parent.AsTryStatement().CatchClause != nil {
 			tryStatement = parent
 		}
-		if tryStatement != nil && isRetryLoopKind(parent) {
-			// Calls in the same try share their enclosing loop and retry behavior.
-			blocks := immediateRetryBlocks.InFile(context, func() map[*ast.Node]bool { return map[*ast.Node]bool{} })
-			if immediate, known := blocks[tryStatement]; known {
-				return immediate
-			}
-			immediate := isRetryLoop(parent) && containsExit(tryStatement.AsTryStatement().TryBlock, parent) &&
-				catchStartsNextAttempt(tryStatement, parent) && !waitsInside(parent, context.Checker)
-			blocks[tryStatement] = immediate
-			return immediate
+		if tryStatement == nil || !isRetryLoopKind(parent) {
+			continue
 		}
+		// Calls share the delay analysis but can fall on opposite sides of a wait.
+		blocks := immediateRetryBlocks.InFile(context, func() map[*ast.Node]retryTiming { return map[*ast.Node]retryTiming{} })
+		timing, known := blocks[tryStatement]
+		if !known {
+			tryBlock := tryStatement.AsTryStatement().TryBlock
+			if isRetryLoop(parent) && containsExit(tryBlock, parent) && retryPathOpen(tryStatement, parent) {
+				timing = retryWaits(parent, tryBlock, context.Checker)
+			}
+			blocks[tryStatement] = timing
+		}
+		if !timing.eligible || timing.firstWait == nil {
+			return timing.eligible
+		}
+		return node.End() <= timing.firstWait.Pos() && ast.IsAwaitExpression(tsx.Parent(sharedmisc.OutermostExpression(node)))
 	}
 	return false
 }

@@ -97,45 +97,40 @@ func TestCheckerFixNamed(t *testing.T) {
 	const source = "one();\ntwo();\nthree();\n"
 	first, second := replace("a.ts", 1, "one();", "begin();"), replace("a.ts", 3, "three();", "end();")
 	for name, sample := range map[string]struct {
-		findings []*jsv.Object
-		// named and outcome are for a source checker, and maint for maint where it differs.
-		named, outcome, maint, text string
-		code                        int
+		findings             []*jsv.Object
+		named, outcome, text string
+		code                 int
 	}{
 		"two findings share a rewrite": {
 			[]*jsv.Object{fixOf("a", first, second), fixOf("b", first, second)}, "a,b",
-			"applied a; alreadyApplied b; failed ", "", "begin();\ntwo();\nend();\n", 0},
+			"applied a; alreadyApplied b; failed ", "begin();\ntwo();\nend();\n", 0},
 		"a shared part does not hide a conflict": {
 			[]*jsv.Object{fixOf("a", first, second), fixOf("b", first, replace("a.ts", 3, "three();", "other();"))}, "a,b",
-			"applied a; alreadyApplied ; failed b", "applied a; alreadyApplied b; failed ", "begin();\ntwo();\nend();\n", 2},
+			"applied a; alreadyApplied ; failed b", "begin();\ntwo();\nend();\n", 2},
 		"a later fix follows the lines an earlier one added": {
 			[]*jsv.Object{fixOf("a", replace("a.ts", 1, "one();", "zero();\none();")), fixOf("b", second)}, "a,b",
-			"applied a,b; alreadyApplied ; failed ", "", "zero();\none();\ntwo();\nend();\n", 0},
+			"applied a,b; alreadyApplied ; failed ", "zero();\none();\ntwo();\nend();\n", 0},
 		"a fix that breaks the syntax is refused alone": {
 			[]*jsv.Object{fixOf("a", replace("a.ts", 1, "one();", "one(;")), fixOf("b", second)}, "a,b",
-			"applied b; alreadyApplied ; failed a", "", "one();\ntwo();\nend();\n", 2},
+			"applied b; alreadyApplied ; failed a", "one();\ntwo();\nend();\n", 2},
 		"a file outside the project is refused alone": {
 			[]*jsv.Object{fixOf("a", replace("../outside.ts", 1, "one();", "two();")), fixOf("b", second)}, "a,b",
-			"applied b; alreadyApplied ; failed a", "", "one();\ntwo();\nend();\n", 2},
+			"applied b; alreadyApplied ; failed a", "one();\ntwo();\nend();\n", 2},
 		"unknown and manual ids": {
 			[]*jsv.Object{jsv.NewObject(jsv.Member{Key: "id", Value: "a"}, jsv.Member{Key: "ruleId", Value: "rule"}), fixOf("b", second)}, "x,a,b",
-			"applied b; alreadyApplied ; failed x,a", "", "one();\ntwo();\nend();\n", 2},
+			"applied b; alreadyApplied ; failed x,a", "one();\ntwo();\nend();\n", 2},
 		"a review-marked fix is applied when it is named": {
 			[]*jsv.Object{marked(fixOf("a", first), reviewMark), marked(fixOf("b", second), reviewMark)}, "a",
-			"applied a; alreadyApplied ; failed ", "", "begin();\ntwo();\nthree();\n", 0},
+			"applied a; alreadyApplied ; failed ", "begin();\ntwo();\nthree();\n", 0},
 		"code that changed since the scan": {
 			[]*jsv.Object{fixOf("a", replace("a.ts", 1, "gone();", "begin();"))}, "a",
-			"applied ; alreadyApplied ; failed a", "", source, 2},
+			"applied ; alreadyApplied ; failed a", source, 2},
 	} {
 		for _, checker := range []string{"perf", maintCommand} {
 			t.Run(checker+" "+name, func(t *testing.T) {
 				root := project(t, map[string]string{"package.json": "{}", "a.ts": source})
 				code, stdout, err := checkerCase{checker: checker, options: named(sample.named)}.run(t, root, inFiles("a.ts", sample.findings...)...)
-				wanted, wantedCode := sample.outcome, sample.code
-				if checker == maintCommand && sample.maint != "" {
-					wanted, wantedCode = sample.maint, 0
-				}
-				if err != nil || code != wantedCode || outcomes(t, stdout) != wanted {
+				if err != nil || code != sample.code || outcomes(t, stdout) != sample.outcome {
 					t.Errorf("exit %d, %s, %v\n%s", code, outcomes(t, stdout), err, stdout)
 				}
 				if text := textOf(t, root, "a.ts"); text != sample.text {
@@ -143,6 +138,78 @@ func TestCheckerFixNamed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestMaintSharedChangesAcrossFiles(t *testing.T) {
+	first := replace("a.ts", 1, "one();", "begin();")
+	second := replace("b.ts", 1, "two();", "end();")
+	for name, sample := range map[string]struct {
+		initial []edit.Change
+		shared  []edit.Change
+		outcome string
+		code    int
+		wantB   string
+	}{
+		"shared first": {[]edit.Change{first}, []edit.Change{first, second}, "applied a; alreadyApplied ; failed b", 2, "two();\n"},
+		"shared last":  {[]edit.Change{first}, []edit.Change{second, first}, "applied a; alreadyApplied ; failed b", 2, "two();\n"},
+		"both shared":  {[]edit.Change{first, second}, []edit.Change{second, first}, "applied a; alreadyApplied b; failed ", 0, "end();\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, map[string]string{"a.ts": "one();\n", "b.ts": "two();\n"})
+			findings := inFiles("a.ts", fixOf("a", sample.initial...), fixOf("b", sample.shared...))
+			code, stdout, err := checkerCase{checker: maintCommand, options: named("a,b")}.run(t, root, findings...)
+			if err != nil || code != sample.code || outcomes(t, stdout) != sample.outcome {
+				t.Errorf("exit %d, %v\n%s", code, err, stdout)
+			}
+			if textOf(t, root, "a.ts") != "begin();\n" || textOf(t, root, "b.ts") != sample.wantB {
+				t.Errorf("unexpected files: %q, %q", textOf(t, root, "a.ts"), textOf(t, root, "b.ts"))
+			}
+		})
+	}
+}
+
+func TestMaintSharedRewriteDoesNotMoveToAnIdenticalNeighbor(t *testing.T) {
+	const file = "a.ts"
+	first := replace(file, 1, "one();", "begin();")
+	for name, sample := range map[string]struct {
+		secondLine int
+		after      string
+		text       string
+		outcome    string
+		code       int
+	}{
+		"same site":        {1, "begin();", "begin();\none();\n", "applied a; alreadyApplied b; failed ", 0},
+		"conflicting edit": {1, "other();", "begin();\none();\n", "applied a; alreadyApplied ; failed b", 2},
+		"distinct sites":   {2, "begin();", "begin();\nbegin();\n", "applied a,b; alreadyApplied ; failed ", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := project(t, map[string]string{file: "one();\none();\n"})
+			second := replace(file, sample.secondLine, "one();", sample.after)
+			findings := inFiles(file, fixOf("a", first), fixOf("b", second))
+			code, stdout, err := checkerCase{checker: maintCommand, options: named("a,b")}.run(t, root, findings...)
+			if err != nil || code != sample.code || outcomes(t, stdout) != sample.outcome {
+				t.Errorf("exit %d, %v\n%s", code, err, stdout)
+			}
+			if text := textOf(t, root, file); text != sample.text {
+				t.Errorf("%s changed to %q", file, text)
+			}
+		})
+	}
+}
+
+func TestMaintTracksSharedRewriteAcrossAnEarlierInsertion(t *testing.T) {
+	const file = "a.ts"
+	root := project(t, map[string]string{file: "start();\none();\none();\n"})
+	shared := replace(file, 2, "one();", "begin();")
+	insert := replace(file, 1, "start();", "start();\nextra();")
+	findings := inFiles(file, fixOf("a", shared), fixOf("b", insert), fixOf("c", shared))
+	code, stdout, err := checkerCase{checker: maintCommand, options: named("a,b,c")}.run(t, root, findings...)
+	if err != nil || code != 0 || outcomes(t, stdout) != "applied a,b; alreadyApplied c; failed " {
+		t.Errorf("exit %d, %v\n%s", code, err, stdout)
+	}
+	if text := textOf(t, root, file); text != "start();\nextra();\nbegin();\none();\n" {
+		t.Errorf("%s changed to %q", file, text)
 	}
 }
 

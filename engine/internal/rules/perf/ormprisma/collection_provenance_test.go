@@ -30,7 +30,12 @@ func TestCollectionLimitOrder(t *testing.T) {
 		{"query({ ...{ take: 101 }, take: -2 })", "take: small literal", 2},
 		{"query({ take: 3, ...{ take: 101 } })", "take: page size", 0},
 		{"query({ take: 2, get take() { return 0 } })", "options may set a limit", 0},
-		{"query({ 'take': 10, limit: 7 })", "", 0},
+		{"query({ 'take': 10, limit: 7 })", "take: small literal", 10},
+		{"query({ ['other']: 10, limit: 7 })", "", 0},
+		{"query({ take: 3, ['take']: 101 })", "take: page size", 0},
+		{"query({ 'take': 101, ...{ ['take']: 4 } })", "take: small literal", 4},
+		{"query({ 'take': 3, [key]: 5 })", "options may set a limit", 0},
+		{"query({ [key]: 3, ['take']: 5 })", "take: small literal", 5},
 		{"query({ take: 0 })", "take: small literal", 0},
 		{"db.take(2).limit(3).query()", ".limit() small literal", 3},
 		{"db.take(pageSize).query()", ".take() page size", 0},
@@ -50,6 +55,22 @@ func TestCollectionLimitOrder(t *testing.T) {
 	}
 }
 
+func TestCollectionComputedLimitOptions(t *testing.T) {
+	const source = `function options(other: {take?: number}) {
+		const key = 'take' as const;
+		const page = { [key]: 7 };
+		return [{ ...other, ...page }, { ...page, ...other }];
+	}`
+	project := testprogram.New(t, map[string]string{"options.ts": source})
+	items := testprogram.Find(project.File(t, "options.ts"), ast.IsReturnStatement).Expression().Elements()
+	for index, expected := range []string{"take: small literal", "options may set a limit"} {
+		limit := effectiveLimit(items[index], []string{"take"}, project.Checker, 0)
+		if limit == nil || limit.Reason != expected {
+			t.Errorf("case %d: got %+v, want %q", index, limit, expected)
+		}
+	}
+}
+
 func TestCollectionChainLimits(t *testing.T) {
 	for _, test := range []struct {
 		source string
@@ -60,7 +81,7 @@ func TestCollectionChainLimits(t *testing.T) {
 		{"db.select().catch(use).take(8)", false},
 		{"db.select().finally(done).limit(8)", false},
 	} {
-		steps := chainCalls(collectionStatement(test.source).Expression())
+		steps := slices.Collect(chainCalls(collectionStatement(test.source).Expression()))
 		limit := chainLimit(steps[len(steps)-1])
 		if (limit != nil) != test.want || (limit != nil && traceCount(*limit) != 8) {
 			t.Errorf("%s: %+v", test.source, limit)
@@ -174,6 +195,45 @@ func TestCollectionWindowProvenance(t *testing.T) {
 		if expected < 0 && result.Size != "unknown" || expected >= 0 && (result.Count == nil || *result.Count != expected) {
 			t.Errorf("case %d: %+v, want upper bound %v (-1 for unknown)", index, result, expected)
 		}
+	}
+}
+
+func TestArrayOfProvenance(t *testing.T) {
+	const limit = collectionanalysis.SMALL_COLLECTION_LIMIT
+	cases := []struct {
+		name, source string
+		want         int
+	}{
+		{"empty", "Array.of()", 0},
+		{"single number", "Array.of(1000)", 1},
+		{"objects", "Array.of({a: 1}, {a: 2})", 2},
+		{"at limit", "Array.of(" + strings.Repeat("1,", limit) + ")", limit},
+		{"over limit", "Array.of(" + strings.Repeat("1,", limit+1) + ")", -1},
+		{"spread", "declare const rows: number[]; Array.of(1, ...rows)", -1},
+		{"tuple spread", "declare const pair: [number, number]; Array.of(...pair)", -1},
+		{"shadow", "function read(Array: ArrayConstructor) { return Array.of(1) }", -1},
+		{"replaced", "declare const custom: typeof Array.of; Array.of = custom; Array.of(1)", -1},
+		{"alias", "declare const custom: typeof Array.of; const alias = Array; alias.of = custom; Array.of(1)", -1},
+	}
+	files := make(map[string]string, len(cases))
+	for _, sample := range cases {
+		files[sample.name+".ts"] = "export {}; " + sample.source
+	}
+	project := testprogram.New(t, files)
+	for _, sample := range cases {
+		t.Run(sample.name, func(t *testing.T) {
+			file := project.File(t, sample.name+".ts")
+			context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+			call := testprogram.Find(file, ast.IsCallExpression)
+			result := classify(call, newTrace(context))
+			if sample.want < 0 {
+				if result.Size != collectionanalysis.CollectionSizeUnknown {
+					t.Errorf("unexpected provenance: %+v", result)
+				}
+			} else if result.Size != collectionanalysis.CollectionSizeBounded || result.Count == nil || *result.Count != float64(sample.want) {
+				t.Errorf("got %+v, want bound %d", result, sample.want)
+			}
+		})
 	}
 }
 

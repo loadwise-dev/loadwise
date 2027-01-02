@@ -103,10 +103,10 @@ func replayKey(s *state, event keypress, listHeight int, batches *[]string) *sta
 		}
 		return s
 	}
-	rows := buildVisibleRows(s)
 	if act.kind != actionNone {
-		return applyAction(s, act, listHeight, rows)
+		return applyAction(s, act, listHeight, nil)
 	}
+	rows := buildVisibleRows(s)
 	at, _ := rowAt(rows, s.cursor)
 	finding := at.finding
 	switch {

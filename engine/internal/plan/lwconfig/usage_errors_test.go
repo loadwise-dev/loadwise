@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+func TestCheckSuggestsOptionsNormalizedBeforeParsing(t *testing.T) {
+	root := t.TempDir()
+	for _, typo := range []struct{ argument, suggestion string }{
+		{"--concurency=2", "--concurrency"},
+		{"--all-finding", "--all-findings"},
+	} {
+		_, err := ParseCommandLine([]string{"check", typo.argument}, root, func(string) string { return "" })
+		var invalid *Error
+		if !errors.As(err, &invalid) || invalid.ExitCode() != 2 || !strings.Contains(invalid.Stderr(), "Did you mean "+typo.suggestion+"?") {
+			t.Errorf("%s should suggest %s, got %v", typo.argument, typo.suggestion, err)
+		}
+	}
+}
+
 func TestCheckArgumentErrorsAreUsageErrors(t *testing.T) {
 	root := t.TempDir()
 	for _, args := range [][]string{

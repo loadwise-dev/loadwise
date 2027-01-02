@@ -5,6 +5,7 @@ package orm
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit/astkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -23,6 +24,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schemadrizzle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -219,9 +221,53 @@ func sequelizeList(call *ast.Node, access *ast.Node, context *rule.Context) *Lis
 		idList = arrayIdList
 	}
 	list := &ListQuery{Label: method + "()", Top: call, ReportNode: access.Name(), IdList: idList}
-	table := querySiteTable(call, context)
-	list.AccountRows = table != nil && ormprisma.IsAccountTable(table) && hasNoFilter(options)
+	list.AccountRows = method == "findAll" && options == nil && unscopedSequelizeAccounts(access.Expression(), context)
 	return list
+}
+
+// Sequelize query sites attach tables to conditions, so an unfiltered read
+// needs the model itself. A default scope or find hook can still limit it.
+func unscopedSequelizeAccounts(receiver *ast.Node, context *rule.Context) bool {
+	table := schemadrizzle.SequelizeTableOf(receiver, context.Checker)
+	if table == nil || (table.Complete != nil && !*table.Complete) || !ormprisma.IsAccountTable(table) {
+		return false
+	}
+	declarations := perfanalysis.SymbolDeclarations(receiver, context.Checker)
+	if len(declarations) != 1 || !ast.IsClassDeclaration(declarations[0]) || declarations[0].Name() == nil {
+		return false
+	}
+	name := declarations[0].Name()
+	initialized := false
+	for _, reference := range coresyntaxast.ReferencesOf(name, ast.GetSourceFileOfNode(name).AsNode(), context.Checker) {
+		member := tsx.Parent(sharedmisc.OutermostExpression(reference))
+		method, known := coresyntaxast.StaticMemberName(member)
+		if !known {
+			continue
+		}
+		call := tsx.Parent(sharedmisc.OutermostExpression(member))
+		switch method {
+		case "addScope", "beforeFind", "beforeFindAfterExpandIncludeAll", "beforeFindAfterOptions", "afterFind":
+			return false
+		case "addHook":
+			if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) == 0 {
+				return false
+			}
+			event := tsx.Arguments(call)[0]
+			if !ast.IsStringLiteralLike(event) || strings.Contains(event.Text(), "Find") {
+				return false
+			}
+		case "init":
+			if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 2 {
+				return false
+			}
+			options := perfanalysis.ScopeEvidence().Fields(tsx.Arguments(call)[1])
+			if options == nil || options.Has("defaultScope") || options.Has("hooks") {
+				return false
+			}
+			initialized = true
+		}
+	}
+	return initialized
 }
 
 func isMikroOrmKeyList(where *ast.Node) bool {
@@ -615,12 +661,12 @@ func recognised(call *ast.Node, context *rule.Context) *ListQuery {
 	return nil
 }
 
-func handlerLabel(handler *ast.Node) string {
+func handlerLabel(handler *ast.Node) (string, bool) {
 	name := handler.Name()
 	if name != nil && ast.IsIdentifier(name) && name.Text() != "" {
-		return name.Text() + "()"
+		return "the request handler " + name.Text() + "()", true
 	}
-	return "a request handler"
+	return "a request handler", false
 }
 
 func message(label string, exposure string) string {
@@ -710,12 +756,16 @@ type serviceQueryReport struct {
 }
 
 func reportServiceQuery(report serviceQueryReport) {
+	file := ast.GetSourceFileOfNode(report.node)
+	line, character := tsx.ECMALineAndCharacter(file, tsx.Start(file, report.list.ReportNode))
+	if report.context.Scan.ProofOnly(ormtypeorm.RULE_ID) && !servicePeerLines(report.context, file)[line] {
+		return
+	}
 	if !claimsServiceQuery(report.node, report.call, report.context) {
 		return
 	}
-	file := ast.GetSourceFileOfNode(report.node)
-	line, character := tsx.ECMALineAndCharacter(file, tsx.Start(file, report.list.ReportNode))
-	exposure := "the request handler " + handlerLabel(report.handler) + ", which returns this method's result"
+	handler, named := handlerLabel(report.handler)
+	exposure := handler + ", which returns this method's result"
 	// The finding is placed on the query itself, which lives in another file than the handler being
 	// scanned.
 	details := rule.NewObject().
@@ -727,6 +777,10 @@ func reportServiceQuery(report serviceQueryReport) {
 	report.context.Report(report.call, ormtypeorm.RULE_ID, message(report.list.Label, exposure), serviceQueryReason, details)
 	for _, finding := range report.context.Findings()[reported:] {
 		finding.Claim = report.node
+		if report.list.RowLimitKey == "take" {
+			site := []any{report.list.Label, report.node.Pos(), report.node.End()}
+			finding.SetPlan(model.ServiceQueryPlan, rule.NewObject().Set("site", site).Set("named", named))
+		}
 	}
 }
 
@@ -823,8 +877,7 @@ func reportServiceListQuery(check serviceListQueryCheck) {
 	}
 }
 
-func checkOneHop(call *ast.Node, handler model.RequestHandlerFunction, context *rule.Context) {
-	method := ormtypeorm.CalledProjectMethod(call, context.Checker)
+func checkOneHop(call *ast.Node, method model.FunctionWithBody, handler model.RequestHandlerFunction, context *rule.Context) {
 	if method == nil || acceptsPaging(method) || !requestsources.ReachesResponse(call, handler) {
 		return
 	}
@@ -910,16 +963,27 @@ func isUnfilteredListCall(call *ast.Node) bool {
 	if !typeormListMethods[method] && !sequelizeListMethods[method] && method != "findMany" {
 		return false
 	}
-	return hasNoFilter(astkit.Argument(call, 0))
+	// EntityManager.find(User, options) takes its options after the entity.
+	// Match TypeormTableOf's entity shapes without admitting array callbacks.
+	first := astkit.Argument(call, 0)
+	if hasNoFilter(first) {
+		return true
+	}
+	if !typeormListMethods[method] {
+		return false
+	}
+	entity := ast.SkipOuterExpressions(first, ast.OEKAll)
+	return (ast.IsIdentifier(entity) || ast.IsPropertyAccessExpression(entity)) && hasNoFilter(astkit.Argument(call, 1))
 }
 
 func UnboundedListQueriesCheck(context *rule.Context, call *ast.Node) {
 	// A default scan can show only a whole-table read, which these methods make.
-	if context.Scan.ProofOnly(ormtypeorm.RULE_ID) && !isUnfilteredListCall(call) {
+	peerOnly := context.Scan.ProofOnly(ormtypeorm.RULE_ID) && !isUnfilteredListCall(call)
+	if peerOnly && !mayReportServicePeer(context) {
 		return
 	}
 	handler := requestsources.EnclosingRequestHandler(call)
-	if handler == nil {
+	if handler == nil || peerOnly && !requestsources.ReachesResponse(call, handler) {
 		return
 	}
 	if ormtypeorm.CheckSearchWindow(call, handler, context) {
@@ -934,12 +998,13 @@ func UnboundedListQueriesCheck(context *rule.Context, call *ast.Node) {
 		ormtypeorm.CheckHandlerLimit(access, pageSize, handler, context)
 		return
 	}
-	if ormtypeorm.CheckLimitOneHop(call, handler, context) {
+	method := ormtypeorm.CalledProjectMethod(call, context.Checker)
+	if ormtypeorm.CheckLimitOneHop(call, method, handler, context) {
 		return
 	}
 	list := recognised(call, context)
 	if list == nil {
-		checkOneHop(call, handler, context)
+		checkOneHop(call, method, handler, context)
 		return
 	}
 	if !listReachesResponse(list, handler) {

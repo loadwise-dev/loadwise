@@ -38,7 +38,10 @@ type MaintOptions struct {
 	// PolicyHasBoundaries is policy.boundaries.length > 0.
 	PolicyHasBoundaries bool
 	// ChangedLines selects the terse report of --staged and --changed-since.
-	ChangedLines bool
+	ChangedLines      bool
+	CheckChangedLines ChangedLineCheck
+	// NoEnforcedFindings uses the same policy decision as the checker exit code.
+	NoEnforcedFindings bool
 	// Windows quotes copyable arguments for PowerShell and resolves paths as win32 does.
 	Windows bool
 	// ReviewPlace tells where a review comment above a finding would stand; nil means ordinary code.
@@ -71,10 +74,18 @@ func MaintOutput(report *jsv.Object, options MaintOptions) (string, Signals) {
 		}
 		return out.String(), Signals{}
 	case options.ChangedLines:
-		printMaintChangedFindings(findings, options, out.safe)
+		findings = changedFixGuidance(findings, options.CheckChangedLines)
+		// Contract findings remain visible even when they carry a contextual reason.
+		contracts := data.Get().Rules.Pillars["maintainability"].ContractRules
+		shown, review := findingSections(findings, options.Values.IncludeContextual, contracts)
+		command := MaintFixCommand(options.Directory, options.Values, options.Windows)
+		printMaintChangedFindings(shown, options, command, out.safe)
+		printChangedReview(review, command, " --fix --only ", hasFix, out.safe)
+		printReportNotes(report, options.Values.IncludeContextual, out.safe)
 		if options.Baseline != nil {
 			out.lines(BaselineNoteLines(*options.Baseline), out.line)
 		}
+		return out.String(), reportSignals(findings, shown, options.ReviewPlace)
 	default:
 		printMaintTextReport(&out, report, findings, options)
 	}
@@ -250,7 +261,7 @@ func printMaintTextReport(out *output, report *jsv.Object, findings []*jsv.Objec
 	out.safe(jsString(files) + " " + mode + " file(s), " + jskit.NumberToString(float64(len(findings))) + " finding(s), " +
 		jsString(report.Get("contractFindingCount")) + " contract finding(s).")
 	if count := report.Get("contextualFindingCount"); jsv.Truthy(count) && !options.Values.IncludeContextual {
-		out.safe(HiddenFindingsLine(count, true))
+		out.safe(HiddenFindingsLine(count))
 	}
 	if note := warningNote(findings); note != "" {
 		out.safe(note)
@@ -271,24 +282,25 @@ func printMaintTextReport(out *output, report *jsv.Object, findings []*jsv.Objec
 }
 
 // printMaintChangedFindings is the maintainability changed-lines report (also what the git hook prints).
-func printMaintChangedFindings(findings []*jsv.Object, options MaintOptions, print func(string)) {
-	fixCommand := MaintFixCommand(options.Directory, options.Values, options.Windows)
+func printMaintChangedFindings(findings []*jsv.Object, options MaintOptions, fixCommand string, print func(string)) {
+	allErrorsFixable := true
 	for _, finding := range findings {
 		print(jsString(finding.Get("file")) + ":" + jsString(finding.Get("line")) + " [" + jsString(finding.Get("ruleId")) +
 			" #" + jsString(finding.Get("id")) + "] " + jsString(finding.Get("impactLevel")) + ": " + jsString(finding.Get("message")))
 		if hasFix(finding) {
-			print("  fix:     " + fixCommand + " --fix --only " + jsString(finding.Get("id")))
+			printChangedFix(finding, fixCommand+" --fix --only ", print)
+		} else if finding.Get("level") != "warn" {
+			allErrorsFixable = false
 		}
 		if supportsReviewDirective(finding, options.Windows) {
 			print("  dismiss: " + dismissComment(finding, "//", options.ReviewPlace))
 		}
 	}
-	ids := fixableIDs(findings, reviewMarked, hasFix)
+	ids := fixableIDs(findings, needsFixReview, hasFix)
 	if len(ids) > 1 {
 		print("Fix all: " + fixCommand + " --fix --only " + joinValues(ids, ","))
 	}
 	if len(findings) > 0 {
-		print(jskit.NumberToString(float64(len(findings))) +
-			" new finding(s) in changed lines. Apply fixes, then `git add` the files and commit again.")
+		print(changedFindingsSummary(findings, allErrorsFixable, options.NoEnforcedFindings))
 	}
 }

@@ -175,6 +175,7 @@ var allowedUnrecorded = []Allowance{
 	{"internal/rules/maint/polyglot/polyglot.go", "time.Now", budgetReason},
 	{"internal/shared/system/git_config.go", "exec.Command", "GitInventoryCommand only prepares the command. The gate checks its callers separately"},
 	{"internal/shared/system/git.go", "exec.CommandContext", "runGit runs the config probes and query together. RunGitNarrowed records the answer and its replay runner repeats runGit (git_observed.go)"},
+	{"internal/shared/system/git.go", "nativepath.Realpath", "GitExecutable resolves PATH entries and records misses and lookups through observed.Looked"},
 	{"internal/shared/system/git_windows.go", "exec.CommandContext", "the PowerShell cleanup after a git run that ended in an error; such an answer keeps the check from being stored"},
 	{"internal/shared/system/git.go", "time.Now", "when a git run started, used only by that cleanup to tell the processes the run left behind"},
 	{"internal/shared/system/git_windows.go", "time.Now", "when a git run ended, used only by that cleanup"},

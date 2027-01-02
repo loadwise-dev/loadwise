@@ -294,6 +294,79 @@ func isErrorListener(call *ast.Node) bool {
 
 var handledStreamsKey = rule.NewKey[map[*ast.Node]map[streamKey]bool](unitID + ".handledStreams")
 
+func streamHelperName(call *ast.Node, typeChecker *checker.Checker) string {
+	name, _ := coresyntaxast.CalleeName(call, nil)
+	callee := sharedmisc.UnwrapExpression(tsx.Unreparse(call.Expression()))
+	if !ast.IsIdentifier(callee) && !ast.IsElementAccessExpression(callee) {
+		return name
+	}
+	binding := coresyntaxast.ImportedMember(callee, typeChecker)
+	if binding != nil && binding.Exported != nil {
+		switch strings.TrimPrefix(binding.Module, "node:") {
+		case "stream", "stream/promises":
+			return *binding.Exported
+		}
+	}
+	return name
+}
+
+// A project function named finished may just check a status. Only count calls
+// that run in the wrapper and use its actual stream parameter.
+func forwardsStreamCompletion(function *ast.Node, typeChecker *checker.Checker) bool {
+	parameters := tsx.Parameters(function)
+	if function.BodyData().AsteriskToken != nil || len(parameters) == 0 || !ast.IsIdentifier(parameters[0].Name()) {
+		return false
+	}
+	stream := typeChecker.GetSymbolAtLocation(parameters[0].Name())
+	if stream == nil {
+		return false
+	}
+	forwards := func(node *ast.Node) bool {
+		var first *ast.Node
+		if isErrorListener(node) {
+			first = streamValue(streamMethodReceiver(node))
+		} else {
+			arguments := tsx.Arguments(node)
+			name := streamHelperName(node, typeChecker)
+			if len(arguments) == 0 || (!completionHelpers[name] && !waitsForEvent(name, arguments)) {
+				return false
+			}
+			first = sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[0]))
+		}
+		seen := map[*ast.Node]bool{}
+		for first != nil && ast.IsIdentifier(first) && !seen[first] {
+			if typeChecker.GetSymbolAtLocation(first) == stream {
+				return true
+			}
+			seen[first] = true
+			first = sharedmisc.ConstInitializer(first, typeChecker)
+		}
+		return false
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if ast.IsFunctionLike(node) && ((!isPromiseExecutor(node) && coresyntaxast.ImmediateInvocation(node) == nil) ||
+			node.BodyData().AsteriskToken != nil) {
+			return false
+		}
+		if ast.IsCallExpression(node) {
+			if forwards(node) {
+				return true
+			}
+			// Follow one direct call to a local closure, never its call graph.
+			if ast.IsIdentifier(node.Expression()) && coresyntaxast.EnclosingFunction(node) == function {
+				local := calledFunction(node, typeChecker)
+				if local != nil && local.Body() != nil && local.BodyData().AsteriskToken == nil &&
+					coresyntaxast.EnclosingFunction(local) == function && visit(local.Body()) {
+					return true
+				}
+			}
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(function.Body())
+}
+
 // handledStreams holds the streams that the calls of a function body listen to for errors, apart from the calls in the
 // functions inside it. Every pipe of the body asks for the same set, so it is collected once.
 func handledStreams(body *ast.Node, typeChecker *checker.Checker) map[streamKey]bool {
@@ -307,8 +380,18 @@ func handledStreams(body *ast.Node, typeChecker *checker.Checker) map[streamKey]
 	bodies[body] = streams
 	handled := func(expression *ast.Node) { streams[streamKeyOf(streamValue(expression), typeChecker)] = true }
 	checkHandler := func(node *ast.Node) {
-		helper, _ := coresyntaxast.CalleeName(node, nil)
 		arguments := tsx.Arguments(node)
+		if len(arguments) == 0 {
+			return
+		}
+		helper := streamHelperName(node, typeChecker)
+		if helper == "finished" {
+			function := calledFunction(node, typeChecker)
+			if function != nil && function.Body() != nil && ast.GetSourceFileOfNode(function) == ast.GetSourceFileOfNode(node) &&
+				!forwardsStreamCompletion(function, typeChecker) {
+				return
+			}
+		}
 		if !completionHelpers[helper] {
 			if waitsForEvent(helper, arguments) {
 				handled(tsx.Unreparse(arguments[0]))
@@ -325,9 +408,7 @@ func handledStreams(body *ast.Node, typeChecker *checker.Checker) map[streamKey]
 			return
 		}
 		if helper != "pipeline" && helper != "pump" {
-			if len(arguments) > 0 {
-				handled(tsx.Unreparse(arguments[0]))
-			}
+			handled(tsx.Unreparse(arguments[0]))
 			return
 		}
 		for _, argument := range arguments {
@@ -493,8 +574,10 @@ func checkPipe(node *ast.Node, context *rule.Context) {
 		reason = unreferencedExportReason(node, context)
 	}
 	var details *rule.Object
-	if reason == "" && endsServerOnError(node, streams[len(streams)-1], unheard, context) {
-		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", ruleproof.ServerCrash)
+	if reason == "" {
+		if proof := serverCrashReason(node, streams[len(streams)-1], unheard, context); proof != "" {
+			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", proof)
+		}
 	}
 	context.Report(node, pipeRule, pipeMessage, reason, details)
 }
@@ -756,9 +839,10 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	if isInsideTry(node) || requestnode.IsTestSource(context.FS(), context.File.FileName()) {
 		return
 	}
-	// A default scan shows only the proven crash, so it skips the input tracing for every other parse.
+	// Avoid tracing unrelated parses on the proof-only path.
 	crash := socketParseCrash(node, context)
-	if crash == nil && context.Scan.ProofOnly(parseRule) {
+	postBody := crash == nil && parsesRawPostBody(node, context)
+	if crash == nil && !postBody && context.Scan.ProofOnly(parseRule) {
 		return
 	}
 	lookups := jsonLookups.InProgram(context.Program, func() jsonParseLookups { return newJSONParseLookups(context.Checker) })
@@ -776,7 +860,9 @@ func checkJsonParse(node *ast.Node, context *rule.Context) {
 	// that evidence alone; the settings withdraw it while a contextual reason (a framework 500) remains.
 	confirmed := kind == perfmisc.OutsideInputRequest && requestsources.EnclosingRequestHandler(node) != nil
 	var details *rule.Object
-	if confirmed {
+	if postBody && reason == "" {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", ruleproof.RawPostBody)
+	} else if confirmed {
 		details = requestParseConfidence()
 	}
 	if crash != nil {

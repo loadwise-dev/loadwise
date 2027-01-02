@@ -27,7 +27,7 @@ var optionPattern = jsre.MustCompile(
 var (
 	directoryOperand = jsre.MustCompile(`(?:^|\s)\[directory\]`, "")
 	pathValue        = jsre.MustCompile(`file|path|directory|project|\.json`, "i")
-	fileSignature    = jsre.MustCompile(`^(?:<files?\b|<paths?\b|<[\w.-]+\.json|\[-p <project>)`, "")
+	fileSignature    = jsre.MustCompile(`^(?:<files?\b|[<\[]paths?\b|<[\w.-]+\.json|\[-p <project>)`, "")
 	usagePrefixLabel = jsre.MustCompile(`^Usage:\s*`, "")
 	lineBreak        = regexp.MustCompile(`\r?\n`)
 	columnGap        = jsre.MustCompile(`\s{2,}`, "")

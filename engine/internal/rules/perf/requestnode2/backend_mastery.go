@@ -485,12 +485,15 @@ func checkCheckThenUpdateRace(call *ast.Node, context *rule.Context) {
 		return
 	}
 	var message string
-	if checkSavedAfterNumericEdit(call, callee, context) {
-		message = raceMessage
-	} else {
-		message = checkWriteFromReadValue(call, callee, context)
+	if requestframework.MayWriteRecord(callee.Name().Text()) {
+		if checkSavedAfterNumericEdit(call, callee, context) {
+			message = raceMessage
+		} else {
+			message = checkWriteFromReadValue(call, callee, context)
+		}
 	}
-	if message == "" && requestframework.IsRedisReadModifyWrite(call, context.Checker) {
+	// Redis commands are case-insensitive and need at least a key and a value.
+	if message == "" && len(call.Arguments()) >= 2 && requestframework.IsRedisReadModifyWrite(call, context.Checker) {
 		message = redisRaceMessage
 	}
 	if message == "" {

@@ -22,7 +22,9 @@ const (
 	skippedCheckerNextStep      = "To include the skipped checkers, run loadwise from the folder that holds the tsconfig.json or jsconfig.json, or add one to the project."
 	missingConfigNextStep       = "To include the skipped files, add a tsconfig.json to the project."
 	inferredProjectFixGuidance  = "To apply fixes, select an individual project or declare its workspace in the root manifest."
-	perCheckerBulkFixExpression = `(?m)^Fix all: npx loadwise (?:perf|rel|maint|sec|a11y) [^\r\n]*--fix --only [0-9a-f]{12}(?:-\d+)?(?:,[0-9a-f]{12}(?:-\d+)?)*\r?\n`
+	perCheckerBulkFixExpression = `(?m)^Fix all: npx loadwise (?:` +
+		`(?:perf|rel|maint|sec|a11y) [^\r\n]*--fix --only|fix --only (?:perf|rel|sec|a11y) [^\r\n]*--id` +
+		`) [0-9a-f]{12}(?:-\d+)?(?:,[0-9a-f]{12}(?:-\d+)?)*\r?\n`
 )
 
 // perCheckerBulkFix matches a checker's own "Fix all" line, which the combined report replaces with its preview.
@@ -56,6 +58,8 @@ type ChildRun struct {
 	Stdout            string
 	Stderr            string
 	HasAutomaticFixes bool
+	// ReviewStderr keeps one checker's notes when the CLI prints a shared stream.
+	ReviewStderr *string `json:"-"`
 	// ReviewPlaces are the places of findings where a `//` comment would not work.
 	ReviewPlaces []reviewcomment.Place
 	// FindingCount is the text report's finding count, nil when the checker sent none.
@@ -68,6 +72,30 @@ type ChildRun struct {
 
 func checkerFailed(run *ChildRun) bool {
 	return run != nil && run.Code != 0 && run.Code != thresholdMetCode
+}
+
+func compactCheckerStatus(run *ChildRun) string {
+	if run == nil {
+		return "skipped"
+	}
+	if run.NotApplicable != "" {
+		return "skipped (" + strings.ReplaceAll(run.NotApplicable, "-", " ") + ")"
+	}
+	if run.FindingCount == nil {
+		if checkerFailed(run) {
+			return "failed"
+		}
+		return "count unavailable"
+	}
+	count := *run.FindingCount
+	status := jskit.NumberToString(float64(count)) + " finding"
+	if count != 1 {
+		status += "s"
+	}
+	if checkerFailed(run) || run.ScriptsLeftOut {
+		status += " (incomplete)"
+	}
+	return status
 }
 
 // CheckValues are the `loadwise check` command-line values its report reads. A nil pointer is an absent option.
@@ -232,7 +260,7 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	hasAutomaticFixes, complete := false, exitCode != invalidInputCode
 	for _, run := range runs {
 		hasAutomaticFixes = hasAutomaticFixes || (run != nil && run.HasAutomaticFixes)
-		complete = complete && run != nil
+		complete = complete && run != nil && !run.ScriptsLeftOut
 	}
 	readOnly := hasAutomaticFixes && options.UsesReadOnlyProjects
 	preview, hasPreview := "", false
@@ -252,24 +280,7 @@ func CheckText(options CheckOptions, runs []*ChildRun, exitCode int) (stdout str
 	if ttyCompact {
 		out.WriteString(StyleSectionHeader("Summary", options.Color) + "\n")
 		for index, checker := range options.Selected {
-			run := runAt(runs, index)
-			if run == nil {
-				out.WriteString("  " + checker.Title + ": skipped\n")
-				continue
-			}
-			if run.NotApplicable != "" {
-				out.WriteString("  " + checker.Title + ": skipped (" + strings.ReplaceAll(run.NotApplicable, "-", " ") + ")\n")
-				continue
-			}
-			n := 0
-			if run.FindingCount != nil {
-				n = *run.FindingCount
-			}
-			plural := "s"
-			if n == 1 {
-				plural = ""
-			}
-			out.WriteString("  " + checker.Title + ": " + jskit.NumberToString(float64(n)) + " finding" + plural + "\n")
+			out.WriteString("  " + checker.Title + ": " + compactCheckerStatus(runAt(runs, index)) + "\n")
 		}
 		out.WriteByte('\n')
 	}
@@ -375,14 +386,19 @@ type sectionLayout struct {
 	maxLines    int
 }
 
-func truncateSectionText(formatted string, maxLines int) string {
-	if maxLines <= 0 {
-		return formatted
+func truncateSectionText(lines []string, maxLines, summaryStart int) string {
+	count := len(lines)
+	if count > 0 && lines[count-1] == "" {
+		count--
 	}
-	trimmed := strings.TrimSuffix(formatted, "\n")
-	lines := strings.Split(trimmed, "\n")
-	if len(lines) <= maxLines {
-		return formatted
+	if maxLines <= 0 || count <= maxLines {
+		return strings.Join(lines, "\n")
+	}
+	// Reserve space for the checker's counts and filter notes, without letting a long tail defeat the cap.
+	var summary string
+	if summaryStart >= 0 && count-summaryStart <= maxLines/2 {
+		summary = strings.Join(lines[summaryStart:count], "\n") + "\n"
+		maxLines -= count - summaryStart
 	}
 	cut := maxLines
 	for i := maxLines; i >= maxLines/2; i-- {
@@ -394,7 +410,7 @@ func truncateSectionText(formatted string, maxLines int) string {
 	if cut <= 0 {
 		cut = maxLines
 	}
-	return strings.Join(lines[:cut], "\n") + "\n  ... output truncated for terminal readability (use --verbose for full output)\n"
+	return strings.Join(lines[:cut], "\n") + "\n  ... output truncated for terminal readability (use --verbose for full output)\n" + summary
 }
 
 // writeSection is printSection after its header: the checker's text laid out for the combined report.
@@ -404,7 +420,8 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, layout sect
 			jskit.NumberToString(float64(run.Code)) + "); see the notes below.\n")
 		return false
 	}
-	text := run.Stdout
+	// Match whole lines from Windows checkers before extracting coverage notes and wrapping findings.
+	text := strings.ReplaceAll(run.Stdout, "\r\n", "\n")
 	before, after, skipped := strings.Cut(text, data.Get().Rules.SkippedRulesNote+"\n")
 	skipped = skipped && (before == "" || strings.HasSuffix(before, "\n"))
 	if skipped {
@@ -413,12 +430,11 @@ func writeSection(out *strings.Builder, title string, run *ChildRun, layout sect
 	if layout.hideBulkFix {
 		text = withoutBulkFix(text)
 	}
-	formatted := StyleTerminalText(FormatCheckText(TerminalSafe(text), layout.columns, title), layout.color)
+	formatted := formatCheckText(TerminalSafe(text), layout.columns, title, layout.maxLines)
 	if formatted == "" {
 		formatted = "Nothing to check.\n"
 	}
-	formatted = truncateSectionText(formatted, layout.maxLines)
-	out.WriteString(formatted)
+	out.WriteString(StyleTerminalText(formatted, layout.color))
 	return skipped
 }
 
@@ -505,7 +521,17 @@ func CombinedReport(input CombinedInput) *jsv.Object {
 }
 
 // CheckJSON is printStructuredReport's JSON branch: the combined report, indented.
-func CheckJSON(report *jsv.Object) string { return jsv.MustStringify(report, 2) + "\n" }
+func CheckJSON(report *jsv.Object, input CombinedInput) string {
+	// Nesting each pretty-printed child adds two spaces per line.
+	sizeHint := 0
+	for index, child := range input.Parsed {
+		run := runAt(input.Runs, index)
+		if child != nil && run != nil {
+			sizeHint += len(run.Stdout) + 2*strings.Count(run.Stdout, "\n")
+		}
+	}
+	return jsv.IndentedLine(report, sizeHint)
+}
 
 // StructuredNotes is what runCheck writes to stderr before a structured report: each checker's notes, then a line
 // for each checker whose output was unreadable or that left no result.

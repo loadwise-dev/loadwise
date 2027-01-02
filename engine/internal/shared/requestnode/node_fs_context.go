@@ -508,13 +508,15 @@ func IsOneOffTaskFile(node *ast.Node, relative string) bool {
 }
 
 // pathContext returns ok false where TypeScript returns undefined.
-func pathContext(fileSystem vfs.FS, call *ast.Node, isRepeated func(node *ast.Node) bool) (string, bool) {
+func pathContext(fileSystem vfs.FS, call *ast.Node, isRepeated func(node *ast.Node) bool, awaitedHelper bool) (string, bool) {
 	relative := RootRelativePath(fileSystem, ast.GetSourceFileOfNode(call).FileName())
 	if cliCommandDirectory.Test("/" + relative) {
 		return "Runs in a CLI command under src/commands rather than a request path; assess only if it shares a process with request handling.", true
 	}
+	// An awaited request chain outweighs a helper's filename (e.g. generate-report.ts).
+	// Retain tooling directory and runtime checks, and the ordinary file check at the read.
 	if oneOffTaskDirectory.Test(relative) ||
-		IsOneOffTaskFile(call, relative) ||
+		(!awaitedHelper && IsOneOffTaskFile(call, relative)) ||
 		(!isRepeated(call) && toolingPath.Test(relative)) {
 		return "Runs in a script, tooling or boot-time file rather than a request path; assess only if it shares a process with request handling.", true
 	}
@@ -656,8 +658,8 @@ func ownerContext(call *ast.Node, context *model.PerformanceRuleContext, moduleN
 
 // ContextualReason is contextualReason: why a blocking call is probably not on a request path, when the code shows it;
 // owner is its async function, if any. ok is false where TypeScript returns undefined.
-func ContextualReason(call *ast.Node, context *model.PerformanceRuleContext, moduleName string, owner model.FunctionWithBody) (reason string, ok bool) {
-	if pathReason, found := pathContext(context.FS(), call, context.IsRepeated); found {
+func ContextualReason(call *ast.Node, context *model.PerformanceRuleContext, moduleName string, owner model.FunctionWithBody, awaitedHelper bool) (reason string, ok bool) {
+	if pathReason, found := pathContext(context.FS(), call, context.IsRepeated, awaitedHelper); found {
 		return pathReason, true
 	}
 	runtime := sharedmisc.ClassifyExecutionContext(context.FS(), ast.GetSourceFileOfNode(call), context.Program.TS).Runtime

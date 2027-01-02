@@ -1,8 +1,6 @@
 package tsconfig
 
 import (
-	"strings"
-
 	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 )
 
@@ -71,24 +69,10 @@ func HasMissingPackageBase(errors []*Diagnostic) bool {
 	return false
 }
 
-var (
-	quotedName       = regexp.MustCompile(`'([^']+)'`)
-	rootedOrRelative = regexp.MustCompile(`(?i)^(?:\.|/|[a-z]:)`)
-)
+var rootedOrRelative = regexp.MustCompile(`(?i)^(?:\.|/|[a-z]:)`)
 
 // MissingPackageBase is missingPackageBase in lib/shared/workspaces.ts: the base config a TS6053 or TS5083 error
 // names when it is an uninstalled package or a config a framework generates.
 func MissingPackageBase(diagnostic *Diagnostic) (string, bool) {
-	match := quotedName.FindStringSubmatch(strings.ReplaceAll(diagnostic.Text, "\n", " "))
-	if match == nil {
-		return "", false
-	}
-	missing := match[1]
-	switch diagnostic.Code {
-	case diagnosticCannotReadFile.code:
-		return missing, diagnostic.generatedBase
-	case diagnosticFileNotFound.code:
-		return missing, diagnostic.generatedBase || !rootedOrRelative.MatchString(missing)
-	}
-	return "", false
+	return diagnostic.missingBase, diagnostic.missingBase != ""
 }

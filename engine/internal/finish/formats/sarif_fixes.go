@@ -273,7 +273,7 @@ func verifyChange(change jsv.Value, read func(string) *fixSource) (verifiedChang
 
 // needsFixReview is a fix that must be reviewed or selected explicitly before it is applied.
 func needsFixReview(fix *jsv.Object) bool {
-	return jsv.Truthy(fix.Get("requiresReview")) || jsv.Truthy(fix.Get("requiresExplicitSelection"))
+	return fix.Str("safety") == "unsafe" || jsv.Truthy(fix.Get("requiresReview")) || jsv.Truthy(fix.Get("requiresExplicitSelection"))
 }
 
 func verifyFix(fix *jsv.Object, read func(string) *fixSource) *verifiedFix {

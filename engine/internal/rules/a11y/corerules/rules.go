@@ -180,10 +180,19 @@ func isHiddenByOwnMarkup(element *template.MarkupElement, context *RuleContext) 
 		})
 }
 
-func isImageWithoutAlt(element *template.MarkupElement) bool {
+func isImageWithoutAlt(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	if element.TagName == "input" && template.IsStaticValue(element, "type", "image") {
 		alt := template.AttributeNamed(element, "alt")
-		return alt == nil || (alt.Value.Kind == staticValueKind && jskit.Trim(alt.Value.Text) == "")
+		if alt == nil {
+			return true
+		}
+		if alt.Value.Kind != staticValueKind {
+			return false
+		}
+		if document.StandaloneHtml {
+			return !hasNonblankName(alt.Value.Text)
+		}
+		return jskit.Trim(alt.Value.Text) == ""
 	}
 	isLinkedArea := element.TagName == "area" && template.HasAttribute(element, "href")
 	return (element.TagName == "img" || isLinkedArea) && !template.HasAttribute(element, "alt")
@@ -253,7 +262,7 @@ func hiddenImageAncestor(element *template.MarkupElement, context *RuleContext) 
 
 func imgMissingAlt(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	document, ancestors, mediaDocumentIds := context.Document, context.Ancestors, context.MediaDocumentIds
-	if !element.IsIntrinsic || element.HasSpreadAttributes || !isImageWithoutAlt(element) {
+	if !element.IsIntrinsic || element.HasSpreadAttributes || !isImageWithoutAlt(element, document) {
 		return nil
 	}
 	if template.IsHiddenFromAssistiveTechnology(element) || isHiddenByOwnMarkup(element, context) {
@@ -331,8 +340,13 @@ func buttonMissingType(element *template.MarkupElement, context *RuleContext) []
 	if !submits || click == nil || click.PreventsDefault {
 		return nil
 	}
-	// A computed `disabled` may be false, so only a written one means the button cannot be clicked.
-	if _, written := template.StaticAttributeText(element, "disabled"); written || alwaysDisabled(element, document) {
+	// A computed disabled state may be temporary, including on an enclosing fieldset.
+	if _, written := template.StaticAttributeText(element, "disabled"); written || alwaysDisabled(element, document) ||
+		disabledByFieldset(element, ancestors) {
+		return nil
+	}
+	// An explicit empty form ID prevents association even inside a form.
+	if formID, written := template.StaticAttributeText(element, "form"); written && formID == "" {
 		return nil
 	}
 	var form *template.MarkupElement
@@ -498,20 +512,36 @@ func appliesPlaceholder(element *template.MarkupElement) bool {
 	return element.TagName == "input" && !inputTypesWithoutPlaceholder[jskit.ToLowerCase(jskit.Trim(inputType))]
 }
 
+func requireLabelContent(context *RuleContext) bool {
+	return context.DocumentIds != nil && context.StaticMediaDocument
+}
+
 func hasLabelFromContext(element *template.MarkupElement, context *RuleContext) bool {
-	ancestors, labelledIds := context.Ancestors, context.FormContext.LabelledIds
+	ancestors := context.Ancestors
+	id := template.AttributeNamed(element, "id")
 	// A control in a `<slot>`'s fallback content is labelled by whichever parent fills or wraps the slot.
 	if someElement(ancestors, func(ancestor *template.MarkupElement) bool {
-		return template.IsOpaqueWrapper(ancestor) || ancestor.TagName == "label" || ancestor.TagName == "slot"
+		if template.IsOpaqueWrapper(ancestor) || ancestor.TagName == "slot" {
+			return true
+		}
+		if ancestor.TagName != "label" || (requireLabelContent(context) && template.IsEmptyLabel(ancestor)) {
+			return false
+		}
+		// An explicit for replaces the implicit association with a nested control.
+		target, explicit := template.StaticAttributeText(ancestor, "for")
+		if !explicit || ancestor.HasSpreadAttributes {
+			return true
+		}
+		return id != nil && (id.Value.Kind == template.MarkupValueDynamic ||
+			template.DecodeCharacterReferences(target, nil) == template.DecodeCharacterReferences(id.Value.Text, nil))
 	}) {
 		return true
 	}
-	id := template.AttributeNamed(element, "id")
 	if id == nil {
 		return false
 	}
 	// A fragment may receive a label from its parent. A complete static page can rule that out for an exposed control.
-	if labelledIds.Len() == 0 &&
+	if !context.FormContext.HasStaticLabelFor &&
 		(context.DocumentIds == nil ||
 			!context.StaticMediaDocument ||
 			template.MayPreventTabFocus(element, nil) ||
@@ -683,7 +713,9 @@ func htmlMissingLang(fileSystem vfs.FS) ElementRule {
 			return nil
 		}
 		lang, written := template.StaticAttributeText(element, "lang")
-		if (written && jskit.Trim(lang) == "") || !template.HasAttribute(element, "lang") && !mergesRootLanguage(document) {
+		// JSX literals are decoded by the parser. Expression strings retain their ampersands.
+		blank := jskit.Trim(lang) == "" || document.StandaloneHtml && strings.Contains(lang, "&") && !hasNonblankName(lang)
+		if (written && blank) || !template.HasAttribute(element, "lang") && !mergesRootLanguage(document) {
 			result := finding(
 				document,
 				element.Line,
@@ -754,7 +786,10 @@ func htmlInvalidLang(element *template.MarkupElement, context *RuleContext) []*r
 		}
 	}
 	lang, written := template.StaticAttributeText(element, "lang")
-	// The markup reader may leave character references encoded.
+	// Decode literal HTML once. Leave unresolved references and template expressions alone.
+	if document.StandaloneHtml {
+		lang = template.DecodeCharacterReferences(lang, nil)
+	}
 	if !written || jskit.Trim(lang) == "" || strings.Contains(lang, "&") || languagePlaceholder.Test(lang) ||
 		template.WellFormedLanguageTag(lang) {
 		return nil
@@ -847,6 +882,11 @@ func positiveTabindex(element *template.MarkupElement, context *RuleContext) []*
 	)
 	if reason := copiedViewerReason(document); reason != "" {
 		result.Set("contextualReason", reason)
+	} else if element.TagName == "input" && context.MediaDocumentIds != nil {
+		// A complete page with no scripts or inline handlers cannot switch this input to a visible type.
+		if inputType, _ := template.StaticAttributeText(element, "type"); strings.EqualFold(inputType, "hidden") {
+			result.Set("contextualReason", "This hidden input cannot receive focus, so its tabindex does not affect the keyboard order.")
+		}
 	}
 	return []*rule.Finding{result}
 }
@@ -878,12 +918,28 @@ func zoomRestriction(directives map[string]string) (restriction string, ok bool)
 	return "", false
 }
 
-func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
-	document := context.Document
-	if element.TagName != "meta" || !element.IsIntrinsic || !template.IsStaticValue(element, "name", "viewport") {
-		return nil
+func viewportContent(element *template.MarkupElement, document *template.MarkupDocument) (string, bool) {
+	if element.TagName != "meta" || !element.IsIntrinsic {
+		return "", false
+	}
+	name, _ := template.StaticAttributeText(element, "name")
+	if document.StandaloneHtml {
+		name = template.DecodeCharacterReferences(name, nil)
+	}
+	if jskit.ToLowerCase(jskit.Trim(name)) != "viewport" {
+		return "", false
 	}
 	content, written := template.StaticAttributeText(element, "content")
+	// HTML resolves references before parsing directives. A reference's semicolon is not a separator.
+	if document.StandaloneHtml {
+		content = template.DecodeCharacterReferences(content, nil)
+	}
+	return content, written
+}
+
+func viewportZoomDisabled(element *template.MarkupElement, context *RuleContext) []*rule.Finding {
+	document := context.Document
+	content, written := viewportContent(element, document)
 	if !written {
 		return nil
 	}
@@ -1081,10 +1137,30 @@ func isPersonalDataInput(element *template.MarkupElement) bool {
 	return hasPersonalDataName(element)
 }
 
+// Only an earlier legend that definitely renders can disqualify a direct
+// legend from the first-legend exception. A component could itself render one.
+func fieldsetDisablesBranch(fieldset, branch *template.MarkupElement) bool {
+	if !branch.IsIntrinsic || branch.TagName == "template" || branch.TagName == "ng-container" {
+		return false
+	}
+	if branch.TagName != "legend" {
+		return true
+	}
+	for _, child := range fieldset.Children {
+		if child == branch {
+			return false
+		}
+		if child.IsIntrinsic && child.TagName == "legend" && !child.IsConditional {
+			return true
+		}
+	}
+	return false
+}
+
 func disabledByFieldset(element *template.MarkupElement, ancestors []*template.MarkupElement) bool {
 	branch := element
 	for _, ancestor := range slices.Backward(ancestors) {
-		if ancestor.IsIntrinsic && ancestor.TagName == "fieldset" && isAlwaysDisabled(ancestor) && template.BlocksFocusBranch(ancestor, branch) {
+		if ancestor.IsIntrinsic && ancestor.TagName == "fieldset" && isAlwaysDisabled(ancestor) && fieldsetDisablesBranch(ancestor, branch) {
 			return true
 		}
 		branch = ancestor
@@ -1242,7 +1318,6 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 	context.Document = document
 	context.DocumentIds = documentIds
 	context.SvgVisibility = map[*template.MarkupElement]*coreautofocus.SvgVisibility{}
-	context.FormContext = template.FormAndLabelTargets(document)
 	context.Ancestors = stack
 	context.IncludesOtherTemplates = hasIncludedTemplates
 	context.IsJinja = template.JinjaHtmlFile.Test(document.File)
@@ -1255,6 +1330,7 @@ func CheckMarkupInFileSystem(fileSystem vfs.FS, document *template.MarkupDocumen
 		plainHtmlFile.Test(document.File) &&
 		!hasIncludedTemplates &&
 		!coreautofocus.HasPageScriptingOrStyles(document)
+	context.FormContext = template.FormAndLabelTargets(document, requireLabelContent(context))
 	context.HiddenLinkAncestors = map[*template.MarkupElement]bool{}
 	context.SvgLinkScopes = map[*template.MarkupElement]bool{}
 	elementRules := newElementRules(fileSystem)

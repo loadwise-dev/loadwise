@@ -13,6 +13,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	sharedresource "github.com/loadwise-dev/loadwise/engine/internal/shared/coreresource"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -50,6 +51,7 @@ const (
 	stateNeverReleased             leakStateName = "never-released"
 	stateReleasedOnlyOnError       leakStateName = "released-only-on-error"
 	stateReleasedOutsideFinally    leakStateName = "released-outside-finally"
+	stateAwaitBeforeClose          leakStateName = "await-before-close"
 )
 
 var typeormPackage = jsre.MustCompile(`[\\/]node_modules[\\/]typeorm[\\/]`, "")
@@ -587,13 +589,11 @@ func autoCloseAfter(setting autoCloseSettingKind, prop *ast.Node) autoCloseSetti
 	if !ast.IsShorthandPropertyAssignment(prop) && !ast.IsPropertyAssignment(prop) {
 		return setting
 	}
-	if ast.IsComputedPropertyName(prop.Name()) {
+	name, known := coresyntaxast.StaticPropertyName(prop.Name(), nil)
+	if !known {
 		return autoCloseUnknown
 	}
-	if !ast.IsIdentifier(prop.Name()) && !ast.IsStringLiteralLike(prop.Name()) {
-		return setting
-	}
-	if prop.Name().Text() != "autoClose" {
+	if name != "autoClose" {
 		return setting
 	}
 	if ast.IsPropertyAssignment(prop) {
@@ -602,7 +602,7 @@ func autoCloseAfter(setting autoCloseSettingKind, prop *ast.Node) autoCloseSetti
 	return autoCloseUnknown
 }
 
-// The effective `autoClose` option, read in evaluation order so a later spread or computed value is 'unknown'.
+// A later spread or dynamic key can override a known autoClose setting.
 func autoCloseSetting(call *ast.Node) autoCloseSettingKind {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 {
@@ -621,10 +621,22 @@ func autoCloseSetting(call *ast.Node) autoCloseSettingKind {
 
 var streamOpeningMethods = map[string]bool{"readableWebStream": true, "createReadStream": true, "createWriteStream": true}
 
+// Awaiting a method reference does not invoke it. Only a discarded value rules
+// out handing the method to another owner.
+func uncalledMethodKind(parent *ast.Node) ReferenceKindName {
+	if ast.IsAwaitExpression(parent) {
+		parent = tsx.Parent(OutermostWrapper(parent))
+	}
+	if ast.IsExpressionStatement(parent) || ast.IsVoidExpression(parent) {
+		return ReferenceKindUse
+	}
+	return ReferenceKindHandoff
+}
+
 // A stream opener hands ownership on unless the call keeps autoClose off (or, for readableWebStream, leaves it at its default).
 func streamOpenerKind(method string, call *ast.Node, access *ast.Node) ReferenceKindName {
 	if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != access {
-		return ReferenceKindHandoff
+		return uncalledMethodKind(call)
 	}
 	autoClose := autoCloseSetting(call)
 	if autoClose == autoCloseFalse {
@@ -668,7 +680,7 @@ func ReferenceKind(reference *ast.Node, container *ast.Node, releaseMethods *jsk
 	access = OutermostWrapper(access)
 	call := tsx.Parent(access)
 	if !ast.IsCallExpression(call) || tsx.Unreparse(call.Expression()) != access {
-		return ReferenceKindHandoff
+		return uncalledMethodKind(call)
 	}
 	placement := releasePlacement(call, container)
 	if placement == placementFunc {
@@ -820,6 +832,44 @@ func releaseCanBeSkipped(
 	return true
 }
 
+func awaitedHandleMethod(statement, reference *ast.Node) string {
+	if !ast.IsExpressionStatement(statement) {
+		return ""
+	}
+	awaited := tsx.Unreparse(statement.Expression())
+	if !ast.IsAwaitExpression(awaited) {
+		return ""
+	}
+	call := tsx.Unreparse(awaited.Expression())
+	if !ast.IsCallExpression(call) || ast.IsOptionalChain(call) {
+		return ""
+	}
+	access := tsx.Unreparse(call.Expression())
+	if !ast.IsPropertyAccessExpression(access) || tsx.Unreparse(access.Expression()) != reference {
+		return ""
+	}
+	return access.Name().Text()
+}
+
+// Three consecutive statements in one block leave no handler between the I/O and close.
+// Restrict the proof to a local constant used only by those two calls.
+func awaitsBeforeClose(statement *ast.Node, references []*ast.Node) bool {
+	block := tsx.Parent(statement)
+	if len(references) != 2 || !ast.IsBlock(block) || statement.AsVariableStatement().DeclarationList.Flags&ast.NodeFlagsConst == 0 {
+		return false
+	}
+	statements := tsx.Statements(block)
+	index := slices.Index(statements, statement)
+	if index < 0 || index+2 >= len(statements) || awaitedHandleMethod(statements[index+2], references[1]) != "close" {
+		return false
+	}
+	switch awaitedHandleMethod(statements[index+1], references[0]) {
+	case "read", "readFile", "write", "writeFile", "appendFile":
+		return true
+	}
+	return false
+}
+
 // leakState: "" means the resource is released safely, or its ownership moved on.
 func leakState(held *acquisition, typeChecker *checker.Checker) leakStateName {
 	declaration, releaseMethods, handoffMethods := held.declaration, held.releaseMethods, held.handoffMethods
@@ -863,6 +913,9 @@ func leakState(held *acquisition, typeChecker *checker.Checker) leakStateName {
 			return stateConditionalSuccessRelease
 		}
 		return ""
+	}
+	if held.ruleID == ruleFileHandleNotClosed && awaitsBeforeClose(statement, references) {
+		return stateAwaitBeforeClose
 	}
 	if releaseCanBeSkipped(statement, references, kinds, container, typeChecker) {
 		return stateReleasedOutsideFinally
@@ -929,7 +982,11 @@ func CheckAcquisitions(context *rule.Context) {
 			return false
 		}
 		if state := leakState(held, context.Checker); state != "" {
-			context.Emit(sharedresource.FindingAt(context.File, rel.RelativeFile(context), node, string(held.ruleID), acquisitionMessage(held, state)))
+			finding := sharedresource.FindingAt(context.File, rel.RelativeFile(context), node, string(held.ruleID), acquisitionMessage(held, state))
+			if state == stateAwaitBeforeClose {
+				finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.SkippedFileClose)
+			}
+			context.Emit(finding)
 		}
 		return false
 	}, nil)

@@ -111,6 +111,18 @@ func TestReportValidationAndCoverage(t *testing.T) {
 	}
 }
 
+func TestIncompleteCoverageAppearsBeforeNotApplicableCheckers(t *testing.T) {
+	parsed := report(t, `{"performance":{"findings":[],"skippedFiles":1},"reliability":null,"accessibility":null,
+		"_coverage":{"accessibility":{"status":"not-applicable","reason":"no-frontend-sources"},
+		"reliability":{"status":"incomplete","exitCode":2}}}`)
+	want := []string{"reliability incomplete (exit 2)", "performance skipped 1 file", "accessibility not-applicable: no-frontend-sources"}
+	if !slices.Equal(parsed.Coverage, want) || parsed.Ran != 1 || parsed.Selected != 3 {
+		t.Fatalf("coverage %q, ran %d of %d", parsed.Coverage, parsed.Ran, parsed.Selected)
+	}
+	frame := frameOf(newState("p", parsed, ""), 100, 12, false)
+	expectText(t, frame, "Coverage: reliability incomplete (exit 2) (+2 more)", "Check coverage")
+}
+
 func TestOnlyWellFormedSafeChangesAreBulkEligible(t *testing.T) {
 	change := `{"file":"foo.ts","line":1,"before":"foo","after":"bar"}`
 	for fix, want := range map[string]string{
@@ -380,6 +392,31 @@ func TestDetailPane(t *testing.T) {
 	if up.detailScroll != 0 {
 		t.Error(up.detailScroll)
 	}
+}
+
+func TestDetailShortcutsFollowTerminalHeight(t *testing.T) {
+	browser := newView(t, performance(testFinding("first", "message", "safe")), options{rows: 7})
+	checkShortFrame := func() {
+		t.Helper()
+		for _, hidden := range []string{"Esc back", "Enter details", "Detail & Suggested Fix"} {
+			if strings.Contains(browser.frame(), hidden) {
+				t.Fatalf("seven-row terminal showed %q", hidden)
+			}
+		}
+	}
+	checkShortFrame()
+	browser.screen.rows = 8
+	browser.c.resized()
+	browser.expect("Esc back")
+	browser.expect("Detail & Suggested Fix")
+	browser.keys("escape")
+	if browser.c.cleanedUp || browser.c.state.detailOpen {
+		t.Fatal("Escape should close only the visible detail pane")
+	}
+	browser.expect("Enter details")
+	browser.screen.rows = 7
+	browser.c.resized()
+	checkShortFrame()
 }
 
 func TestNarrowScreensAndHelp(t *testing.T) {

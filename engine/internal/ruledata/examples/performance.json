@@ -141,8 +141,8 @@
       "Use the original ordering and tie-break rule, including NULL handling. Here ties are ordered by ID."
     ],
     "pg-transaction-on-pool": [
-      "const client = await pool.connect();\ntry {\n  await client.query('BEGIN'); await updateOrders(client); await client.query('COMMIT');\n} catch (error) { await client.query('ROLLBACK'); throw error; }\nfinally { client.release(); }",
-      "Send every operation in the transaction through this client; discard an unusable connection if rollback itself fails."
+      "const client = await pool.connect();\nlet discardClient = false;\ntry {\n  await client.query('BEGIN'); await updateOrders(client); await client.query('COMMIT');\n} catch (error) { try { await client.query('ROLLBACK'); } catch { discardClient = true; } throw error; }\nfinally { client.release(discardClient); }",
+      "Use one client for the transaction. If rollback fails, discard the connection and rethrow the original error."
     ],
     "pg-unreleased-checkout": [
       "const { rows } = await pool.query('SELECT id FROM orders WHERE status = $1', [status]);",
@@ -514,7 +514,7 @@
       "language": "typescript",
       "before": "for (const el of els) { const w = el.offsetWidth; el.style.width = w + 1 + 'px'; }",
       "code": "const widths = els.map((el) => el.offsetWidth); els.forEach((el, i) => { el.style.width = widths[i] + 1 + 'px'; });",
-      "note": "Batch reads before writes."
+      "note": "Batch measurements only when they are independent of the style changes."
     },
     "dom-listener-without-cleanup": {
       "language": "typescript",
@@ -926,9 +926,9 @@
     },
     "prisma-relation-count-in-list": {
       "language": "javascript",
-      "before": "await prisma.brand.findMany({ take: 20, include: { _count: { select: { products: true } } } });",
-      "code": "const brands = await prisma.brand.findMany({ take: 20 });\nconst counts = await prisma.product.groupBy({\n  by: ['brandId'],\n  where: { brandId: { in: brands.map((brand) => brand.id) } },\n  _count: { _all: true },\n});",
-      "note": "The _count join groups the whole related table, not just the page. Counting only the page ids keeps the cost tied to take."
+      "before": "await prisma.brand.findMany({ take: 20, include: { _count: { select: { products: { where: { active: true } } } } } });",
+      "code": "const brands = await tx.brand.findMany({ take: 20 });\nconst counts = await tx.product.groupBy({\n  by: ['brandId'], where: { active: true, brandId: { in: brands.map((brand) => brand.id) } }, _count: { _all: true },\n});\nconst byBrand = new Map(counts.map((row) => [row.brandId, row._count._all]));\nconst page = brands.map((brand) => ({ ...brand, _count: { products: byBrand.get(brand.id) ?? 0 } }));",
+      "note": "Check the generated SQL and execution plan first. If counting outside the page is costly, use a transaction client (tx) that keeps both reads on the same snapshot. Preserve the active filter and return zero for brands with no matching products."
     },
     "prisma-wide-projection": {
       "language": "javascript",

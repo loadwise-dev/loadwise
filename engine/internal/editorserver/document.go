@@ -7,7 +7,9 @@ import (
 	"io"
 
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -82,6 +84,8 @@ type editorDocument struct {
 	eol     string
 	text    string
 	lines   []string
+	// Long lines are indexed only when a diagnostic or hover visits them.
+	longLines sync.Map // line number -> immutable indexedLine
 
 	hash string
 	// lineMap is how a dirty document's lines line up with the saved text it was last compared with.
@@ -137,6 +141,8 @@ func newDocument(filename, text, languageID string, version *int, dirty bool) *e
 	eol := "\n"
 	if strings.Contains(text, "\r\n") {
 		eol = "\r\n"
+	} else if strings.Contains(text, "\r") && !strings.Contains(text, "\n") {
+		eol = "\r"
 	}
 	return &editorDocument{filename: filename, languageID: languageID, version: version, isDirty: dirty, eol: eol,
 		text: text, lines: splitDocumentLines(text)}
@@ -243,15 +249,38 @@ func readBoundedText(filename string, maximumBytes int) (text string, ok, tooLar
 	return string(contents), true, false, nil
 }
 
-func clampPosition(document *editorDocument, at position) position {
-	if at.Line < 0 {
-		return position{}
+// Short lines fit in caller-owned storage and never need a cache entry.
+const shortLineBytes = 256
+
+type indexedLine struct {
+	units []uint16
+	// Only polyglot checkers use code point columns. Each supplementary code
+	// point before a reported column contributes one extra UTF-16 unit.
+	supplementary []int
+}
+
+func (d *editorDocument) lineIndex(line int, scratch *[shortLineBytes]uint16) indexedLine {
+	text := d.line(line)
+	if len(text) <= shortLineBytes {
+		units := scratch[:0]
+		for _, character := range text {
+			units = utf16.AppendRune(units, character)
+		}
+		return indexedLine{units: units}
 	}
-	if at.Line >= document.lineCount() {
-		last := document.lineCount() - 1
-		return position{last, jskit.Length(document.line(last))}
+	if cached, ok := d.longLines.Load(line); ok {
+		return cached.(indexedLine)
 	}
-	return position{at.Line, max(0, min(at.Character, jskit.Length(document.line(at.Line))))}
+	index := indexedLine{units: make([]uint16, 0, len(text))}
+	polyglot := slices.Contains(polyglotLanguages, d.languageID)
+	for _, character := range text {
+		if polyglot && utf16.RuneLen(character) == 2 {
+			index.supplementary = append(index.supplementary, len(index.units)-len(index.supplementary))
+		}
+		index.units = utf16.AppendRune(index.units, character)
+	}
+	d.longLines.Store(line, index)
+	return index
 }
 
 // VS Code's default word definition, so a diagnostic covers the same token in every editor.
@@ -306,7 +335,11 @@ func wordRangeAt(document *editorDocument, at position) (textRange, bool) {
 	if at.Line < 0 || at.Line >= document.lineCount() {
 		return textRange{}, false
 	}
-	units := utf16.Encode([]rune(document.line(at.Line)))
+	var scratch [shortLineBytes]uint16
+	return wordRangeIn(document.lineIndex(at.Line, &scratch).units, at)
+}
+
+func wordRangeIn(units []uint16, at position) (textRange, bool) {
 	if at.Character < 0 || at.Character > len(units) {
 		return textRange{}, false
 	}

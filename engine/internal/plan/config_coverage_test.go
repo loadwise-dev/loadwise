@@ -175,6 +175,27 @@ func TestPerformancePartialProjectReferences(t *testing.T) {
 	checkPerformanceInputs(t, files, want)
 }
 
+func TestWorkspaceFallbackDistinguishesJSXFromDeclarations(t *testing.T) {
+	files := map[string]string{
+		"pnpm-workspace.yaml":                    "packages:\n- 'packages/*'\n",
+		"packages/ui/package.json":               `{"name":"ui"}`,
+		"packages/ui/tsconfig.json":              `{"compilerOptions":{"allowJs":true},"include":["src"],"exclude":["generated-icons"]}`,
+		"packages/ui/src/main.ts":                "",
+		"packages/ui/tools/Card.d.tsx":           "export const Card = () => <div/>",
+		"packages/ui/tools/Label.d.jsx":          "export const Label = () => <label/>",
+		"packages/ui/tools/types.d.ts":           "",
+		"packages/ui/tools/types.d.mts":          "",
+		"packages/ui/tools/types.d.cts":          "",
+		"packages/ui/generated-icons/Icon.d.tsx": "",
+		"packages/ui/private/package.json":       `{"name":"private"}`,
+		"packages/ui/private/Hidden.d.jsx":       "",
+	}
+	want := map[string]string{"main.ts": "packages/ui", "Card.d.tsx": "", "Label.d.jsx": ""}
+	checkPerformanceInputs(t, files, want, "--workspace", "ui")
+	files["tsconfig.json"] = `{"files":[],"references":[{"path":"packages/ui"}]}`
+	checkPerformanceInputs(t, files, want)
+}
+
 func TestWorkspaceFallbackRespectsMembership(t *testing.T) {
 	files := map[string]string{
 		"pnpm-workspace.yaml":                   "packages:\n- 'packages/*'\n- '!packages/skip*'\n- 'packages/skip-then-keep'\n- '!tools/fixtures'\n",

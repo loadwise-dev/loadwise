@@ -10,6 +10,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestwebhook"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -330,6 +331,74 @@ func mapsSmallSlice(call *ast.Node, typeChecker *checker.Checker) bool {
 	return !ast.IsCallExpression(receiver) && typeChecker.IsArrayType(typeChecker.GetTypeAtLocation(receiver))
 }
 
+// Native map and filter pass their array as the third argument. A callback
+// that can receive it could leak the array even without naming the binding.
+func localArrayReceiver(call *ast.Node, method string, typeChecker *checker.Checker) *ast.Node {
+	if !ast.IsCallExpression(call) || len(tsx.Arguments(call)) != 1 {
+		return nil
+	}
+	member := call.Expression()
+	callback := tsx.Arguments(call)[0]
+	if !ast.IsPropertyAccessExpression(member) || member.Name().Text() != method ||
+		!ast.IsIdentifier(member.Expression()) || !ast.IsArrowFunction(callback) {
+		return nil
+	}
+	for index, parameter := range tsx.Parameters(callback) {
+		if index >= 2 || parameter.AsParameterDeclaration().DotDotDotToken != nil {
+			return nil
+		}
+	}
+	if !collections.IsStandardArrayCall(call, typeChecker) {
+		return nil
+	}
+	return member.Expression()
+}
+
+// A local list can only shrink if all writes are standalone rows = rows.filter(...)
+// statements. Account for both references in each assignment and reject escapes.
+func mapsSmallFilteredList(call *ast.Node, typeChecker *checker.Checker) bool {
+	list := localArrayReceiver(call, "map", typeChecker)
+	if list == nil {
+		return false
+	}
+	binding := requestsql.ValueSymbol(list, typeChecker)
+	if binding == nil || binding.ValueDeclaration == nil || !ast.IsVariableDeclaration(binding.ValueDeclaration) {
+		return false
+	}
+	declaration := binding.ValueDeclaration
+	initial := declaration.Initializer()
+	scope := tsx.Parent(tsx.Parent(tsx.Parent(declaration)))
+	if !ast.IsBlock(scope) || tsx.Parent(declaration).Flags&ast.NodeFlagsLet == 0 ||
+		initial == nil || !ast.IsArrayLiteralExpression(initial) ||
+		collections.ArraySizeBound(initial, typeChecker, 0, false) > collections.SmallLiteralLimit {
+		return false
+	}
+	references, _ := sharedmisc.ScopeIdentifiers(typeChecker, scope).Get(list.Text())
+	for _, reference := range references {
+		if reference == declaration.Name() || reference == list || requestsql.ValueSymbol(reference, typeChecker) != binding {
+			continue
+		}
+		parent := tsx.Parent(reference)
+		if ast.IsPropertyAccessExpression(parent) && parent.Expression() == reference {
+			if parent.Name().Text() == "length" && !ast.IsAssignmentTarget(parent) {
+				continue
+			}
+			if localArrayReceiver(tsx.Parent(parent), "filter", typeChecker) == reference {
+				continue
+			}
+		}
+		if !ast.IsBinaryExpression(parent) || parent.AsBinaryExpression().Left != reference ||
+			parent.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken || !ast.IsExpressionStatement(tsx.Parent(parent)) {
+			return false
+		}
+		receiver := localArrayReceiver(parent.AsBinaryExpression().Right, "filter", typeChecker)
+		if receiver == nil || requestsql.ValueSymbol(receiver, typeChecker) != binding {
+			return false
+		}
+	}
+	return true
+}
+
 // transformsSmallCollection: a single-use const can hold any helper's result, so the alias stays reported unless its
 // transforms start from a provably small collection, as the inline spelling of a literal does.
 func transformsSmallCollection(source *ast.Node, typeChecker *checker.Checker) bool {
@@ -337,7 +406,7 @@ func transformsSmallCollection(source *ast.Node, typeChecker *checker.Checker) b
 	if !ast.IsCallExpression(value) {
 		return false
 	}
-	if mapsSmallSlice(value, typeChecker) {
+	if mapsSmallSlice(value, typeChecker) || mapsSmallFilteredList(value, typeChecker) {
 		return true
 	}
 	root := transformChainRoot(value)
@@ -659,6 +728,10 @@ func confirmedFanOut(input *ast.Node, call *ast.Node, context *rule.Context) *ru
 	if provenance == nil || !isProvenUnbounded(provenance) {
 		return nil
 	}
+	if mapper != nil && provenance.Source == collectionanalysis.CollectionSourceDatabase &&
+		detachedDatabaseBatch(call, input, collection, mapper, context) {
+		return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DetachedDatabaseBatch)
+	}
 	return rule.NewObject().
 		Set("confidence", "confirmed").
 		Set("confidenceReason", "Every item of the "+provenance.Reason+" starts async work at once, and nothing limits the number of items.")
@@ -669,6 +742,9 @@ func CheckUnboundedPromiseAll(call *ast.Node, context *rule.Context, cliReason *
 	typeChecker := context.Checker
 	settled := requestsql.IsGlobalMethodCall(call, "Promise", "allSettled", typeChecker)
 	if (!settled && !requestsql.IsGlobalMethodCall(call, "Promise", "all", typeChecker)) || len(tsx.Arguments(call)) == 0 {
+		return
+	}
+	if context.Scan.ProofOnly("unbounded-promise-all") && (settled || cliReason != nil || !ast.IsExpressionStatement(tsx.Parent(call))) {
 		return
 	}
 	arg := requestwebhook.PromiseAllInput(tsx.Arguments(call)[0])

@@ -35,11 +35,18 @@ const orderBy = `(?:\s+order\s+by\s+` + sortColumn + `(?:\s*,\s*` + sortColumn +
 
 var countRead = jsre.MustCompile(selectFrom+statementEnd, "i")
 var firstRead = jsre.MustCompile(selectFrom+orderBy+statementEnd, "i")
+var singleLookup = jsre.MustCompile(`^\s*select\s+`+projection+`\s+from\s+`+qualifiedName+`\s+where\s+`+qualifiedName+`\s*=\s*\$1`+statementEnd, "i")
+
 var nonBatchableCommand = jsre.MustCompile(`^\s*(?:set|reset|begin|start|commit|end|abort|rollback|savepoint|release|create|drop|alter|truncate|explain|listen|unlisten|notify)\b`, "i")
 var rowObjectOptions = map[string]bool{"text": true, "values": true, "name": true}
 
 var anyArrayQuery = jsre.MustCompile(`^\s*select\b[^;'"]*\bwhere\s+[\w.]+\s*=\s*any\s*\(\s*\$1\s*\)(?:\s*;)?$`, "i")
 var projectedFieldName = jsre.MustCompile(`^[a-z_][a-z0-9_$]*$`, "")
+
+// IsSinglePostgresLookup accepts a plain read with one scalar equality, excluding batches and locks.
+func IsSinglePostgresLookup(statement string) bool {
+	return singleLookup.Test(statement)
+}
 
 // Use the same static keys for the method, its result and the diagnostic location.
 func postgresMemberName(access *ast.Node) *ast.Node {
@@ -279,10 +286,8 @@ func CheckPostgresCall(call *ast.Node, context *rule.Context) {
 	if rows != nil {
 		// The TS object literal evaluates count, first, clientSide in this order.
 		reads.Count = DirectRowCount(rows)
-		if first := queryloopsquery.FirstElementRead(rows); first != nil {
-			reads.First = first.AsElementAccessExpression().ArgumentExpression
-		}
-		reads.ClientSide = queryloopsquery.ClientSideQuery(rows, typeChecker)
+		reads.First = queryloopsquery.PostgresFirstIndex(rows, typeChecker)
+		reads.ClientSide = queryloopsquery.PostgresClientSideQuery(rows, typeChecker)
 	}
 	readsRows := reads.Count != nil || reads.First != nil || reads.ClientSide != nil
 	if !repeated && untypedOwner == nil && !readsRows {

@@ -44,6 +44,9 @@ async function unsafe() { if (failed) throw Error() }
 const validate = () => { if (failed) throw Error() }
 async function guarded() { validate() }
 async function load() { const response = await fetch("/load"); return response }
+async function loadDefault(path = "/load") { await fetch(path) }
+let replaceable = async () => { await fetch("/load") };
+replaceable = async () => {};
 const abbreviated = async () => fetch("/load");
 async function handled() { const response = await fetch("/load").catch(() => null); return response }
 async function stored() { const response = fetch("/load"); response.catch(() => null) }
@@ -70,6 +73,8 @@ async function run() {
   unsafe();
   guarded();
   load();
+  loadDefault();
+  replaceable();
   abbreviated();
   handled();
   stored();
@@ -97,7 +102,7 @@ async function shadow(Promise: { reject(): Promise<void> }, fetch: () => Promise
 	want := []string{
 		`verify("")`,
 		"Promise.reject()", "Promise.reject().then(() => 1)", `fetch("/save").then(() => 1)`,
-		`writer.write("chunk")`, "writer.close()", "unsafe()", "guarded()", "load()", "abbreviated()",
+		`writer.write("chunk")`, "writer.close()", "unsafe()", "guarded()", "load()", "loadDefault()", "abbreviated()",
 	}
 	for _, proofOnly := range []bool{false, true} {
 		context.Scan.ProofOnlyRules = map[string]bool{floatingPromiseRule: proofOnly}

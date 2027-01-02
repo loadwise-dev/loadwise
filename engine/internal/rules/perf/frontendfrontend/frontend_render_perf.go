@@ -23,6 +23,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -32,7 +33,7 @@ type functionNode = *ast.Node
 var componentName = jsre.MustCompile(`^[A-Z]`, "")
 
 // `*ngFor="let item of items; trackBy: byId"`, in either quote style; the expression never contains its own quote.
-var ngForAttribute = jsre.MustCompile(`\*ngFor\s*=\s*(?:"([^"]*)"|'([^']*)')`, "g")
+var ngForAttribute = jsre.MustCompile(`^\*ngFor\s*=\s*(?:"([^"]*)"|'([^']*)')`, "")
 
 // Only an array of string and number literals keeps its identities; objects, calls and spreads do not.
 const literalItem = `(?:'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?)`
@@ -45,9 +46,6 @@ var staticArraySource = jsre.MustCompile(
 var trackByMicrosyntax = jsre.MustCompile(`(?<![.\w$])(?:(let|as)\s+)?trackBy(?=\s*:|\s+[\w$])`, "g")
 
 var QUOTED_TEXT = jsre.MustCompile("'(?:\\\\[\\s\\S]|[^'\\\\])*'|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|`(?:\\\\[\\s\\S]|[^`\\\\])*`", "g")
-
-// A terminated comment, or an unterminated `<!--` and everything after it, so no `<!--` survives.
-var HTML_COMMENT = jsre.MustCompile(`<!--[\s\S]*?(?:-->|$)`, "g")
 
 var CONTROL_CHARACTERS = jsre.MustCompile(`\p{Cc}`, "gu")
 
@@ -748,11 +746,21 @@ func hasTrackByBinding(expression string) bool {
 
 // The `*ngFor` expressions that name no trackBy. A loop over a literal array never reorders, so it
 // costs nothing.
-func untrackedLoops(template string) []string {
+func untrackedLoops(text string) ([]string, *template.MarkupDocument) {
+	if !strings.Contains(text, "*ngFor") {
+		return nil, nil
+	}
 	loops := []string{}
-	// Angular drops HTML comments, so a commented-out loop renders nothing.
-	withoutComments := HTML_COMMENT.Replace(template, func(match *jsre.Match) string { return "" })
-	for _, match := range ngForAttribute.All(withoutComments) {
+	// The normalized tree drops structural directives. Read the original attribute
+	// span so text examples and values of other attributes never become loops.
+	observe := func(name string, start, end int, _ string) {
+		if name != "*ngFor" {
+			return
+		}
+		match := ngForAttribute.Exec(text[start:end])
+		if match == nil {
+			return
+		}
 		expression, hasDouble := match.Group(1)
 		if !hasDouble {
 			expression, _ = match.Group(2)
@@ -761,7 +769,10 @@ func untrackedLoops(template string) []string {
 			loops = append(loops, jskit.Trim(expression))
 		}
 	}
-	return loops
+	document := template.TemplateDocument("", text, template.DialectAngular, &template.TemplateDocumentOptions{
+		Observers: &template.TemplateObservers{Attribute: observe},
+	})
+	return loops, document
 }
 
 // MetadataProperty returns nil where the TS returns undefined.
@@ -821,7 +832,7 @@ func externalTemplate(fileSystem vfs.FS, property *ast.Node, sourceFileName stri
 	return &ExternalTemplate{Url: url, Text: text}
 }
 
-func reportUntracked(property *ast.Node, loops []string, context *rule.Context, templateText string, templateURL string) {
+func reportUntracked(property *ast.Node, loops []string, context *rule.Context, document *template.MarkupDocument, templateURL string) {
 	more := ""
 	if len(loops) > 1 {
 		more = " (and " + strconv.Itoa(len(loops)-1) + " more in this template)"
@@ -834,7 +845,7 @@ func reportUntracked(property *ast.Node, loops []string, context *rule.Context, 
 	// An external template can be shared by classes that lack the proposed tracking method.
 	var candidate *trackingCandidate
 	if templateURL == "" && len(loops) == 1 {
-		candidate = angularTrackingCandidate(templateText, loops[0])
+		candidate = angularTrackingCandidate(document, loops[0])
 	}
 	var details *rule.Object
 	if candidate != nil {
@@ -875,9 +886,9 @@ func CheckNgForTrackBy(metadata *ast.Node, template *ExternalTemplate, context *
 	inline := MetadataProperty(metadata, "template")
 	if inline != nil {
 		if inlineText, ok := StringValueOf(inline.Initializer()); ok && inlineText != "" {
-			loops := untrackedLoops(inlineText)
+			loops, document := untrackedLoops(inlineText)
 			if len(loops) > 0 {
-				reportUntracked(inline, loops, context, inlineText, "")
+				reportUntracked(inline, loops, context, document, "")
 			}
 		}
 	}
@@ -885,8 +896,8 @@ func CheckNgForTrackBy(metadata *ast.Node, template *ExternalTemplate, context *
 	if external == nil || template == nil {
 		return
 	}
-	loops := untrackedLoops(template.Text)
+	loops, document := untrackedLoops(template.Text)
 	if len(loops) > 0 {
-		reportUntracked(external, loops, context, template.Text, template.Url)
+		reportUntracked(external, loops, context, document, template.Url)
 	}
 }

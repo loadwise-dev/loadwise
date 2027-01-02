@@ -218,17 +218,33 @@ func accumulatorNote(wantsArray bool) string {
 	return "The accumulator is now one fresh object that is changed in place. Computed keys, including \"__proto__\", are defined as own data properties."
 }
 
-func countNamesCopy(node *ast.Node, name string) int {
-	count := 0
-	var visit func(*ast.Node)
-	visit = func(current *ast.Node) {
-		if ast.IsIdentifier(current) && current.Text() == name {
-			count++
+// A fresh seed alone does not prove exclusive ownership. Another return can
+// supply an external accumulator, and parameter defaults can expose the old one.
+func privateReducerAccumulator(callback *ast.Node, site *copySpreadSite) bool {
+	returned := tsx.Parent(outerParenthesized(site.literal))
+	var unsafe func(*ast.Node) bool
+	unsafe = func(node *ast.Node) bool {
+		if ast.IsReturnStatement(node) && node != returned && nearestFunctionOrFile(node) == callback {
+			return true
 		}
-		tsx.ForEachChild(current, visit)
+		if ast.IsCallExpression(node) && !ast.IsOptionalChain(node) {
+			callee := skipOuter(node.Expression())
+			if ast.IsIdentifier(callee) && callee.Text() == "eval" {
+				return true
+			}
+		}
+		if ast.IsIdentifier(node) {
+			if node.Text() == site.copiedSource.Text() && node != site.copiedSource {
+				return true
+			}
+			// A regular reducer also exposes the accumulator through arguments[0].
+			if node.Text() == "arguments" && ast.IsFunctionExpression(callback) {
+				return true
+			}
+		}
+		return tsx.ForEachChildUntil(node, unsafe)
 	}
-	visit(node)
-	return count
+	return !slices.ContainsFunc(tsx.Parameters(callback)[1:], unsafe) && !unsafe(callback.Body())
 }
 
 func reduceCopyFix(input sitefix.Input) *sitefix.Result {
@@ -245,7 +261,7 @@ func reduceCopyFix(input sitefix.Input) *sitefix.Result {
 		return nil
 	}
 	accName, hasType, ok := plainAccumulator(callback)
-	if !ok || site.copiedSource.Text() != accName || countNamesCopy(callback.Body(), accName) != 1 {
+	if !ok || site.copiedSource.Text() != accName || !privateReducerAccumulator(callback, site) {
 		return nil
 	}
 	wantsArray := ast.IsArrayLiteralExpression(site.literal)

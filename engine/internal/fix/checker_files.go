@@ -155,11 +155,13 @@ func (fixer *sourceFixer) apply(finding *jsv.Object, recorder *fixRecorder) ([]e
 // others' original lines are gone; this tells that apart from an edit made since the scan.
 type lineWritten struct {
 	text, snapshotHash string
-	changes            map[string]bool
+	changes            map[lineSource]string
 }
 
-func changeIdentity(change edit.Change) string {
-	return jskit.JSONStringify([]any{change.File, change.Before, change.After})
+// Match the original scan coordinates even when another fix has shifted the rows.
+type lineSource struct {
+	line   int
+	before string
 }
 
 // lineFixer applies the fixes of a `maint` run one by one. The files of its findings are relative to the scanned folder.
@@ -187,25 +189,41 @@ func (fixer *lineFixer) apply(finding *jsv.Object, recorder *fixRecorder) ([]edi
 	if err != nil {
 		return nil, err
 	}
-	byFile := jskit.NewMap[string, []edit.Change]()
-	for _, change := range rebased {
+	type fileChanges struct{ original, current []edit.Change }
+	byFile := jskit.NewMap[string, fileChanges]()
+	for index, change := range shown {
 		group, _ := byFile.Get(change.File)
-		byFile.Set(change.File, append(group, change))
+		group.original = append(group.original, change)
+		group.current = append(group.current, rebased[index])
+		byFile.Set(change.File, group)
 	}
+	var sharedFile string
 	for _, file := range byFile.Keys() {
 		group, _ := byFile.Get(file)
 		current, err := pending.read(file)
 		if err != nil {
 			return nil, err
 		}
-		text, err := edit.ApplyEvery(*current, group, recorder.capture, func(change edit.Change) bool {
-			written, known := fixer.written[file]
-			return known && written.text == *current && written.changes[changeIdentity(change)]
+		written := fixer.written[file]
+		text, err := edit.ApplyEvery(*current, group.current, recorder.capture, func(index int) (string, bool) {
+			change := group.original[index]
+			after, found := written.changes[lineSource{change.Line, change.Before}]
+			return after, found && written.text == *current
 		})
 		if err != nil {
+			if err.Error() == edit.AlreadyApplied {
+				sharedFile = file
+				continue
+			}
 			return nil, errors.New(file + ": " + err.Error())
 		}
 		_ = pending.write(file, text)
+	}
+	if sharedFile != "" {
+		if len(pending.edits) > 0 {
+			return nil, errors.New(edit.PartiallyApplied)
+		}
+		return nil, errors.New(sharedFile + ": " + edit.AlreadyApplied)
 	}
 	if err := pending.commit(nil); err != nil {
 		return nil, err
@@ -213,11 +231,11 @@ func (fixer *lineFixer) apply(finding *jsv.Object, recorder *fixRecorder) ([]edi
 	for _, update := range pending.edits {
 		group, _ := byFile.Get(update.File)
 		written := lineWritten{text: *update.After, changes: fixer.written[update.File].changes}
-		if written.changes == nil {
-			written.changes = map[string]bool{}
+		if written.changes == nil || fixer.written[update.File].text != *update.Before {
+			written.changes = map[lineSource]string{}
 		}
-		for _, change := range group {
-			written.changes[changeIdentity(change)] = true
+		for _, change := range group.original {
+			written.changes[lineSource{change.Line, change.Before}] = change.After
 		}
 		if update.File == snapshotFile {
 			written.snapshotHash = snapshotHash

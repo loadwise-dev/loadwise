@@ -22,11 +22,15 @@ func mayCountManyRows(context *rule.Context, call *ast.Node, modelName string) b
 		options := sharedmisc.UnwrapExpression(tsx.Unreparse(arguments[0]))
 		for _, property := range options.Properties() {
 			// The caller allows only a `where` option, and a shorthand one hides its filter.
-			if !ast.IsPropertyAssignment(property) || !equalityFields(tsx.Unreparse(property.Initializer()), pinned) {
+			if !ast.IsPropertyAssignment(property) || !equalityFields(tsx.Unreparse(property.Initializer()), pinned, context) {
 				return false
 			}
 		}
 	}
+	return modelAllowsMultipleRows(context, modelName, pinned.Values())
+}
+
+func modelAllowsMultipleRows(context *rule.Context, modelName string, fields []string) bool {
 	fileSystem := prismaFileSystem(context)
 	directory := tspath.GetDirectoryPath(prismaResolvedPath(fileSystem, context.File.FileName()))
 	known := false
@@ -40,15 +44,21 @@ func mayCountManyRows(context *rule.Context, call *ast.Node, modelName string) b
 			continue
 		}
 		known = true
-		if pinsOneRow(perfmisc.Describe(context, table), pinned.Values()) {
+		if pinsOneRow(perfmisc.Describe(context, table), fields) {
 			return false
 		}
 	}
 	return known
 }
 
+// One syntactic element can expand to many values when it is a spread.
+func singletonFilterList(value *ast.Node) bool {
+	value = sharedmisc.UnwrapExpression(tsx.Unreparse(value))
+	return ast.IsArrayLiteralExpression(value) && len(value.Elements()) == 1 && !ast.IsSpreadElement(value.Elements()[0])
+}
+
 // equalityFields adds the fields a `where` object fixes to one value, and reports whether all of it could be read.
-func equalityFields(where *ast.Node, fields *jskit.Set[string]) bool {
+func equalityFields(where *ast.Node, fields *jskit.Set[string], context *rule.Context) bool {
 	where = sharedmisc.UnwrapExpression(where)
 	if where == nil || !ast.IsObjectLiteralExpression(where) {
 		return false
@@ -58,24 +68,26 @@ func equalityFields(where *ast.Node, fields *jskit.Set[string]) bool {
 		if name == "" || (!ast.IsPropertyAssignment(property) && !ast.IsShorthandPropertyAssignment(property)) {
 			return false
 		}
-		if ast.IsShorthandPropertyAssignment(property) {
-			// `{ AND }` hides conditions, while `{ email }` fixes the column.
-			if name == "AND" {
-				return false
-			}
-			fields.Add(name)
-			continue
+		value := property.Name()
+		if ast.IsPropertyAssignment(property) {
+			value = sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))
 		}
-		value := sharedmisc.UnwrapExpression(tsx.Unreparse(property.Initializer()))
+		// A field alias can hide a multi-value filter such as { in: [a, b] }.
+		if ast.IsIdentifier(value) && name != "AND" && name != "OR" && name != "NOT" {
+			if resolved := sharedmisc.SingleUseConstValue(value, context.Checker, nil); resolved != nil {
+				value = resolved
+			}
+		}
 		switch {
-		case name == "OR" || name == "NOT":
-		case name == "AND":
+		case name == "NOT" || (name == "OR" && !singletonFilterList(value)):
+			continue
+		case name == "AND" || name == "OR":
 			parts := []*ast.Node{value}
 			if ast.IsArrayLiteralExpression(value) {
 				parts = value.Elements()
 			}
 			for _, part := range parts {
-				if !equalityFields(part, fields) {
+				if !equalityFields(part, fields, context) {
 					return false
 				}
 			}
@@ -87,7 +99,8 @@ func equalityFields(where *ast.Node, fields *jskit.Set[string]) bool {
 				if operatorName == "" {
 					return false
 				}
-				if operatorName == "equals" {
+				singleton := operatorName == "in" && ast.IsPropertyAssignment(operator) && singletonFilterList(operator.Initializer())
+				if operatorName == "equals" || singleton {
 					fields.Add(name)
 				}
 			}

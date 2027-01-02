@@ -25,9 +25,10 @@ var classSeparator = jsre.MustCompile(`[ \t\n\f\r]+`, "")
 
 // FormAndLabelTargets is formAndLabelTargets. Labels of components count too: a `<Label htmlFor="x">` names the
 // control with that id just as a `<label>` does. The result has no Ancestors, as the TS object has none.
-func FormAndLabelTargets(document *MarkupDocument) FormContext {
+func FormAndLabelTargets(document *MarkupDocument, requireLabelContent bool) FormContext {
 	formsByID := jskit.NewMap[string, *MarkupElement]()
 	labelledIds := jskit.NewSet[string]()
+	hasStaticLabelFor := false
 	hasDynamicLabelFor := false
 	hasOpaqueLabels := false
 	mayIncludeThymeleafFragments := document.StandaloneHtml && (strings.Contains(document.Text, "th:") || thymeleafMarker.Test(document.Text))
@@ -54,7 +55,10 @@ func FormAndLabelTargets(document *MarkupDocument) FormContext {
 			target = AttributeNamed(element, "for")
 		}
 		if target != nil && target.Value.Kind == MarkupValueStatic {
-			labelledIds.Add(target.Value.Text)
+			hasStaticLabelFor = true
+			if !requireLabelContent || !IsEmptyLabel(element) {
+				labelledIds.Add(target.Value.Text)
+			}
 		} else if target != nil {
 			hasDynamicLabelFor = true
 		}
@@ -67,10 +71,46 @@ func FormAndLabelTargets(document *MarkupDocument) FormContext {
 	}
 	return FormContext{
 		LabelledIds:        labelledIds,
+		HasStaticLabelFor:  hasStaticLabelFor,
 		HasDynamicLabelFor: hasDynamicLabelFor,
 		HasOpaqueLabels:    hasOpaqueLabels,
 		FormsByID:          formsByID,
 	}
+}
+
+// IsEmptyLabel requires a label with no text or bindings. A wrapped form control
+// cannot name itself, but other children can supply a name, such as an image's alt.
+func IsEmptyLabel(element *MarkupElement) bool {
+	if element.TagName != "label" || !element.HasOnlyElementChildren || element.HasSpreadAttributes {
+		return false
+	}
+	for _, attribute := range element.Attributes {
+		if attribute.Value.Kind != MarkupValueStatic {
+			return false
+		}
+		switch attribute.Name {
+		case "for", "class", "id":
+		default:
+			return false
+		}
+	}
+	if len(element.Children) == 0 {
+		return true
+	}
+	if len(element.Children) != 1 {
+		return false
+	}
+	child := element.Children[0]
+	if target, explicit := StaticAttributeText(element, "for"); explicit {
+		if id, written := StaticAttributeText(child, "id"); !written || target != id {
+			return false
+		}
+	}
+	switch child.TagName {
+	case "input", "select", "textarea":
+		return true
+	}
+	return false
 }
 
 func isThymeleafFragment(attribute *MarkupAttribute) bool {

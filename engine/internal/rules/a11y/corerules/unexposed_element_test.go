@@ -36,6 +36,34 @@ type reachCase struct {
 	shown            bool
 }
 
+func TestPositiveTabindexOnUnreachableElements(t *testing.T) {
+	const html, jsx = "/app/index.html", "/app/Page.tsx"
+	const ruleID = "a11y-positive-tabindex"
+	page := func(body string) string {
+		return "<html><body>" + body + "</body></html>"
+	}
+	for _, sample := range []struct {
+		file, source string
+		contextual   bool
+	}{
+		{html, page(`<div inert><button tabindex="2">Go</button></div>`), true},
+		{html, page(`<div inert="false"><button tabindex="2">Go</button></div>`), true},
+		{html, page(`<div id="box" inert="false"><button tabindex="2">Go</button></div><script>box.inert = false</script>`), false},
+		{html, page(`<button tabindex="2">Go</button>`), false},
+		{jsx, `const Page = () => <div inert={false}><button tabIndex={2}>Go</button></div>`, false},
+		{jsx, `const Page = () => <div inert={busy}><button tabIndex={2}>Go</button></div>`, false},
+		{html, page(`<input type="hidden" tabindex="3">`), true},
+		{html, page(`<input type="HIDDEN" tabindex="3">`), true},
+		{html, page(`<input type="text" tabindex="3">`), false},
+		{html, page(`<input type="hidden" id="field" tabindex="3"><script>field.type = "text"</script>`), false},
+		{html, page(`<input type="hidden" id="field" tabindex="3"><button onclick="field.type='text'">Show</button>`), false},
+		{html, `<input type="hidden" tabindex="3">`, false},
+		{jsx, `const Page = () => <input type={kind} tabIndex={3} />`, false},
+	} {
+		expectContext(t, map[string]string{sample.file: sample.source}, sample.file, ruleID, sample.contextual)
+	}
+}
+
 func TestElementsNobodyReachesAndNamesGivenElsewhere(t *testing.T) {
 	const iframe, label = "a11y-iframe-missing-title", "a11y-missing-form-label"
 	vue := func(markup, script string) map[string]string {

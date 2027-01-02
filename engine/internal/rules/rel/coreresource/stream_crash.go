@@ -8,6 +8,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	ruleproof "github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsources"
@@ -175,13 +176,25 @@ func isUsedInServerHook(node *ast.Node, context *rule.Context) bool {
 	}) != nil
 }
 
-// endsServerOnError is the proof that an unhandled stream error matters: it ends a process that serves requests.
-func endsServerOnError(pipe, destination *ast.Node, unheard []*ast.Node, context *rule.Context) bool {
-	return requestsources.EnclosingRequestHandler(pipe) != nil &&
-		slices.ContainsFunc(unheard, func(stream *ast.Node) bool {
-			return endsServerWhenItFails(stream, context) && (stream != destination || keepsDestination(pipe, context))
-		}) &&
-		!isDevelopmentServer(pipe, context)
+func serverCrashReason(pipe, destination *ast.Node, unheard []*ast.Node, context *rule.Context) string {
+	if requestsources.EnclosingRequestHandler(pipe) == nil {
+		return ""
+	}
+	// Preserve the file or network proof before tracing a cursor factory.
+	reason := ""
+	if slices.ContainsFunc(unheard, func(stream *ast.Node) bool {
+		return endsServerWhenItFails(stream, context) && (stream != destination || keepsDestination(pipe, context))
+	}) {
+		reason = ruleproof.ServerCrash
+	} else if slices.ContainsFunc(unheard, func(stream *ast.Node) bool {
+		return stream != destination && returnsCursorStream(stream, context)
+	}) {
+		reason = ruleproof.CursorStreamCrash
+	}
+	if reason != "" && isDevelopmentServer(pipe, context) {
+		return ""
+	}
+	return reason
 }
 
 var unreferencedExportCache = rule.NewKey[map[string]string](unitID + ".unreferencedExport")

@@ -22,6 +22,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/rel/contracts"
 	"github.com/loadwise-dev/loadwise/engine/internal/secfiles"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
 // reportNames is reportNames of lib/shared/reporting/checker-names.ts for the source checkers.
@@ -224,10 +225,27 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 	rethrown := ""
 	for index, command := range commands {
 		outcome := outcomes[index]
+		run := &text.ChildRun{}
+		runs[command] = run
+		noteStart := childStderr.Len()
 		for _, line := range reportNotes[index] {
 			childStderr.WriteString(line + "\n")
 		}
 		childStderr.WriteString(outcome.Stderr)
+		if shared && c.Plan.Check.Values.Review {
+			// Shared scan notices stay with the first checker, once.
+			if index == 0 {
+				noteStart = 0
+			}
+			ownNotes := childStderr.String()[noteStart:]
+			run.ReviewStderr = &ownNotes
+		}
+		writeFailure := func(message string) {
+			failures.WriteString(message)
+			if run.ReviewStderr != nil {
+				*run.ReviewStderr += message
+			}
+		}
 		message, defect := "", failed[index]
 		// Only migration and database rules lack a Go builder, and check reports neither.
 		if defect == nil && len(outcome.Fallback) > 0 {
@@ -239,20 +257,20 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if defect != nil {
 			// The checker has no report; the others keep theirs.
 			defectMessage := childFailureOf(defect).message
-			runs[command] = &text.ChildRun{Code: invalidInputExitCode}
-			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+defectMessage) + "\n" + c.contained())
+			run.Code = invalidInputExitCode
+			writeFailure(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+defectMessage) + "\n" + c.contained())
 			continue
 		}
 		switch {
 		case outcome.Failure == nil:
 		// A mistake of the user stops every checker alike, so it is told as it is, once (dedupeCompilerNotes).
 		case !shared || lwconfig.IsUserMistake(message):
-			failures.WriteString(failureLines(message))
+			writeFailure(failureLines(message))
 		default:
-			failures.WriteString(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
+			writeFailure(text.TerminalSafe("The "+reportNames[command]+" checker failed: "+message) + "\n")
 			// The shared child rethrows the first failure it did not expect, after every report.
-			if rethrown == "" && !isExpectedCheckerError(message) {
-				rethrown = failureLines(message)
+			if rethrown == "" {
+				rethrown = sharedFailureRethrow(message, run.ReviewStderr)
 			}
 		}
 		code := outcome.Code
@@ -263,24 +281,38 @@ func (c *Context) sourceRuns(child *plan.Child) (map[string]*text.ChildRun, erro
 		if command == "a11y" {
 			leftOut = scan.Source.ComponentsLeftOut
 		}
-		run := &text.ChildRun{Code: code, Stdout: outcome.Stdout, ScriptsLeftOut: leftOut}
+		run.Code, run.Stdout, run.ScriptsLeftOut = code, outcome.Stdout, leftOut
 		if outcome.Signals.Text {
 			count := outcome.Signals.FindingCount
 			run.FindingCount = &count
 			run.ReviewPlaces = outcome.Signals.ReviewPlaces
 			hasAutomaticFixes = hasAutomaticFixes || outcome.Signals.HasAutomaticFixes
 		}
-		runs[command] = run
 	}
 	first := runs[commands[0]]
 	// The reports fail in a later turn of Node's event loop, after every report has printed its notes.
 	childStderr.WriteString(failures.String() + rethrown)
 	for _, line := range scan.ExitNotes {
 		childStderr.WriteString(line + "\n")
+		if first.ReviewStderr != nil {
+			*first.ReviewStderr += line + "\n"
+		}
 	}
 	first.Stderr = childStderr.String()
 	first.HasAutomaticFixes = hasAutomaticFixes
 	return runs, nil
+}
+
+// The review already has the checker-labelled failure. Only the CLI repeats
+// the message when it rethrows the error.
+func sharedFailureRethrow(message string, reviewStderr *string) string {
+	if isExpectedCheckerError(message) {
+		return ""
+	}
+	if reviewStderr != nil {
+		*reviewStderr += unexpectedErrorNote + "\n"
+	}
+	return failureLines(message)
 }
 
 // contractRun is what follows the contract comparison: the report `rel contracts` prints for the folder, with paths
@@ -359,7 +391,7 @@ func mergeContractRun(source, compared *text.ChildRun, isJSON bool) (*text.Child
 	if source.Code == invalidInputExitCode || compared.Code == invalidInputExitCode {
 		merged.Code = invalidInputExitCode
 	}
-	merged.Stderr = source.Stderr + compared.Stderr
+	appendContractNotes(&merged, compared.Stderr)
 	// A comparison that failed has no report to merge.
 	if compared.Code == invalidInputExitCode && jskit.Trim(compared.Stdout) == "" {
 		return &merged, nil
@@ -582,7 +614,10 @@ func pillarOfFinding(finding *jsv.Object) string {
 
 // emptyIgnoredNote is noteEmptyIgnoredScan of scan-outcome.ts, which only a single perf or rel child runs.
 func emptyIgnoredNote(settings *lwconfig.Settings, report *jsv.Object) string {
-	if !settings.HasIgnore() {
+	if report == nil || !settings.HasIgnore() {
+		return ""
+	}
+	if skipped, _ := report.Get("skippedFiles").([]any); len(skipped) != 0 {
 		return ""
 	}
 	if scanned, _ := report.Get("scannedFiles").(float64); scanned != 0 {
@@ -802,6 +837,7 @@ func (c *Context) finishPillar(found pillarReport, values sourceValues) finish.O
 				return append(kept, deps...)
 			}
 		} else {
+			run.Output.CheckChangedLines = c.changedFixLines(command)
 			run.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
 				return changes.KeepChangedFindings(findings, changed, c.Env.Cwd, c.Env.Path)
 			}
@@ -824,6 +860,9 @@ func (c *Context) finishPillar(found pillarReport, values sourceValues) finish.O
 	})
 	if c.standalone != nil {
 		c.standalone.adjustSource(&run)
+	} else if (command == relCommand || command == perfCommand) && c.check.FixSelection != nil {
+		selection := *c.check.FixSelection
+		run.PreserveSelectedIDs = command == perfCommand || (selection != "" && selection != "all")
 	}
 	if command == "sec" {
 		return c.finishSecurity(run)
@@ -860,6 +899,23 @@ func sourceFixInputs(project string, workspaces []string) []string {
 		inputs = append(inputs, text.OptionArguments("--workspace", workspace)...)
 	}
 	return inputs
+}
+
+// Source ranges use absolute keys, while maint uses project-relative names.
+// A missing path may simply be outside the checker's Git pathspec.
+func (c *Context) changedFixLines(command string) text.ChangedLineCheck {
+	scope := c.Plan.ChangedLines
+	return func(file string, first, last int) (inside, known bool) {
+		var ranges []changes.LineRange
+		if command == maintCommand {
+			ranges, known = scope.Maint.Ranges[file]
+		} else {
+			ranges, known = scope.Source[system.FileKey(c.Env.Resolve(file))]
+		}
+		return slices.ContainsFunc(ranges, func(span changes.LineRange) bool {
+			return span.Start <= first && last <= span.End
+		}), known
+	}
 }
 
 // changedFixCommand is changedFixCommand of fix-command.ts.

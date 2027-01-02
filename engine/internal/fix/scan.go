@@ -433,7 +433,7 @@ func (c *command) selectedOf(scanned []*jsv.Object) ([]*jsv.Object, error) {
 		})
 	}
 	if c.ids == nil {
-		return findings, nil
+		return finish.UniquePostgresLookups(findings), nil
 	}
 	for _, id := range c.ids {
 		switch count := countOf(findings, id); {
@@ -443,9 +443,11 @@ func (c *command) selectedOf(scanned []*jsv.Object) ([]*jsv.Object, error) {
 			return nil, fmt.Errorf("Invalid --id: #%s is ambiguous. Narrow the scan with --only.", id)
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(findings), func(finding *jsv.Object) bool {
+	selected := slices.DeleteFunc(slices.Clone(findings), func(finding *jsv.Object) bool {
 		return !slices.Contains(c.ids, finding.Str("id"))
-	}), nil
+	})
+	// Validate every requested boundary first, then apply a shared repair once.
+	return finish.UniquePoolTransactions(selected), nil
 }
 
 // requireSafe: the terminal screens name ids to keep the selection, not to approve an edit that is no longer safe.

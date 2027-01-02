@@ -20,8 +20,8 @@ type Diagnostic struct {
 	unreadable string
 	// lostBaseOf is the config naming a base that yields nothing: it is missing, or extends back into its chain.
 	lostBaseOf string
-	// generatedBase marks a missing base that a tool has not written yet (see IsGenerated).
-	generatedBase bool
+	// missingBase keeps the package or generated path intact, including apostrophes in file names.
+	missingBase string
 }
 
 // LineAndCharacter returns the zero-based line and UTF-16 column of the diagnostic start, as TypeScript's

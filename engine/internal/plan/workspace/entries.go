@@ -89,6 +89,10 @@ func (p *planner) workspaceEntries(configs []string, ownership *Ownership) []Sca
 		}
 		config := p.resolveConfig(input)
 		if ownership != nil {
+			if entry, ok := ownership.buildEntries[fileKey(config)]; ok {
+				entries = append(entries, entry)
+				continue
+			}
 			// Promoted configs report only their own package's roots. Root jsconfig owns the other inputs.
 			if ownedScope := ownership.PromotedScopes[fileKey(config)]; ownedScope != "" {
 				entries = append(entries, ScanEntry{Config: config, Scope: ownedScope, Explicit: true})

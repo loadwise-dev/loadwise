@@ -42,6 +42,34 @@ class Store {
 	}
 }
 
+func TestSchedulerCallbackContracts(t *testing.T) {
+	const source = `
+async function consume() {
+  const cron = {
+    async *schedule(spec: string, task: () => Promise<void>) {
+      try { yield await task() } catch (error) { console.error(error) }
+    }
+  };
+  for await (const result of cron.schedule("* * * * *", async () => { await fetch("/consumed") })) {}
+}
+type TaskFn = (context: unknown) => any | Promise<any>;
+declare const nodeCron: { schedule(spec: string, task: TaskFn | string): unknown };
+nodeCron.schedule("* * * * *", async () => { await fetch("/task") });
+function ignoring(cron: { schedule(spec: string, task: (() => void) | string): void }) {
+  cron.schedule("* * * * *", async () => { await fetch("/ignored") });
+}
+function unknownHost(cron: any) {
+  cron.schedule("* * * * *", async () => { await fetch("/unknown") });
+}`
+	want := []string{`async () => { await fetch("/ignored") }`, `async () => { await fetch("/unknown") }`}
+	for _, proofOnly := range []bool{false, true} {
+		got := confirmedCalls(t, source, callbackRule, evidence.DroppedCallback, Check, proofOnly)
+		if !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%t confirmed %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
 func TestHookThatUsesThePromise(t *testing.T) {
 	source := `
 declare const hooks: { on(name: string, handler: (value: string) => Promise<boolean>): void };

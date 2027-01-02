@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -13,12 +14,14 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/perf/ormtypeorm"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopstransaction"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relcore"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/servicecallsservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
@@ -31,6 +34,7 @@ import (
 
 // A database, cache or queue call and any intervening project functions.
 type operation struct {
+	model.QueryBehavior
 	model.EffectSite
 	family, label string
 	via           []string
@@ -40,6 +44,9 @@ type bodySummary struct {
 	operations, scopedReads []operation
 	callees                 []*ast.Node
 	memberCalls             map[*ast.Node][]*ast.Node
+	soleForwarder           bool
+	soleMemberCall          bool
+	leafChainLength         int // Includes this function. Zero means unproven in this program.
 }
 
 type taggedQuerySite struct {
@@ -175,6 +182,7 @@ func resolvedTargetFamily(fileSystem vfs.FS, method string, target, access *ast.
 }
 
 type memberCallSite struct {
+	declaration  *ast.Node
 	summary      *bodySummary
 	file         *ast.SourceFile
 	node, access *ast.Node
@@ -186,16 +194,21 @@ func summarizeMemberCall(fileSystem vfs.FS, site memberCallSite) {
 	summary, file, node, access, typeChecker := site.summary, site.file, site.node, site.access, site.typeChecker
 	method := access.Name().Text()
 	receiver := tsx.Unreparse(access.Expression())
-	operationLabel := receiverLabel(receiver) + "." + method
+	record := func(family string) operation {
+		return operationAt(file, access.Name(), family, receiverLabel(receiver)+"."+method)
+	}
 	target := ormormloop.ServiceSignatureDeclaration(node, typeChecker)
 	// BEGIN and COMMIT add a round trip around the work inside the callback, which is counted too.
 	if target != nil && reportcontextunit.TransactionMethods.Has(method) && !ormormloop.IsProjectFunction(target) {
 		if family := transactionFamily(target); family != "" {
-			summary.operations = append(summary.operations, operationAt(file, access.Name(), family, operationLabel))
+			summary.operations = append(summary.operations, record(family))
 		}
 	}
 	if target != nil && ormormloop.IsProjectFunction(target) {
 		summary.callees = append(summary.callees, target)
+		if summary.memberCalls == nil {
+			summary.memberCalls = make(map[*ast.Node][]*ast.Node)
+		}
 		summary.memberCalls[target] = append(summary.memberCalls[target], node)
 		return
 	}
@@ -209,7 +222,14 @@ func summarizeMemberCall(fileSystem vfs.FS, site memberCallSite) {
 			return
 		}
 		markInnerQueryCalls(access, site.chained)
-		summary.operations = append(summary.operations, operationAt(file, access.Name(), family, operationLabel))
+		item := record(family)
+		if family == "prisma" {
+			item.Access = ormprisma.ConsumedDelegateAccess(fileSystem, node, typeChecker)
+			if item.Access == model.QueryRead {
+				item.IDParameter = site.directIDParameter()
+			}
+		}
+		summary.operations = append(summary.operations, item)
 		return
 	}
 	var sourceFamily string
@@ -226,12 +246,18 @@ func summarizeMemberCall(fileSystem vfs.FS, site memberCallSite) {
 		sourceFamily = "mongoose"
 	default:
 		if servicecallsservice.ProvenSourceSequelizeScopeRead(node, access, typeChecker) {
-			summary.scopedReads = append(summary.scopedReads, operationAt(file, access.Name(), "sequelize", operationLabel))
+			summary.scopedReads = append(summary.scopedReads, record("sequelize"))
 		}
 		return
 	}
 	markInnerQueryCalls(access, site.chained)
-	summary.operations = append(summary.operations, operationAt(file, access.Name(), sourceFamily, operationLabel))
+	item := record(sourceFamily)
+	if sourceFamily == "prisma" {
+		// ProvenSourcePrismaRead already checked the client, schema and consumption.
+		item.Access = model.QueryRead
+		item.IDParameter = site.directIDParameter()
+	}
+	summary.operations = append(summary.operations, item)
 }
 
 // Only the last step of a Knex or Objection chain decides whether it runs.
@@ -255,36 +281,109 @@ func runsBuilder(node *ast.Node, typeChecker *checker.Checker) bool {
 }
 
 func summarize(declaration *ast.Node, typeChecker *checker.Checker, fileSystem vfs.FS, cache map[*ast.Node]*bodySummary) *bodySummary {
+	return summarizeIndexed(declaration, typeChecker, fileSystem, cache, nil)
+}
+
+// Only the call shape survives a check. A changed import or overload can
+// retarget the same return statement, so always resolve its current call.
+func directReturnCall(declaration *ast.Node) *ast.Node {
+	statements := tsx.Statements(declaration.Body())
+	if len(statements) == 0 || !ast.IsReturnStatement(statements[len(statements)-1]) {
+		return nil
+	}
+	call := statements[len(statements)-1].Expression()
+	if call == nil || !ast.IsCallExpression(call) || ast.IsOptionalChain(call) {
+		return nil
+	}
+	access := call.Expression()
+	if ast.IsIdentifier(access) {
+		return call
+	}
+	if !ast.IsPropertyAccessExpression(access) || ast.IsOptionalChain(access) ||
+		!ast.IsPropertyAccessExpression(access.Expression()) || ast.IsOptionalChain(access.Expression()) ||
+		!ast.IsIdentifier(access.Expression().Expression()) {
+		return nil
+	}
+	return call
+}
+
+func (summary *bodySummary) singlePrismaRead() bool {
+	return len(summary.callees) == 0 && len(summary.scopedReads) == 0 && len(summary.operations) == 1 &&
+		summary.operations[0].family == "prisma" && summary.operations[0].Access == model.QueryRead
+}
+
+// The body walk excludes default arguments and decorators. A fact shared
+// with a caller index must cover the entire declaration.
+func headerCalls(declaration *ast.Node) bool {
+	return tsx.ForEachChildUntil(declaration, func(child *ast.Node) bool {
+		return child != declaration.Body() && requestsql.ContainsMatchingNode(child, func(node *ast.Node) bool {
+			return ast.IsCallExpression(node) || ast.IsTaggedTemplateExpression(node)
+		}, false)
+	})
+}
+
+func summarizeIndexed(declaration *ast.Node, typeChecker *checker.Checker, fileSystem vfs.FS, cache map[*ast.Node]*bodySummary, index *functioncache.Index) *bodySummary {
 	if cached := cache[declaration]; cached != nil {
 		return cached
 	}
-	summary := &bodySummary{memberCalls: make(map[*ast.Node][]*ast.Node)}
+	summary := &bodySummary{}
 	cache[declaration] = summary
 	file := ast.GetSourceFileOfNode(declaration)
+	body := tsx.Unreparse(declaration.Body())
+	var sole *ast.Node
+	fact := functioncache.NoCalls
+	if index != nil && ast.IsFunctionDeclaration(declaration) && declaration.Parent == file.AsNode() {
+		sole = directReturnCall(declaration)
+		if sole != nil {
+			fact = functioncache.SoleReturnCall
+			if ast.IsPropertyAccessExpression(sole.Expression()) {
+				fact = functioncache.SoleReturnMemberCall
+			}
+		}
+		if index.Unchanged(file, declaration, fact) {
+			if sole == nil {
+				summary.leafChainLength = 1
+				return summary
+			}
+			summary.soleForwarder = fact == functioncache.SoleReturnCall
+			summary.soleMemberCall = fact == functioncache.SoleReturnMemberCall
+			body = sole
+			index = nil
+		}
+	} else {
+		index = nil
+	}
 	// Inner steps of a chain that already ends in a counted operation, such as update() before execute().
 	chained := make(map[*ast.Node]bool)
 	var visit func(*ast.Node)
 	visit = func(node *ast.Node) {
 		if ast.IsFunctionLike(node) && node != declaration && !summarizeCallback(node, typeChecker) {
+			index = nil
 			return
 		}
 		// Work in a catch block runs on failures only, not once per item.
 		if ast.IsClassLike(node) || ast.IsCatchClause(node) {
+			index = nil
 			return
 		}
 		if ast.IsTaggedTemplateExpression(node) {
+			index = nil
 			if query := taggedQuery(fileSystem, node, typeChecker); query != nil {
 				summary.operations = append(summary.operations, operationAt(file, query.at, query.family, query.label))
 			}
 		}
 		if ast.IsCallExpression(node) {
+			if node != sole {
+				index = nil
+			}
 			// A memoised load runs once per distinct key, not once per call.
 			if queryloopsquery.IsMemoised(node, typeChecker, nil) {
+				index = nil
 				return
 			}
 			access := tsx.Unreparse(node.Expression())
 			if ast.IsPropertyAccessExpression(access) {
-				summarizeMemberCall(fileSystem, memberCallSite{summary, file, node, access, chained, typeChecker})
+				summarizeMemberCall(fileSystem, memberCallSite{declaration, summary, file, node, access, chained, typeChecker})
 			} else if ast.IsIdentifier(access) {
 				if local := ormormloop.ServiceSignatureDeclaration(node, typeChecker); ormormloop.IsProjectFunction(local) {
 					summary.callees = append(summary.callees, local)
@@ -293,7 +392,17 @@ func summarize(declaration *ast.Node, typeChecker *checker.Checker, fileSystem v
 		}
 		tsx.ForEachChild(node, visit)
 	}
-	visit(tsx.Unreparse(declaration.Body()))
+	visit(body)
+	if index != nil && (fact != functioncache.SoleReturnMemberCall || summary.singlePrismaRead()) && !headerCalls(declaration) {
+		eligible := index.Remember(file, declaration, fact)
+		summary.soleForwarder = eligible && fact == functioncache.SoleReturnCall
+		if eligible && fact == functioncache.NoCalls {
+			summary.leafChainLength = 1
+		}
+		// The current walk proves the same call shape on an edited leaf.
+		// Continue to resolve its receiver and operation in this program.
+		summary.soleMemberCall = eligible && fact == functioncache.SoleReturnMemberCall
+	}
 	return summary
 }
 
@@ -339,10 +448,9 @@ func distinctOperations(operations []operation) []operation {
 
 // Include the direct operations and one hop through short wrappers. Deeper calls in larger
 // helpers can be incidental work, such as writing an audit row.
-func calleeOperations(call, callee *ast.Node, context *model.PerformanceRuleContext) (operations []operation, complete, needsDeepSummary bool) {
+func calleeOperations(call, callee *ast.Node, context *model.PerformanceRuleContext, cache map[*ast.Node]*bodySummary) (operations []operation, complete, needsDeepSummary bool) {
 	typeChecker := context.Checker
-	cache := summariesByChecker.InProgram(context.Program, func() map[*ast.Node]*bodySummary { return make(map[*ast.Node]*bodySummary) })
-	summary := summarize(callee, typeChecker, context.FS(), cache)
+	summary := summarizeIndexed(callee, typeChecker, context.FS(), cache, context.Scan.Functions)
 	operations = slices.Clone(summary.operations)
 	complete = true
 	if len(summary.scopedReads) > 0 {
@@ -356,13 +464,20 @@ func calleeOperations(call, callee *ast.Node, context *model.PerformanceRuleCont
 	if body := tsx.Unreparse(callee.Body()); ast.IsBlock(body) {
 		statements = len(tsx.Statements(body))
 	}
-	for _, nested := range jskit.NewSet(summary.callees...).Values() {
+	callees := summary.callees
+	if len(callees) > 1 {
+		callees = jskit.NewSet(callees...).Values()
+	}
+	for _, nested := range callees {
 		if nested == callee {
 			continue
 		}
-		body := summarize(nested, typeChecker, context.FS(), cache)
+		body := summarizeIndexed(nested, typeChecker, context.FS(), cache, context.Scan.Functions)
 		if statements <= maxWrapperStatements {
-			operations = append(operations, body.operations...)
+			for _, nestedOperation := range body.operations {
+				nestedOperation.IDParameter = nil
+				operations = append(operations, nestedOperation)
+			}
 		} else if len(body.operations) > 0 {
 			needsDeepSummary = true
 		}
@@ -390,7 +505,7 @@ func summarizedOperations(call *ast.Node, program *compiler.Program) ([]operatio
 	var operations []operation
 	for _, query := range summary.Queries {
 		if query.Fact.Kind != "http" {
-			operations = append(operations, operation{query.Fact.EffectSite, query.Fact.Family, query.Fact.Label, query.Via})
+			operations = append(operations, operation{query.Fact.QueryBehavior, query.Fact.EffectSite, query.Fact.Family, query.Fact.Label, query.Via})
 		}
 	}
 	return operations, summary.Complete
@@ -623,8 +738,8 @@ func loopCallOf(node *ast.Node, typeChecker *checker.Checker) *loopCall {
 	if owner == nil || ormormloop.IteratedCollection(owner) == nil || ormormloop.InsideCatch(node, owner) {
 		return nil
 	}
-	declaration := ormormloop.ServiceSignatureDeclaration(node, typeChecker)
-	if !ormormloop.IsProjectFunction(declaration) || contains(declaration, node) {
+	declaration := ormormloop.ProjectServiceFunction(node, typeChecker)
+	if declaration == nil || contains(declaration, node) {
 		return nil
 	}
 	return &loopCall{owner, declaration}
@@ -635,11 +750,56 @@ type reachedViaCall struct {
 	deep, complete                bool
 }
 
+// The generic walk also gathers HTTP and blocking facts, which this rule ignores.
+// Rebind each edge and project only a call-free leaf or one current Prisma read.
+func forwardedQueries(call, declaration *ast.Node, context *model.PerformanceRuleContext, cache map[*ast.Node]*bodySummary, remaining int) ([]operation, bool) {
+	if !ast.IsFunctionDeclaration(declaration) || !IsProjectFunction(declaration) ||
+		ormormloop.SignatureDeclaration(call, context.Checker) != declaration {
+		return nil, false
+	}
+	summary := summarizeIndexed(declaration, context.Checker, context.FS(), cache, context.Scan.Functions)
+	// A different caller can populate the shared body without consulting the
+	// index. Only a matching syntax fact rules out unrecorded calls in that body.
+	if summary.leafChainLength == 0 && len(summary.callees) == 0 && len(summary.operations) == 0 &&
+		len(summary.scopedReads) == 0 && context.Scan.Functions != nil &&
+		context.Scan.Functions.Unchanged(ast.GetSourceFileOfNode(declaration), declaration, functioncache.NoCalls) {
+		summary.leafChainLength = 1
+	}
+	if summary.leafChainLength != 0 {
+		return nil, summary.leafChainLength <= remaining+1
+	}
+	if summary.soleMemberCall && summary.singlePrismaRead() {
+		read := summary.operations[0]
+		read.IDParameter = nil
+		return []operation{read}, true
+	}
+	if remaining == 0 || !summary.soleForwarder || len(summary.callees) != 1 {
+		return nil, false
+	}
+	next := summary.callees[0]
+	queries, known := forwardedQueries(directReturnCall(declaration), next, context, cache, remaining-1)
+	if !known {
+		return nil, false
+	}
+	if len(queries) == 0 {
+		summary.leafChainLength = cache[next].leafChainLength + 1
+	} else {
+		queries[0].via = append([]string{functionLabel(next)}, queries[0].via...)
+	}
+	return queries, true
+}
+
 func reachedOperations(node, declaration *ast.Node, context *model.PerformanceRuleContext) reachedViaCall {
 	// The cached summary rules out most calls before the per-call loop and argument checks.
-	shallow, complete, needsDeepSummary := calleeOperations(node, declaration, context)
+	cache := summariesByChecker.InProgram(context.Program, func() map[*ast.Node]*bodySummary { return make(map[*ast.Node]*bodySummary) })
+	shallow, complete, needsDeepSummary := calleeOperations(node, declaration, context, cache)
 	if !needsDeepSummary {
 		return reachedViaCall{shallow, shallow, false, complete}
+	}
+	if !complete && len(shallow) == 0 && cache[declaration].soleForwarder {
+		if queries, known := forwardedQueries(node, declaration, context, cache, maxCallDepth); known {
+			return reachedViaCall{operations: queries, primaryOperations: queries, deep: true}
+		}
 	}
 	nested, nestedComplete := summarizedOperations(node, context.Program.TS)
 	primary := shallow
@@ -698,7 +858,11 @@ func checkSourceRead(node *ast.Node, context *model.PerformanceRuleContext) {
 	}
 	if access.Name().Text() == "findOne" {
 		if owner := servicecallsservice.BookshelfReadLoop(context.FS(), node, typeChecker); owner != nil && !shouldSkipLoop(node, owner, typeChecker) {
-			context.Report(access.Name(), serviceLoopsRuleID, "`"+ormormloop.CalleeLabel(node)+"()` can query a Bookshelf model for each row in the collection. Consider fetching the matching rows together while preserving order and handling missing records.", "", nil)
+			var details *rule.Object
+			if serialBookshelfRead(node, owner, typeChecker) {
+				details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.SerialRowRead)
+			}
+			context.Report(access.Name(), serviceLoopsRuleID, "`"+ormormloop.CalleeLabel(node)+"()` can query a Bookshelf model for each row in the collection. Consider fetching the matching rows together while preserving order and handling missing records.", "", details)
 		}
 		return
 	}
@@ -718,14 +882,241 @@ func checkSourceRead(node *ast.Node, context *model.PerformanceRuleContext) {
 		return
 	}
 	reason := ""
+	var details *rule.Object
 	if !servicecallsservice.TransactionalMedusaList(access, typeChecker) {
 		reason = "An imported Medusa internal service annotation identifies the interface. Check which implementation is registered at runtime."
+	} else if serialSelectorRead(node, owner, typeChecker) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.SerialRowRead)
 	}
-	context.Report(access.Name(), serviceLoopsRuleID, "`"+ormormloop.CalleeLabel(node)+"()` can query the database separately for each item. If the service reads from the database, fetch matching rows together where the selectors can be batched and preserve matching, order and transaction scope.", reason, nil)
+	context.Report(access.Name(), serviceLoopsRuleID, "`"+ormormloop.CalleeLabel(node)+"()` can query the database separately for each item. If the service reads from the database, fetch matching rows together where the selectors can be batched and preserve matching, order and transaction scope.", reason, details)
+}
+
+// BookshelfReadLoop has verified both injected models, the awaited findAll
+// result and a single selector reading this loop's row with get().
+func serialBookshelfRead(node, owner *ast.Node, typeChecker *checker.Checker) bool {
+	loop := owner.AsForInOrOfStatement()
+	args := tsx.Arguments(node)
+	if len(args) != 1 || ast.IsOptionalChain(node) || !firstLoopRead(node, loop.Statement) {
+		return false
+	}
+	field := tsx.Unreparse(args[0]).Properties()[0]
+	get := tsx.Unreparse(field.Initializer())
+	if field.Name().Text() != "id" || ast.IsOptionalChain(get) {
+		return false
+	}
+	key := tsx.Unreparse(tsx.Arguments(get)[0]).Text()
+	if key != "id" && !strings.HasSuffix(key, "_id") && !strings.HasSuffix(key, "Id") {
+		return false
+	}
+	rows := tsx.Unreparse(loop.Expression)
+	read := sharedmisc.SingleUseConstValue(tsx.Unreparse(rows.Expression()), typeChecker, nil)
+	if ast.IsOptionalChain(rows) || read == nil || !ast.IsAwaitExpression(read) {
+		return false
+	}
+	query := tsx.Unreparse(read.Expression())
+	if ast.IsOptionalChain(query) {
+		return false
+	}
+	// Accept an unconfigured collection read or options forwarded unchanged
+	// by its caller. Local options can enforce a fixed page or enable caching.
+	options := tsx.Arguments(query)
+	if len(options) == 0 {
+		return true
+	}
+	if len(options) != 1 || !ast.IsIdentifier(options[0]) {
+		return false
+	}
+	method := tsx.FindAncestor(node, ast.IsFunctionLike)
+	symbol := typeChecker.GetSymbolAtLocation(options[0])
+	return symbol != nil && symbol.ValueDeclaration != nil && ast.IsParameterDeclaration(symbol.ValueDeclaration) &&
+		tsx.Parent(symbol.ValueDeclaration) == method && symbol.ValueDeclaration.Initializer() == nil &&
+		!collections.MayChangeBefore(symbol, method, query.Pos(), typeChecker) &&
+		!readsBookshelfLimit(options[0], method, owner, typeChecker)
+}
+
+// A guard can admit only a single row without mutating the forwarded options.
+func readsBookshelfLimit(options, method, loop *ast.Node, typeChecker *checker.Checker) bool {
+	for _, reference := range coresyntaxast.ReferencesOf(options, method.Body(), typeChecker) {
+		if reference.Pos() >= loop.Pos() {
+			continue
+		}
+		member := tsx.Parent(sharedmisc.OutermostExpression(reference))
+		if name, ok := coresyntaxast.StaticMemberName(member); ok && (name == "limit" || name == "pageSize") {
+			return true
+		}
+	}
+	return false
+}
+
+func firstLoopRead(node, body *ast.Node) bool {
+	if !ast.IsBlock(body) {
+		return false
+	}
+	statements := tsx.Statements(body)
+	if len(statements) == 0 || !ast.IsVariableStatement(statements[0]) {
+		return false
+	}
+	reads := statements[0].AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+	return len(reads) > 0 && reads[0].Initializer() == tsx.Parent(node)
+}
+
+// A destructured selector can be mutated even when the loop binding is const.
+// Require its only spread to supply the first lookup before any other statement.
+func serialSelectorRead(node, owner *ast.Node, typeChecker *checker.Checker) bool {
+	args := tsx.Arguments(node)
+	if !ast.IsForOfStatement(owner) || !ast.IsAwaitExpression(tsx.Parent(node)) || ast.IsOptionalChain(node) ||
+		len(args) == 0 || len(args) > 3 || !ast.IsObjectLiteralExpression(args[0]) || len(args[0].Properties()) != 1 {
+		return false
+	}
+	// Explicit query options can enable caching or change how the lookup is executed.
+	if len(args) >= 2 && (!ast.IsObjectLiteralExpression(args[1]) || len(args[1].Properties()) != 0) ||
+		len(args) == 3 && !ast.IsIdentifier(args[2]) {
+		return false
+	}
+	spread := args[0].Properties()[0]
+	loop := owner.AsForInOrOfStatement()
+	if !ast.IsSpreadAssignment(spread) || !ast.IsIdentifier(spread.Expression()) || !firstLoopRead(node, loop.Statement) ||
+		!ast.IsVariableDeclarationList(loop.Initializer) || loop.Initializer.Flags&ast.NodeFlagsConst == 0 {
+		return false
+	}
+	binding := typeChecker.GetSymbolAtLocation(spread.Expression())
+	if binding == nil || binding.ValueDeclaration == nil || !ast.IsBindingElement(binding.ValueDeclaration) {
+		return false
+	}
+	element := binding.ValueDeclaration
+	pattern := tsx.Parent(element)
+	return ast.IsObjectBindingPattern(pattern) && element.Initializer() == nil && element.AsBindingElement().DotDotDotToken == nil &&
+		tsx.Parent(tsx.Parent(pattern)) == loop.Initializer
+}
+
+// An await inside the loop prevents Prisma from batching these reads in one tick.
+func serialRowRead(node *ast.Node, call *loopCall, behavior model.QueryBehavior, context *model.PerformanceRuleContext) bool {
+	typeChecker := context.Checker
+	method, loop := call.declaration, call.owner
+	if behavior.Access != model.QueryRead || behavior.IDParameter == nil ||
+		!ast.IsForOfStatement(loop) || !ast.IsAwaitExpression(tsx.Parent(node)) || ast.IsOptionalChain(node) ||
+		tsx.FindAncestor(node, ast.IsFunctionLike) != tsx.FindAncestor(loop, ast.IsFunctionLike) ||
+		len(tsx.Arguments(node)) != 1 || !ast.IsMethodDeclaration(method) || !coresyntaxast.IsAsyncFunction(method) ||
+		len(perfanalysis.DecoratorsOf(method)) != 0 || len(tsx.Parameters(method)) != 1 {
+		return false
+	}
+	initializer := loop.AsForInOrOfStatement().Initializer
+	key := tsx.Arguments(node)[0]
+	if !ast.IsVariableDeclarationList(initializer) || initializer.Flags&ast.NodeFlagsConst == 0 ||
+		!ast.IsPropertyAccessExpression(key) || ast.IsOptionalChain(key) || !ast.IsIdentifier(key.Expression()) {
+		return false
+	}
+	row := typeChecker.GetSymbolAtLocation(key.Expression())
+	if row == nil || row.ValueDeclaration == nil || tsx.Parent(row.ValueDeclaration) != initializer {
+		return false
+	}
+	access := node.Expression()
+	if !ast.IsPropertyAccessExpression(access) || !ast.IsPropertyAccessExpression(access.Expression()) ||
+		access.Expression().Expression().Kind != ast.KindThisKeyword {
+		return false
+	}
+	receiver := access.Expression()
+	field := typeChecker.GetSymbolAtLocation(receiver.Name())
+	owner := typeChecker.GetTypeAtLocation(receiver).Symbol()
+	target := typeChecker.GetSymbolAtLocation(access.Name())
+	if field == nil || len(field.Declarations) != 1 || !ast.IsParameterDeclaration(field.Declarations[0]) ||
+		!tsx.HasModifier(field.Declarations[0], ast.KindReadonlyKeyword) ||
+		owner == nil || len(owner.Declarations) != 1 || owner.Declarations[0] != tsx.Parent(method) ||
+		target == nil || len(target.Declarations) != 1 || target.Declarations[0] != method {
+		return false
+	}
+	return behavior.IDParameter == tsx.Parameters(method)[0] && !serviceMethodWritten(field.Declarations[0], access.Name().Text(), typeChecker)
+}
+
+// A readonly constructor property still allows replacing a method on the
+// injected object. Another method can do this before the loop runs.
+func serviceMethodWritten(field *ast.Node, method string, typeChecker *checker.Checker) bool {
+	written := false
+	tsx.ForEachDescendant(tsx.Parent(tsx.Parent(field)), func(node *ast.Node) {
+		if written || (!ast.IsPropertyAccessExpression(node) && !ast.IsElementAccessExpression(node)) || !isWriteTarget(node) {
+			return
+		}
+		if name, known := coresyntaxast.StaticMemberName(node); known && name != method {
+			return
+		}
+		receiver := sharedmisc.UnwrapExpression(node.Expression())
+		if ast.IsIdentifier(receiver) {
+			if alias := sharedmisc.ConstInitializer(receiver, typeChecker); alias != nil {
+				receiver = alias
+			}
+		}
+		if ast.IsPropertyAccessExpression(receiver) {
+			receiver = receiver.Name()
+		} else if ast.IsElementAccessExpression(receiver) {
+			receiver = receiver.AsElementAccessExpression().ArgumentExpression
+		} else if !ast.IsIdentifier(receiver) {
+			return
+		}
+		symbol := typeChecker.GetSymbolAtLocation(receiver)
+		written = symbol != nil && slices.Contains(symbol.Declarations, field)
+	})
+	return written
+}
+
+// Require the entire body and selector so caches, fallback branches and
+// spread overrides cannot turn the row argument into an unrelated lookup.
+func (site memberCallSite) directIDParameter() *ast.Node {
+	method, query, typeChecker := site.declaration, site.node, site.typeChecker
+	if !ast.IsMethodDeclaration(method) || !coresyntaxast.IsAsyncFunction(method) || len(tsx.Parameters(method)) != 1 ||
+		ast.IsOptionalChain(query) || len(tsx.Arguments(query)) != 1 || site.access.Name().Text() != "findUnique" ||
+		!ast.IsPropertyAccessExpression(site.access.Expression()) {
+		return nil
+	}
+	parameter := tsx.Parameters(method)[0]
+	body := tsx.Statements(method.Body())
+	if !ast.IsIdentifier(parameter.Name()) || parameter.Initializer() != nil || parameter.AsParameterDeclaration().DotDotDotToken != nil ||
+		len(body) != 1 || !ast.IsReturnStatement(body[0]) || body[0].Expression() != query {
+		return nil
+	}
+	options := tsx.Arguments(query)[0]
+	for _, name := range []string{"where", "id"} {
+		if !ast.IsObjectLiteralExpression(options) || len(options.Properties()) != 1 {
+			return nil
+		}
+		property := options.Properties()[0]
+		if name == "id" && ast.IsShorthandPropertyAssignment(property) && property.Name().Text() == name && property.AsShorthandPropertyAssignment().ObjectAssignmentInitializer == nil {
+			options = property.Name()
+			continue
+		}
+		if !ast.IsPropertyAssignment(property) || !ast.IsIdentifier(property.Name()) || property.Name().Text() != name {
+			return nil
+		}
+		options = property.Initializer()
+	}
+	if !ast.IsIdentifier(options) {
+		return nil
+	}
+	input := requestsql.ValueSymbol(options, typeChecker)
+	if input == nil || input.ValueDeclaration != parameter ||
+		typeChecker.GetTypeAtLocation(parameter.Name()).Flags()&(checker.TypeFlagsStringLike|checker.TypeFlagsNumberLike) == 0 {
+		return nil
+	}
+	return parameter
 }
 
 // ServiceLoopsCheck is check.
 func ServiceLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
+	if context.Scan.ProofOnly(serviceLoopsRuleID) {
+		if !ast.IsAwaitExpression(tsx.Parent(node)) {
+			return
+		}
+		args := tsx.Arguments(node)
+		if len(args) != 1 || !ast.IsPropertyAccessExpression(args[0]) {
+			access := tsx.Unreparse(node.Expression())
+			if len(args) == 0 || !ast.IsObjectLiteralExpression(args[0]) || !ast.IsPropertyAccessExpression(access) {
+				return
+			}
+			if access.Name().Text() != "list" && !(access.Name().Text() == "findOne" && len(args) == 1 &&
+				ast.IsPropertyAccessExpression(access.Expression()) && ast.IsPrivateIdentifier(access.Expression().Name())) {
+				return
+			}
+		}
+	}
 	typeChecker := context.Checker
 	callee := tsx.Unreparse(node.Expression())
 	call := loopCallOf(node, typeChecker)
@@ -779,5 +1170,9 @@ func ServiceLoopsCheck(node *ast.Node, context *model.PerformanceRuleContext) {
 	for _, item := range operations[:min(count, maxListedOperations)] {
 		related = append(related, rule.NewObject().Set("file", context.Scan.RelativeToWorkingDirectory(item.File)).Set("line", item.Line).Set("column", item.Column).Set("message", "`"+item.label+"` can run here when the loop calls `"+label+"()`."))
 	}
-	context.Report(callee, serviceLoopsRuleID, message, reason, rule.NewObject().Set("related", related))
+	details := rule.NewObject().Set("related", related)
+	if reason == "" && count == 1 && reached.complete && !reached.deep && operations[0].family == "prisma" && serialRowRead(node, call, operations[0].QueryBehavior, context) {
+		details.Set("confidence", "confirmed").Set("confidenceReason", evidence.SerialRowRead)
+	}
+	context.Report(callee, serviceLoopsRuleID, message, reason, details)
 }

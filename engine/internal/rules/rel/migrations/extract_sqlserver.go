@@ -100,6 +100,7 @@ func extractSqlServer(sqlText string, file string, mapOffset offsetMapper) sqlEx
 	operations := []*migrationOperation{}
 	// A module definition takes the rest of its batch as its body, which runs later, not during the migration.
 	moduleBatch := -1
+	conditionalBatch := -1
 	branches, flow := 0, 0
 	for _, statement := range statements {
 		if sqlServerModuleDefinition.Test(statement.Code) {
@@ -125,8 +126,11 @@ func extractSqlServer(sqlText string, file string, mapOffset offsetMapper) sqlEx
 			operation.SqlServerControl, operation.sqlServerFlow = &control, flow
 			continue
 		}
-		if changesSqlServerFlow(statement.Text) {
+		if changesFlow, startsBlock := sqlServerFlow(statement.Text); changesFlow {
 			flow++
+			if startsBlock {
+				conditionalBatch = statement.Batch
+			}
 		}
 		if strings.Contains(statement.Text, dynamicPlaceholderPrefix) {
 			continue
@@ -142,7 +146,9 @@ func extractSqlServer(sqlText string, file string, mapOffset offsetMapper) sqlEx
 			}
 			addNested := func(kind string) *migrationOperation {
 				operation := addAt(kind, nested.text, statement.Offset+nested.offset)
-				if nested.conditional {
+				// An IF block can span several semicolon-separated statements.
+				// Do not transfer creation evidence across an uncertain rename.
+				if nested.conditional || (kind == "rename-table" && statement.Batch == conditionalBatch) {
 					operation.sqlServerBranch = branches + nested.branch
 				}
 				return operation
@@ -308,24 +314,26 @@ var sqlServerFlowWords = map[string]bool{
 	"COMMIT": true, "ELSE": true, "GOTO": true, "IF": true, "RETURN": true, "ROLLBACK": true, "WHILE": true,
 }
 
-// changesSqlServerFlow says whether a statement may skip later ones, or ends a transaction in a form that is not a
-// control statement.
-func changesSqlServerFlow(text string) bool {
+// A single-statement IF ends at the semicolon. Only a block can make a later
+// statement in the batch conditional on the same IF.
+func sqlServerFlow(text string) (changesFlow, startsBlock bool) {
 	for cursor := 0; cursor < len(text); {
 		match := sqlServerToken.FindStringIndex(text[cursor:])
 		if match == nil {
-			return false
+			break
 		}
 		position, end := cursor+match[0], cursor+match[1]
 		cursor = end
 		word := strings.ToUpper(text[position:end])
 		if word == "/*" {
 			cursor = position + sqlServerCommentLength(text[position:])
+		} else if changesFlow && word == "BEGIN" {
+			return true, true
 		} else if sqlServerFlowWords[word] && !(word == "IF" && sqlServerIfExistsName.MatchString(text[end:])) {
-			return true
+			changesFlow = true
 		}
 	}
-	return false
+	return changesFlow, false
 }
 
 // nestedSqlServerStatements finds the CREATE, ALTER, DROP, TRUNCATE, EXEC and SELECT statements in a statement's text: T-SQL needs no
@@ -398,6 +406,7 @@ func nestedSqlServerStatements(text string) []nestedSqlServerStatement {
 			case "IF", "WHILE":
 				conditional = true
 			case "ELSE":
+				conditional = true
 				elseBranches++
 			}
 		}

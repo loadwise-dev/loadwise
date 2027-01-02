@@ -11,6 +11,23 @@ import (
 	"testing"
 )
 
+func TestEmptyFileEnteringSourceScopeKeepsOnlyFileLevelChecks(t *testing.T) {
+	root := newRepository(t)
+	write(t, root, ".gitattributes", "*.ts diff\n")
+	write(t, root, "stub.txt", "")
+	commitAll(t, root)
+	const destination = "src/a b/stub.route.ts"
+	write(t, root, destination, "")
+	git(t, root, "rm", "stub.txt")
+	git(t, root, "add", destination)
+	for _, selection := range []Selection{{Staged: true}, {Since: "HEAD"}} {
+		changed, err := maintRanges(root, selection)
+		if ranges, found := changed[destination]; err != nil || !found || len(ranges) != 0 {
+			t.Errorf("%+v: expected a file without line ranges, got %v, %v", selection, changed, err)
+		}
+	}
+}
+
 func TestSourceChangesIncludeComponentScriptsButNotMarkup(t *testing.T) {
 	root := newRepository(t)
 	write(t, root, "base.ts", "export {};\n")

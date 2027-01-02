@@ -53,8 +53,13 @@ func definesRegExpProperty(node *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	receiver := memberReceiver(node.Expression(), "defineProperty")
-	if receiver == nil ||
-		(!coresyntaxast.IsUnshadowedGlobal(receiver, "Object", typeChecker) && !coresyntaxast.IsUnshadowedGlobal(receiver, "Reflect", typeChecker)) {
+	if receiver == nil {
+		// The three-argument Reflect.set writes to the target itself.
+		receiver = memberReceiver(node.Expression(), "set")
+		if receiver == nil || !coresyntaxast.IsUnshadowedGlobal(receiver, "Reflect", typeChecker) {
+			return false
+		}
+	} else if !coresyntaxast.IsUnshadowedGlobal(receiver, "Object", typeChecker) && !coresyntaxast.IsUnshadowedGlobal(receiver, "Reflect", typeChecker) {
 		return false
 	}
 	target := skipOuterExpressions(callArguments[0])
@@ -185,11 +190,10 @@ func inRepeatedWork(node *ast.Node, call *ast.Node, typeChecker *checker.Checker
 	if owner == nil {
 		return false
 	}
-	if ast.IsDoStatement(owner) || ast.IsWhileStatement(owner) {
-		return skipOuterExpressions(owner.Expression()).Kind != ast.KindFalseKeyword &&
-			!immediatelyBreaksAfter(owner.Statement(), call)
+	if (ast.IsDoStatement(owner) || ast.IsWhileStatement(owner)) && skipOuterExpressions(owner.Expression()).Kind == ast.KindFalseKeyword {
+		return false
 	}
-	return true
+	return !ast.IsIterationStatement(owner, false) || !immediatelyBreaksAfter(owner.Statement(), call)
 }
 
 func CheckRebuiltRegExp(node *ast.Node, context *rule.Context) {
@@ -223,6 +227,17 @@ func CheckRebuiltRegExp(node *ast.Node, context *rule.Context) {
 	}
 	if !ast.IsCallExpression(call) || expressionOf(call) != access || ast.IsOptionalChain(call) {
 		return
+	}
+	// With a string pattern, calling the built-in allocates just like new RegExp.
+	// A custom ambient callable could return an existing expression instead.
+	if ast.IsCallExpression(node) {
+		if ast.IsOptionalChain(node) {
+			return
+		}
+		signature := typeChecker.GetResolvedSignature(node)
+		if signature == nil || signature.Declaration() == nil || !rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(signature.Declaration())) {
+			return
+		}
 	}
 	if name, _ := collections.StandardInterface(call, typeChecker); name != "RegExp" {
 		return

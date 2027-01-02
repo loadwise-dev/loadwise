@@ -40,6 +40,7 @@ var order = map[rule.Hook][]string{
 		"orm/last-insert-id#checkLastInsertId", // guard: hasLastInsertId
 		"async/awaits#checkPromiseAwait",
 		"collections/sort-extreme#checkSortExtreme",
+		"collections/regex-allocation#checkRebuiltRegExp",
 		"datastores/postgres#checkPostgresCall",
 		"datastores/redis#checkRedisCall",
 		"request/password-hashing#checkPasswordHashing",

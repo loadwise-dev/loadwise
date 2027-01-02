@@ -32,10 +32,11 @@ func nativeArrayPredicateMember(call *ast.Node, typeChecker *checker.Checker) *a
 		return nil
 	}
 	name, hasName := coresyntaxast.StaticMemberName(member)
-	if !hasName || name == "" || !predicates[name] || !collections.IsStandardArrayCall(call, typeChecker) {
+	if !hasName || name == "" || !predicates[name] {
 		return nil
 	}
-	// A custom type can borrow a library call signature through an indexed access type.
+	// Reject custom receivers before resolving the call. They can borrow an
+	// array signature through an indexed access type.
 	receiver := typeChecker.GetTypeAtLocation(expressionOf(member))
 	types := []*checker.Type{receiver}
 	if receiver.IsUnion() {
@@ -48,6 +49,9 @@ func nativeArrayPredicateMember(call *ast.Node, typeChecker *checker.Checker) *a
 		if !typeChecker.IsArrayType(candidate) && !checker.IsTupleType(candidate) {
 			return nil
 		}
+	}
+	if !collections.IsStandardArrayCall(call, typeChecker) {
+		return nil
 	}
 	return &arrayPredicateMember{receiver: expressionOf(member), name: name}
 }
@@ -70,6 +74,57 @@ func declaredAsync(predicate *ast.Node, typeChecker *checker.Checker) bool {
 	return declaration != nil && ast.IsFunctionDeclaration(declaration) && isAsyncFunction(declaration)
 }
 
+// This cheap check runs before resolving array signatures in proof-only scans.
+// The native method and any writes to it are checked by asyncArrayPredicate.
+func directAsyncFilter(call *ast.Node, typeChecker *checker.Checker) bool {
+	if name, _ := coresyntaxast.StaticMemberName(expressionOf(call)); name != "filter" {
+		return false
+	}
+	switch tsx.Parent(sharedmisc.OutermostExpression(call)).Kind {
+	case ast.KindReturnStatement, ast.KindVariableDeclaration, ast.KindPropertyAssignment,
+		ast.KindArrowFunction, ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
+	default:
+		return false
+	}
+	predicate := unwrapped(argumentAt(call, 0))
+	if predicate == nil {
+		return false
+	}
+	if ast.IsIdentifier(predicate) {
+		predicate = sharedmisc.ConstInitializer(predicate, typeChecker)
+		if predicate == nil || ast.GetSourceFileOfNode(predicate) != ast.GetSourceFileOfNode(call) {
+			return false
+		}
+	}
+	return isAsyncFunction(predicate)
+}
+
+// An array type alone can hide a proxy or an overridden subclass method.
+// A fresh result with no other uses cannot have its own filter replaced.
+func freshFilterReceiver(call *ast.Node, typeChecker *checker.Checker, writes *sourceWrites) bool {
+	if writes.arrayFilterPatched {
+		return false
+	}
+	receiver := expressionOf(expressionOf(call))
+	source := sharedmisc.SingleUseConstValue(receiver, typeChecker, nil)
+	if source == nil {
+		return false
+	}
+	if ast.IsArrayLiteralExpression(source) {
+		return true
+	}
+	if !ast.IsAwaitExpression(source) || writes.globalPromiseProperty || writes.promiseAllPatched {
+		return false
+	}
+	all := unwrapped(expressionOf(source))
+	if !ast.IsCallExpression(all) {
+		return false
+	}
+	callee := unwrapped(expressionOf(all))
+	name, _ := coresyntaxast.StaticMemberName(callee)
+	return name == "all" && coresyntaxast.IsUnshadowedGlobal(unwrapped(expressionOf(callee)), "Promise", typeChecker)
+}
+
 // asyncArrayPredicate returns nil where the TS returns undefined.
 func asyncArrayPredicate(call *ast.Node, typeChecker *checker.Checker, getWrites getSourceWrites, strictNullChecks bool) *ast.Node {
 	predicate := unwrapped(argumentAt(call, 0))
@@ -90,7 +145,18 @@ func asyncArrayPredicate(call *ast.Node, typeChecker *checker.Checker, getWrites
 		return nil
 	}
 	for _, signature := range signatures {
-		if !coresyntaxast.IsThenableType(typeChecker.GetReturnTypeOfSignature(signature), typeChecker) {
+		result := typeChecker.GetReturnTypeOfSignature(signature)
+		if coresyntaxast.IsThenableType(result, typeChecker) {
+			continue
+		}
+		// A contextual callback type can discard an async function's return type.
+		// Only a direct const initializer establishes the runtime result here.
+		const erased = checker.TypeFlagsVoid | checker.TypeFlagsUnknown | checker.TypeFlagsAny
+		if len(signatures) != 1 || result.Flags()&erased == 0 || !ast.IsIdentifier(predicate) {
+			return nil
+		}
+		initializer := sharedmisc.ConstInitializer(predicate, typeChecker)
+		if initializer == nil || !isAsyncFunction(initializer) {
 			return nil
 		}
 	}
@@ -277,10 +343,23 @@ type failureEntry struct {
 	settled        bool
 }
 
+// A direct settlement in the executor body runs before any later statement.
+// Conditional calls and resolve(thenable) cannot establish that boundary.
+func pendingUntil(executor *ast.Node, scan *failureScan) int {
+	if body := executor.Body(); body != nil && ast.IsBlock(body) {
+		for _, statement := range tsx.Statements(body) {
+			if ast.IsExpressionStatement(statement) && definitelySettles(statement.Expression(), scan) {
+				return statement.End()
+			}
+		}
+	}
+	return executor.End()
+}
+
 // The async executor adopts a returned thenable after leaving local try/catch. It can also reject after its catch
 // settles the outer promise. Those rejections remain unhandled, even though they cannot strand callers. The result is
-// "pending", "settled", "finally" or "" for undefined.
-func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
+// "pending", "settled", "lateThrow", "finally" or "" for undefined.
+func classifyEscapingFailure(executor *ast.Node, scan *failureScan, pendingEnd int) string {
 	body := executor.Body()
 	if body == nil {
 		return ""
@@ -289,7 +368,7 @@ func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
 		return "pending"
 	}
 	pending := []failureEntry{{node: body}}
-	afterSettlement := false
+	afterSettlement := ""
 	for len(pending) > 0 {
 		entry := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -303,10 +382,16 @@ func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
 				(ast.IsForOfStatement(node) && node.AsForInOrOfStatement().AwaitModifier != nil) ||
 				(ast.IsAwaitExpression(node) && !relcore.AwaitsPlainDelay(node, scan.checker)))
 		if adopts || raises {
-			if !settled {
+			if !settled && node.Pos() < pendingEnd {
 				return failureLocation(node, executor)
 			}
-			afterSettlement = true
+			// An explicit throw rejects the ignored promise even when callers
+			// already have their result. Keep it visible without claiming a hang.
+			if ast.IsThrowStatement(node) && !settled {
+				afterSettlement = "lateThrow"
+			} else if afterSettlement == "" {
+				afterSettlement = "settled"
+			}
 		}
 		var evaluated []*ast.Node
 		evaluatedKnown := false
@@ -336,10 +421,7 @@ func classifyEscapingFailure(executor *ast.Node, scan *failureScan) string {
 			pending = append(pending, failureEntry{node: node.AsTryStatement().FinallyBlock, catchesFailure: catchesFailure, settled: settled})
 		}
 	}
-	if afterSettlement {
-		return "settled"
-	}
-	return ""
+	return afterSettlement
 }
 
 // A straight-line catch can record a fallback and share the success path's settlement.
@@ -660,9 +742,11 @@ func armsSettlingTimer(executor *ast.Node, scan *failureScan) bool {
 type ignoredExecutor struct {
 	executor         *ast.Node
 	failureInFinally bool
+	lateThrow        bool
 	contextualReason string
 	// pending is the executor whose failure can leave its callers waiting; nil when something else settles them.
-	pending *ast.Node
+	pending    *ast.Node
+	pendingEnd int
 }
 
 func racesTimeout(node *ast.Node, typeChecker *checker.Checker, writes *sourceWrites) bool {
@@ -707,7 +791,11 @@ func ignoredAsyncExecutor(node *ast.Node, typeChecker *checker.Checker, getWrite
 		return nil
 	}
 	scan := newFailureScan(definition, typeChecker, getWrites(ast.GetSourceFileOfNode(definition)))
-	failure := classifyEscapingFailure(definition, scan)
+	pendingEnd := pendingUntil(definition, scan)
+	failure := classifyEscapingFailure(definition, scan, pendingEnd)
+	if failure == "lateThrow" {
+		return &ignoredExecutor{executor: executor, lateThrow: true}
+	}
 	if failure == "settled" {
 		return &ignoredExecutor{
 			executor:         executor,
@@ -733,6 +821,7 @@ func ignoredAsyncExecutor(node *ast.Node, typeChecker *checker.Checker, getWrite
 		ignored := &ignoredExecutor{executor: executor, failureInFinally: failure == "finally"}
 		if failure == "pending" {
 			ignored.pending = definition
+			ignored.pendingEnd = pendingEnd
 		}
 		return ignored
 	}
@@ -756,9 +845,21 @@ func CheckPromiseUsage(context *rule.Context, file string, strictNullChecks bool
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}
-	// Resolving every array call is the expensive half, and the scan would drop its findings.
 	skipPredicates := context.Scan.SkipRules[asyncArrayPredicateRule]
-	if skipPredicates && !strings.Contains(sourceFile.Text(), "Promise") {
+	skipExecutors := context.Scan.SkipRules[asyncExecutorRule]
+	filterOnly := context.Scan.ProofOnly(asyncArrayPredicateRule)
+	// Escapes can hide identifiers or computed string keys from a raw text check.
+	text := sourceFile.Text()
+	if (skipPredicates || filterOnly) && !strings.Contains(text, "\\") {
+		// Only the filter proof requires an async callback in this same file.
+		if filterOnly && (!strings.Contains(text, "filter") || !strings.Contains(text, "async")) {
+			skipPredicates = true
+		}
+		if !strings.Contains(text, "new") || !strings.Contains(text, "Promise") {
+			skipExecutors = true
+		}
+	}
+	if skipPredicates && skipExecutors {
 		return findings
 	}
 	getWrites := sourceWriteLookup(typeChecker)
@@ -769,30 +870,47 @@ func CheckPromiseUsage(context *rule.Context, file string, strictNullChecks bool
 	})
 	relmisc.WalkNodes(sourceFile.AsNode(), func(node *ast.Node) bool {
 		if ast.IsCallExpression(node) {
-			if skipPredicates {
+			if skipPredicates || (filterOnly && !directAsyncFilter(node, typeChecker)) {
 				return false
 			}
 			predicate := asyncArrayPredicate(node, typeChecker, getWrites, strictNullChecks)
 			if predicate != nil {
-				findings = append(findings, coreresource.FindingAt(
+				proven := (filterOnly || directAsyncFilter(node, typeChecker)) &&
+					!testSource() && freshFilterReceiver(node, typeChecker, getWrites(sourceFile))
+				if filterOnly && !proven {
+					return false
+				}
+				finding := coreresource.FindingAt(
 					sourceFile,
 					file,
 					predicate,
 					asyncArrayPredicateRule,
 					"This array method tests each result immediately. A promise object is truthy even when it fulfills with false.",
-				))
+				)
+				if proven {
+					finding.Set("confidence", "confirmed")
+					finding.Set("confidenceReason", evidence.TruthyFilter)
+				}
+				findings = append(findings, finding)
 			}
-		} else if ast.IsNewExpression(node) {
+		} else if !skipExecutors && ast.IsNewExpression(node) {
 			ignored := ignoredAsyncExecutor(node, typeChecker, getWrites)
 			if ignored == nil {
 				return false
 			}
-			proven := ignored.pending != nil && !testSource() && awaitsUnguardedLibraryCall(ignored.pending, context)
+			pending := ignored.pending != nil && !testSource()
+			awaitsLibrary := pending && awaitsUnguardedLibraryCall(ignored.pending, ignored.pendingEnd, context)
+			writesFile := pending && !awaitsLibrary && writesBeforeResolve(ignored.pending, typeChecker)
+			proven := awaitsLibrary || writesFile
 			if proofOnly && !proven {
 				return false
 			}
 			message := "The Promise constructor ignores the promise returned by its async executor. If that executor rejects without forwarding the error, callers can stay pending."
-			if ignored.failureInFinally {
+			if writesFile {
+				message = "A synchronous file write can throw before resolve runs. The Promise constructor ignores the async executor's rejection, leaving callers waiting."
+			} else if ignored.lateThrow {
+				message = "Throwing after settling the outer promise rejects the async executor's ignored promise. Handle the error explicitly or reject before settling."
+			} else if ignored.failureInFinally {
 				message = "A failure in finally can reject the ignored executor promise. That rejection can go unhandled even if a separate callback settles the outer promise. Handle cleanup failures explicitly."
 			}
 			finding := coreresource.FindingAt(sourceFile, file, ignored.executor, asyncExecutorRule, message)

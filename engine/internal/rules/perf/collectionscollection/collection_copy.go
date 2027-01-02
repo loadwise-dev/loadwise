@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collectionanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/reportcontextunit"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -22,7 +23,7 @@ import (
 
 func emptySpreadSource(expression *ast.Node) bool {
 	value := callsyntax.SkipOuterExpressions(expression)
-	return (ast.IsArrayLiteralExpression(value) && len(value.Elements()) == 0) ||
+	return (ast.IsArrayLiteralExpression(value) && !addsAnotherItem(value.Elements(), nil)) ||
 		(ast.IsStringLiteralLike(value) && value.Text() == "")
 }
 
@@ -70,6 +71,13 @@ func copiesNestedArray(input, copied, item *ast.Node, typeChecker *checker.Check
 
 // concat flattens each array argument once. A nested empty array is still an item.
 func concatArgumentAddsItems(argument *ast.Node) bool {
+	if ast.IsSpreadElement(argument) {
+		source := callsyntax.SkipOuterExpressions(argument.Expression())
+		if ast.IsArrayLiteralExpression(source) {
+			return slices.ContainsFunc(source.Elements(), concatArgumentAddsItems)
+		}
+		return !emptySpreadSource(source)
+	}
 	value := callsyntax.SkipOuterExpressions(argument)
 	return !ast.IsArrayLiteralExpression(value) || addsAnotherItem(value.Elements(), nil)
 }
@@ -79,23 +87,13 @@ func growingConcat(result *ast.Node, isTarget func(*ast.Node) bool) *ast.Node {
 	if !ast.IsCallExpression(result) {
 		return nil
 	}
-	callee := tsx.Unreparse(result.Expression())
+	callee := callsyntax.SkipOuterExpressions(tsx.Unreparse(result.Expression()))
 	method, known := coresyntaxast.StaticMemberName(callee)
-	if !known || method != "concat" || ast.IsOptionalChain(result) {
+	if !known || method != "concat" || ast.IsOptionalChain(result) || ast.IsOptionalChain(callee) {
 		return nil
 	}
 	receiver := callsyntax.SkipOuterExpressions(callee.Expression())
-	addsItems := slices.ContainsFunc(tsx.Arguments(result), func(argument *ast.Node) bool {
-		if ast.IsSpreadElement(argument) {
-			source := callsyntax.SkipOuterExpressions(argument.Expression())
-			if ast.IsArrayLiteralExpression(source) {
-				return slices.ContainsFunc(source.Elements(), concatArgumentAddsItems)
-			}
-			return !emptySpreadSource(source)
-		}
-		return concatArgumentAddsItems(argument)
-	})
-	if addsItems && isTarget(receiver) {
+	if isTarget(receiver) && slices.ContainsFunc(tsx.Arguments(result), concatArgumentAddsItems) {
 		return receiver
 	}
 	return nil
@@ -237,25 +235,77 @@ func isImmediateExit(statement *ast.Node, owner model.RepeatOwner) bool {
 	return !continuingCallbacks(method)
 }
 
+func branchEndsCopyTraversal(statement *ast.Node, owner model.RepeatOwner) bool {
+	if !collections.BranchEndsLoop(statement, owner) {
+		return false
+	}
+	// A later callback invocation can append to the same captured accumulator.
+	function := tsx.FindAncestor(owner, ast.IsFunctionLike)
+	return function == nil || (!ast.IsArrowFunction(function) && !ast.IsFunctionExpression(function))
+}
+
 func exitsLoopImmediately(assignment *ast.Node, owner model.RepeatOwner) bool {
 	statement := tsx.Parent(assignment)
-	if !ast.IsExpressionStatement(statement) || !ast.IsBlock(tsx.Parent(statement)) {
+	if !ast.IsExpressionStatement(statement) {
 		return false
 	}
 	block := tsx.Parent(statement)
+	if !ast.IsBlock(block) {
+		return false
+	}
 	statements := tsx.Statements(block)
 	index := slices.Index(statements, statement)
 	parent := tsx.Parent(block)
-	if index >= 0 && index+1 < len(statements) && isImmediateExit(statements[index+1], owner) {
-		return parent == owner || ast.IsIfStatement(parent)
+	if parent != owner && !ast.IsIfStatement(parent) {
+		return false
 	}
-	// The last assignment of an if block immediately followed by return/break/throw.
+	// An assignment at the end of an if arm can also be followed by an exit.
 	if index == len(statements)-1 && ast.IsIfStatement(parent) && ast.IsBlock(tsx.Parent(parent)) {
-		parentStatements := tsx.Statements(tsx.Parent(parent))
-		ifIndex := slices.Index(parentStatements, parent)
-		return ifIndex >= 0 && ifIndex+1 < len(parentStatements) && isImmediateExit(parentStatements[ifIndex+1], owner)
+		statements = tsx.Statements(tsx.Parent(parent))
+		index = slices.Index(statements, parent)
 	}
-	return false
+	if index < 0 || index+1 >= len(statements) {
+		return false
+	}
+	next := statements[index+1]
+	if ast.IsIfStatement(next) {
+		return next.AsIfStatement().ElseStatement != nil && branchEndsCopyTraversal(next, owner)
+	}
+	return isImmediateExit(next, owner)
+}
+
+// Taking the first item from each batch still copies the accumulator once per
+// nonempty batch. Only switch owners when the outer loop has no other steps.
+func firstItemConcatOwner(inner, assignment, result *ast.Node, typeChecker *checker.Checker) *ast.Node {
+	if !ast.IsForOfStatement(inner) || !ast.IsBlock(inner.Statement()) ||
+		!ast.IsCallExpression(result) || len(tsx.Arguments(result)) != 1 {
+		return nil
+	}
+	steps := tsx.Statements(inner.Statement())
+	if len(steps) != 2 || steps[0] != assignment.Parent || !ast.IsBreakStatement(steps[1]) {
+		return nil
+	}
+	body := inner
+	if inner.Parent.Kind == ast.KindLabeledStatement {
+		body = inner.Parent
+	}
+	if label := steps[1].AsBreakStatement().Label; label != nil &&
+		(body == inner || body.AsLabeledStatement().Label.Text() != label.Text()) {
+		return nil
+	}
+	outer := collections.FindRepeatOwner(inner, typeChecker)
+	if outer == nil || !ast.IsForOfStatement(outer) || !ast.IsIdentifier(outer.Expression()) ||
+		!onlyLoopStatement(outer.Statement(), body) {
+		return nil
+	}
+	item, batch := collections.ElementBinding(inner), collections.ElementBinding(outer)
+	if item == nil || batch == nil || !ast.IsIdentifier(item) || !ast.IsIdentifier(batch) ||
+		!collections.SameIdentifier(tsx.Arguments(result)[0], item) || !collections.SameIdentifier(inner.Expression(), batch) ||
+		!collections.NativeCollection(outer.Expression(), collections.Arrays, typeChecker) ||
+		!collections.NativeCollection(inner.Expression(), collections.Arrays, typeChecker) {
+		return nil
+	}
+	return outer
 }
 
 func isDotSplitLoop(owner model.RepeatOwner, typeChecker *checker.Checker) bool {
@@ -526,19 +576,36 @@ func copyReason(input copyReasonInput, context *rule.Context) string {
 }
 
 func CheckCollectionAssignment(assignment *ast.Node, context *rule.Context) {
+	const ruleID = "loop-copy-accumulator"
 	binary := assignment.AsBinaryExpression()
 	target := tsx.Unreparse(binary.Left)
 	if binary.OperatorToken.Kind != ast.KindEqualsToken || !ast.IsIdentifier(target) {
 		return
 	}
 	result := callsyntax.SkipOuterExpressions(binary.Right)
+	proofOnly := context.Scan.ProofOnly(ruleID)
+	if proofOnly && (!ast.IsCallExpression(result) || len(tsx.Arguments(result)) != 1 || !ast.IsCallExpression(tsx.Arguments(result)[0])) {
+		return
+	}
 	typeChecker := context.Checker
 	copiesArray := growingArrayCopy(result, target)
 	if !copiesArray && !ast.IsObjectLiteralExpression(result) && !ast.IsCallExpression(result) {
 		return
 	}
 	owner := collections.FindRepeatOwner(assignment, typeChecker)
-	if owner == nil || exitsLoopImmediately(assignment, owner) || isDotSplitLoop(owner, typeChecker) {
+	if owner == nil {
+		return
+	}
+	if exitsLoopImmediately(assignment, owner) {
+		if !copiesArray || proofOnly {
+			return
+		}
+		owner = firstItemConcatOwner(owner, assignment, result, typeChecker)
+		if owner == nil {
+			return
+		}
+	}
+	if isDotSplitLoop(owner, typeChecker) {
 		return
 	}
 	symbol := collections.ExternalBinding(target, owner, typeChecker)
@@ -564,5 +631,11 @@ func CheckCollectionAssignment(assignment *ast.Node, context *rule.Context) {
 	}
 	ancestorPath := copiesArray && prependsAncestor(owner, result, typeChecker)
 	reason := copyReason(copyReasonInput{assignment, owner, result, symbol, copiesArray, ancestorPath}, context)
-	context.Report(assignment, "loop-copy-accumulator", copyMessage(copiesArray, ancestorPath), reason, nil)
+	var details *rule.Object
+	if reason == "" && copiesArray && mappedArrayConcat(target, result, owner, symbol, context) {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.MappedArrayConcat)
+	} else if proofOnly {
+		return
+	}
+	context.Report(assignment, ruleID, copyMessage(copiesArray, ancestorPath), reason, details)
 }

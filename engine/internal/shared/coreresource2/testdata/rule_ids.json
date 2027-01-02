@@ -472,7 +472,7 @@
     ["interval-not-cleared", "A setInterval handle is discarded or never cleared, so the timer outlives its owner."],
     [
       "invalid-typeof-comparison",
-      "A typeof result is compared to a string typeof never returns, so the check never matches."
+      "A typeof result is compared to a string it never returns, so the comparison has a constant outcome."
     ],
     [
       "java-resource-without-try",

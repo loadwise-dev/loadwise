@@ -177,7 +177,7 @@ func explainCheckOptionError(options *CheckOptions, err error) (*CheckOptions, e
 	for _, option := range registry().CheckOptions {
 		names = append(names, option.Name)
 	}
-	names = append(names, "baseline", "write-baseline")
+	names = append(names, "baseline", "write-baseline", "concurrency", "all-findings")
 	didYouMean := ""
 	if suggestion, found := system.NearestMatch(typed, names); found {
 		didYouMean = " Did you mean --" + suggestion + "?"

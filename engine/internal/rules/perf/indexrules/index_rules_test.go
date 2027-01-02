@@ -6,8 +6,11 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs/vfstest"
 )
 
 func TestWithColumnKeepsFunctionNameIntact(t *testing.T) {
@@ -79,6 +82,96 @@ func TestServesOrderNeedsEqualityRunBeforeSortColumn(t *testing.T) {
 func TestUniqueColumnsKeepsFirstOccurrenceOrder(t *testing.T) {
 	if got := uniqueColumns([]string{"b", "a", "b", "c", "a"}); !slices.Equal(got, []string{"b", "a", "c"}) {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestOrderGapReplacesOnlyTheProposedLeadingKeys(t *testing.T) {
+	tenant := model.SchemaIndexKey{Column: "tenant_id"}
+	project := model.SchemaIndexKey{Column: "project_id", Direction: "asc"}
+	descending := model.SchemaIndexKey{Column: "project_id", Direction: "desc"}
+	pattern := model.SchemaIndexKey{Column: "project_id", Opclass: "text_pattern_ops"}
+	for _, example := range []struct {
+		name    string
+		keys    []model.SchemaIndexKey
+		replace bool
+	}{
+		{"mapped prefix", []model.SchemaIndexKey{tenant, project}, true},
+		{"different leading key", []model.SchemaIndexKey{project, tenant}, false},
+		{"repeated key", []model.SchemaIndexKey{tenant, tenant}, false},
+		{"mixed directions", []model.SchemaIndexKey{tenant, descending}, false},
+		{"operator class", []model.SchemaIndexKey{tenant, pattern}, false},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			columns := jskit.NewMap[string, *model.SchemaColumn]()
+			columns.Set("tenantId", &model.SchemaColumn{Name: "tenantId", DbName: "tenant_id"})
+			columns.Set("projectId", &model.SchemaColumn{Name: "projectId", DbName: "project_id"})
+			index := model.SchemaIndex{Name: "existing", Method: "btree", Keys: example.keys}
+			for _, migrated := range []bool{false, true} {
+				table := &model.SchemaTable{Columns: columns}
+				info := &perfmisc.TableInfo{Table: table}
+				if migrated {
+					info.Migration = &model.MigrationTableEntry{Indexes: []model.SchemaIndex{index}}
+				} else {
+					table.Indexes = []model.SchemaIndex{index}
+				}
+				infos := jskit.NewMap[*model.SchemaTable, *perfmisc.TableInfo]()
+				infos.Set(table, info)
+				site := &model.QuerySite{Limited: true, Order: model.QueryOrder{Seen: true, Entries: []model.QueryOrderEntry{
+					{ColumnReference: model.ColumnReference{Table: table, Column: "createdAt"}},
+				}}}
+				for _, column := range []string{"tenantId", "projectId"} {
+					site.Conditions = append(site.Conditions, model.QueryCondition{
+						ColumnReference: model.ColumnReference{Table: table, Column: column}, Kind: model.ConditionKindEq,
+					})
+				}
+				gap := IndexRulesOrderOrderGap(site, infos)
+				wantReplacement := example.replace && !migrated
+				if gap == nil || !slices.Equal(gap.Columns, []string{"tenantId", "projectId", "createdAt"}) ||
+					(gap.Replaced != nil) != wantReplacement {
+					t.Fatalf("migration=%t: gap=%+v, want replacement=%t", migrated, gap, wantReplacement)
+				}
+			}
+		})
+	}
+}
+
+func TestOrderGapMigrationCoverageDoesNotProveReplacement(t *testing.T) {
+	for _, keys := range []string{
+		"(tenant, project)",
+		"(tenant, project DESC)",
+		`(tenant, project COLLATE "C")`,
+		"(tenant, project) INCLUDE (payload)",
+		"(tenant, project, created)",
+	} {
+		t.Run(keys, func(t *testing.T) {
+			files := vfstest.FromMap(map[string]string{
+				"/work/migrations/001.sql": "CREATE INDEX by_project ON events " + keys + ";",
+			}, true)
+			context := &rule.Context{Scan: &rule.Scan{FS: files}}
+			migration, found := schema.MigrationIndexes(context, "/work").Get("events")
+			if !found || len(migration.Indexes) != 1 {
+				t.Fatalf("expected one migration index, got %+v", migration)
+			}
+			table := &model.SchemaTable{Columns: jskit.NewMap[string, *model.SchemaColumn]()}
+			infos := jskit.NewMap[*model.SchemaTable, *perfmisc.TableInfo]()
+			infos.Set(table, &perfmisc.TableInfo{Table: table, Migration: migration})
+			site := &model.QuerySite{Limited: true, Order: model.QueryOrder{Seen: true, Entries: []model.QueryOrderEntry{
+				{ColumnReference: model.ColumnReference{Table: table, Column: "created"}},
+			}}}
+			for _, column := range []string{"tenant", "project"} {
+				site.Conditions = append(site.Conditions, model.QueryCondition{
+					ColumnReference: model.ColumnReference{Table: table, Column: column}, Kind: model.ConditionKindEq,
+				})
+			}
+			gap := IndexRulesOrderOrderGap(site, infos)
+			if keys == "(tenant, project, created)" {
+				if gap != nil {
+					t.Fatalf("lost ordering coverage: %+v", gap)
+				}
+			} else if gap == nil || gap.Replaced != nil {
+				t.Fatalf("want order advice without dropping the migration index, got %+v", gap)
+			}
+		})
 	}
 }
 

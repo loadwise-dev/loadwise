@@ -45,17 +45,49 @@ func StandardInterface(call *ast.Node, typeChecker *checker.Checker) (name strin
 	if cached, found := byCall[call]; found {
 		return cached, cached != ""
 	}
-	result := ""
-	if signature := typeChecker.GetResolvedSignature(call); signature != nil {
-		declaration := signature.Declaration()
-		if declaration != nil && rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(declaration)) {
-			if owner := declaration.Parent; owner.Kind == ast.KindInterfaceDeclaration {
-				result = owner.Name().Text()
-			}
-		}
+	result := directCallbackInterface(call, typeChecker)
+	if result == "" {
+		result = libraryInterface(typeChecker.GetResolvedSignature(call), typeChecker)
 	}
 	byCall[call] = result
 	return result, result != ""
+}
+
+// For a single library signature, inferring a callback's return type cannot
+// change the declaring interface. Ask for the member's type at this use site
+// so shadowed methods, overrides and overloads still use full resolution.
+func directCallbackInterface(call *ast.Node, typeChecker *checker.Checker) string {
+	if !ast.IsCallExpression(call) || ast.IsOptionalChain(call) || len(call.Arguments()) == 0 {
+		return ""
+	}
+	callee := call.Expression()
+	if !ast.IsPropertyAccessExpression(callee) || !arrayCallbacks.Has(callee.Name().Text()) {
+		return ""
+	}
+	callback := call.Arguments()[0]
+	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
+		return ""
+	}
+	member := typeChecker.GetTypeAtLocation(callee)
+	if member.Flags()&checker.TypeFlagsObject == 0 {
+		return ""
+	}
+	signatures := typeChecker.GetCallSignatures(typeChecker.GetApparentType(member))
+	if len(signatures) != 1 {
+		return ""
+	}
+	return libraryInterface(signatures[0], typeChecker)
+}
+
+func libraryInterface(signature *checker.Signature, typeChecker *checker.Checker) string {
+	if signature == nil || signature.Declaration() == nil {
+		return ""
+	}
+	declaration := signature.Declaration()
+	if owner := declaration.Parent; ast.IsInterfaceDeclaration(owner) && rule.IsDefaultLibrary(typeChecker, ast.GetSourceFileOfNode(declaration)) {
+		return owner.Name().Text()
+	}
+	return ""
 }
 
 func IsStandardArrayCall(call *ast.Node, typeChecker *checker.Checker) bool {

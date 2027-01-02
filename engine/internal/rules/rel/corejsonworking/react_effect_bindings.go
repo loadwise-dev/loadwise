@@ -79,15 +79,12 @@ func reactEffectName(callee *ast.Node, typeChecker *checker.Checker) (string, bo
 	return *binding.Exported, true
 }
 
-func ReactEffectCall(node *ast.Node, typeChecker *checker.Checker) *ast.Node {
+func ReactCallName(node *ast.Node, typeChecker *checker.Checker) string {
 	if !ast.IsCallExpression(node) {
-		return nil
+		return ""
 	}
-	hook, found := reactEffectName(unwrapped(node.Expression()), typeChecker)
-	if found && hook != "" && collections.REACT_EFFECTS.Has(hook) {
-		return node
-	}
-	return nil
+	name, _ := reactEffectName(unwrapped(node.Expression()), typeChecker)
+	return name
 }
 
 // The statement `target = value;` that writes `target`, when it runs as part of `owner` itself.

@@ -29,20 +29,75 @@ var (
 	remoteOrigin   = jsre.MustCompile(`^https?://(?:[a-z0-9-]+\.)+[a-z]{2,}(?::[0-9]+)?(?:[/?#]|$)`, "i")
 )
 
-// Text that gives every call of a client a limit from another file.
-var limitSetters = map[model.HttpLibrary][]string{
-	model.HttpLibraryFetch: {"setGlobalDispatcher(", "globalThis.fetch =", "global.fetch ="},
-	model.HttpLibraryAxios: {"axios.defaults", "interceptors.request"},
+// Reject files that cannot set a client default before visiting their nodes.
+// Only syntax can distinguish actual setup from comments or code samples.
+func possibleLimitSetter(text string, library model.HttpLibrary) bool {
+	switch library {
+	case model.HttpLibraryFetch:
+		return strings.Contains(text, globalDispatcherSetter) ||
+			strings.Contains(text, "global") && strings.Contains(text, "fetch") && strings.Contains(text, "=")
+	case model.HttpLibraryAxios:
+		return strings.Contains(text, "axios") && strings.Contains(text, "defaults") ||
+			strings.Contains(text, "interceptors") && strings.Contains(text, "request")
+	}
+	return false
 }
 
-func containsAny(text string, parts []string) bool {
-	return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(text, part) })
+func replacesGlobalFetch(node *ast.Node, context *rule.Context) bool {
+	if !ast.IsBinaryExpression(node) || node.AsBinaryExpression().OperatorToken.Kind != ast.KindEqualsToken {
+		return false
+	}
+	left := sharedmisc.UnwrapExpression(node.AsBinaryExpression().Left)
+	member, ok := coresyntaxast.MemberAccess(left)
+	if !ok || member.Name != "fetch" {
+		return false
+	}
+	receiver := sharedmisc.UnwrapExpression(member.Receiver)
+	if !ast.IsIdentifier(receiver) || receiver.Text() != "global" && receiver.Text() != "globalThis" {
+		return false
+	}
+	return context.Checker == nil || coresyntaxast.IsUnshadowedGlobal(receiver, receiver.Text(), context.Checker)
+}
+
+func usesClientDefaults(node *ast.Node) bool {
+	member, ok := coresyntaxast.MemberAccess(node)
+	if !ok {
+		return false
+	}
+	receiver := sharedmisc.UnwrapExpression(member.Receiver)
+	name, _ := coresyntaxast.StaticMemberName(receiver)
+	if ast.IsIdentifier(receiver) {
+		name = receiver.Text()
+	}
+	return name == "axios" && member.Name == "defaults" ||
+		name == "interceptors" && member.Name == "request"
+}
+
+func setsClientLimit(file *ast.SourceFile, library model.HttpLibrary, context *rule.Context) bool {
+	if file == nil {
+		return possibleLimitSetter(context.Text, library)
+	}
+	if !possibleLimitSetter(file.Text(), library) {
+		return false
+	}
+	var visit func(*ast.Node) bool
+	visit = func(node *ast.Node) bool {
+		if library == model.HttpLibraryFetch {
+			if replacesGlobalFetch(node, context) || isDispatcherCall(node) {
+				return true
+			}
+		} else if usesClientDefaults(node) {
+			return true
+		}
+		return tsx.ForEachChildUntil(node, visit)
+	}
+	return visit(file.AsNode())
 }
 
 // projectSetsLimit reports a project that may limit all its fetch or axios calls in one place.
 func projectSetsLimit(library model.HttpLibrary, context *rule.Context) bool {
 	if context.Program == nil || context.Program.TS == nil {
-		return containsAny(context.Text, limitSetters[library])
+		return setsClientLimit(context.File, library, context)
 	}
 	return projectLimits.InProgram(context.Program, func() map[model.HttpLibrary]bool {
 		found := map[model.HttpLibrary]bool{}
@@ -50,11 +105,14 @@ func projectSetsLimit(library model.HttpLibrary, context *rule.Context) bool {
 			if file.IsDeclarationFile {
 				continue
 			}
-			for client, setters := range limitSetters {
-				if !found[client] && containsAny(file.Text(), setters) {
+			for _, client := range []model.HttpLibrary{model.HttpLibraryFetch, model.HttpLibraryAxios} {
+				if !found[client] && setsClientLimit(file, client, context) {
 					// A test replaces fetch for itself only.
 					found[client] = !isTestFile(file, context)
 				}
+			}
+			if found[model.HttpLibraryFetch] && found[model.HttpLibraryAxios] {
+				break
 			}
 		}
 		return found
@@ -271,9 +329,45 @@ func explicitRemoteURL(argument *ast.Node, context *rule.Context) bool {
 // cancel the request, and `duplex` streams an upload that a limit on the whole call would cut.
 var ownLimitKeys = []string{"dispatcher", "httpAgent", "httpsAgent", "cancelToken", "duplex"}
 
+// Only plain Axios configs with a single literal URL can stand in for a positional address.
+// A spread, adapter, agent or other transport setting can change the destination or deadline.
+func axiosLiteralURL(options *ast.Node) *ast.Node {
+	if !ast.IsObjectLiteralExpression(options) {
+		return nil
+	}
+	var url *ast.Node
+	for _, property := range options.Properties() {
+		if !ast.IsPropertyAssignment(property) {
+			return nil
+		}
+		name, known := coresyntaxast.StaticPropertyName(property.Name(), nil)
+		if !known {
+			return nil
+		}
+		switch name {
+		case "url":
+			if url != nil {
+				return nil
+			}
+			url = sharedmisc.UnwrapExpression(property.Initializer())
+			if !ast.IsStringLiteralLike(url) {
+				return nil
+			}
+		case "method", "headers", "params":
+		default:
+			return nil
+		}
+	}
+	return url
+}
+
 func directRequest(call *ast.Node, target *model.HttpCallDescription, context *rule.Context) bool {
 	arguments := tsx.Arguments(call)
-	if target.OptionsIndex == 0 || !(explicitRemoteURL(arguments[0], context) || configuredAddress(arguments[0], context, 0)) {
+	if target.OptionsIndex == 0 {
+		url := axiosLiteralURL(sharedmisc.UnwrapExpression(arguments[0]))
+		return target.Library == model.HttpLibraryAxios && len(arguments) == 1 && url != nil && explicitRemoteURL(url, context)
+	}
+	if !(explicitRemoteURL(arguments[0], context) || configuredAddress(arguments[0], context, 0)) {
 		return false
 	}
 	if len(arguments) <= target.OptionsIndex {
@@ -341,6 +435,9 @@ func deadlineEvidence(call *ast.Node, target *model.HttpCallDescription, runtime
 	handlerWaits := holdsUserRequest(call, target.Library, context)
 	server := runtime == sharedmisc.RuntimeNodeServer ||
 		(runtime == sharedmisc.RuntimeUnknown && (importsServerOnly(context.File) || showsServerCode(call, context)))
+	if !server && runtime == sharedmisc.RuntimeUnknown && target.Library == model.HttpLibraryFetch {
+		server = awaitedByServerCaller(call, context)
+	}
 	if !handlerWaits && (!server || requestsources.EnclosingRequestHandler(call) != nil ||
 		servesNoUser(context)) {
 		return ""

@@ -62,7 +62,7 @@ var (
 	}
 	promiseWrapperRule = modernRule{
 		ruleId:  "redundant-promise-wrapper",
-		message: "`new Promise` here only forwards another promise to `resolve` and `reject`. Return that promise directly, or `await` it in an async function; the wrapper adds nothing and is easy to break by dropping `reject`.",
+		message: "This `new Promise` forwards another promise. Return it directly only if evaluating it cannot throw synchronously. Otherwise, evaluate it inside an async function so exceptions still become rejections. Check that failures reach the caller.",
 	}
 	varRule = modernRule{
 		ruleId:  "var-declaration",

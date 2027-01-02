@@ -32,6 +32,9 @@ type Selection struct {
 type ReadOptions struct {
 	Pathspecs            []string
 	KeepUnchangedRenames bool
+	// When provided, match tracked destinations after Git has paired renames.
+	// Pathspecs still limit untracked files.
+	trackedFile func(string) bool
 	// NoticedRefs, when non-nil, suppresses duplicate stderr notices for the same ref or unopened folder.
 	NoticedRefs map[string]bool
 }
@@ -198,6 +201,8 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 		"-c", "core.quotepath=false",
 		"-c", "diff.noprefix=false",
 		"-c", "diff.mnemonicPrefix=false",
+		// A copy adds every line, while a move only changes the lines edited in transit.
+		"-c", "diff.renames=true",
 		"diff",
 		"-U0",
 		"--inter-hunk-context=0",
@@ -211,7 +216,13 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 	}
 	args = append(args, target...)
 	args = append(args, "--")
-	args = append(args, opts.Pathspecs...)
+	// Pathspecs hide rename candidates before Git matches them, including
+	// competing destinations that would otherwise win an exact match.
+	if opts.trackedFile != nil {
+		args = append(args, ".")
+	} else {
+		args = append(args, opts.Pathspecs...)
+	}
 
 	diffText, err := RunGit(directory, args, flag)
 	if err != nil {
@@ -224,9 +235,10 @@ func ReadChangedRanges(directory string, sel Selection, opts ReadOptions) (Chang
 		return Changes{}, notices, err
 	}
 	changes := ParseChangedRanges(diffText)
-	if !opts.KeepUnchangedRenames {
-		changes.DeleteWhere(func(file string) bool { return len(changes.Ranges[file]) == 0 })
-	}
+	changes.DeleteWhere(func(file string) bool {
+		return (!opts.KeepUnchangedRenames && len(changes.Ranges[file]) == 0) ||
+			(opts.trackedFile != nil && !opts.trackedFile(file))
+	})
 	if !sel.Staged {
 		lsArgs := append([]string{"ls-files", "--others", "--exclude-standard", "-z", "--"}, opts.Pathspecs...)
 		untracked := readGit(directory, lsArgs)

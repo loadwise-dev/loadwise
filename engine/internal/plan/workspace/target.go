@@ -15,6 +15,7 @@ type Ownership struct {
 	RootConfig     string
 	RootExclusions map[string]bool
 	PromotedScopes map[string]string
+	buildEntries   map[string]ScanEntry
 }
 
 // Workspace is WorkspaceTarget of cli-types.ts: the packages of a monorepo, or the projects inferred under a folder
@@ -33,8 +34,8 @@ type Workspace struct {
 	StandaloneScope []string
 	// Packages name each package and its folder relative to the working directory.
 	Packages []Directory
-	// scriptsLeftOut is true when some sources belong to no inferred package or project, and componentsLeftOut when some
-	// of those are JSX files.
+	// scriptsLeftOut marks in-scope sources left unchecked for lack of a config.
+	// componentsLeftOut indicates that some of those are JSX files.
 	scriptsLeftOut, componentsLeftOut bool
 }
 
@@ -342,8 +343,16 @@ func (p *planner) workspaceTarget() *Workspace {
 	for _, workspace := range toCheck.packages {
 		selected = append(selected, selection{Directory: workspace.Directory, config: workspace.Config})
 	}
+	var configSkips []string
 	for _, workspace := range toCheck.withoutConfig {
 		coverage := p.workspacePackageCoverage(workspace.Directory, selectedDirectories, p.listFiles)
+		if len(coverage.buildEntries) > 0 {
+			if toCheck.ownership == nil {
+				toCheck.ownership = &Ownership{}
+			}
+			toCheck.ownership.addBuildEntries(coverage.buildEntries)
+		}
+		configSkips = append(configSkips, coverage.configSkips...)
 		sources := slices.DeleteFunc(slices.Clone(coverage.sources), func(file string) bool { return !toCheck.keepsSource(file) })
 		selected = append(selected, selection{
 			Directory:      workspace,
@@ -354,7 +363,7 @@ func (p *planner) workspaceTarget() *Workspace {
 		for _, config := range coverage.configs {
 			folder := filepath.Dir(config)
 			selected = append(selected, selection{
-				Directory: Directory{workspace.Name + "/" + filepath.Base(folder), folder},
+				Directory: Directory{workspace.Name + "/" + relativePosix(workspace.Directory, folder), folder},
 				config:    config,
 			})
 		}
@@ -416,6 +425,13 @@ func (p *planner) workspaceTarget() *Workspace {
 			rootSkipped = root.skippedSources
 		}
 		target.SkippedSources = sweepExclusions(unchecked, rootSkipped)
+		configSkips = append(configSkips, rootSkipped...)
+		for index, file := range configSkips {
+			configSkips[index] = relativePosix(directory, file)
+		}
+		omitted := p.checkableScripts(directory, configSkips)
+		target.scriptsLeftOut = len(omitted) > 0
+		target.componentsLeftOut = slices.ContainsFunc(omitted, frontendJSX.MatchString)
 	}
 	for _, workspace := range chosen {
 		if workspace.hasConfig() {

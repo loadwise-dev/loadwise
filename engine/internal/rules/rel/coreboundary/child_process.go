@@ -3,6 +3,7 @@ package coreboundary
 import (
 	"maps"
 	"math"
+	"path"
 	"slices"
 	"strings"
 
@@ -872,7 +873,21 @@ func inheritsOutput(options *ast.Node, lookup *coresyntaxast.EffectivePropertyOp
 		return false
 	}
 	value := sharedmisc.UnwrapExpression(stdio.Initializer())
-	return ast.IsStringLiteralLike(value) && value.Text() == "inherit"
+	if !ast.IsArrayLiteralExpression(value) {
+		return ast.IsStringLiteralLike(value) && value.Text() == "inherit"
+	}
+	// stdin can be redirected independently. Descriptors 1 and 2 are the
+	// numeric equivalents of inheriting stdout and stderr in their own slots.
+	streams := value.Elements()
+	if len(streams) < 3 || ast.IsSpreadElement(streams[0]) {
+		return false
+	}
+	inherited := func(stream *ast.Node, descriptor string) bool {
+		stream = sharedmisc.UnwrapExpression(stream)
+		return ast.IsStringLiteralLike(stream) && stream.Text() == "inherit" ||
+			ast.IsNumericLiteral(stream) && stream.Text() == descriptor
+	}
+	return inherited(streams[1], "1") && inherited(streams[2], "2")
 }
 
 // mayStartShell reports options that turn the shell on, or that may do so out of sight.
@@ -884,17 +899,142 @@ func mayStartShell(options *ast.Node, lookup *coresyntaxast.EffectivePropertyOpt
 	return !ast.IsPropertyAssignment(shell) || sharedmisc.UnwrapExpression(shell.Initializer()).Kind != ast.KindFalseKeyword
 }
 
+// A script's current directory and its own source directory already exist.
+// Require a named directory or a caller-supplied path, including a final
+// component supplied to Node's path.join or path.resolve.
+func externalLaunchDirectory(directory *ast.Node, typeChecker *checker.Checker) bool {
+	directory = sharedmisc.UnwrapExpression(directory)
+	if ast.IsIdentifier(directory) {
+		if initializer := sharedmisc.ConstInitializer(directory, typeChecker); initializer != nil {
+			directory = initializer
+		}
+	}
+	if ast.IsCallExpression(directory) {
+		binding := coresyntaxast.ImportedMember(directory.Expression(), typeChecker)
+		arguments := tsx.Arguments(directory)
+		if len(arguments) == 0 || binding == nil || binding.Module != "path" || binding.Exported == nil ||
+			(*binding.Exported != "join" && *binding.Exported != "resolve") {
+			return false
+		}
+		directory = sharedmisc.UnwrapExpression(arguments[len(arguments)-1])
+	}
+	if ast.IsStringLiteralLike(directory) {
+		name := path.Base(path.Clean(strings.ReplaceAll(directory.Text(), "\\", "/")))
+		return name != "." && name != ".." && name != "/" && !strings.HasSuffix(name, ":")
+	}
+	if !ast.IsIdentifier(directory) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(directory)
+	return symbol != nil && symbol.ValueDeclaration != nil && symbol.ValueDeclaration.Kind == ast.KindParameter
+}
+
+// A detached child that the script explicitly stops waiting for is background
+// work. A failed launch can still end the parent before that work even starts.
+func detachedAndUnreferenced(call, options *ast.Node, lookup *coresyntaxast.EffectivePropertyOptions, typeChecker *checker.Checker) bool {
+	detached, unknown := coresyntaxast.EffectiveProperty(options, "detached", lookup, 0)
+	if unknown || detached == nil || !ast.IsPropertyAssignment(detached) || detached.Parent != options ||
+		sharedmisc.UnwrapExpression(detached.Initializer()).Kind != ast.KindTrueKeyword || inheritsOutput(options, lookup) {
+		return false
+	}
+	unrefs := func(node *ast.Node) bool {
+		access := memberAccessOn(resource.OutermostWrapper(node))
+		if access == nil {
+			return false
+		}
+		method, _ := coresyntaxast.StaticMemberName(access)
+		return method == "unref" && isImmediatelyInvoked(access)
+	}
+	if unrefs(call) {
+		return true
+	}
+	declaration := tsx.Parent(resource.OutermostWrapper(call))
+	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) {
+		return false
+	}
+	scope := coreresource.ResourceScope(declaration.Parent.Parent)
+	for _, use := range resource.ReferencesTo(declaration, scope, typeChecker) {
+		if unrefs(use) && runPosition(use, scope, typeChecker, map[*ast.Node]bool{}) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// A script that catches exceptions and observes completion of a fixed command
+// still misses the asynchronous error event when that command cannot start.
+func scriptCatchesLaunch(call *ast.Node, typeChecker *checker.Checker) bool {
+	arguments := tsx.Arguments(call)
+	if len(arguments) > 1 && !ast.IsObjectLiteralExpression(arguments[1]) {
+		list := arguments[1]
+		if !ast.IsArrayLiteralExpression(list) {
+			return false
+		}
+		for _, argument := range list.Elements() {
+			if !ast.IsStringLiteralLike(argument) {
+				return false
+			}
+		}
+	}
+	declaration := tsx.Parent(call)
+	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) {
+		return false
+	}
+	statement := declaration.Parent.Parent
+	block := statement.Parent
+	if !ast.IsVariableStatement(statement) || !ast.IsBlock(block) || !ast.IsTryStatement(block.Parent) {
+		return false
+	}
+	attempt := block.Parent.AsTryStatement()
+	if attempt.TryBlock != block || attempt.CatchClause == nil || len(tsx.Statements(attempt.CatchClause.AsCatchClause().Block)) == 0 {
+		return false
+	}
+	statements := tsx.Statements(block)
+	next := slices.Index(statements, statement) + 1
+	if next == 0 || next >= len(statements) || !ast.IsExpressionStatement(statements[next]) {
+		return false
+	}
+	observer := statements[next].Expression()
+	if !ast.IsCallExpression(observer) || ast.IsOptionalChain(observer) || len(tsx.Arguments(observer)) != 2 {
+		return false
+	}
+	access := observer.Expression()
+	method, _ := coresyntaxast.StaticMemberName(access)
+	event := tsx.Arguments(observer)[0]
+	if !listenerMethods(method) || !ast.IsStringLiteralLike(event) || (event.Text() != "close" && event.Text() != "exit") {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(access.Expression())
+	return symbol != nil && symbol.ValueDeclaration == declaration
+}
+
+func hasNulArgument(arguments []*ast.Node) bool {
+	if len(arguments) < 2 {
+		return false
+	}
+	list := sharedmisc.UnwrapExpression(arguments[1])
+	return ast.IsArrayLiteralExpression(list) && slices.ContainsFunc(list.Elements(), func(element *ast.Node) bool {
+		argument := sharedmisc.UnwrapExpression(element)
+		return ast.IsStringLiteralLike(argument) && strings.ContainsRune(argument.Text(), 0)
+	})
+}
+
 // launchCanFail reports a spawn or fork whose crash on a failed start is worth reporting. A shell always starts and
 // reports a missing command by exit code, and a wrapper that forwards a caller's command and its output already ends
 // with that command's error.
-func launchCanFail(call *ast.Node, member string, typeChecker *checker.Checker) bool {
+func launchCanFail(call *ast.Node, member string, typeChecker *checker.Checker, developerScript bool) bool {
 	arguments := tsx.Arguments(call)
 	if len(arguments) == 0 {
 		return false
 	}
 	command := sharedmisc.UnwrapExpression(arguments[0])
 	literalCommand := ast.IsStringLiteralLike(command)
-	if literalCommand && systemShell(command.Text()) {
+	// Node rejects an empty command or a NUL in argv synchronously, before
+	// there is a child process that could emit an unhandled error.
+	if literalCommand && (command.Text() == "" || strings.ContainsRune(command.Text(), 0) || systemShell(command.Text())) {
+		return false
+	}
+	if hasNulArgument(arguments) {
 		return false
 	}
 	// This program is running, so its own binary exists, and `sh -c` is a shell by another name.
@@ -905,13 +1045,27 @@ func launchCanFail(call *ast.Node, member string, typeChecker *checker.Checker) 
 	takesShell := member == "spawn"
 	options, unknown := launchOptions(arguments, typeChecker)
 	if options == nil {
-		return !unknown || !takesShell
+		if developerScript && takesShell && literalCommand && !unknown {
+			return scriptCatchesLaunch(call, typeChecker)
+		}
+		return !developerScript && (!unknown || !takesShell)
 	}
 	lookup := &coresyntaxast.EffectivePropertyOptions{Checker: typeChecker, ResolveSpread: func(spread *ast.Node) *ast.Node {
 		return launchOptionsLiteral(spread, typeChecker)
 	}}
 	if takesShell && mayStartShell(options, lookup) {
 		return false
+	}
+	if developerScript {
+		if !takesShell || !literalCommand || options.Parent != call {
+			return false
+		}
+		// Even a locally installed tool can fail to start in a missing directory.
+		cwd, _ := coresyntaxast.EffectiveProperty(options, "cwd", lookup, 0)
+		external := cwd != nil && ast.IsPropertyAssignment(cwd) && cwd.Parent == options && externalLaunchDirectory(cwd.Initializer(), typeChecker)
+		if !external && !detachedAndUnreferenced(call, options, lookup, typeChecker) && !scriptCatchesLaunch(call, typeChecker) {
+			return false
+		}
 	}
 	forwarded := !literalCommand || forwardsArguments(arguments)
 	return !forwarded || !inheritsOutput(options, lookup)
@@ -989,8 +1143,8 @@ func CheckChildProcesses(context *rule.Context, file string) []*rule.Finding {
 			continue
 		}
 		finding := coreresource.FindingAt(sourceFile, file, spawned.call, "child-process-without-error-listener", failureMessage(spawned.member))
-		if alwaysEmitting(spawned.member) && launchCanFail(spawned.call, spawned.member, context.Checker) && !runsOnlyInTests(context, file) &&
-			!requestnodeperf.IsDeveloperScript(context, sourceFile) {
+		if alwaysEmitting(spawned.member) && !runsOnlyInTests(context, file) &&
+			launchCanFail(spawned.call, spawned.member, context.Checker, requestnodeperf.IsDeveloperScript(context, sourceFile)) {
 			finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.UnheardLaunchFailure)
 		}
 		findings = append(findings, finding)

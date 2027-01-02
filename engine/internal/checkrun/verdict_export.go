@@ -9,16 +9,22 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
+	"github.com/loadwise-dev/loadwise/engine/internal/fixhistory"
 )
 
 // SavedOutcome is one review decision of a stored receipt.
 type SavedOutcome struct {
 	ID, Checker, RuleID, RootFile, Status, Evidence string
 	Line                                            *int
+	HistoryRoot                                     string `json:"-"`
 }
 
-func savedOutcome(outcome *reviewOutcome) SavedOutcome {
-	return SavedOutcome{outcome.ID, outcome.Checker, outcome.RuleID, outcome.RootFile, outcome.Status, outcome.Evidence, outcome.Line}
+func savedOutcome(outcome *reviewOutcome, historyRoot string) SavedOutcome {
+	return SavedOutcome{
+		ID: outcome.ID, Checker: outcome.Checker, RuleID: outcome.RuleID,
+		RootFile: outcome.RootFile, HistoryRoot: historyRoot, Line: outcome.Line,
+		Status: outcome.Status, Evidence: outcome.Evidence,
+	}
 }
 
 func hostVerdictGuard() *verdictGuard {
@@ -44,7 +50,7 @@ func ActiveVerdicts(project string) []SavedOutcome {
 		slices.Sort(files)
 		for _, file := range files {
 			for _, outcome := range store.byFile[file] {
-				active = append(active, savedOutcome(outcome))
+				active = append(active, savedOutcome(outcome, store.root))
 			}
 		}
 	}
@@ -58,9 +64,15 @@ func RecordedVerdicts(project string) []SavedOutcome {
 		return nil
 	}
 	var recorded []SavedOutcome
-	for _, record := range readReviewRecords(guard.readableHistory(project)) {
+	histories := guard.readableHistory(project)
+	for _, record := range readReviewRecords(histories) {
 		for _, outcome := range record.outcomes() {
-			recorded = append(recorded, savedOutcome(&outcome))
+			file, err := fixhistory.ReviewPath(outcome.RootFile, record.root, histories[0].root)
+			if err != nil {
+				continue
+			}
+			outcome.RootFile = file
+			recorded = append(recorded, savedOutcome(&outcome, histories[0].root))
 		}
 	}
 	return recorded

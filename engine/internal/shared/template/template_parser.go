@@ -337,6 +337,17 @@ func (p *templateParser) readConstruct(at int, sfcWrapper bool) int {
 	if character == '{' {
 		return p.readBrace(at)
 	}
+	// Read literal label text as a run so whitespace references count as whitespace.
+	if p.dialect == DialectHTML && p.top().tagName == "label" {
+		text := p.source.Text[at:p.source.End]
+		if end := strings.IndexAny(text, "<{"); end >= 0 {
+			text = text[:end]
+		}
+		if jskit.Trim(normalizeBlankName(p.dialect, text)) != "" {
+			p.top().hasPossibleDirectText = true
+		}
+		return at + len(text)
+	}
 	return -1
 }
 
@@ -808,6 +819,8 @@ func (p *templateParser) readStartTag(at int, sfcWrapper bool) int {
 	frame.isTemplateContent = parsed.externalThen || p.isTemplateContent(tagName, parent)
 	// Track SVG text only in an icon directly inside a button and its groups.
 	switch tagName {
+	case "label":
+		frame.trackButtonText = p.dialect == DialectHTML
 	case "svg":
 		frame.trackButtonText = parent.tagName == "button"
 	case "g":
@@ -958,6 +971,7 @@ func (p *templateParser) readRawText(frame *openElement, bodyStart int) int {
 	if frame.tagName == "title" {
 		body := sliceText(text, bodyStart, bodyEnd)
 		if !strings.ContainsAny(body, "<{") {
+			body = normalizeBlankName(p.dialect, body)
 			frame.staticText = &body
 		}
 	}

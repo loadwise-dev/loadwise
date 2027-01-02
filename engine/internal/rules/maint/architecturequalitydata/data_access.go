@@ -8,6 +8,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/architecture"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/maintanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
@@ -85,7 +86,7 @@ func runtimeLoaders(sourceFile *ast.SourceFile) func(callee *ast.Node) bool {
 		if ast.IsIdentifier(callee) {
 			return loaders.Has(callee.Text()) && available(callee.Text(), callee)
 		}
-		if !ast.IsPropertyAccessExpression(callee) || callee.Name().Text() != "require" {
+		if name, ok := coresyntaxast.StaticMemberName(callee); !ok || name != "require" {
 			return false
 		}
 		receiver := sharedmisc.UnwrapExpression(callee.Expression())

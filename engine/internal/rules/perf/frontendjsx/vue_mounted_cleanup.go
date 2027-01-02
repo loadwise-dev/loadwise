@@ -4,12 +4,14 @@ package frontendjsx
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/callsyntax"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/collections"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -187,7 +189,49 @@ func overwritingLeak(later []*acquiredLeak, earlier *acquiredLeak, typeChecker *
 	return nil
 }
 
-// unmatchedVueLeak is the first interval that nothing can clear, else the first without a release, else nil.
+// A setup-local declaration creates a different callback for each instance.
+// Direct calls do not expose it, but even a single alias might enable cleanup.
+func vueResizeProof(callback, registration *ast.Node, context *rule.Context) *rule.Object {
+	component, ok := sharedmisc.ComponentOfScript(context.File.FileName())
+	if !ok || !strings.HasSuffix(component, ".vue") || !ast.IsCallExpression(tsx.Parent(callback)) {
+		return nil
+	}
+	mount := tsx.Parent(tsx.Parent(callback))
+	if !ast.IsExpressionStatement(mount) || tsx.Parent(mount) != context.File.AsNode() ||
+		!ast.IsExpressionStatement(tsx.Parent(registration)) || tsx.Parent(tsx.Parent(registration)) != callback.Body() {
+		return nil
+	}
+	// LeakOfNode has established the global receiver. Options can supply once or an abort signal.
+	callee := registration.Expression()
+	args := tsx.Arguments(registration)
+	if !ast.IsPropertyAccessExpression(callee) || !ast.IsIdentifier(callee.Expression()) || callee.Expression().Text() != "window" ||
+		len(args) != 2 || !ast.IsStringLiteralLike(args[0]) || args[0].Text() != "resize" || !ast.IsIdentifier(args[1]) {
+		return nil
+	}
+	handler := args[1]
+	symbol := context.Checker.GetSymbolAtLocation(handler)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return nil
+	}
+	declaration := symbol.Declarations[0]
+	if !ast.IsFunctionDeclaration(declaration) || declaration.Body() == nil || tsx.Parent(declaration) != context.File.AsNode() ||
+		ast.GetCombinedModifierFlags(declaration)&ast.ModifierFlagsExport != 0 {
+		return nil
+	}
+	for _, use := range coresyntaxast.ReferencesOf(handler, context.File.AsNode(), context.Checker) {
+		parent := tsx.Parent(use)
+		if use != declaration.Name() && !(ast.IsCallExpression(parent) && parent.Expression() == use) {
+			return nil
+		}
+	}
+	if startsOnlyOnce(registration, context.Checker) || ownedByAppRoot(registration, context) ||
+		!sharedmisc.OnlyInVueSetup(context.FS(), component, handler.Text()) {
+		return nil
+	}
+	return rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.UnreleasedVueResize)
+}
+
+// Prefer a proven leak over the first unmatched resource.
 func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns func() *frontendlifecycle.Teardowns) *acquiredLeak {
 	typeChecker := context.Checker
 	var firstUnproven *acquiredLeak
@@ -231,12 +275,13 @@ func unmatchedVueLeak(callback *ast.Node, context *rule.Context, getTeardowns fu
 		if released {
 			continue
 		}
-		if overwritten == nil && teardowns.MayRelease(leak.Release, matches) {
+		if overwritten == nil && teardowns.MayRelease(leak.Release, target, typeChecker, matches) {
 			continue
 		}
-		// A listener is no proof here: page layouts, which live as long as the page, often leave theirs in place.
 		if leak.Reason == "" && leak.Release == "clearInterval" {
 			entry.proof = LeakProof(node, leak, context)
+		} else if leak.Reason == "" && leak.Release == "removeEventListener" {
+			entry.proof = vueResizeProof(callback, node, context)
 		}
 		if entry.proof != nil {
 			return entry

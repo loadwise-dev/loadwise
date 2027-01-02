@@ -5,6 +5,7 @@ package requestsequelize
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -173,19 +174,25 @@ func isSlot(slot *ast.Node, node *ast.Node) bool {
 }
 
 func isKnexClient(expression *ast.Node, context *rule.Context) bool {
-	if isPackageType(context, expression, knexPackages, relcore.KnexDatabaseTypes) {
-		return true
-	}
-	client := perfanalysis.ImportedClient(context.FS(), expression, context.Checker)
-	return client != nil && client.PackageName == "knex"
+	return isBuilderClient(expression, context, knexPackages, relcore.KnexDatabaseTypes)
 }
 
 func isKyselyClient(expression *ast.Node, context *rule.Context) bool {
-	if isPackageType(context, expression, kyselyPackages, kyselyClientTypes) {
+	return isBuilderClient(expression, context, kyselyPackages, kyselyClientTypes)
+}
+
+func isBuilderClient(expression *ast.Node, context *rule.Context, packages, typeNames []string) bool {
+	if isPackageType(context, expression, packages, typeNames) {
 		return true
 	}
+	// The package checker already tries ImportedClient on any, and both
+	// drivers' fallback client types are included above. Only a cast can
+	// hide an unresolved client behind a different outer type.
+	if skipOuterExpressions(expression) == expression {
+		return false
+	}
 	client := perfanalysis.ImportedClient(context.FS(), expression, context.Checker)
-	return client != nil && client.PackageName == "kysely"
+	return client != nil && slices.Contains(packages, client.PackageName)
 }
 
 // calledName is the token the finding points at: the method name when it is written as a property, else the callee.
@@ -297,7 +304,7 @@ func builderChainOf(
 				continue
 			}
 		}
-		if len(steps) > 0 && isBuilderType(current) {
+		if len(steps) > 0 && isBuilderType != nil && isBuilderType(current) {
 			fromBuilderType = true
 			break
 		}
@@ -594,6 +601,14 @@ func checkKnexStarProjection(call *ast.Node, context *rule.Context) bool {
 	if !ok || !knexProjectionSteps[access.Name] {
 		return false
 	}
+	// Only the step that names the wildcard can report it. Empty selections
+	// and later clears still go through the implicit read check.
+	if !slices.ContainsFunc(tsx.Arguments(call), func(argument *ast.Node) bool {
+		_, found := starProjectionText(argument)
+		return found
+	}) {
+		return false
+	}
 	chain := builderChainOf(
 		call,
 		func(expression *ast.Node) bool { return isKnexClient(expression, context) },
@@ -653,7 +668,31 @@ func isReturnedFromAsync(expression *ast.Node) bool {
 	return owner != nil && coresyntaxast.IsAsyncFunction(owner)
 }
 
-func isDeferredKnexExecution(call *ast.Node, typeChecker *checker.Checker) bool {
+var awaitedIdentifiers = rule.NewKey[map[string]bool]("requestsequelize.awaited-identifiers")
+
+func deferredAwaitNames(file *ast.SourceFile) map[string]bool {
+	// The parser can recover an await keyword containing a Unicode escape.
+	// Leave comments, strings and escaped tokens to the syntax tree.
+	if !strings.Contains(file.Text(), "await") && !strings.Contains(file.Text(), `\u`) {
+		return nil
+	}
+	return collectAwaitedIdentifiers(file)
+}
+
+func collectAwaitedIdentifiers(file *ast.SourceFile) map[string]bool {
+	names := map[string]bool{}
+	tsx.ForEachDescendant(file.AsNode(), func(node *ast.Node) {
+		if ast.IsAwaitExpression(node) {
+			operand := sharedmisc.UnwrapExpression(tsx.Unreparse(node.Expression()))
+			if ast.IsIdentifier(operand) {
+				names[operand.Text()] = true
+			}
+		}
+	})
+	return names
+}
+
+func isDeferredKnexExecution(call *ast.Node, context *rule.Context) bool {
 	outer := sharedmisc.OutermostExpression(call)
 	declaration := tsx.Parent(outer)
 	if !ast.IsVariableDeclaration(declaration) ||
@@ -661,8 +700,16 @@ func isDeferredKnexExecution(call *ast.Node, typeChecker *checker.Checker) bool 
 		!ast.IsIdentifier(declaration.Name()) {
 		return false
 	}
+	// A deferred read needs an awaited reference. Check syntax once before resolving symbols
+	// for every call initializer. Matching names still need the shadowing and use checks below.
+	names := awaitedIdentifiers.InFile(context, func() map[string]bool {
+		return deferredAwaitNames(context.File)
+	})
+	if !names[declaration.Name().Text()] {
+		return false
+	}
 	executed := false
-	for _, reference := range requestnode.BindingUses(declaration, typeChecker) {
+	for _, reference := range requestnode.BindingUses(declaration, context.Checker) {
 		use := sharedmisc.OutermostExpression(reference)
 		parent := tsx.Parent(use)
 		if ast.IsAssignmentTarget(use) {
@@ -689,7 +736,7 @@ func isDeferredKnexExecution(call *ast.Node, typeChecker *checker.Checker) bool 
 // The steps that may still run are the filters, joins, ordering and paging of a row read plus the
 // projection steps themselves; a write, aggregate or unknown step means the chain is not such a read.
 func checkKnexImplicitStar(call *ast.Node, context *rule.Context) {
-	if chainTop(call) != call {
+	if _, continues := nextChainStep(call); continues {
 		return
 	}
 	access, hasAccess := coresyntaxast.MemberAccess(skipOuterExpressions(call.Expression()))
@@ -697,16 +744,17 @@ func checkKnexImplicitStar(call *ast.Node, context *rule.Context) {
 	if !endsInPromiseStep &&
 		!isAwaited(call) &&
 		!isReturnedFromAsync(call) &&
-		!isDeferredKnexExecution(call, context.Checker) {
+		!isDeferredKnexExecution(call, context) {
 		return
 	}
+	// A typed builder alone cannot establish the initial projection.
 	chain := builderChainOf(
 		call,
 		func(expression *ast.Node) bool { return isKnexClient(expression, context) },
-		func(expression *ast.Node) bool { return isKnexBuilderType(expression, context) },
+		nil,
 		context.Checker,
 	)
-	if chain == nil || chain.fromBuilderType || isNestedQuery(chain.top, context.Checker) {
+	if chain == nil || isNestedQuery(chain.top, context.Checker) {
 		return
 	}
 	promiseIndex := -1

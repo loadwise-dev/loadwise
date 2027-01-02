@@ -74,8 +74,8 @@ func TestForeignKeyIndexNameKeepsUTF8Limit(t *testing.T) {
 
 func TestMysqlUnusedIndexKeepsForeignKeyBacking(t *testing.T) {
 	model, err := decodeSchemaModel(parse(t, `{"$map":[["shop.items",{"schema":"shop","name":"items","columns":[],
-		"indexes":[{"name":"owner_idx","keys":[{"column":"owner_id"}],"unique":false,"primary":false,"method":"btree"},
-		{"name":"sku_idx","keys":[{"column":"sku"}],"unique":false,"primary":false,"method":"btree"}],
+		"indexes":[{"name":"owner_idx","keys":[{"column":"owner_id"}],"unique":false,"primary":false,"method":"btree","usable":true},
+		{"name":"sku_idx","keys":[{"column":"sku"}],"unique":false,"primary":false,"method":"btree","usable":true}],
 		"foreignKeys":[{"name":"fk_owner","columns":["owner_id"],"references":{"table":"shop.owners","columns":["id"]}}]}]]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +87,78 @@ func TestMysqlUnusedIndexKeepsForeignKeyBacking(t *testing.T) {
 	}
 	if got := findings[0].String("contextualReason"); !strings.Contains(got, "an unknown period") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestMysqlForeignKeyNeedsFullColumnsBeforeDroppingAlternatives(t *testing.T) {
+	const catalog = `{"$map":[["shop.items",{"schema":"shop","name":"items","indexes":[
+		{"name":"exact","method":"btree","usable":true,"keys":[{"column":"tenant","prefixLength":null},{"column":"code","prefixLength":null}]},
+		{"name":"wide","method":"btree","usable":true,"keys":[{"column":"tenant","prefixLength":null},{"column":"code","prefixLength":8},{"column":"status","prefixLength":4}]}
+	],"foreignKeys":[{"name":"fk","columns":["tenant","code"]}]}]]}`
+	rows := recordRows(parse(t, `[{"schema_name":"shop","table_name":"items","index_name":"exact"},
+		{"schema_name":"shop","table_name":"items","index_name":"wide"}]`))
+	for _, sample := range []struct{ name, snapshot, drop string }{
+		{"truncated second key", catalog, "wide"},
+		{"truncated trailing key", strings.Replace(catalog, `"prefixLength":8`, `"prefixLength":null`, 1), "exact"},
+		{"legacy unknown widths", strings.ReplaceAll(catalog, `,"prefixLength":null`, ""), ""},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			model, err := decodeSchemaModel(parse(t, sample.snapshot))
+			if err != nil {
+				t.Fatal(err)
+			}
+			findings := mysqlCatalogFindings(model, rows, nil, nil)
+			if sample.drop == "" {
+				if len(findings) != 0 {
+					t.Fatalf("unexpected drops: %s", findingsJSON(t, findings))
+				}
+				return
+			}
+			if len(findings) != 1 || !strings.Contains(findings[0].String("suggestion"), "DROP INDEX `"+sample.drop+"`") {
+				t.Fatalf("expected only %s, got %s", sample.drop, findingsJSON(t, findings))
+			}
+		})
+	}
+}
+
+func TestMysqlRedundantChainKeepsOneVerifiedCover(t *testing.T) {
+	model, err := decodeSchemaModel(parse(t, `{"$map":[["shop.items",{"schema":"shop","name":"items","indexes":[
+		{"name":"disabled","method":"btree","usable":false,"keys":[{"column":"owner","prefixLength":null}]},
+		{"name":"unknown","method":"btree","keys":[{"column":"owner","prefixLength":null}]},
+		{"name":"legacy","method":"btree","usable":true,"keys":[{"column":"owner"}]},
+		{"name":"partial","method":"btree","usable":true,"keys":[{"column":"owner","prefixLength":3}]},
+		{"name":"by_owner","method":"btree","usable":true,"keys":[{"column":"owner","prefixLength":null}]},
+		{"name":"by_code","method":"btree","usable":true,"keys":[{"column":"owner","prefixLength":null},{"column":"code","prefixLength":null}]},
+		{"name":"by_date","method":"btree","usable":true,"keys":[{"column":"owner","prefixLength":null},{"column":"code","prefixLength":null},{"column":"date","prefixLength":null}]}
+	]}]]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused := recordRows(parse(t, `[{"schema_name":"shop","table_name":"items","index_name":"by_date"},
+		{"schema_name":"shop","table_name":"items","index_name":"by_code"}]`))
+	rows := recordRows(parse(t, `[
+		{"schema_name":"shop","table_name":"items","redundant_index_name":"by_owner","dominant_index_name":"by_code","redundant_index_columns":"owner","dominant_index_columns":"owner,code"},
+		{"schema_name":"shop","table_name":"items","redundant_index_name":"by_code","dominant_index_name":"by_date","redundant_index_columns":"owner,code","dominant_index_columns":"owner,code,date"}
+	]`))
+	for _, order := range [][]record{rows, {rows[1], rows[0]}} {
+		findings := mysqlCatalogFindings(model, unused, order, nil)
+		if len(findings) != 2 {
+			t.Fatalf("expected two distinct drops, got %s", findingsJSON(t, findings))
+		}
+		for position, finding := range findings {
+			name := jsString(member(order[position], "redundant_index_name"))
+			if !strings.Contains(finding.String("message"), "covered by `by_date`") ||
+				!strings.Contains(finding.String("suggestion"), "DROP INDEX `"+name+"`") {
+				t.Fatalf("expected %s covered by retained by_date, got %s", name, findingsJSON(t, findings))
+			}
+		}
+	}
+	for _, excluded := range []string{"disabled", "unknown", "legacy", "partial", "missing"} {
+		invalid := recordRows(parse(t, `[{"schema_name":"shop","table_name":"items",
+			"redundant_index_name":"by_owner","dominant_index_name":"`+excluded+`"}]`))
+		if findings := mysqlCatalogFindings(model, nil, invalid, nil); len(findings) != 0 {
+			t.Fatalf("%s should not establish coverage: %s", excluded, findingsJSON(t, findings))
+		}
 	}
 }
 

@@ -204,6 +204,66 @@ func itemFailureFlow(statement *ast.Node, owner model.RepeatOwner) int {
 	return itemFailures{owner: owner}.flow(statement)
 }
 
+// BranchEndsLoop requires an immediate exit on both arms. A surrounding
+// catch or finally could turn a throw or return into a retry.
+func BranchEndsLoop(statement, owner *ast.Node) bool {
+	if !ast.IsIfStatement(statement) || !coresyntaxast.IsLoopStatement(owner) {
+		return false
+	}
+	branch := statement.AsIfStatement()
+	if branch.ElseStatement == nil {
+		return false
+	}
+	thenExit, elseExit := directExitArm(branch.ThenStatement), directExitArm(branch.ElseStatement)
+	if thenExit == nil || elseExit == nil {
+		return false
+	}
+	for child := statement; child.Parent != owner; child = child.Parent {
+		parent := child.Parent
+		if parent == nil {
+			return false
+		}
+		switch parent.Kind {
+		case ast.KindBlock, ast.KindIfStatement, ast.KindCatchClause:
+		case ast.KindTryStatement:
+			attempt := parent.AsTryStatement()
+			if child != attempt.FinallyBlock && (child != attempt.CatchClause || attempt.FinallyBlock != nil) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	// A break only stops the inner traversal. Two returns also end an
+	// enclosing loop unless a catch or finally can redirect control.
+	bothReturn := ast.IsReturnStatement(thenExit) && ast.IsReturnStatement(elseExit)
+	for parent := owner.Parent; parent != nil && !ast.IsFunctionLike(parent); parent = parent.Parent {
+		if ast.IsTryStatement(parent) {
+			bothReturn = false
+		}
+		if coresyntaxast.IsLoopStatement(parent) && !bothReturn {
+			return false
+		}
+	}
+	// Each arm is a direct return, throw or break. The ancestor walk above
+	// excludes switches, labels and inner loops that could absorb a break.
+	return true
+}
+
+func directExitArm(statement *ast.Node) *ast.Node {
+	if ast.IsBlock(statement) {
+		steps := tsx.Statements(statement)
+		if len(steps) != 1 {
+			return nil
+		}
+		statement = steps[0]
+	}
+	if ast.IsReturnStatement(statement) || ast.IsThrowStatement(statement) || ast.IsBreakStatement(statement) {
+		return statement
+	}
+	return nil
+}
+
 func hasItemFailureOutcome(call *ast.Node, owner model.RepeatOwner, typeChecker *checker.Checker, outcomes int) bool {
 	if owner == nil {
 		return false

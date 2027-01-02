@@ -15,7 +15,7 @@ func init() {
 		Node:  UnboundedListQueriesCheck,
 	}, rule.Entry{
 		Hook: perf.HookTaggedTemplate, Name: "datastores/postgres-js#checkPostgresJsTemplate", Unit: unitID,
-		Rules: []string{"pg-count-materialization", "pg-first-materialization", "pg-filter-materialization", "pg-top-k-materialization"},
+		Rules: []string{"pg-query-in-loop", "pg-count-materialization", "pg-first-materialization", "pg-filter-materialization", "pg-top-k-materialization"},
 		Node:  CheckPostgresJsTemplate,
 	}, rule.Entry{
 		Hook: perf.HookTaggedTemplate, Name: "orm/postgres-js-paging#check", Unit: unitID,

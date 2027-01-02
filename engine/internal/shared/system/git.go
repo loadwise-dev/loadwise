@@ -18,6 +18,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/nativepath"
 )
 
 // GitRunOptions is GitRunOptions of git.ts. Pointer fields are `undefined` when nil.
@@ -52,13 +53,14 @@ const gitPipeGrace = time.Second
 
 // realpath is fs.realpathSync.native. filepath.EvalSymlinks does not follow Windows junctions, so it would trust an
 // executable that a junction places inside the project. Tests stand in for links they cannot create.
-var realpath = observed.Realpath
+var realpath = nativepath.Realpath
 
 // Scans alternate between the repository root and individual workspaces.
 const maxGitLookupDirectories = 32
 
 var gitLookup struct {
 	sync.Mutex
+	recording   observed.RecordingID
 	cwd         string
 	searchPath  string
 	byDirectory map[string]string
@@ -77,7 +79,9 @@ func GitExecutable(directory string) string {
 	}
 	gitLookup.Lock()
 	defer gitLookup.Unlock()
-	if gitLookup.cwd != cwd || gitLookup.searchPath != searchPath {
+	recording := observed.CurrentRecording()
+	if gitLookup.cwd != cwd || gitLookup.searchPath != searchPath || gitLookup.recording != recording {
+		gitLookup.recording = recording
 		gitLookup.cwd, gitLookup.searchPath = cwd, searchPath
 		gitLookup.byDirectory = make(map[string]string)
 	}
@@ -105,7 +109,7 @@ func findGit(directory, cwd, searchPath string) string {
 			continue
 		}
 		roots = append(roots, FileKey(absolute))
-		if real, err := realpath(absolute); err == nil {
+		if real, err := observed.Realpath(absolute); err == nil {
 			roots = append(roots, FileKey(real))
 		}
 	}
@@ -122,6 +126,17 @@ func findGit(directory, cwd, searchPath string) string {
 		filename = "git.exe"
 	}
 	fallback := ""
+	// A Windows PATH entry can be searchable without allowing a listing of
+	// its ancestors. Repeat negative probes by exact path on replay.
+	var missing []string
+	recordMisses := runtime.GOOS == "windows" && observed.Active()
+	if recordMisses {
+		defer func() {
+			if len(missing) != 0 {
+				observed.Asked(observed.MissingGitRunner, "", missing, "", observed.Answer{})
+			}
+		}()
+	}
 	for _, entry := range filepath.SplitList(searchPath) {
 		if runtime.GOOS == "windows" {
 			entry = strings.TrimSpace(entry)
@@ -134,7 +149,15 @@ func findGit(directory, cwd, searchPath string) string {
 		}
 		candidate := filepath.Join(entry, filename)
 		real, err := realpath(candidate)
+		if recordMisses && errors.Is(err, os.ErrNotExist) {
+			missing = append(missing, candidate)
+			continue
+		}
+		observed.Looked(candidate, err)
 		if err != nil {
+			if recordMisses {
+				observed.Taint("Git executable lookup failed for " + candidate)
+			}
 			continue
 		}
 		key, resolved := FileKey(candidate), FileKey(real)
@@ -198,11 +221,11 @@ func hooksOwnGitDirectory(directory string) bool {
 	if !filepath.IsAbs(gitFile) {
 		gitFile = filepath.Join(gitDirectory, gitFile)
 	}
-	worktree, err := realpath(filepath.Dir(gitFile))
+	worktree, err := observed.Realpath(filepath.Dir(gitFile))
 	if err != nil {
 		return false
 	}
-	real, err := realpath(directory)
+	real, err := observed.Realpath(directory)
 	return err == nil && IsPathInsideOrEqual(FileKey(worktree), FileKey(real))
 }
 

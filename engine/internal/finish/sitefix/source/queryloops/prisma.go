@@ -7,6 +7,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/sitefix/source/fixkit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -91,7 +92,8 @@ func emptyAggregate(options *orderedProps) (string, bool) {
 	return "{ " + strings.Join(parts, ", ") + " }", true
 }
 
-func prismaLookup(call *ast.Node, sourceFile *ast.SourceFile) *sitefix.Result {
+func prismaLookup(call *ast.Node, input sitefix.Input) *sitefix.Result {
+	sourceFile := input.File.Source
 	delegate := call.Expression().Expression()
 	mode, ok := prismaModes[call.Expression().Name().Text()]
 	if !ok || !ast.IsPropertyAccessExpression(delegate) || !fixkit.IsPlainReference(delegate) || len(call.Arguments()) != 1 {
@@ -99,6 +101,12 @@ func prismaLookup(call *ast.Node, sourceFile *ast.SourceFile) *sitefix.Result {
 	}
 	site := loopLookup(sourceFile, call)
 	if site == nil {
+		return nil
+	}
+	// An included collection may already have the data this read fetches.
+	// A generated batch could silently change which snapshot is observed.
+	if mode == "list" && input.Finding != nil && ast.IsPropertyAccessExpression(site.loop.AsForInOrOfStatement().Expression) &&
+		findingString(input.Finding, "confidenceReason") == evidence.PrismaSerialRowRead {
 		return nil
 	}
 	options := plainProperties(call.Arguments()[0])
@@ -501,7 +509,7 @@ func prismaQueryInLoop(input sitefix.Input) *sitefix.Result {
 		return prismaWriteTransaction(sourceFile, call)
 	}
 	if _, ok := prismaModes[method]; ok {
-		return prismaLookup(call, sourceFile)
+		return prismaLookup(call, input)
 	}
 	return nil
 }

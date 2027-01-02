@@ -45,8 +45,8 @@ var projectFactPatterns = []projectFactPattern{
 	{
 		pattern: jsre.MustCompile(`['"](?:express-rate-limit|rate-limiter-flexible|express-slow-down|@fastify\/rate-limit|fastify-rate-limit|hono-rate-limiter|@nestjs\/throttler)['"]`, ""),
 		mayHave: func(text string) bool {
-			return strings.Contains(text, "rate-limit") ||
-				strings.Contains(text, "express-slow-down") ||
+			return containsFactToken(text, "rate", "-limit") ||
+				containsFactToken(text, "express", "-slow-down") ||
 				strings.Contains(text, "@nestjs/throttler")
 		},
 	},
@@ -66,7 +66,7 @@ var projectFactPatterns = []projectFactPattern{
 	{
 		pattern: jsre.MustCompile(`['"]express-async-(?:errors|handler)['"]`, ""),
 		mayHave: func(text string) bool {
-			return strings.Contains(text, "express-async-")
+			return containsFactToken(text, "express", "-async-")
 		},
 	},
 	{
@@ -84,18 +84,41 @@ var projectFactPatterns = []projectFactPattern{
 	{
 		pattern: jsre.MustCompile(`\b(?:toJSON|toObject)\s*:|\.set\(\s*['"](?:toJSON|toObject)['"]|\bmethods\.(?:toJSON|toObject)\b`, ""),
 		mayHave: func(text string) bool {
-			return strings.Contains(text, "toJSON") || strings.Contains(text, "toObject")
+			return containsFactToken(text, "to", "JSON") || containsFactToken(text, "to", "Object")
 		},
 	},
 	{
 		pattern: jsre.MustCompile(`\b(?:bootstrapApplication|provideZonelessChangeDetection|provideExperimentalZonelessChangeDetection|provideZoneChangeDetection)\b`, ""),
 		mayHave: func(text string) bool {
-			return strings.Contains(text, "bootstrapApplication") ||
-				strings.Contains(text, "provideZonelessChangeDetection") ||
-				strings.Contains(text, "provideExperimentalZonelessChangeDetection") ||
-				strings.Contains(text, "provideZoneChangeDetection")
+			if containsFactToken(text, "bootstrap", "Application") {
+				return true
+			}
+			// All three remaining tokens require the same rare uppercase byte.
+			if strings.IndexByte(text, 'Z') < 0 {
+				return false
+			}
+			return containsFactToken(text, "provide", "ZonelessChangeDetection") ||
+				containsFactToken(text, "provideExperimental", "ZonelessChangeDetection") ||
+				containsFactToken(text, "provide", "ZoneChangeDetection")
 		},
 	},
+}
+
+// containsFactToken is strings.Contains(text, prefix+suffix). Search for
+// the rare initial byte of the suffix first. Starting at a common letter
+// like 't' in "toJSON" makes Index check many more positions in source.
+func containsFactToken(text, prefix, suffix string) bool {
+	for len(text) >= len(prefix)+len(suffix) {
+		start := strings.Index(text[len(prefix):], suffix)
+		if start < 0 {
+			return false
+		}
+		if strings.HasPrefix(text[start:], prefix) {
+			return true
+		}
+		text = text[start+1:]
+	}
+	return false
 }
 
 // containsFoldASCII reports whether text contains lower (lowercase ASCII with a hyphen) ignoring ASCII case. A hyphen

@@ -68,6 +68,11 @@ func unaliasedFilteredTable(sql string) string {
 		return ""
 	}
 	from += selected + 1
+	// An explicit main qualifier bypasses CTE shadowing. Only main is
+	// inventoried and sampled by the SQLite plan reader.
+	if from+4 < len(outer) && unquoteTableName(outer[from+1]) == "main" && outer[from+2] == "." && outer[from+4] == "where" {
+		return unquoteTableName(outer[from+3])
+	}
 	if from+2 >= len(outer) || outer[from+2] != "where" {
 		return ""
 	}

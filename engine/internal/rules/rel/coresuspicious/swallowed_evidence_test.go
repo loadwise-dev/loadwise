@@ -6,6 +6,9 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
 )
 
 // swallowedStates maps the line of each swallowed error to "confirmed", "contextual" or "plain".
@@ -13,6 +16,10 @@ func swallowedStates(t *testing.T, source string) map[int]string {
 	t.Helper()
 	project := testprogram.New(t, map[string]string{"load.ts": source})
 	context := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "load.ts"), "rel")
+	return swallowedContextStates(context)
+}
+
+func swallowedContextStates(context *rule.Context) map[int]string {
 	states := map[int]string{}
 	for _, finding := range CheckSwallowedErrors(context, "load.ts", nil) {
 		state := "plain"
@@ -26,6 +33,93 @@ func swallowedStates(t *testing.T, source string) map[int]string {
 		states[finding.Line()] = state
 	}
 	return states
+}
+
+func TestSwallowedSynchronousThrowLeavesPromisePending(t *testing.T) {
+	got := swallowedStates(t, `function wrap(task: () => Promise<number>) {
+  let queue = Promise.resolve();
+  new Promise<number>((done, fail) => {
+    queue = queue.finally(() => {
+      try { return task().then(done, fail) } catch {}
+    });
+  });
+  new Promise<number>((done, fail) => { try { return task().then(done, fail) } catch {} });
+  new Promise<number>((done, fail) => { try { return task().then(done, fail) } catch {} finally { done(0) } });
+  new Promise<number>((done, fail) => { try { return task().then(done, fail) } catch { fail("failed") } });
+  new Promise<number>((done, fail) => { setTimeout(() => done(0), 500); try { return task().then(done, fail) } catch {} });
+  new Promise<number>((done, fail) => { queue.then((done: any) => { try { return task().then(done, fail) } catch {} }); });
+  new Promise<number>((done, fail) => { setInterval(() => { try { return task().then(done, fail) } catch {} }, 500); });
+  async function safe() { return 1 }
+  new Promise<number>((done, fail) => { try { return safe().then(done, fail) } catch {} });
+}
+function custom(task: () => Promise<number>, Promise: any) {
+  new Promise((done, fail) => { try { return task().then(done, fail) } catch {} });
+}`)
+	want := map[int]string{5: "confirmed", 8: "confirmed", 9: "plain", 11: "plain", 12: "plain", 13: "plain", 15: "plain", 18: "plain"}
+	if !maps.Equal(got, want) {
+		t.Errorf("states = %v, want %v", got, want)
+	}
+}
+
+func TestSwallowedSettlementHandlerEscapesThroughShorthand(t *testing.T) {
+	got := swallowedStates(t, `function wrap(work: (options: {resolve?: (value: number) => void, reject?: () => void}) => Promise<number>) {
+  new Promise<number>((resolve, reject) => { try { return work({}).then(resolve, reject) } catch {} });
+  new Promise<number>((resolve, reject) => { try { return work({resolve}).then(resolve, reject) } catch {} });
+  new Promise<number>((resolve, reject) => { try { return work({reject}).then(resolve, reject) } catch {} });
+}`)
+	if want := map[int]string{2: "confirmed", 3: "plain", 4: "plain"}; !maps.Equal(got, want) {
+		t.Errorf("states = %v, want %v", got, want)
+	}
+}
+
+func TestSwallowedCommandFailure(t *testing.T) {
+	const action = "export const run = async () => { throw new Error('failed') };\n"
+	const launch = "run().then(() => { console.log('Done') }).catch(error => { console.error(error) });"
+	const entry = "if (import.meta.url === `file://${process.argv[1]}`) { "
+	for _, test := range []struct {
+		name, source, state string
+	}{
+		{"direct script", action + entry + "const options = process.argv.slice(2); " + launch + " }", "confirmed"},
+		{"main module", action + "if (import.meta.main) { " + launch + " }", "confirmed"},
+		{"explicit status", "process.exitCode = 1; " + action + entry + launch + " }", "plain"},
+		{"template process", "globalThis[`process`].exitCode = 1; " + action + entry + launch + " }", "plain"},
+		{"deno status", "Deno.exitCode = 1; " + action + "if (import.meta.main) { " + launch + " }", "plain"},
+		{"deno exit", "async function run() { Deno[`exit`](1) }\nif (import.meta.main) { " + launch + " }", "plain"},
+		{"deno arguments", "const args = Deno.args; " + action + "if (import.meta.main) { " + launch + " }", "confirmed"},
+		{"deno global status", "globalThis.Deno.exitCode = 1; " + action + entry + launch + " }", "plain"},
+		{"deno global arguments", "const args = globalThis['Deno'].args; " + action + entry + launch + " }", "confirmed"},
+		{"deno alias", "const runtime = Deno; runtime.exitCode = 1; " + action + entry + launch + " }", "plain"},
+		{"deno shorthand escape", "configure({ Deno }); " + action + entry + launch + " }", "plain"},
+		{"deno passed on", "configure(Deno); " + action + entry + launch + " }", "plain"},
+		{"deno dynamic member", "Deno[key] = 1; " + action + entry + launch + " }", "plain"},
+		{"other property", "other.Deno.exitCode = 1; " + action + entry + launch + " }", "confirmed"},
+		{"shadowed global object", "const globalThis = other; globalThis.Deno.exitCode = 1; " + action + entry + launch + " }", "confirmed"},
+		{"type-only names", "type console = string; interface process {} type Runtime = typeof Deno; " + action + entry + launch + " }", "confirmed"},
+		{"type and value", "type console = string; const console = logger; " + action + entry + launch + " }", "plain"},
+		{"shadowed deno", "const Deno = {exitCode: 1}; Deno.exitCode = 1; " + action + "if (import.meta.main) { " + launch + " }", "confirmed"},
+		{"status in command", "async function run() { process.exitCode = 1; throw Error() }\n" + entry + launch + " }", "plain"},
+		{"unrelated task", action + "if (process.argv[2]) { " + launch + " }", "plain"},
+		{"other work", action + entry + launch + " startServer(); }", "plain"},
+		{"shadowed process", "const process = {argv: []}; " + action + entry + launch + " }", "plain"},
+		{"shadowed task", "import {launchTask} from './helper'; " + action + entry + "const run = launchTask; " + launch + " }", "plain"},
+		{"block console", action + entry + "const {console} = logger; " + launch + " }", "plain"},
+		{"callback console", action + entry + "run().then(() => console.log('Done')).catch(console => console.error(console)); }", "plain"},
+		{"direct async function", "async function run() { throw Error() }\n" + entry + launch + " }", "confirmed"},
+		{"imported task", "import {run} from './helper';\n" + entry + launch + " }", "plain"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{"load.ts": test.source})
+			checked := rule.NewContext(project.Engine.Scan, project.Engine, project.File(t, "load.ts"), "rel")
+			// Standalone analysis starts with a fresh parse and no program or checker.
+			file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/load.ts", Path: "/load.ts"}, test.source, core.ScriptKindTS)
+			standalone := rule.NewContext(project.Engine.Scan, nil, file, "rel")
+			for _, context := range []*rule.Context{checked, standalone} {
+				if got := swallowedContextStates(context); got[2] != test.state {
+					t.Errorf("standalone=%t: states = %v, want %s on line 2", context.Checker == nil, got, test.state)
+				}
+			}
+		})
+	}
 }
 
 func TestSwallowedCacheDecodeFallsBackToSource(t *testing.T) {

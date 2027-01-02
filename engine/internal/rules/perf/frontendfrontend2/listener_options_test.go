@@ -2,6 +2,27 @@ package frontendfrontend2
 
 import "testing"
 
+func TestScrollCancellationDoesNotScheduleLayout(t *testing.T) {
+	const layout = `const height = header.offsetHeight; header.style.height = height + "px";`
+	for _, sample := range []struct{ setup, handler, want string }{
+		{"", `() => { clearTimeout(timer); ` + layout + ` }`, unproven},
+		{`function scroll() { window.clearTimeout(timer); ` + layout + ` }`, "scroll", unproven},
+		{`const view = { scroll() { clearTimeout(timer); ` + layout + ` } };`, "view.scroll", unproven},
+		{"", `() => { clearTimeout(timer); timer = window.setTimeout(() => { ` + layout + ` }, 50); }`, noFinding},
+		{"", `() => { clearTimeout(timer); requestAnimationFrame(() => { ` + layout + ` }); }`, noFinding},
+		{"", `throttle(() => { ` + layout + ` }, 50)`, noFinding},
+	} {
+		source := `declare function throttle(callback: () => void, delay: number): () => void;
+        export function attach(header: HTMLElement, timer: number) {
+            ` + sample.setup + `
+            window.addEventListener("scroll", ` + sample.handler + `);
+        }`
+		if got := findingState(t, "Events.ts", source, "dom-unthrottled-scroll-resize"); got != sample.want {
+			t.Errorf("%s: got %q, want %q", sample.handler, got, sample.want)
+		}
+	}
+}
+
 func TestInlineGlobalListenerOptions(t *testing.T) {
 	for _, example := range []struct {
 		options string

@@ -16,6 +16,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/engine/scanservice"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system/fixwrite"
 	"github.com/loadwise-dev/loadwise/engine/internal/tomledit"
@@ -24,7 +25,8 @@ import (
 const (
 	serverName         = "loadwise"
 	legacyPluginID     = "loadwise@loadwise"
-	hookScript         = "node_modules/loadwise/agent/hooks/check-edited-file.mjs"
+	installedHook      = "agent/hooks/check-edited-file.mjs"
+	hookScript         = "node_modules/loadwise/" + installedHook
 	installedCliScript = "dist/bin/loadwise.js"
 	// Earlier versions installed a Claude Code `/loadwise` command. Removal still recognises it by its marker line or
 	// by the description line every shipped copy carried.
@@ -182,13 +184,15 @@ func Integrations(root string, options Options) ([]string, error) {
 	if err := ValidateTools(options.Tools); err != nil {
 		return nil, err
 	}
-	// Only setting up needs the install; removal works without it.
-	if (options.Hooks == on || options.MCP == on) && findInstalledPackage(root) == "" {
+	// Each integration needs its own entry point. Removal works without either.
+	missingHook := options.Hooks == on && findInstalledPackage(root, installedHook) == ""
+	missingCLI := options.MCP == on && findInstalledPackage(root, installedCliScript) == ""
+	if missingHook || missingCLI {
 		io.WriteString(options.Warnings, installHint+"\n")
-		if options.Hooks == on {
+		if missingHook {
 			options.Hooks = ""
 		}
-		if options.MCP == on {
+		if missingCLI {
 			options.MCP = ""
 		}
 	}
@@ -258,9 +262,8 @@ func (run *setup) coverage() []string {
 	return lines
 }
 
-// findInstalledPackage is the nearest node_modules/loadwise at or above the project, as for a hoisted workspace
-// install; "" when there is none.
-func findInstalledPackage(root string) string {
+// findInstalledPackage finds the nearest local or hoisted Loadwise package containing the requested file.
+func findInstalledPackage(root, requiredFile string) string {
 	directory, err := filepath.Abs(root)
 	if err != nil {
 		return ""
@@ -271,14 +274,39 @@ func findInstalledPackage(root string) string {
 			return ""
 		}
 		installed := filepath.Join(directory, "node_modules/loadwise")
-		if PathExists(filepath.Join(installed, "agent/hooks/check-edited-file.mjs")) {
-			return installed
+		if info, err := observed.Stat(filepath.Join(installed, requiredFile)); err == nil {
+			if info.Mode().IsRegular() {
+				return installed
+			}
+			// The generated launchers stop at the first existing path, even if they cannot import it.
+			if requiredFile == installedHook || requiredFile == installedCliScript {
+				return ""
+			}
 		}
 		if PathExists(filepath.Join(directory, ".git")) {
 			return ""
 		}
 		directory = filepath.Dir(directory)
 	}
+}
+
+// InstalledSchema is the schema path relative to the starter config, or "" without a local schema.
+func InstalledSchema(root string) string {
+	const schemaFile = "schema/loadwise.config.schema.json"
+	const localSchema = "./node_modules/loadwise/" + schemaFile
+	// A search boundary can itself be the requested project, even though its install is never inherited.
+	if info, err := observed.Stat(filepath.Join(root, localSchema)); err == nil && info.Mode().IsRegular() {
+		return localSchema
+	}
+	installed := findInstalledPackage(root, schemaFile)
+	if installed == "" {
+		return ""
+	}
+	relative := system.RelativePosix(root, filepath.Join(installed, schemaFile))
+	if strings.HasPrefix(relative, "../") {
+		return relative
+	}
+	return "./" + relative
 }
 
 // ServerConfig is the machine-specific MCP entry: for files outside the project and for `--print-config`.
@@ -290,7 +318,7 @@ func ServerConfig(nodePath, packageRoot, directory string) *jsv.Object {
 // portableServerConfig: project files are committed and shared, so they name node and a path relative to the project
 // folder. The server starts in that folder, and `agent mcp` without a directory uses it.
 func portableServerConfig(root string, target *mcpTarget) *jsv.Object {
-	installed := findInstalledPackage(root)
+	installed := findInstalledPackage(root, installedCliScript)
 	if installed == "" {
 		installed = filepath.Join(root, "node_modules/loadwise")
 	}

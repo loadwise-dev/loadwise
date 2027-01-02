@@ -36,8 +36,26 @@ type EffectSite struct {
 	Column int
 }
 
+type QueryAccess uint8
+
+const (
+	QueryUnknown QueryAccess = iota
+	QueryRead
+	QueryWrite
+)
+
+// QueryBehavior describes a recognized operation if reached. It does not
+// imply that control reaches it on every path.
+type QueryBehavior struct {
+	Access QueryAccess
+	// IDParameter is the exact parameter declaration used as where.id in
+	// a direct lookup. Never substitute a wrapper's parameter by position.
+	IDParameter *ast.Node
+}
+
 // QueryFact is a database, cache, queue or HTTP call a function makes.
 type QueryFact struct {
+	QueryBehavior
 	EffectSite
 	Kind   string
 	Family string

@@ -47,7 +47,7 @@ func referencesTo(input sitefix.Input, root *ast.Node, poolText string) []*ast.N
 		candidate := ast.IsIdentifier(child) || ast.IsPropertyAccessExpression(child) ||
 			child.Kind == ast.KindThisKeyword
 		parent := tsx.Parent(child)
-		isMemberName := parent != nil && ast.IsPropertyAccessExpression(parent) && parent.Name() == child
+		isMemberName := parent != nil && (ast.IsPropertyAccessExpression(parent) || ast.IsPropertyAssignment(parent)) && parent.Name() == child
 		if candidate && !isMemberName && textOf(input, child) == poolText {
 			found = append(found, child)
 			return
@@ -163,8 +163,9 @@ func boundaryStatement(query *ast.Node) *ast.Node {
 	return statement
 }
 
-// A caught failure can bypass the generated rollback. Only preserve a handler
-// that unconditionally rolls back before doing any other work.
+// Checkout precedes the entire try and release follows its handlers. A user
+// finally would miss checkout failures, and cleanup awaiting pool.end() in
+// either handler would wait for the connection we still hold.
 func pairedTransactionHandler(body, begin, commit, rollback *ast.Node) bool {
 	block := tsx.Parent(begin)
 	if rollback == nil {
@@ -175,12 +176,23 @@ func pairedTransactionHandler(body, begin, commit, rollback *ast.Node) bool {
 		return false
 	}
 	guard := handler.AsTryStatement()
-	if guard.TryBlock != block || tsx.Parent(commit) != block || guard.CatchClause == nil {
+	if guard.TryBlock != block || guard.CatchClause == nil || guard.FinallyBlock != nil {
+		return false
+	}
+	steps := tsx.Statements(block)
+	if len(steps) < 2 || steps[0] != begin || steps[len(steps)-1] != commit {
 		return false
 	}
 	catch := guard.CatchClause.AsCatchClause()
 	statements := tsx.Statements(catch.Block)
-	return len(statements) != 0 && statements[0] == rollback
+	// Checkout failures bypass this handler. Preserve only a rollback that
+	// rethrows the original error, never one which resumes normal execution.
+	if len(statements) != 2 || statements[0] != rollback || catch.VariableDeclaration == nil ||
+		!ast.IsIdentifier(catch.VariableDeclaration.Name()) || !ast.IsThrowStatement(statements[1]) {
+		return false
+	}
+	thrown := tsx.Unreparse(statements[1].Expression())
+	return thrown != nil && ast.IsIdentifier(thrown) && thrown.Text() == catch.VariableDeclaration.Name().Text()
 }
 
 func transactionRangeOf(usage *poolUsage) (transactionRange, bool) {
@@ -284,6 +296,9 @@ func transactionRegionOf(input sitefix.Input, usage *poolUsage) *transactionRegi
 		}
 	}
 	if len(receivers) != len(queries) || len(queries) == 0 || boundaryStatement(queries[0]) != span.begin {
+		return nil
+	}
+	if usesPoolOutsideEdit(input, usage, statements, inRegion) {
 		return nil
 	}
 	// `finally` releases the client as soon as the block exits, so every query must have settled by then.

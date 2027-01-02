@@ -12,7 +12,14 @@ import (
 
 // entryMagic starts every entry file. The digit is the layout's version: change it with the layout or with any rule
 // of what a manifest covers, so that older entries are never read as newer ones.
-const entryMagic = "LWREPLAY2\n"
+const entryMagic = "LWREPLAY4\n"
+
+// Optional syntax facts share the report's entry, age and eviction budget.
+const maxFactsBytes = 1 << 20
+
+// Bound speculative allocation before the individual records have been checked.
+// Larger manifests grow normally once this initial space fills.
+const maxInitialDirectories = 1 << 14
 
 const digestSize = sha256.Size
 const entryHeaderSize = len(entryMagic) + digestSize
@@ -37,6 +44,7 @@ type entry struct {
 	created  time.Time
 	outcome  Outcome
 	manifest manifest
+	facts    []byte
 }
 
 type encoder struct {
@@ -76,7 +84,7 @@ func (out *encoder) texts(values []string) {
 }
 
 // encode is the entry file: the magic, the checksum of everything after it, then the key, the time of the check,
-// the outcome and the manifest. Size the entry first so an oversized manifest returns nil before allocating
+// the outcome, the manifest and optional facts. Size the entry first so an oversized manifest returns nil before allocating
 // the file and a large result needs only one buffer.
 func (stored *entry) encode() []byte {
 	sizing := encoder{size: int64(entryHeaderSize)}
@@ -129,6 +137,11 @@ func (stored *entry) encodeBody(body *encoder) {
 		body.texts(record.names)
 		body.texts(record.absent)
 		body.write(record.digest[:])
+	}
+	// Leave room for the length prefix. Facts must never displace a usable result.
+	if size := len(stored.facts); size > 0 && size <= maxFactsBytes && body.size+binary.MaxVarintLen64+int64(size) <= maxEntryBytes {
+		body.number(size)
+		body.write(stored.facts)
 	}
 }
 
@@ -226,7 +239,16 @@ func decodeEntry(file []byte) (*entry, error) {
 		}
 		stored.manifest.parsed = append(stored.manifest.parsed, file)
 	}
-	for range in.number() {
+	// Even an empty path, depth and two empty name lists take four varints.
+	const minDirectoryBytes = digestSize + 4
+	directoryCount := in.number()
+	if directoryCount > len(in.rest)/minDirectoryBytes {
+		return nil, errCorrupt
+	}
+	if directoryCount > 0 {
+		stored.manifest.directories = make([]directory, 0, min(directoryCount, maxInitialDirectories))
+	}
+	for range directoryCount {
 		record := directory{path: in.text()}
 		record.depth = depth(in.number())
 		record.names, record.absent = in.texts(), in.texts()
@@ -235,6 +257,14 @@ func decodeEntry(file []byte) (*entry, error) {
 			return nil, errCorrupt
 		}
 		stored.manifest.directories = append(stored.manifest.directories, record)
+	}
+	if len(in.rest) != 0 {
+		size := in.number()
+		if size == 0 || size > maxFactsBytes {
+			return nil, errCorrupt
+		}
+		// A subslice would keep the full entry alive throughout manifest validation.
+		stored.facts = bytes.Clone(in.take(size))
 	}
 	if in.failed || len(in.rest) != 0 {
 		return nil, errCorrupt

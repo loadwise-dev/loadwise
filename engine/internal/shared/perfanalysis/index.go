@@ -268,6 +268,24 @@ func HasInheritedSequelizeScopedRead(declaration *ast.Node, typeChecker *checker
 	return extendsFamilyBase(declaration, model.ModelFamilySequelize, typeChecker, 0, sequelizeScopedReadMembers)
 }
 
+// HasInheritedSequelizePrimaryRead excludes local overrides of findByPk and
+// the findOne and findAll methods it delegates to.
+func HasInheritedSequelizePrimaryRead(receiver *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsIdentifier(receiver) || !StableModelBinding(receiver, typeChecker) {
+		return false
+	}
+	// A write to Alias.findByPk is recorded against Alias, not the model.
+	// StableModelBinding has already indexed this file's aliases.
+	writes := collections.WrittenBindings(ast.GetSourceFileOfNode(receiver).AsNode(), typeChecker)
+	if writes.Aliases.Has(receiver.Text()) {
+		return false
+	}
+	declaration := projectDeclaration(receiver, typeChecker)
+	return declaration != nil && ast.IsClassDeclaration(declaration) &&
+		extendsFamilyBase(declaration, model.ModelFamilySequelize, typeChecker, 0,
+			map[string]bool{"findByPk": true, "findOne": true, "findAll": true})
+}
+
 func isTypeormEntity(declaration *ast.Node, typeChecker *checker.Checker) bool {
 	return ast.IsClassDeclaration(declaration) && hasDecorator(declaration, model.ModelFamilyTypeorm, "Entity", typeChecker)
 }

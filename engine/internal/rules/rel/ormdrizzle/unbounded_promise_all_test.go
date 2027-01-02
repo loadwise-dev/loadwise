@@ -10,6 +10,76 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
+func TestFilteredLocalPromiseBatch(t *testing.T) {
+	const source = `
+declare const req: { body: { ids: string[] } };
+declare function send(id: string): Promise<void>;
+declare function keep(id: string): boolean;
+declare function append(rows: string[]): void;
+async function filtered(fields?: string[]) {
+  let rows = [{ field: "created" }, { field: "updated" }];
+  if (fields) rows = rows.filter(row => fields.includes(row.field));
+  if (rows.length > 0) {
+    const jobs = rows.map(row => send(row.field));
+    await Promise.all(jobs);
+  }
+}
+async function replaced() {
+  let rows = ["a"];
+  rows = req.body.ids.filter(id => keep(id));
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+async function growing() {
+  let rows = ["a"];
+  rows = rows.filter(id => keep(id));
+  rows.push(...req.body.ids);
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+async function spread() {
+  let rows = [...req.body.ids];
+  rows = rows.filter(id => keep(id));
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+async function escaped() {
+  let rows = ["a"];
+  append(rows = rows.filter(id => keep(id)));
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+async function callbackEscape() {
+  let rows = ["a"];
+  rows.filter((id, index, array) => { append(array); return keep(id) });
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+async function resized() {
+  let rows = ["a"];
+  rows.length = req.body.ids.length;
+  const jobs = rows.map(id => send(id));
+  await Promise.all(jobs);
+}
+`
+	project := testprogram.New(t, map[string]string{"filtered.ts": source})
+	file := project.File(t, "filtered.ts")
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	var reported []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		reported = append(reported, tsx.FindAncestor(report.Node, ast.IsFunctionDeclaration).Name().Text())
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			CheckUnboundedPromiseAll(node, context, nil)
+		}
+	}
+	want := []string{"replaced", "growing", "spread", "escaped", "callbackEscape", "resized"}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("reports = %q, want %q", reported, want)
+	}
+}
+
 func TestPromiseBatchBounds(t *testing.T) {
 	project := testprogram.New(t, map[string]string{"jobs.ts": `
 declare function send(value?: string): Promise<void>;

@@ -102,11 +102,13 @@ type Stored struct {
 type Attempt struct {
 	check Check
 	// directory is the folder the results are kept in: check.Directory, or the private folder that stands for it.
-	directory string
-	key       [digestSize]byte
-	started   time.Time
-	stored    *Stored
-	note      string
+	directory     string
+	key           [digestSize]byte
+	started       time.Time
+	stored        *Stored
+	previousFacts []byte
+	facts         []byte
+	note          string
 	// queries are the inputs of the git queries the check has run so far.
 	queries followed
 	// storing yields how storing went once that work has ended, which may be after Store gave up waiting for it.
@@ -187,12 +189,35 @@ func (attempt *Attempt) lookup() (*Stored, string) {
 		}
 	}
 	if what := found.manifest.changed(); what != "" {
+		attempt.previousFacts = found.facts
 		return nil, "changed since the stored result: " + what
 	}
 	// The newest use decides which results are kept; failing to say so only loses that order.
 	now := time.Now()
 	_ = os.Chtimes(entryFile(attempt.directory, attempt.key), now, now)
 	return &Stored{Outcome: found.outcome, Effects: found.manifest.effects}, ""
+}
+
+// PreviousFacts returns read-only syntax facts from a result rejected on manifest
+// comparison. The caller must independently validate them against current inputs.
+func (attempt *Attempt) PreviousFacts() []byte {
+	if attempt == nil {
+		return nil
+	}
+	return attempt.previousFacts
+}
+
+// SetFacts snapshots optional facts before Store starts its asynchronous write.
+// Only facts supplied by this check can enter the next result.
+func (attempt *Attempt) SetFacts(facts []byte) {
+	if attempt == nil || attempt.stored != nil || attempt.storing != nil {
+		return
+	}
+	if len(facts) == 0 || len(facts) > maxFactsBytes {
+		attempt.facts = nil
+		return
+	}
+	attempt.facts = slices.Clone(facts)
 }
 
 // Stored is the result to replay, nil when the check has to run.
@@ -317,7 +342,7 @@ func (attempt *Attempt) store(record *observed.Record, followed map[string]*inpu
 	writing := time.Now()
 	defer func() { *steps += fmt.Sprintf("written %v, ", time.Since(writing).Round(time.Microsecond)) }()
 	// The result is as old as the check's start: what it read may have changed any time since.
-	content := (&entry{key: attempt.key, created: attempt.started, outcome: outcome, manifest: *built}).encode()
+	content := (&entry{key: attempt.key, created: attempt.started, outcome: outcome, manifest: *built, facts: attempt.facts}).encode()
 	if content == nil {
 		return errEntryTooLarge
 	}

@@ -223,8 +223,11 @@ func concurrentInTransaction(operation *migrationOperation, unit *unit, _ *postg
 		fix = "Run it outside the explicit transaction callback and any enclosing migration transaction"
 	}
 	message := "`" + label + "` cannot run inside a transaction block, so this migration fails when it runs. " + fix + "."
-	if !operation.Command.is("DETACH PARTITION") {
+	switch operation.Kind {
+	case "create-index":
 		message += " Each statement then commits on its own, so keep it idempotent (`IF NOT EXISTS`)."
+	case "drop-index":
+		message += " Use `IF EXISTS` if rerunning the migration should tolerate an already removed index."
 	}
 	return createFinding(operation, "migration-concurrent-in-transaction", findingText{
 		message:    message,

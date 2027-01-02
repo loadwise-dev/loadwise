@@ -234,6 +234,9 @@ func (r *scanRun) newScan(request *protocol.Request, fileSystem *scanFS) *rule.S
 		SharesDiskAnswers: request.OmitInputs,
 		ProofOnlyRules:    request.ProofOnlyRules,
 	}
+	if r.parses != nil {
+		scan.Functions = r.parses.functions
+	}
 	fileSystem.scan = scan
 	if request.Only != nil {
 		scan.OnlyUnits = setOf(request.Only.Units)
@@ -422,7 +425,7 @@ func analyzeFile(analyzer *rule.Analyzer, scan *rule.Scan, program *rule.Program
 		}
 	}()
 	context := rule.NewContext(scan, program, file, analyzer.Pillar)
-	analyzer.AnalyzeFile(context)
+	analyzer.AnalyzeWithIDPeers(context)
 	return context.Findings(), ""
 }
 

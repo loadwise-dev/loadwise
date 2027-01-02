@@ -19,15 +19,17 @@ var (
 	markupSuffixPattern    = regexp.MustCompile(`(?i)\.(?:prisma|vue|svelte)$`)
 )
 
-var sourceSuffixes = []string{"ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "prisma", "vue", "svelte"}
+var jsExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+var sourceExtensions = slices.Concat(jsExtensions, []string{".prisma", ".vue", ".svelte"})
+var sourcePathspecs = extensionPathspecs(sourceExtensions)
 
-var sourcePathspecs = func() []string {
-	out := make([]string, len(sourceSuffixes))
-	for i, s := range sourceSuffixes {
-		out[i] = ":(icase)*." + s
+func extensionPathspecs(extensions []string) []string {
+	out := make([]string, len(extensions))
+	for i, extension := range extensions {
+		out[i] = ":(icase)*" + extension
 	}
 	return out
-}()
+}
 
 // nonJsMaintExtensions lists the source extensions of the non-JavaScript languages maintainability reads.
 var nonJsMaintExtensions = []string{
@@ -37,23 +39,27 @@ var nonJsMaintExtensions = []string{
 	".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
 }
 
-var maintPathspecs = func() []string {
-	jsExts := []string{".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
-	out := make([]string, 0, len(jsExts)+len(nonJsMaintExtensions)+4)
-	for _, ext := range jsExts {
-		out = append(out, ":(icase)*"+ext)
+var maintExtensions = slices.Concat(jsExtensions, nonJsMaintExtensions)
+var maintPathspecs = append(extensionPathspecs(maintExtensions),
+	":(icase)tsconfig*.json",
+	":(icase)**/tsconfig*.json",
+	":(icase)jsconfig*.json",
+	":(icase)**/jsconfig*.json",
+)
+
+func sourceDestination(file string) bool {
+	return slices.Contains(sourceExtensions, strings.ToLower(filepath.Ext(file)))
+}
+
+func maintDestination(file string) bool {
+	extension := strings.ToLower(filepath.Ext(file))
+	if extension != ".json" {
+		return slices.Contains(maintExtensions, extension)
 	}
-	for _, ext := range nonJsMaintExtensions {
-		out = append(out, ":(icase)*"+ext)
-	}
-	out = append(out,
-		":(icase)tsconfig*.json",
-		":(icase)**/tsconfig*.json",
-		":(icase)jsconfig*.json",
-		":(icase)**/jsconfig*.json",
-	)
-	return out
-}()
+	// In Git's default pathspec syntax '*' can also span directory separators.
+	path := "/" + strings.ToLower(file)
+	return strings.Contains(path, "/tsconfig") || strings.Contains(path, "/jsconfig")
+}
 
 var maintFileLevelRules = map[string]bool{
 	"file-placement": true,
@@ -75,14 +81,17 @@ func isSourceInput(filename string) bool {
 // Returned map keys are system.FileKey(filepath.Join(directory, file)).
 func CollectChangedLines(opts SourceChangeOptions, directory string) (map[string][]LineRange, []string, error) {
 	pathspecs := sourcePathspecs
+	trackedFile := sourceDestination
 	if opts.AllFiles {
 		pathspecs = []string{"."}
+		trackedFile = nil
 	}
 	changes, notices, err := ReadChangedRanges(directory, Selection{
 		Staged: opts.Staged,
 		Since:  opts.Ref,
 	}, ReadOptions{
 		Pathspecs:            pathspecs,
+		trackedFile:          trackedFile,
 		KeepUnchangedRenames: false,
 		NoticedRefs:          opts.NoticedRefs,
 	})
@@ -178,6 +187,7 @@ func KeepChangedFindings(findings []*jsv.Object, changed map[string][]LineRange,
 func ReadMaintChangedRanges(root string, sel Selection, noticed map[string]bool) (Changes, []string, error) {
 	changes, notices, err := ReadChangedRanges(root, sel, ReadOptions{
 		Pathspecs:            maintPathspecs,
+		trackedFile:          maintDestination,
 		KeepUnchangedRenames: true,
 		NoticedRefs:          noticed,
 	})

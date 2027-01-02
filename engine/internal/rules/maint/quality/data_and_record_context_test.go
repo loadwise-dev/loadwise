@@ -68,6 +68,33 @@ func TestTsconfigNamingOnlyMissingFiles(t *testing.T) {
 	}
 }
 
+func TestMissingInputsWithParentConfig(t *testing.T) {
+	const config = `{"extends":"../base.json","compilerOptions":{"strict":false},"include":["src/worker.ts"]}`
+	const base = `{"include":["bin/*.mts"]}`
+	for _, sample := range []struct {
+		name, parent, child string
+		contextual          bool
+	}{
+		{"overridden include", base, config, true},
+		{"present source", base, strings.Replace(config, "worker.ts", "main.ts", 1), false},
+		{"inherited files", `{"files":["bin/main.mts"]}`, config, false},
+		{"inherited include", base, strings.Replace(config, "include", "files", 1), false},
+		{"unresolved parent", base, strings.Replace(config, "../base.json", "other", 1), false},
+		{"nested parent", `{"extends":"./other.json"}`, config, false},
+	} {
+		files := vfstest.FromMap(map[string]string{
+			"/repo/base.json":         sample.parent,
+			"/repo/bin/main.mts":      "export {}",
+			"/repo/app/src/main.ts":   "export {}",
+			"/repo/app/tsconfig.json": sample.child,
+		}, true)
+		findings := CheckTsconfigStrictness(files, "/repo", []string{"app/tsconfig.json"})
+		if len(findings) != 1 || (findings[0].String("contextualReason") != "") != sample.contextual {
+			t.Errorf("%s: got %v, want contextual=%v", sample.name, findings, sample.contextual)
+		}
+	}
+}
+
 func TestExcludedMembersTypeNothing(t *testing.T) {
 	for source, want := range map[string]int{
 		"export type Entry = Exclude<Input, string | Function>;": 0,

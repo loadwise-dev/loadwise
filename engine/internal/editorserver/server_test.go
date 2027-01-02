@@ -50,6 +50,34 @@ func TestContentChangesCountUTF16Units(t *testing.T) {
 	}
 }
 
+func TestIncrementalChangesIgnoreReplayedAndOlderVersions(t *testing.T) {
+	server, _ := noticeServer()
+	server.notification("textDocument/didOpen", []byte(`{"textDocument":{"uri":"untitled:orders","version":1,"text":"😀b"}}`))
+	insert := []byte(`{"textDocument":{"uri":"untitled:orders","version":3},"contentChanges":[
+		{"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":2}},"text":"a"}]}`)
+	server.notification("textDocument/didChange", insert)
+	server.notification("textDocument/didChange", insert)
+	document := server.documents["untitled:orders"]
+	if document.text != "😀ab" {
+		t.Errorf("duplicate insertion: %q", document.text)
+	}
+	server.notification("textDocument/didChange", []byte(`{"textDocument":{"uri":"untitled:orders","version":2},"contentChanges":[{"text":"old"}]}`))
+	if document.text != "😀ab" || document.version != 3 {
+		t.Errorf("stale change replaced the latest buffer: %q v%d", document.text, document.version)
+	}
+}
+
+func TestInlineFixPreservesDocumentLineEndings(t *testing.T) {
+	for _, eol := range []string{"\r", "\r\n", "\n"} {
+		document := newDocument("orders.ts", "one();"+eol+"two();", "", nil, false)
+		fix := &workspaceFix{Changes: []change{{Filename: document.filename, Line: 2, Before: "two();", After: "a();\nb();"}}}
+		inline := exactInlineFix(fix, document, position{1, 0}, document.line(1))
+		if inline == nil || inline.InsertText != "a();"+eol+"b();" {
+			t.Errorf("line ending %q: %+v", eol, inline)
+		}
+	}
+}
+
 func TestSettings(t *testing.T) {
 	defaults := mergedSettings()
 	if !defaults.enabled || !defaults.codeLens || !defaults.inlineRecommendations || defaults.tabAutofix || defaults.severity != "default" {
@@ -78,6 +106,19 @@ func TestExplicitProject(t *testing.T) {
 		if got := explicitProject(root, setting); got != want {
 			t.Errorf("%q: %q, want %q", setting, got, want)
 		}
+	}
+}
+
+func TestScanKeyTracksProjectCLIFallback(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.js")
+	explicit := settings{cli: missing}
+	discovered := settings{cli: missing, cliFromProject: true}
+	session := scanSession{sessionOptions: sessionOptions{defaultCli: "bundled.js", log: func(string) {}}}
+	if session.chosenScript(explicit) != missing || session.chosenScript(discovered) != session.defaultCli {
+		t.Fatal("only a discovered CLI may fall back to the bundled checkers")
+	}
+	if explicit.scanKey() == discovered.scanKey() {
+		t.Error("changing the fallback policy must invalidate the previous scan")
 	}
 }
 

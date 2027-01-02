@@ -18,7 +18,7 @@ func (reader factReader) ReadFile(file string) (string, bool) {
 	switch file {
 	case "missing.ts":
 		return "", false
-	case "bootstrap.ts":
+	case "bootstrap.ts", "last.ts":
 		return "bootstrapApplication(App)", true
 	default:
 		return reader.source, true
@@ -27,14 +27,15 @@ func (reader factReader) ReadFile(file string) (string, bool) {
 
 func TestFactMatcherAcrossWorkers(t *testing.T) {
 	run := sourceRun{host: factReader{source: "export const id = 1"}, components: &sharedmisc.ComponentScripts{}}
-	files := make([]string, 256)
+	// The final chunk has one file, with a fact that no earlier chunk can supply.
+	files := make([]string, 257)
 	for index := range files {
 		files[index] = strconv.Itoa(index) + ".ts"
 	}
-	files[0], files[127], files[255] = "bootstrap.ts", "missing.ts", "bootstrap.ts"
+	files[0], files[127], files[len(files)-1] = "bootstrap.ts", "missing.ts", "last.ts"
 	matches := run.factFileMatcher(files)
 	for _, file := range files {
-		if matches(file) != (file == "bootstrap.ts") {
+		if matches(file) != (file == "bootstrap.ts" || file == "last.ts") {
 			t.Fatalf("wrong verdict for %s", file)
 		}
 	}

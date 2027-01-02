@@ -134,12 +134,20 @@ func checkStripe(call, callee *ast.Node, context *rule.Context) {
 func checkAdyen(call, callee *ast.Node, context *rule.Context) {
 	method := callee.Name().Text()
 	// Index of the request options. A second cancel moves no money.
-	optionsIndex, found := map[string]int{"payments": 1, "captureAuthorisedPayment": 2, "refundCapturedPayment": 2}[method]
+	var optionsIndex int
+	switch method {
+	case "payments":
+		optionsIndex = 1
+	case "captureAuthorisedPayment", "refundCapturedPayment":
+		optionsIndex = 2
+	default:
+		return
+	}
 	argumentCount := len(tsx.Arguments(call))
 	if expanded := expandedArguments(call, context.Checker); expanded != nil {
 		argumentCount = len(expanded)
 	}
-	if !found || argumentCount < optionsIndex {
+	if argumentCount < optionsIndex {
 		return
 	}
 	if !perfanalysis.DeclaredInPackage(context.FS(), callee, context.Checker, []string{"@adyen/api-library"}) {

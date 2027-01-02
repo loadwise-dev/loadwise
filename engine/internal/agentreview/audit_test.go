@@ -253,8 +253,12 @@ func TestSavedAnchorsAreThoseOfOneStatementPerLine(t *testing.T) {
 			t.Error("line hash only", jsv.MustStringify(saved, 0))
 		}
 	}
-	if anchor(project, decisions[len(decisions)-1]) != nil {
-		t.Error("a line past the end has an anchor")
+	if saved := anchor(project, decisions[len(decisions)-1]); saved == nil || saved.Str("rootFile") != "src/load.ts" ||
+		saved.Has("lineHash") || saved.Has("contextHash") {
+		t.Error("a line past the end should keep only the file identity")
+	}
+	if anchor(project, decision(filepath.Join(project, "missing.ts"), 1, 1)) != nil {
+		t.Error("missing files have no anchor")
 	}
 
 	// A second save reads the file again: an edit elsewhere keeps the line hash and changes the context.

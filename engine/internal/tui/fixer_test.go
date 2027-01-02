@@ -14,6 +14,7 @@ import (
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
 	"github.com/loadwise-dev/loadwise/engine/internal/fix"
+	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
 )
 
 const (
@@ -158,6 +159,18 @@ func TestRunFixerAppliesWhatWasShown(t *testing.T) {
 	}
 	if source := readSource(t, project.Directory, "src/save.tsx"); !strings.Contains(source, fixedButton) {
 		t.Error(source)
+	}
+}
+
+func TestFailedFixResultKeepsNamedRefusalReport(t *testing.T) {
+	const report = `{"changedFiles":0,"applied":[],"notApplied":[{"id":"blocked","reason":"Overlapping edits."}]}`
+	failure := lwconfig.NewUsageError("Selected fixes could not all be applied. No files changed.")
+	result := failedFixResult(failure, report)
+	if result.Code != lwconfig.InvalidInputCode || result.Stderr != failure.Stderr() || result.Stdout != report {
+		t.Fatalf("lost refusal output: %+v", result)
+	}
+	if fixed, reason := readFixResult(result.Stdout, []string{"blocked"}); len(fixed) != 0 || reason != "Overlapping edits." {
+		t.Fatalf("fixed %v, reason %q", fixed, reason)
 	}
 }
 

@@ -438,9 +438,15 @@ func catchesWithoutRethrow(statement *ast.Node, context *rule.Context) bool {
 	if catchClause.VariableDeclaration != nil && catchClause.VariableDeclaration.Name().Kind != ast.KindIdentifier {
 		return false
 	}
-	return !escapesGuard(tryStatement.TryBlock, context, false) &&
+	completed := recoveryFacts(context, containedCatches)
+	if contained, known := completed.lookup(statement); known {
+		return contained
+	}
+	contained := !escapesGuard(tryStatement.TryBlock, context, false) &&
 		!escapesGuard(catchClause.Block, context, true) &&
 		!(tryStatement.FinallyBlock != nil && escapesGuard(tryStatement.FinallyBlock, context, true))
+	completed.remember(statement, contained)
+	return contained
 }
 
 func containedByTryCatch(callee *ast.Node, context *rule.Context) bool {
@@ -837,10 +843,13 @@ func omittedParameter(call, helper, condition *ast.Node) bool {
 	return false
 }
 
+func inspectableHelper(call *ast.Node, context *rule.Context) *ast.Node {
+	return inspectableHelperForSymbol(call, calleeSymbol(call, context))
+}
+
 // Parameter evaluation precedes a helper's try/catch. Also avoid crediting
 // a mutable binding with the behavior of its initial function.
-func inspectableHelper(call *ast.Node, context *rule.Context) *ast.Node {
-	symbol := calleeSymbol(call, context)
+func inspectableHelperForSymbol(call *ast.Node, symbol *ast.Symbol) *ast.Node {
 	helper := singleImplementation(symbol)
 	if symbol != nil && len(symbol.Declarations) > 1 {
 		helper = overloadedGuard(call, symbol.Declarations)
@@ -1033,6 +1042,27 @@ func resolvesWithoutRejection(call *ast.Node, context *rule.Context) bool {
 	return value == nil || !mayAdoptThenable(context.Checker.GetTypeAtLocation(value), context)
 }
 
+func returnsRejectingCall(callback *ast.Node, context *rule.Context) bool {
+	value := singleBranchStatement(callback.Body())
+	if ast.IsReturnStatement(value) {
+		if value.Expression() == nil {
+			return false
+		}
+		value = expressionOf(value)
+	}
+	call := skipOuterExpressions(value)
+	if !ast.IsCallExpression(call) || !isStandardPromise(context.Checker.GetTypeAtLocation(call), context) ||
+		resolvesWithoutRejection(call, context) || rejectionHandled(call, context) {
+		return false
+	}
+	if name, ok := coresyntaxast.CalleeName(call, coresyntaxast.SkipParentheses); ok && fireAndForgetNames(context)[name] {
+		return false
+	}
+	symbol := calleeSymbol(call, context)
+	helper := inspectableHelperForSymbol(call, symbol)
+	return contextualReason(call, helper, context) == "" && discardedRejectionForSymbol(call, helper, symbol, context)
+}
+
 func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	if !isStatement(call) || requestnode.IsTestSource(context.FS(), context.FileName()) {
 		return
@@ -1043,7 +1073,24 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	standardArrayForEach := isForEach && collections.IsStandardArrayCall(call, typeChecker)
 	if isForEach && (standardArrayForEach || isUntypedForEach(call, context)) {
 		callback := asyncCallbackAt(call, 0)
-		if callback == nil || !awaitsInside(callback) {
+		if callback == nil {
+			return
+		}
+		if !awaitsInside(callback) {
+			// A custom collection can borrow Array's signature while handling callback results.
+			callee := skipOuterExpressions(expressionOf(call))
+			if standardArrayForEach && ast.IsPropertyAccessExpression(callee) &&
+				collections.IsArrayType(typeChecker.GetTypeAtLocation(expressionOf(callee)), typeChecker) &&
+				returnsRejectingCall(callback, context) {
+				context.Report(
+					callback,
+					floatingPromiseRule,
+					"Array `forEach` ignores the promise returned by this async callback, so a rejection can go unhandled. "+
+						"Await the work in a `for...of` loop or use `await Promise.all(items.map(...))` for independent work.",
+					"",
+					rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedRejection),
+				)
+			}
 			return
 		}
 		if !standardArrayForEach {
@@ -1079,10 +1126,12 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 	}
 	// A stable helper or a known rejecting operation is needed for a confirmed report.
 	var helper *ast.Node
+	var symbol *ast.Symbol
 	proofOnly := context.Scan.ProofOnly(floatingPromiseRule)
 	if proofOnly {
-		helper = inspectableHelper(call, context)
-		if !discardedRejection(call, helper, context) {
+		symbol = calleeSymbol(call, context)
+		helper = inspectableHelperForSymbol(call, symbol)
+		if !discardedRejectionForSymbol(call, helper, symbol, context) {
 			return
 		}
 	}
@@ -1110,11 +1159,12 @@ func FloatingPromisesCheck(call *ast.Node, context *rule.Context) {
 		displayName = name
 	}
 	if !proofOnly {
-		helper = inspectableHelper(call, context)
+		symbol = calleeSymbol(call, context)
+		helper = inspectableHelperForSymbol(call, symbol)
 	}
 	reason := contextualReason(call, helper, context)
 	var details *rule.Object
-	if reason == "" && (proofOnly || discardedRejection(call, helper, context)) {
+	if reason == "" && (proofOnly || discardedRejectionForSymbol(call, helper, symbol, context)) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedRejection)
 	}
 	context.Report(

@@ -256,6 +256,18 @@ func returnAwaitFix(input sitefix.Input) *sitefix.Result {
 	if !ast.IsCallExpression(value) && !ast.IsIdentifier(value) {
 		return nil
 	}
+	// Awaiting a stored promise after a transaction commit is too late,
+	// even when the catch has a contextual reason for handling other errors.
+	if ast.IsIdentifier(value) && ast.IsBlock(statement.Parent) {
+		steps := tsx.Statements(statement.Parent)
+		index := slices.Index(steps, statement)
+		if index > 0 && containsCallMatching(steps[index-1], func(call *ast.Node) bool {
+			name, ok := coresyntaxast.StaticMemberName(call.Expression())
+			return ok && name == "commitTransaction" && ast.IsAwaitExpression(call.Parent)
+		}) {
+			return nil
+		}
+	}
 	if hasDownstreamRecovery(statement) || catchRepeatsEscapedCall(source, statement) {
 		return nil
 	}
@@ -272,8 +284,12 @@ func returnAwaitFix(input sitefix.Input) *sitefix.Result {
 				note += " The surrounding for...of loop now closes its iterator after the promise settles, which matters only for generators with cleanup."
 			}
 			at := nodeStart(source, value)
+			insert := "await "
+			if at == nodeStart(source, statement)+len("return") {
+				insert = " await "
+			}
 			return &sitefix.Result{
-				Edits:          []sitefix.Edit{{Start: at, End: at, NewText: "await "}},
+				Edits:          []sitefix.Edit{{Start: at, End: at, NewText: insert}},
 				RequiresReview: true,
 				Note:           note,
 			}

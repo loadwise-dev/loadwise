@@ -49,6 +49,15 @@ func IsUnusedAlias(name string) bool {
 	return strings.HasPrefix(name, "_")
 }
 
+// IsIndexKey accepts only the index identifier surrounded by whitespace and paired parentheses.
+func IsIndexKey(expression, index string) bool {
+	key := jskit.Trim(expression)
+	for strings.HasPrefix(key, "(") && strings.HasSuffix(key, ")") {
+		key = jskit.Trim(key[1 : len(key)-1])
+	}
+	return key == index
+}
+
 func IsFormControl(tagName string) bool {
 	return formControls.Has(tagName)
 }

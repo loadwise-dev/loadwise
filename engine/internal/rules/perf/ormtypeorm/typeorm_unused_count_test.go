@@ -12,6 +12,11 @@ import (
 func TestUnusedCountDestructuring(t *testing.T) {
 	const declarations = `
 		declare class Repository { findAndCount(): any; findAndCountBy(): any }
+		declare class EntityManager {
+			findAndCount(target: string, options: object): any;
+			findAndCountBy(target: string, where: object): any;
+		}
+		declare const manager: EntityManager;
 		declare class SelectQueryBuilder { getManyAndCount(): any }
 		declare const repo: Repository, query: SelectQueryBuilder;`
 	const source = `
@@ -20,6 +25,10 @@ func TestUnusedCountDestructuring(t *testing.T) {
 			const [rows] = (await repo.findAndCount());
 			const [items,,] = await repo.findAndCountBy();
 			const [[first]] = await query.getManyAndCount();
+			const [page] = await manager.findAndCount("User", { take: 10 });
+			const [active] = await manager.findAndCountBy("User", { active: true });
+			const [users, userCount] = await manager.findAndCount("User", {});
+			const [, activeCount] = await manager.findAndCountBy("User", { active: true });
 			const [, count] = await repo.findAndCount();
 			const [saved, total] = await repo.findAndCount();
 			const [...all] = await repo.findAndCount();
@@ -43,7 +52,13 @@ func TestUnusedCountDestructuring(t *testing.T) {
 	}
 	const middle = "` may run a count query, but this destructuring only keeps the rows. Use `"
 	const end = "` with the same filter and paging to avoid requesting a total."
-	want := []string{"`findAndCount" + middle + "find" + end, "`findAndCountBy" + middle + "findBy" + end, "`getManyAndCount" + middle + "getMany" + end}
+	want := []string{
+		"`findAndCount" + middle + "find" + end,
+		"`findAndCountBy" + middle + "findBy" + end,
+		"`getManyAndCount" + middle + "getMany" + end,
+		"`findAndCount" + middle + "find" + end,
+		"`findAndCountBy" + middle + "findBy" + end,
+	}
 	if !slices.Equal(messages, want) {
 		t.Errorf("reports = %q, want %q", messages, want)
 	}

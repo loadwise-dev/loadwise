@@ -13,6 +13,9 @@ func TestMarkupGuards(t *testing.T) {
 	for source, want := range map[string]bool{
 		"const html = '</div>'; // />":  false,
 		"const image = <img />":         true,
+		"const image = <img / >":        true,
+		"const image = <img /\n>":       true,
+		"const smaller = a < b":         false,
 		"const view = <><p>text</p></>": true,
 	} {
 		file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: "/view.js", Path: "/view.js"}, source, core.ScriptKindJS)

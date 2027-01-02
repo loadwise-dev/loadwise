@@ -83,6 +83,27 @@ func scanProject(directory, kind string, paths []string, ignored func(string, bo
 	return outcome
 }
 
+func TestNamespacedRubyModelIsVisibleOnlyWithinItsRailsApp(t *testing.T) {
+	requireAstGrep(t)
+	const controller = "app/controllers/orders.rb"
+	const lookup = "ids.map { |id| Billing::Order.find(id) }\n"
+	directory := project(t, map[string]string{
+		"app/models/billing/order.rb":  "class Billing::Order < ApplicationRecord; end\n",
+		"app/models/billing/legacy.rb": "class Legacy < ApplicationRecord; end\n",
+		controller: lookup +
+			"ids.map { |id| Shipping::Order.find(id) }\n" +
+			"ids.map { |id| Order.find(id) }\n" +
+			"ids.map { |id| Legacy.find(id) }\n",
+		"other/" + controller:             lookup,
+		"app/engines/store/" + controller: lookup,
+	})
+	got := scanProject(directory, Performance, []string{"."}, nil)
+	if got.Error != "" || got.Scanned != 5 || len(got.Skipped) != 0 || len(got.Findings) != 1 ||
+		got.Findings[0].File != controller || got.Findings[0].Line != 1 || got.Findings[0].RuleID != rubyLookupRule {
+		t.Errorf("%+v", got)
+	}
+}
+
 // The cases are every library scan of the former TypeScript tests with its raw result: hidden rules included, and the
 // errors for bad inputs and broken sources.
 func TestScans(t *testing.T) {

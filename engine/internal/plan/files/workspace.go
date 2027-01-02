@@ -104,8 +104,7 @@ func (source *workspaceSource) repository(root, scope string) *repositoryInvento
 }
 
 func (source *workspaceSource) repositoryEntries(root, scope string) *repositoryInventory {
-	top := runGit(scope, []string{"rev-parse", "--show-toplevel"}, defaultGitBuffer)
-	if top.status != 0 || filepath.Clean(trimLineEnding(top.stdout)) != root {
+	if !source.tree.matchesRepositoryRoot(root, scope) {
 		return nil
 	}
 	result := source.tree.listWorkingTree(scope)

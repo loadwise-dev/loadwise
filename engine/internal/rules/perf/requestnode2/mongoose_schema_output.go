@@ -75,6 +75,19 @@ func resolvesTo(expression *ast.Node, typeChecker *checker.Checker, depth int, a
 // changesConvertedOutput covers schema options, virtuals and plugins, which may add either.
 func changesConvertedOutput(node *ast.Node) bool {
 	switch {
+	case ast.IsAssignmentExpression(node, false):
+		target := ast.SkipOuterExpressions(node.AsBinaryExpression().Left, ast.OEKAll)
+		name, _ := coresyntaxast.StaticMemberName(target)
+		if name == "transform" || name == "virtuals" || name == "getters" {
+			target = ast.SkipOuterExpressions(target.Expression(), ast.OEKAll)
+			name, _ = coresyntaxast.StaticMemberName(target)
+		}
+		if name == "toObject" {
+			parent, _ := coresyntaxast.StaticMemberName(ast.SkipOuterExpressions(target.Expression(), ast.OEKAll))
+			if parent == "options" {
+				return true
+			}
+		}
 	case ast.IsCallExpression(node):
 		name, _ := perfanalysis.CalleeName(node)
 		arguments := tsx.Arguments(node)

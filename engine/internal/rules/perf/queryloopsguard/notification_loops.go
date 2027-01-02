@@ -61,38 +61,6 @@ type wrappedSend struct {
 
 var providersKey = rule.NewKey[map[string][]*Provider]("R-perf-query-loops-guard.providers")
 
-var (
-	providerImportsKey = rule.NewKey[[]string]("R-perf-query-loops-guard.providerImports")
-	providerFilesKey   = rule.NewKey[map[*ast.SourceFile]bool]("R-perf-query-loops-guard.providerFiles")
-)
-
-// The module names of the providers, as an import or require writes them.
-func providerImports() []string {
-	var modules []string
-	for _, provider := range providers() {
-		for _, directory := range provider.Packages {
-			module := strings.TrimSuffix(strings.TrimPrefix(directory, "@types/"), "/")
-			if !slices.Contains(modules, module) {
-				modules = append(modules, module)
-			}
-		}
-	}
-	return modules
-}
-
-// Only a file that imports a provider can rename one of its sends.
-func importsProvider(file *ast.SourceFile, context *model.PerformanceRuleContext) bool {
-	files := providerFilesKey.InProgram(context.Program, func() map[*ast.SourceFile]bool { return make(map[*ast.SourceFile]bool) })
-	imports, known := files[file]
-	if !known {
-		imports = slices.ContainsFunc(providerImportsKey.InProgram(context.Program, providerImports), func(module string) bool {
-			return strings.Contains(file.Text(), module)
-		})
-		files[file] = imports
-	}
-	return imports
-}
-
 // Several SDKs share method names. Preserve the declaration order for each name.
 func providersByMethod() map[string][]*Provider {
 	all := providers()
@@ -241,10 +209,7 @@ func providerName(call *ast.Node, typeChecker *checker.Checker) string {
 }
 
 func providerOf(call *ast.Node, context *model.PerformanceRuleContext) *Provider {
-	name := calledName(call.Expression())
-	if importsProvider(ast.GetSourceFileOfNode(call), context) {
-		name = providerName(call, context.Checker)
-	}
+	name := providerName(call, context.Checker)
 	if name == "" {
 		return nil
 	}

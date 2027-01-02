@@ -2,6 +2,8 @@ package coreboundary
 
 import (
 	"math"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/relmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/taintpath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -580,9 +583,18 @@ func remoteAddress(expression *ast.Node, typeChecker *checker.Checker, depth int
 	case ast.IsTemplateExpression(value):
 		template := value.AsTemplateExpression()
 		if head := template.Head.Text(); head != "" {
-			return isRemoteText(head)
+			return fixedTemplateHost(head) && isRemoteText(head)
 		}
-		return remoteAddress(tsx.Unreparse(template.TemplateSpans.Nodes[0].AsTemplateSpan().Expression), typeChecker, depth+1)
+		first := template.TemplateSpans.Nodes[0].AsTemplateSpan()
+		base := tsx.Unreparse(first.Expression)
+		// An adjacent suffix can still change the host unless the base literal
+		// already starts the path, query or fragment.
+		tail := first.Literal.Text()
+		if (tail != "" || len(template.TemplateSpans.Nodes) > 1) && strings.IndexAny(tail, "/?#") != 0 {
+			literal := valueOf(base, typeChecker)
+			return ast.IsStringLiteralLike(literal) && fixedTemplateHost(literal.Text()) && isRemoteText(literal.Text())
+		}
+		return remoteAddress(base, typeChecker, depth+1)
 	case ast.IsIdentifier(value):
 		initializer := coreresource.ConstInitializer(value, typeChecker)
 		return initializer != nil && remoteAddress(tsx.Unreparse(initializer), typeChecker, depth+1)
@@ -595,10 +607,67 @@ func remoteAddress(expression *ast.Node, typeChecker *checker.Checker, depth int
 	return false
 }
 
-var localAddress = jsre.MustCompile(`^https?://(?:localhost|127\.|0\.0\.0\.0|\[)`, "i")
+// A browser may interpret shortened, octal, hex or single-number hosts as
+// loopback addresses. Only accept numeric hosts in canonical IPv4 notation.
+var numericHost = jsre.MustCompile(`^(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*$`, "")
 
 func isRemoteText(text string) bool {
-	return (strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "http://")) && !localAddress.Test(text)
+	if !strings.HasPrefix(text, "https://") && !strings.HasPrefix(text, "http://") {
+		return false
+	}
+	address, err := url.Parse(text)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(address.Hostname()), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.Contains(host, ":") {
+		return false
+	}
+	if numericHost.Test(host) {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Is4() && !ip.IsLoopback() && !ip.IsUnspecified()
+	}
+	return true
+}
+
+// An interpolation can change the host until the path, query or fragment begins.
+func fixedTemplateHost(head string) bool {
+	_, rest, ok := strings.Cut(head, "://")
+	return ok && strings.ContainsAny(rest, "/?#")
+}
+
+// A local URL builder must supply at least two literal host labels.
+var literalHostPrefix = jsre.MustCompile(`^https?://[a-z0-9-]+\.[a-z0-9-]+(?:[./:]|$)`, "i")
+
+func localRemoteAddress(call *ast.Node, typeChecker *checker.Checker) bool {
+	if !ast.IsCallExpression(call) || !ast.IsIdentifier(call.Expression()) || ast.IsOptionalChain(call) {
+		return false
+	}
+	symbol := typeChecker.GetSymbolAtLocation(call.Expression())
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return false
+	}
+	helper := symbol.Declarations[0]
+	if !ast.IsFunctionDeclaration(helper) || helper.Body() == nil || helper.BodyData().AsteriskToken != nil ||
+		coresyntaxast.IsAsyncFunction(helper) || ast.GetSourceFileOfNode(helper) != ast.GetSourceFileOfNode(call) {
+		return false
+	}
+	statements := tsx.Statements(helper.Body())
+	if len(statements) != 1 || !ast.IsReturnStatement(statements[0]) || statements[0].Expression() == nil {
+		return false
+	}
+	value := sharedmisc.UnwrapExpression(statements[0].Expression())
+	var prefix string
+	switch {
+	case ast.IsTemplateExpression(value):
+		prefix = value.AsTemplateExpression().Head.Text()
+		if !fixedTemplateHost(prefix) {
+			return false
+		}
+	case ast.IsStringLiteralLike(value):
+		prefix = value.Text()
+	}
+	return isRemoteText(prefix) && literalHostPrefix.Test(prefix) && !taintpath.IsReassigned(helper.Parent, symbol, typeChecker, false, nil)
 }
 
 // valueOf follows an identifier to what its const holds, without the parentheses and type assertions around it.
@@ -637,8 +706,13 @@ func readsRemoteAnswer(access *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	callee := ast.SkipOuterExpressions(request.Expression(), ast.OEKAll)
-	return ast.IsIdentifier(callee) && callee.Text() == "fetch" &&
-		remoteAddress(tsx.Unreparse(tsx.Arguments(request)[0]), typeChecker, 0) && !inspectedBefore(body, access, typeChecker)
+	if !ast.IsIdentifier(callee) || callee.Text() != "fetch" {
+		return false
+	}
+	address := tsx.Unreparse(tsx.Arguments(request)[0])
+	remote := remoteAddress(address, typeChecker, 0) ||
+		(localRemoteAddress(address, typeChecker) && coresyntaxast.IsUnshadowedGlobal(callee, "fetch", typeChecker))
+	return remote && !inspectedBefore(body, access, typeChecker)
 }
 
 func inspectedBefore(body, access *ast.Node, typeChecker *checker.Checker) bool {
@@ -758,8 +832,8 @@ func CheckBoundaryAccess(context *rule.Context, file string) []*rule.Finding {
 	if coreresource.IsIgnoredSource(context.FS(), context.File, file) || configFile.Test(file) {
 		return nil
 	}
-	// Only a fetched answer can be proven, so a default run skips files without one.
-	if context.Scan.ProofOnly("unguarded-boundary-access") && (!strings.Contains(context.Text, "fetch(") || !strings.Contains(context.Text, ".json()")) {
+	// The proof requires both identifiers, even when comments separate them from the call parentheses.
+	if context.Scan.ProofOnly("unguarded-boundary-access") && (context.File.Identifiers["fetch"] == "" || context.File.Identifiers["json"] == "") {
 		return nil
 	}
 	var findings []*rule.Finding

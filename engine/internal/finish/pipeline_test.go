@@ -5,6 +5,7 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -260,6 +261,105 @@ func checkFinish(t *testing.T, stage, pillar string, printIndex int, finish func
 	})
 	tally.log(t, stage)
 	t.Logf("%s: %d reports finished by Go alone, %d with JavaScript's fixes for unported rules", stage, pure, oracle)
+}
+
+func TestSourceSummaryUsesEnforcedCount(t *testing.T) {
+	env := dismissalEnv(t, "app.ts", "operation()")
+	for _, example := range []struct {
+		pillar, ruleID, level, failOn string
+		members                       float64
+		code                          int
+		summary                       string
+	}{
+		{"reliability", "pg-transaction-on-pool", "warn", "contract", 1, 0, "1 finding(s), 0 enforced by --fail-on contract."},
+		{"reliability", "unreachable-code", "error", "contract", 0, 1, "1 finding(s), 1 enforced by --fail-on contract."},
+		{"security", "express-missing-helmet", "error", "contract", 0, 1, "1 finding(s), 1 enforced by --fail-on contract."},
+		{"reliability", "unreachable-code", "error", "all", 0, 1, "1 finding(s)."},
+	} {
+		levels := jsv.NewObject()
+		levels.Set(example.ruleID, example.level)
+		config := jsv.NewObject()
+		config.Set("rules", levels)
+		settings := NewSettings(env, SettingsInput{Chain: []ConfigLayer{{Directory: env.Cwd, Config: config}}})
+		report := jsv.NewObject()
+		report.Set("scannedFiles", 1.0)
+		finding := dismissalSite("app.ts", example.ruleID, 1)
+		finding.Set("message", "Example")
+		SetFindings(report, []*jsv.Object{finding})
+		finishReport := env.FinishSourcePillar
+		if example.pillar == "security" {
+			finishReport = env.FinishSecurity
+		}
+		outcome := finishReport(SourceRun{
+			Pillar: example.pillar, Result: report, Settings: settings, FailOn: example.failOn,
+			Output: text.SourceOptions{Format: "text", FailOn: example.failOn},
+		})
+		if outcome.Code != example.code || !strings.Contains(outcome.Stdout, example.summary) {
+			t.Errorf("%+v: exit %d, output %q", example, outcome.Code, outcome.Stdout)
+		}
+		count := report.Get("contractFindingCount")
+		if example.failOn == "contract" && count != example.members || example.failOn == "all" && !jsv.IsUndefined(count) {
+			t.Errorf("%+v: contractFindingCount = %v", example, count)
+		}
+	}
+}
+
+func TestPoolTransactionsKeepOneSelectedBoundaryPerEdit(t *testing.T) {
+	const ruleID = "pg-transaction-on-pool"
+	boundary := func(file string, line, start int) *jsv.Object {
+		change := jsv.NewObject(jsv.Member{Key: "line", Value: float64(start)})
+		fix := jsv.NewObject(jsv.Member{Key: "changes", Value: []any{change}})
+		finding := dismissalSite(file, ruleID, line)
+		finding.Set("fix", fix)
+		return finding
+	}
+	begin := boundary("transfer.ts", 5, 5)
+	commit := boundary("transfer.ts", 8, 5)
+	next := boundary("transfer.ts", 12, 12)
+	other := boundary("other.ts", 5, 5)
+	unmatched := dismissalSite("transfer.ts", ruleID, 20)
+	empty := dismissalSite("transfer.ts", ruleID, 21)
+	empty.Set("fix", jsv.NewObject(jsv.Member{Key: "changes", Value: []any{}}))
+	input := []*jsv.Object{begin, commit, next, other, unmatched, empty}
+	want := []*jsv.Object{begin, next, other, unmatched, empty}
+	if got := UniquePoolTransactions(input); !slices.Equal(got, want) {
+		t.Fatalf("expected only the matching COMMIT to be merged, got %d findings", len(got))
+	}
+	if got := UniquePoolTransactions([]*jsv.Object{commit, next}); len(got) != 2 || got[0] != commit {
+		t.Fatal("a selected COMMIT without its BEGIN must remain visible")
+	}
+}
+
+func TestPoolTransactionGroupsAfterChangedLines(t *testing.T) {
+	env := dismissalEnv(t, "transfer.ts", "await pool.query('BEGIN');\nawait pool.query('COMMIT');\n")
+	for _, commitOnly := range []bool{false, true} {
+		report := jsv.NewObject()
+		report.Set("scannedFiles", 1.0)
+		const ruleID = "pg-transaction-on-pool"
+		begin := dismissalSite("transfer.ts", ruleID, 1)
+		commit := dismissalSite("transfer.ts", ruleID, 2)
+		SetFindings(report, []*jsv.Object{begin, commit})
+		run := SourceRun{
+			Pillar: "reliability", Result: report, ChangedLines: commitOnly,
+			Output: text.SourceOptions{Format: "json"},
+			AttachFixes: func(findings []*jsv.Object) string {
+				for _, finding := range findings {
+					change := jsv.NewObject(jsv.Member{Key: "line", Value: 1.0})
+					finding.Set("fix", jsv.NewObject(jsv.Member{Key: "changes", Value: []any{change}}))
+				}
+				return ""
+			},
+		}
+		want := begin
+		if commitOnly {
+			want = commit
+			run.FilterFindings = func(findings []*jsv.Object) []*jsv.Object { return findings[1:] }
+		}
+		outcome := env.FinishSourcePillar(run)
+		if got := Findings(report); outcome.Code != 1 || len(got) != 1 || got[0] != want {
+			t.Errorf("commitOnly=%v: exit %d, output %s", commitOnly, outcome.Code, outcome.Stdout)
+		}
+	}
 }
 
 func TestFinishSourcePillarMatchesRecordings(t *testing.T) {

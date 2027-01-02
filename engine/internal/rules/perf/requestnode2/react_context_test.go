@@ -195,7 +195,7 @@ func TestReactContextUsesEffectiveValue(t *testing.T) {
 
 func TestReactContextConfirmsUnreadRenderTriggers(t *testing.T) {
 	const source = `
-	import {createContext, useState} from 'react';
+	import {createContext, useCallback, useEffect, useState} from 'react';
 	import {useLocation} from 'react-router';
 	const Theme = createContext(null);
 	declare function useBoard(): { data: string; isFetching: boolean; t: (key: string) => string };
@@ -207,10 +207,39 @@ func TestReactContextConfirmsUnreadRenderTriggers(t *testing.T) {
 		const location = useLocation();
 		return <Theme.Provider value={{a, b}}>{children}</Theme.Provider>;
 	}
+	export function Refreshing({children, initial}) {
+		const [rows, setRows] = useState(initial);
+		const route = useLocation();
+		const reload = useCallback(async () => setRows(await load()), []);
+		useEffect(() => { void reload(); }, [route.pathname]);
+		return <Theme.Provider value={{data: rows, reload}}>{children}</Theme.Provider>;
+	}
+	export function FixedKey({children}) {
+		const route = useLocation(); const [rows, setRows] = useState([]);
+		const reload = useCallback(() => setRows(load()), []);
+		useEffect(() => { reload(); }, [route.pathname]);
+		return <Theme.Provider key={"rows"} value={{rows, reload}}>{children}</Theme.Provider>;
+	}
 	export function Typing({children}) {
 		const [search, setSearch] = useState("");
 		const [mode, setMode] = useState("");
 		return <Theme.Provider value={{mode, setMode}}><input onChange={setSearch} />{children}</Theme.Provider>;
+	}
+	export function Register({children}) {
+		const [ids, setIds] = useState<string[]>([]);
+		const toggle = useCallback((key, active) => {
+			setIds(previous => {
+				if (active && !previous.includes(key)) { return [...previous, key]; }
+				if (!active) return previous.filter(value => value !== key);
+				return previous;
+			});
+		}, []);
+		return <Theme.Provider value={{active: ids.length > 0, toggle}}>{children}</Theme.Provider>;
+	}
+	export function Append({children}) {
+		const [items, setItems] = useState([]);
+		const append = useCallback(item => setItems(old => [...old, item]), []);
+		return <Theme value={{add: append, ready: items.length > 0}}>{children}</Theme>;
 	}
 	export function AllRead({children}) {
 		const [email, setEmail] = useState("");
@@ -239,8 +268,8 @@ func TestReactContextConfirmsUnreadRenderTriggers(t *testing.T) {
 		onlyProof bool
 		expected  []bool
 	}{
-		{false, []bool{true, true, true, false, false, false, false}},
-		{true, []bool{true, true, true}},
+		{false, []bool{true, true, true, true, true, true, true, false, false, false, false}},
+		{true, []bool{true, true, true, true, true, true, true}},
 	} {
 		scan := project.Engine.Scan
 		scan.ProofOnlyRules = map[string]bool{provider: example.onlyProof}
@@ -263,6 +292,30 @@ func TestReactContextConfirmsUnreadRenderTriggers(t *testing.T) {
 // Each provider's value really can change with the binding that looks unread.
 func TestReactContextRejectsInputsThatReachTheValue(t *testing.T) {
 	for name, component := range map[string]string{
+		"navigation used in render": `const route = useLocation(); const [path, setPath] = useState("");
+			if (route.pathname !== path) setPath(route.pathname);
+			useEffect(() => setPath(route.pathname), [route.pathname]);
+			return <Theme.Provider value={{path, setPath}}>{children}</Theme.Provider>;`,
+		"route remount": `const route = useLocation(); const [rows, setRows] = useState([]);
+			const reload = useCallback(() => setRows(load()), []);
+			useEffect(() => { reload(); }, [route.pathname]);
+			return <Theme.Provider key={window.location.pathname} value={{rows, reload}}>{children}</Theme.Provider>;`,
+		"spread route key": `const route = useLocation(); const [rows, setRows] = useState([]);
+			const reload = useCallback(() => setRows(load()), []);
+			useEffect(() => { reload(); }, [route.pathname]);
+			return <Theme.Provider {...{key: window.location.pathname}} value={{rows, reload}}>{children}</Theme.Provider>;`,
+		"unmemoized refresh": `const route = useLocation(); const [rows, setRows] = useState([]);
+			const reload = () => setRows(load());
+			useEffect(() => { reload(); }, [route.pathname]);
+			return <Theme.Provider value={{rows, reload}}>{children}</Theme.Provider>;`,
+		"changing refresh": `const route = useLocation(); const [rows, setRows] = useState([]);
+			const reload = useCallback(() => setRows(load()), [current]);
+			useEffect(() => { reload(); }, [route.pathname]);
+			return <Theme.Provider value={{rows, reload}}>{children}</Theme.Provider>;`,
+		"no navigation subscription": `const [rows, setRows] = useState([]);
+			const reload = useCallback(() => setRows(load()), []);
+			useEffect(() => { reload(); }, [url]);
+			return <Theme.Provider value={{rows, reload}}>{children}</Theme.Provider>;`,
 		"object pattern": `const [page, setPage] = useState(1); setPage(2); const {data, refetch} = useRows(['rows', page]);
 			return <Theme.Provider value={{data, refetch}}>{children}</Theme.Provider>;`,
 		"array and nested pattern": `const [page, setPage] = useState(1); setPage(2); const [{rows: [first]}, more = page] = useRows(page);
@@ -286,10 +339,29 @@ func TestReactContextRejectsInputsThatReachTheValue(t *testing.T) {
 			return <Theme.Provider value={{data, a}}>{children}</Theme.Provider>;`,
 		"flag of unknown type": `const {isOpen} = useUnknown();
 			return <Theme.Provider value={{a, b}}>{children}</Theme.Provider>;`,
+		"single selection": `const [items, setItems] = useState([]);
+			const add = useCallback(item => setItems(old => { if (!old.length) return [...old, item]; return old; }), []);
+			return <Theme value={{ready: items.length > 0, add}}>{children}</Theme>;`,
+		"boolean guards its own insertion": `const [items, setItems] = useState<boolean[]>([]);
+			const add = useCallback((enabled: boolean) => setItems(old => {
+				if (enabled && !old.includes(enabled)) return [...old, enabled];
+				return old;
+			}), []);
+			return <Theme value={{ready: items.length > 0, add}}>{children}</Theme>;`,
+		"list size exposed": `const [items, setItems] = useState([]);
+			const add = useCallback(item => setItems(old => [...old, item]), []);
+			return <Theme value={{size: items.length, add}}>{children}</Theme>;`,
+		"callback depends on list": `const [items, setItems] = useState([]);
+			const add = useCallback(item => setItems(old => [...old, item]), [items]);
+			return <Theme value={{ready: items.length > 0, add}}>{children}</Theme>;`,
+		"list also exposed": `const [items, setItems] = useState([]);
+			const add = useCallback(item => setItems(old => [...old, item]), []);
+			return <Theme value={{ready: items.length > 0, items, add}}>{children}</Theme>;`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			project := testprogram.New(t, map[string]string{"provider.tsx": `
-				import {createContext, useState, useEffect} from 'react';
+				import {createContext, useState, useEffect, useCallback} from 'react';
+				import {useLocation} from 'react-router';
 				const Theme = createContext(null);
 				declare function useBoard(): { data: string; isFetching: boolean };
 				export function Provider({children}) {` + component + `}`})

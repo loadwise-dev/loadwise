@@ -90,6 +90,34 @@ func TestFrontendProbeVisitsOnlySelectedPackages(t *testing.T) {
 	}
 }
 
+func TestFrontendProbeFindsSelectedAngularInlineTemplates(t *testing.T) {
+	const componentImport = `import { Component as View } from "@angular/core";`
+	const inline = `@View({ template: '<img src="photo.jpg">' }) export class Card {}`
+	for name, sample := range map[string]struct {
+		file, source string
+		want         bool
+	}{
+		"inline":              {"card.component.ts", componentImport + inline, true},
+		"namespace":           {"card.component.ts", `import * as ng from "@angular/core"; @ng.Component({ "template": "<img>" }) class Card {}`, true},
+		"external only":       {"card.component.ts", componentImport + `@View({ templateUrl: "./card.html" }) class Card {}`, false},
+		"no template":         {"card.component.ts", componentImport + `@View({ selector: "card" }) class Card {}`, false},
+		"unrelated decorator": {"card.component.ts", `import { View } from "./ui";` + inline, false},
+		"different binding":   {"card.component.ts", `import { Component } from "@angular/core"; import { View } from "./ui";` + inline, false},
+		"type only":           {"card.component.ts", `import type { Component as View } from "@angular/core";` + inline, false},
+		"plain TypeScript":    {"card.ts", componentImport + inline, false},
+	} {
+		_, probe := probeProject(t, map[string]string{
+			"package.json":                         `{"workspaces":["packages/*"],"dependencies":{"@angular/core":"*"}}`,
+			"packages/ui/package.json":             `{"name":"ui"}`,
+			"packages/ui/tsconfig.json":            `{}`,
+			"packages/ui/src/cards/" + sample.file: sample.source,
+		})
+		if got := probe("ui"); got != sample.want {
+			t.Errorf("%s: frontend = %v, want %v", name, got, sample.want)
+		}
+	}
+}
+
 func TestFrontendListingIsReadOnceAndUnreadableFoldersCount(t *testing.T) {
 	root := t.TempDir()
 	writeFixture(t, root, map[string]string{"package.json": `{}`, "index.ts": "export {};"})

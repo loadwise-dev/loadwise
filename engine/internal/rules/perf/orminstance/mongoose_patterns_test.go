@@ -1,8 +1,11 @@
 package orminstance
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
@@ -63,9 +66,47 @@ func TestMongooseSchemaPatterns(t *testing.T) {
 		{"schema.methods.toJSON = redact", false, true},
 		{"schema.methods.toJSONSafe = redact", false, false},
 	} {
-		if stringIDSchema.Test(example.schema) != example.stringID || plainOutputCustomization.Test(example.schema) != example.custom {
+		context := saveContext(t, "const fields = "+example.schema)
+		fields := testprogram.Find(context.File, ast.IsVariableDeclaration).Initializer()
+		if hasStringID(fields, context.Checker) != example.stringID || plainOutputCustomization.Test(example.schema) != example.custom {
 			t.Errorf("unexpected match for %q", example.schema)
 		}
+	}
+}
+
+func TestMongooseAggregateUsesRootID(t *testing.T) {
+	const filename = "accounts.ts"
+	project := testprogram.New(t, map[string]string{
+		"node_modules/mongoose/index.d.ts": `
+export class Schema { constructor(fields: object) }
+export class Model { aggregate(pipeline: object[]): unknown }
+export function model(name: string, schema: Schema): Model;
+`,
+		filename: `import { model, Schema } from "mongoose";
+declare const input: string;
+const nested = model("Nested", new Schema({ items: [{ _id: String }] }));
+const root = model("Root", new Schema({ "_id": String }));
+const fields = { ["_id"]: { "type": String } };
+const configured = model("Configured", new Schema(fields));
+nested.aggregate([{ $match: { _id: input } }]);
+root.aggregate([{ $match: { _id: input } }]);
+configured.aggregate([{ $match: { _id: input } }]);
+nested.aggregate([{ $group: { _id: "$name" } }, { $match: { _id: input } }]);
+`,
+	})
+	file := project.File(t, filename)
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
+	var lines []int
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		lines = append(lines, tsx.ECMALine(file, tsx.Start(file, report.Node))+1)
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			MongoosePatternsCheck(node, context)
+		}
+	}
+	if want := []int{7}; !slices.Equal(lines, want) {
+		t.Errorf("reported lines = %v, want %v", lines, want)
 	}
 }
 

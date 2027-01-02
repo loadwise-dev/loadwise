@@ -82,14 +82,15 @@ func unexposedReason(chain []*template.MarkupElement, context *RuleContext) stri
 
 func staysInert(chain []*template.MarkupElement, context *RuleContext) bool {
 	held := slices.ContainsFunc(chain, func(element *template.MarkupElement) bool {
-		return isStaticallyInert(element) && onlyReadScriptsReach(element, context)
+		return isStaticallyInert(element, context.Document) && onlyReadScriptsReach(element, context)
 	})
 	return held && !scriptsMatch(context, writtenInert, "$1", inertWord)
 }
 
-func isStaticallyInert(element *template.MarkupElement) bool {
+func isStaticallyInert(element *template.MarkupElement, document *template.MarkupDocument) bool {
 	value, written := template.StaticAttributeText(element, "inert")
-	return written && value != "false"
+	// HTML boolean attributes apply by presence, even when written as inert="false".
+	return written && (document.StandaloneHtml || value != "false")
 }
 
 func staysOdooInvisible(chain []*template.MarkupElement, context *RuleContext) bool {

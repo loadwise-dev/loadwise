@@ -164,12 +164,12 @@ func guardedByCatch(node, executor *ast.Node) bool {
 }
 
 // awaitsUnguardedLibraryCall proves that the executor can reject before anything settles its promise.
-func awaitsUnguardedLibraryCall(executor *ast.Node, context *rule.Context) bool {
+func awaitsUnguardedLibraryCall(executor *ast.Node, pendingEnd int, context *rule.Context) bool {
 	typeChecker := context.Checker
 	found := false
 	var visit func(node *ast.Node) bool
 	visit = func(node *ast.Node) bool {
-		if found || (node != executor && ast.IsFunctionLike(node)) {
+		if found || node.Pos() >= pendingEnd || (node != executor && ast.IsFunctionLike(node)) {
 			return found
 		}
 		if ast.IsAwaitExpression(node) && !relcore.AwaitsPlainDelay(node, typeChecker) && !guardedByCatch(node, executor) {

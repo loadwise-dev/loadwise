@@ -28,7 +28,9 @@ Reports and thresholds
   --verbose                         Print full terminal output without automatic summary truncation
   --open                            Write the HTML report to a temp file and open it in the default browser
   --tui                             Browse findings, review diffs and apply selected fixes in the terminal
-  --all-findings                    Also show lower-confidence findings, under their own heading (alias: --include-contextual)
+  --all-findings                    Run rules skipped by default and show contextual findings (alias: --include-contextual)
+                                    Text output groups them under a separate heading with reasons.
+                                    Findings shown only by --all-findings do not affect the exit code.
   --confidence                      Add confidence, reasoning and verification guidance to check JSON
   --ignore <rule-id>                Hide findings for a rule (repeatable)
   --min-impact <level>              Select low, medium, high, or critical and above

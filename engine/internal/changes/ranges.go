@@ -78,6 +78,12 @@ func ParseChangedRanges(diffText string) Changes {
 			renameTarget = ""
 		case inHeader && (line == "new file mode 120000" || line == "new file mode 160000"):
 			inHeader = false
+		case inHeader && strings.HasPrefix(line, "new file mode 100"):
+			// Empty additions have no +++ line. Keep their path for file-level checks.
+			// A later text or binary header replaces the empty ranges.
+			if file := addedFilePath(diffHeader); isCheckedCode(file) {
+				setFile(&changes, file, []LineRange{})
+			}
 		case inHeader && line == "--- /dev/null":
 			addedFile = true
 		case inHeader && (strings.HasPrefix(line, "rename to ") || strings.HasPrefix(line, "copy to ")):
@@ -200,6 +206,20 @@ func UnquoteGitPath(name string) string {
 	return string(bytes)
 }
 
+// Git repeats the same path on both sides of an addition, even if it contains " b/".
+func addedFilePath(header string) string {
+	middle := len(header) / 2
+	if len(header)%2 == 0 || header[middle] != ' ' {
+		return ""
+	}
+	oldSide := UnquoteGitPath(header[:middle])
+	newSide := UnquoteGitPath(header[middle+1:])
+	if !strings.HasPrefix(oldSide, "a/") || !strings.HasPrefix(newSide, "b/") || oldSide[2:] != newSide[2:] {
+		return ""
+	}
+	return newSide[2:]
+}
+
 func newSidePath(headerLine string) string {
 	raw := headerLine[len("+++ "):]
 	before, _, _ := strings.Cut(raw, "\t")
@@ -213,10 +233,13 @@ func newSidePath(headerLine string) string {
 // The all-files checkers also parse frontend markup and server templates outside the source-only pathspecs.
 var binaryMarkup = regexp.MustCompile(`(?i)\.(?:html?(?:\.(?:jinja2?|j2))?|astro|ejs|eta|handlebars|hbs|jade|mustache|njk|nunjucks|pug)$`)
 
+// Match the config names checked by maintainability's tsconfig-strict-disabled rule.
+var binaryTSConfig = regexp.MustCompile(`(?i)(?:^|/)tsconfig(?:[._-][\w-]+)*\.json$`)
+
 // isCheckedCode reports a file a checker parses as code; an image or another real binary stays left out.
 func isCheckedCode(file string) bool {
 	return isSourceInput(file) || markupSuffixPattern.MatchString(file) || binaryMarkup.MatchString(file) ||
-		slices.Contains(nonJsMaintExtensions, strings.ToLower(filepath.Ext(file)))
+		binaryTSConfig.MatchString(file) || slices.Contains(nonJsMaintExtensions, strings.ToLower(filepath.Ext(file)))
 }
 
 // binaryNewSidePath is the new-side path of "Binary files a/old and b/new differ".

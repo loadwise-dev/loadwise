@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	perfrequest "github.com/loadwise-dev/loadwise/engine/internal/rules/perf/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/evidence"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestnode"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
@@ -375,9 +376,19 @@ func reportThroughHelper(call syncHashCall, ruleID string, hash syncHashAdvice, 
 		return
 	}
 	helperName := declarationName(helper)
+	// The candidate search accepts any async caller, including startup and job
+	// code. Require the request graph to cover both ends of this specific call.
+	var details *rule.Object
+	owner := tsx.FindAncestor(caller, ast.IsFunctionLike)
+	if ruleID == "node-sync-crypto-in-async" && owner != nil && owner == requestPathOwner(caller) &&
+		tsx.FindAncestor(tsx.Parent(owner), ast.IsFunctionLike) == nil &&
+		perfrequest.HotPathOf(context.Context, caller).Rank == "request" &&
+		perfrequest.HotPathOf(context.Context, call.node).Rank == "request" {
+		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.RequestSyncHelper)
+	}
 	context.Report(call.name, ruleID,
 		"`"+call.name.Text()+"` runs inside the sync helper `"+helperName+"`, which "+callerDescription(caller)+" calls on a request path, so it "+blockingImpact(call.operation, hash.cost)+". Make `"+helperName+"` async with `"+hash.replacement+"` and await it at each caller.",
-		"", nil)
+		"", details)
 }
 
 func reportSyncHash(call syncHashCall, label string, hash syncHashAdvice, context *model.PerformanceRuleContext) {

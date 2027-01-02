@@ -2,6 +2,7 @@ package corejsonworking
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -22,20 +23,42 @@ export const untyped = () => new Promise<void>(async (resolve) => { const client
 export const caught = () => new Promise<void>(async (resolve, reject) => { try { await library.subscribe(); resolve() } catch (error) { reject(error) } });
 export const projectCode = () => new Promise<void>(async (resolve) => { await safe(); resolve() });
 export const teardown = () => new Promise<void>(async (resolve) => { await library.close(); resolve() });
-export const failureValue = () => new Promise<void>(async (resolve) => { await library.fetch(); resolve() });`
-	want := []int{6, 7}
+export const failureValue = () => new Promise<void>(async (resolve) => { await library.fetch(); resolve() });
+export const alreadyResolved = () => new Promise<void>(async resolve => { resolve(); await library.subscribe() });
+export const alreadyRejected = () => new Promise<void>(async (_, reject) => { reject(new Error()); await library.subscribe() });
+export const earlierFailure = () => new Promise<void>(async resolve => { await library.subscribe(); resolve(); await library.subscribe() });
+export const conditional = (ready: boolean) => new Promise<void>(async resolve => { if (ready) resolve(); await library.subscribe() });
+export const adopted = (pending: Promise<void>) => new Promise<void>(async resolve => { resolve(pending); await library.subscribe() });
+export const mixed = () => new Promise<void>(async resolve => { await safe(); resolve(); await library.subscribe() });
+export const throwsLate = () => new Promise<void>(async resolve => { resolve(); throw new Error("lost") });
+export const throwsInBlock = () => new Promise<void>(async resolve => { resolve(); { throw new Error("lost") } });`
+	want := []int{6, 7, 14, 15, 16}
 	for _, proofOnly := range []bool{false, true} {
 		project := testprogram.New(t, map[string]string{"service.ts": source})
 		file := project.File(t, "service.ts")
 		context := rule.NewContext(project.Engine.Scan, project.Engine, file, "rel")
 		context.Scan.ProofOnlyRules = map[string]bool{asyncExecutorRule: proofOnly}
 		var confirmed []int
+		var lateFailures []int
+		var lateThrows []int
 		for _, finding := range CheckPromiseUsage(context, "service.ts", true) {
 			if finding.String("confidenceReason") == evidence.StrandedExecutor {
 				confirmed = append(confirmed, finding.Line())
 			} else if proofOnly {
 				t.Errorf("proof-only mode reported an unproven executor at line %d", finding.Line())
+			} else if finding.String("contextualReason") != "" {
+				lateFailures = append(lateFailures, finding.Line())
+			} else if strings.Contains(finding.String("message"), "Throwing after settling") {
+				lateThrows = append(lateThrows, finding.Line())
 			}
+		}
+		slices.Sort(lateThrows)
+		if !proofOnly && !slices.Equal(lateThrows, []int{18, 19}) {
+			t.Errorf("late throws %v, want both ignored rejections without a pending-caller claim", lateThrows)
+		}
+		slices.Sort(lateFailures)
+		if !proofOnly && !slices.Equal(lateFailures, []int{12, 13}) {
+			t.Errorf("contextual lines %v, want both already-settled executors", lateFailures)
 		}
 		slices.Sort(confirmed)
 		if !slices.Equal(confirmed, want) {

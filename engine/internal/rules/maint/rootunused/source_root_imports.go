@@ -14,11 +14,13 @@ type rootSpecifier struct{ owner, module string }
 
 type sourceRoot struct{ owner, folder string }
 
+type sourceCandidate struct{ file, spelling string }
+
 // sourceRootImports resolves imports such as `components/card` that a bundler looks up in a source folder of the
 // package, where no compiler option says so. The name has to be the whole end of a file's path and not a declared
 // dependency. When several files fit, the folder most of the package's other imports start from decides.
 func sourceRootImports(importers []string, usages []model.ModuleUsage, files []string, packages func() PackageReach) []model.ModuleImport {
-	wanted := map[string][]string{}
+	wanted := map[string][]sourceCandidate{}
 	for _, usage := range usages {
 		for _, item := range usage.Unresolved {
 			if module, bare := bareModule(item.Specifier); bare {
@@ -30,11 +32,18 @@ func sourceRootImports(importers []string, usages []model.ModuleUsage, files []s
 		return nil
 	}
 	possible := false
-	for _, file := range files {
-		name := path.Base(ModulePath(file))
+	consider := func(file, spelling string) {
+		name := path.Base(spelling)
 		if found, isWanted := wanted[name]; isWanted {
-			wanted[name] = append(found, file)
+			wanted[name] = append(found, sourceCandidate{file, spelling})
 			possible = true
+		}
+	}
+	for _, file := range files {
+		spelling := strings.TrimSuffix(file, path.Ext(file))
+		consider(file, spelling)
+		if folder, index := strings.CutSuffix(spelling, "/index"); index {
+			consider(file, folder)
 		}
 	}
 	if !possible {
@@ -42,7 +51,7 @@ func sourceRootImports(importers []string, usages []model.ModuleUsage, files []s
 	}
 
 	reach := packages()
-	matches := map[rootSpecifier][]string{}
+	matches := map[rootSpecifier][]sourceCandidate{}
 	support := map[sourceRoot]int{}
 	eachRootImport(importers, usages, wanted, func(importer string, module string, _ model.ImportedNames) {
 		specifier := rootSpecifier{owner: reach.PackageOf(importer), module: module}
@@ -53,9 +62,9 @@ func sourceRootImports(importers []string, usages []model.ModuleUsage, files []s
 		if reach.Declares(module) {
 			return
 		}
-		for _, file := range wanted[path.Base(module)] {
-			if folder, ends := strings.CutSuffix(ModulePath(file), "/"+module); ends && reach.PackageOf(file) == specifier.owner {
-				matches[specifier] = append(matches[specifier], file)
+		for _, candidate := range wanted[path.Base(module)] {
+			if folder, ends := strings.CutSuffix(candidate.spelling, "/"+module); ends && reach.PackageOf(candidate.file) == specifier.owner {
+				matches[specifier] = append(matches[specifier], candidate)
 				support[sourceRoot{specifier.owner, folder}]++
 			}
 		}
@@ -67,12 +76,12 @@ func sourceRootImports(importers []string, usages []model.ModuleUsage, files []s
 		if len(candidates) == 0 {
 			return
 		}
-		target := slices.MaxFunc(candidates, func(left, right string) int {
-			folderOf := func(file string) sourceRoot {
-				return sourceRoot{specifier.owner, strings.TrimSuffix(ModulePath(file), "/"+module)}
+		target := slices.MaxFunc(candidates, func(left, right sourceCandidate) int {
+			folderOf := func(candidate sourceCandidate) sourceRoot {
+				return sourceRoot{specifier.owner, strings.TrimSuffix(candidate.spelling, "/"+module)}
 			}
 			return support[folderOf(left)] - support[folderOf(right)]
-		})
+		}).file
 		if target != importer {
 			imports = append(imports, model.ModuleImport{To: target, Names: names})
 		}
@@ -80,7 +89,7 @@ func sourceRootImports(importers []string, usages []model.ModuleUsage, files []s
 	return imports
 }
 
-func eachRootImport(importers []string, usages []model.ModuleUsage, wanted map[string][]string, visit func(importer string, module string, names model.ImportedNames)) {
+func eachRootImport(importers []string, usages []model.ModuleUsage, wanted map[string][]sourceCandidate, visit func(importer string, module string, names model.ImportedNames)) {
 	for position, usage := range usages {
 		for _, item := range usage.Unresolved {
 			if module, bare := bareModule(item.Specifier); bare && len(wanted[path.Base(module)]) > 0 {
@@ -95,7 +104,9 @@ func bareModule(specifier string) (string, bool) {
 	if specifier == "" || strings.ContainsAny(specifier[:1], "./@~#") || strings.ContainsAny(specifier, ":!") || analysis.IsNodeBuiltin(specifier) {
 		return "", false
 	}
-	return sourceExtension.ReplaceAllString(specifier, ""), true
+	// A bare "index" would match every directory in the package.
+	module := sourceExtension.ReplaceAllString(specifier, "")
+	return module, module != "index"
 }
 
 // ModulePath is the path an import uses for a source file: no extension, and the folder for an index file.

@@ -2,7 +2,7 @@ package edit
 
 import "testing"
 
-func neverWritten(Change) bool { return false }
+func neverWritten(int) (string, bool) { return "", false }
 
 func TestApplyEvery(t *testing.T) {
 	const guard, guarded = "if (a) {\n  b();\n}", "if (!a) return;\nb();"
@@ -24,7 +24,7 @@ func TestApplyEvery(t *testing.T) {
 			text: "async function ids() {}\nasync function idsMany() {}\nfor (const x of xs) await ids(x);",
 			changes: []Change{change(1, "async function ids() {}", "async function ids() {}\nasync function idsMany() {}"),
 				change(3, "for (const x of xs) await ids(x);", "await idsMany(xs);")},
-			refusal: AlreadyApplied},
+			refusal: PartiallyApplied},
 		"several lines for several":  {text: "function f(a) {\r\n" + "if (a) {\r\n  b();\r\n}\r\n}", changes: []Change{change(2, guard, guarded)}, expected: "function f(a) {\r\nif (!a) return;\r\nb();\r\n}"},
 		"follows a line added above": {text: "x\nfunction f(a) {\nif (a) {\n  b();\n}\n}", changes: []Change{change(2, guard, guarded)}, expected: "x\nfunction f(a) {\nif (!a) return;\nb();\n}"},
 		"code edited since the scan": {text: "function f(a) {\nif (a) {\n  c();\n}\n}", changes: []Change{change(2, guard, guarded)}, refusal: "the code at line 2 changed since the scan"},
@@ -43,11 +43,24 @@ func TestApplyEvery(t *testing.T) {
 	}
 }
 
+func TestApplyEveryRefusesPartlySharedFixInEitherOrder(t *testing.T) {
+	shared := change(1, "one();", "begin();")
+	pending := change(3, "three();", "end();")
+	for _, changes := range [][]Change{{shared, pending}, {pending, shared}} {
+		text, err := ApplyEvery("begin();\ntwo();\nthree();\n", changes, nil, func(index int) (string, bool) {
+			return shared.After, changes[index].Line == shared.Line
+		})
+		if text != "" || err == nil || err.Error() != PartiallyApplied {
+			t.Errorf("changes %v produced %q, %v", changes, text, err)
+		}
+	}
+}
+
 // Two findings can share a rewrite whose result does not show where it was made.
 func TestApplyEveryKnowsWhatTheRunWrote(t *testing.T) {
 	removal := change(1, "one();", "")
 	for _, written := range []bool{true, false} {
-		_, err := ApplyEvery("two();\n", []Change{removal}, nil, func(Change) bool { return written })
+		_, err := ApplyEvery("two();\n", []Change{removal}, nil, func(int) (string, bool) { return "", written })
 		if err == nil || (err.Error() == AlreadyApplied) != written {
 			t.Errorf("written %v: %v", written, err)
 		}

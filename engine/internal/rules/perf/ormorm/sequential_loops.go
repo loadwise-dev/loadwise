@@ -782,6 +782,15 @@ const reviewAdvice = "Review if the list can grow large."
 // Loops that process items one at a time on purpose. The finding stays visible, with the reason it
 // may be intended.
 func LoopReviewReason(call *ast.Node, owner model.RepeatOwner, checker *checker.Checker, ruleID string) *string {
+	if reason := LoopExecutionReason(call, owner, checker, ruleID); reason != nil {
+		return reason
+	}
+	return SingleRecordReason(owner, checker)
+}
+
+// LoopExecutionReason covers ordering, recovery and explicit bounds. It is
+// independent of estimates about the size of a single record's child list.
+func LoopExecutionReason(call *ast.Node, owner model.RepeatOwner, checker *checker.Checker, ruleID string) *string {
 	if owner == nil {
 		return nil
 	}
@@ -799,6 +808,14 @@ func LoopReviewReason(call *ast.Node, owner model.RepeatOwner, checker *checker.
 	}
 	if scheduledBatch(owner, checker) {
 		return new("Runs in a scheduled job or queue worker over one capped page of rows (the source query has a take or limit), so the per-item cost is bounded per run. Review if the page size or the schedule frequency grows.")
+	}
+	return nil
+}
+
+// SingleRecordReason keeps a child loop contextual when its cost is unclear.
+func SingleRecordReason(owner model.RepeatOwner, checker *checker.Checker) *string {
+	if owner == nil {
+		return nil
 	}
 	if children, ok := childrenOfOneRecord(owner, checker); ok && children != "" {
 		return new("The loop walks `" + children + "`, the child rows of one record loaded by key, which usually hold a handful of entries. Review if one record can carry many children.")

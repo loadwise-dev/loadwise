@@ -29,12 +29,16 @@ type LoopDomain struct {
 
 // LoopDomainLoopDomain is loopDomain (renamed: the type took the name).
 func LoopDomainLoopDomain(node *ast.Node, context *rule.Context) LoopDomain {
-	provenance := LoopDomainProvenance(node, context)
+	trace := loopDomainTrace(node, context)
+	provenance := finish(trace)
 	if provenance.Size == "bounded" {
 		return LoopDomain{Kind: loopDomainBounded, Reason: collectionanalysis.BOUNDED_COLLECTION_REASON}
 	}
 	if provenance.Size == "large" && (provenance.Source == "database" || provenance.Source == "request") {
 		return LoopDomain{Kind: loopDomainSource, Provenance: provenance}
+	}
+	if provenance.Size == "unknown" && trace.ReviewPageSize {
+		return LoopDomain{Kind: loopDomainOther, Reason: provenance.Reason}
 	}
 	return LoopDomain{Kind: loopDomainOther}
 }

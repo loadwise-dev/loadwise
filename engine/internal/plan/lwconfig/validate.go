@@ -284,8 +284,8 @@ func validateConfiguredCheckers(config *rule.Object, problems *[]string) {
 		*problems = append(*problems, "checkers needs at least one name.")
 	}
 	for _, name := range names {
-		if text, isString := name.(string); !isString || !slices.Contains(CheckerNames, text) {
-			*problems = append(*problems, "unknown checker \""+jsString(name)+"\"; use "+strings.Join(CheckerNames, ", ")+".")
+		if text, isString := name.(string); isString && !slices.Contains(CheckerNames, text) {
+			*problems = append(*problems, "unknown checker \""+text+"\"; use "+strings.Join(CheckerNames, ", ")+".")
 		}
 	}
 }

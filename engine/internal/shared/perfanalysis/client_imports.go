@@ -325,6 +325,10 @@ func writesInSource(declaration *ast.Node, source *ast.SourceFile, typeChecker *
 // unresolved; nil when undefined. Reduced precision: the client is recognised from its construction or annotation and
 // a verified import, never from its name.
 func ImportedClient(fileSystem vfs.FS, node *ast.Node, typeChecker *checker.Checker) *importedClientResult {
+	return importedClientForType(fileSystem, node, typeChecker, nil)
+}
+
+func importedClientForType(fileSystem vfs.FS, node *ast.Node, typeChecker *checker.Checker, nodeType *checker.Type) *importedClientResult {
 	if !ast.IsExpression(node) {
 		return nil
 	}
@@ -332,7 +336,11 @@ func ImportedClient(fileSystem vfs.FS, node *ast.Node, typeChecker *checker.Chec
 	if !ast.IsIdentifier(value) && !ast.IsPropertyAccessExpression(value) {
 		return nil
 	}
-	if typeChecker.GetTypeAtLocation(value).Flags()&checker.TypeFlagsAny == 0 {
+	// A cast to any does not make the underlying client unresolved.
+	if nodeType == nil || value != node {
+		nodeType = typeChecker.GetTypeAtLocation(value)
+	}
+	if nodeType.Flags()&checker.TypeFlagsAny == 0 {
 		return nil
 	}
 	client := clientOfName(fileSystem, value, typeChecker, 0)

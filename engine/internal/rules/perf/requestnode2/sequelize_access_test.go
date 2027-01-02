@@ -68,29 +68,54 @@ func TestSequelizeStaticReadMembers(t *testing.T) {
 
 func TestSequelizeConfirmsOnlyHandlerReads(t *testing.T) {
 	project := testprogram.New(t, map[string]string{
+		"node_modules/express/package.json": `{"name":"express","types":"index.d.ts"}`,
+		"node_modules/express/index.d.ts": `
+			export interface Request { query: object }
+			export interface Response { json(value: object): void }
+		`,
 		"node_modules/sequelize/package.json": `{"name":"sequelize","types":"index.d.ts"}`,
 		"node_modules/sequelize/index.d.ts": `
 			export class Model {
 				static init(attributes: object, options: object): void;
 				static findAll(options?: object): Promise<Model[]>;
+				static findByPk(id: number): Promise<Model>;
 			}
 			export const DataTypes: { STRING: string };
 		`,
 		"routes.ts": `
 			import { Model, DataTypes } from "sequelize";
+			import { type Request as Inbound, type Response as Outbound } from "express";
 			class Address extends Model {}
 			Address.init({name: DataTypes.STRING}, {modelName: "address"});
 			export function list() {
 				return async (req: any, res: any) => { res.json(await Address.findAll({limit: 1})); };
 			}
 			export async function repository() { return await Address.findAll({limit: 2}); }
+			export const detail = async ({query}: Inbound, res: Outbound) => {
+				const address = await Address.findByPk(1);
+				res.json({address});
+			};
+			export const untyped = async ({query}: any, res: any) => {
+				const address = await Address.findByPk(2);
+				res.json({address});
+			};
+			export const helper = async ({query}: Inbound, res: Outbound) => {
+				return await Address.findByPk(3);
+			};
+			export const shadowed = async ({query}: Inbound, res: Outbound) => {
+				const address = await Address.findByPk(4);
+				{
+					const res = { json(value: object) {} };
+					res.json({address});
+				}
+			};
 		`,
 	})
 	file := project.File(t, "routes.ts")
 	for _, example := range []struct {
 		onlyProof bool
 		want      []bool
-	}{{false, []bool{true, false}}, {true, []bool{true}}} {
+	}{{false, []bool{true, false, true, false, false, false}}, {true, []bool{true, true}}} {
 		scan := project.Engine.Scan
 		scan.ProofOnlyRules = map[string]bool{sequelizeRawRuleID: example.onlyProof}
 		context := rule.NewContext(scan, project.Engine, file, "performance")

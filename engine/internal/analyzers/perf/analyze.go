@@ -27,8 +27,11 @@ func report(context *rule.Context, reported rule.Report) {
 	contextualReason, details := reported.ContextualReason, reported.Details
 	// Avoid constructing the caller graph for candidates that cannot be visible in this check.
 	if context.Scan.ProofOnly(ruleID) && (details == nil || details.String("confidence") != "confirmed" ||
-		details.String("confidenceReason") != evidence.ShownWhenConfirmed[ruleID]) {
-		return
+		!evidence.Matches(ruleID, details.String("confidenceReason"))) {
+		// A service query can disambiguate a confirmed ID in another file.
+		if ruleID != "unbounded-list-query" || details == nil || details.String("file") == "" || details.String("file") == context.FileName() {
+			return
+		}
 	}
 	start := context.Start(node)
 	line, column := context.LineAndColumn(start)
@@ -47,7 +50,9 @@ func report(context *rule.Context, reported rule.Report) {
 	finding.SetIf(reason != "", "contextualReason", reason)
 	finding.Assign(details)
 	finding.Set("hotPath", analyzers.HotPathOf(context, node))
-	if reportcontext.IsLoopRule(ruleID) {
+	// Limiting concurrent callbacks preserves the dependent writes and their round trips.
+	dependentWrites := ruleID == "prisma-query-in-loop" && finding.String("confidenceReason") == evidence.PrismaDependentCreates
+	if reportcontext.IsLoopRule(ruleID) && !dependentWrites {
 		finding.Set("impact", reportcontext.LoopImpact(context))
 	}
 	context.Emit(finding)
@@ -106,6 +111,26 @@ func accepts(hook rule.Hook, node *ast.Node) bool {
 	return nodeHook(node) == hook
 }
 
+// Token nodes have no children and no performance hook consumes one.
+// Match tsx.ForEachDescendant for synthetic casts around real JS expressions.
+func walkForHooks(file *ast.SourceFile, visit func(*ast.Node)) {
+	var walk ast.Visitor
+	walk = func(node *ast.Node) bool {
+		if node.Kind < ast.KindFirstNode {
+			return false
+		}
+		if tsx.IsReparsedCast(node) {
+			return node.ForEachChild(walk)
+		}
+		if tsx.IsReparsed(node) {
+			return false
+		}
+		visit(node)
+		return node.ForEachChild(walk)
+	}
+	walk(file.AsNode())
+}
+
 // analyzeFile is scanFile, on the branch a ts.Program takes (no forEachSourceCandidate).
 func analyzeFile(context *rule.Context) {
 	// A `vendor/` folder counts inside the project only: a checkout below one is still first-party code.
@@ -124,7 +149,7 @@ func analyzeFile(context *rule.Context) {
 	}
 	runFullFileRules := !analyzers.IsTestSourceIn(context, context.FileName())
 	checksBlocks := context.Scan.Policy.Has("parallelReads") && rule.HasEntries(HookBlock)
-	tsx.ForEachDescendant(context.File.AsNode(), func(node *ast.Node) {
+	walkForHooks(context.File, func(node *ast.Node) {
 		if checksBlocks && isBlockHookNode(node) {
 			context.RunNode(HookBlock, node)
 		}

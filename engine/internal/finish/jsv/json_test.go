@@ -29,6 +29,22 @@ func TestStringifyMatchesJavaScript(t *testing.T) {
 	}
 }
 
+func TestParseJSONScalars(t *testing.T) {
+	for _, invalid := range []string{
+		"{\"version\":01,\"pillars\":{}}", "[-00]", "-.5", "1.", "1.e2", "1e+", "1e--1",
+		"\"line\nbreak\"", "\"\\tthen\x00\"", "{\"bad\x1fkey\":1}",
+	} {
+		if _, err := jsv.Parse(invalid); err == nil {
+			t.Errorf("accepted invalid JSON %q", invalid)
+		}
+	}
+	for _, valid := range []string{"0", "-0", "0.75", "-1E-3", "0.1e+2", "1e999", "\"\\t\\u0000\""} {
+		if _, err := jsv.Parse(valid); err != nil {
+			t.Errorf("rejected %q: %v", valid, err)
+		}
+	}
+}
+
 func TestParseKeepsKeyOrder(t *testing.T) {
 	value, err := jsv.Parse(`{"z":1,"a":{"y":[true,null,"\ud83d\ude00\u00e9"]},"z":2}`)
 	if err != nil {

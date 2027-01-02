@@ -1,8 +1,11 @@
 package a11ycore
 
 import (
+	"html"
+	"strconv"
 	"strings"
 
+	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -34,6 +37,27 @@ func staticExpressionText(expression *ast.Node) (string, bool) {
 	return "", false
 }
 
+// The JSX transformer requires a semicolon and lowercase x. Only decode
+// numeric references and relevant names in its entity table, once per literal.
+var jsxTokenReference = regexp.MustCompile(`&(?:#(?:[0-9]+|x[0-9a-fA-F]+)|amp|apos|quot|gt|lt|nbsp|ensp|emsp|thinsp);`)
+
+func decodeJSXTokenReference(reference string) string {
+	if reference[1] != '#' {
+		return html.UnescapeString(reference)
+	}
+	// Match the transformer's signed 32-bit limit. HTML unescaping can wrap
+	// an oversized number back into a valid ASCII token.
+	digits, base := reference[2:len(reference)-1], 10
+	if digits[0] == 'x' {
+		digits, base = digits[1:], 16
+	}
+	code, err := strconv.ParseInt(digits, base, 32)
+	if err != nil {
+		return reference
+	}
+	return string(rune(code))
+}
+
 func attributeValue(attribute *ast.Node, name string) template.MarkupAttributeValue {
 	initializer := attribute.AsJsxAttribute().Initializer
 	// A valueless JSX attribute is `true`; React writes an ARIA one out as "true". Native booleans keep the empty
@@ -46,7 +70,9 @@ func attributeValue(attribute *ast.Node, name string) template.MarkupAttributeVa
 	}
 	if ast.IsStringLiteral(initializer) {
 		text := initializer.Text()
-		if (name == "role" || name == "tabindex") && strings.Contains(text, "&") {
+		if (name == "aria-level" || name == "role" || name == "lang") && strings.Contains(text, "&") {
+			text = jsxTokenReference.ReplaceAllStringFunc(text, decodeJSXTokenReference)
+		} else if name == "tabindex" && strings.Contains(text, "&") {
 			text = template.DecodeCharacterReferences(text, nil)
 		}
 		return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: text}
@@ -60,11 +86,11 @@ func attributeValue(attribute *ast.Node, name string) template.MarkupAttributeVa
 			return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: styleText}
 		}
 	}
-	// Native boolean false is omitted by the caller; ARIA booleans are serialized as explicit tokens.
+	// React serializes false for enumerated contentEditable and ARIA states.
 	if value.Kind == ast.KindTrueKeyword {
 		return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: "true"}
 	}
-	if strings.HasPrefix(name, "aria-") && value.Kind == ast.KindFalseKeyword {
+	if value.Kind == ast.KindFalseKeyword && (name == "contenteditable" || strings.HasPrefix(name, "aria-")) {
 		return template.MarkupAttributeValue{Kind: template.MarkupValueStatic, Text: "false"}
 	}
 	text, isStatic := staticExpressionText(value)

@@ -35,6 +35,23 @@ func TestBinaryDiffKeepsMarkupAndSkipsAssets(t *testing.T) {
 	}
 }
 
+func TestBinaryDiffKeepsTypeScriptConfigsOnlyAmongJSONFiles(t *testing.T) {
+	want := []string{"tsconfig.json", "packages/app/tsconfig.build.json", "tsconfig-base.json"}
+	var diff string
+	for _, file := range slices.Concat(want, []string{"other.json", "jsconfig.json", "tsconfigBackup.json", "icon.png"}) {
+		diff += "diff --git a/" + file + " b/" + file + "\nBinary files a/" + file + " and b/" + file + " differ\n"
+	}
+	changed := ParseChangedRanges(diff)
+	if !slices.Equal(changed.Files, want) {
+		t.Fatalf("files = %q, want %q", changed.Files, want)
+	}
+	for _, file := range want {
+		if !slices.Equal(changed.Ranges[file], WholeFile()) {
+			t.Errorf("%s: ranges = %v, want the whole file", file, changed.Ranges[file])
+		}
+	}
+}
+
 func TestBinaryDiffHandlesAndBSlashInFilename(t *testing.T) {
 	diff := "diff --git a/src/a and b/c.ts b/src/a and b/c.ts\n" +
 		"index 1111111..2222222 100644\n" +

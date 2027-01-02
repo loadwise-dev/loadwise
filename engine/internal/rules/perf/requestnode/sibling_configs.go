@@ -14,7 +14,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 
-	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
@@ -53,7 +52,7 @@ func configSkipDir(name string) bool {
 type siblingFileRecord struct {
 	FileName string
 	Text     string
-	Names    *jskit.Set[string]
+	Names    sharedmisc.CallerInventory
 }
 
 type SiblingConfigEntry struct {
@@ -265,7 +264,7 @@ func readSiblingFileRecord(context *rule.Context, fileName string) *siblingFileR
 	return record
 }
 
-func projectCallerNames(context *rule.Context, source *ast.SourceFile) *jskit.Set[string] {
+func projectCallerNames(context *rule.Context, source *ast.SourceFile) sharedmisc.CallerInventory {
 	if context.Scan.ProgramCount < 2 {
 		return sharedmisc.CallerNames(source.FileName(), source.Text())
 	}

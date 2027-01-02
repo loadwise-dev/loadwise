@@ -4,6 +4,7 @@ import (
 	stdcontext "context"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
@@ -14,6 +15,9 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/parser"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/scanner"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tspath"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
@@ -21,8 +25,9 @@ import (
 const (
 	maxCallHops = 3
 	// A name defined in many files (`get`, `save`) cannot be traced cheaply or reliably, so it stays unknown.
-	maxCallerFiles = 25
-	maxCallSites   = 20
+	maxCallerFiles     = 25
+	maxCallSites       = 20
+	maxLocalCandidates = 2 * maxCallSites
 )
 
 var (
@@ -209,6 +214,10 @@ func nearestNamedFunction(node *ast.Node) *ast.Node {
 type callerFileGroup struct {
 	sources       []*ast.SourceFile
 	testsExcluded bool
+	firstWrapped  bool
+	// Most names have one style across all files. Only mixed groups
+	// need to record which sources differ from the first.
+	exceptions map[*ast.SourceFile]bool
 }
 
 func indexCallerFiles(context *rule.Context) map[string]callerFileGroup {
@@ -220,13 +229,26 @@ func indexCallerFiles(context *rule.Context) map[string]callerFileGroup {
 		if !isProjectSourceCandidate(source) {
 			continue
 		}
-		for _, name := range projectCallerNames(context, source).Values() {
-			group := filesByName[name]
-			group.sources = append(group.sources, source)
-			filesByName[name] = group
+		names := projectCallerNames(context, source)
+		for _, name := range names.Values() {
+			recordCallerName(filesByName, name, source, names.WrappedOnly(name))
 		}
 	}
 	return filesByName
+}
+
+func recordCallerName(filesByName map[string]callerFileGroup, name string, source *ast.SourceFile, wrapped bool) {
+	group := filesByName[name]
+	if len(group.sources) == 0 {
+		group.firstWrapped = wrapped
+	} else if wrapped != group.firstWrapped {
+		if group.exceptions == nil {
+			group.exceptions = map[*ast.SourceFile]bool{}
+		}
+		group.exceptions[source] = true
+	}
+	group.sources = append(group.sources, source)
+	filesByName[name] = group
 }
 
 // Test classification probes workspace paths. Only probe matching files, before counting them against the cap.
@@ -235,12 +257,27 @@ func (state *hotPathState) callerFiles(context *rule.Context, name string) []*as
 		state.callerIndexes = indexCallerFiles(context)
 	}
 	group, found := state.callerIndexes[name]
+	// The text inventory indexes ASCII words. Only a lookup for another
+	// spelling needs the parsed identifier table and the exact call sites.
+	if !found && !jskit.IsASCII(name) && context.Program != nil && context.Program.TS != nil {
+		for _, source := range context.Program.TS.SourceFiles() {
+			if source.Identifiers[name] != "" && isProjectSourceCandidate(source) && len(state.callSites(source)[name]) != 0 {
+				group.sources = append(group.sources, source)
+			}
+		}
+		found = true
+	}
 	if !found || group.testsExcluded {
 		return group.sources
 	}
 	group.sources = slices.DeleteFunc(group.sources, func(source *ast.SourceFile) bool {
-		return IsTestSource(context.FS(), source.FileName())
+		// "wrap(load)(ids)" calls wrap, not load. Reuse the per-file AST
+		// index only when the new syntax is the sole reason for a match.
+		wrappedOnly := group.firstWrapped != group.exceptions[source]
+		return IsTestSource(context.FS(), source.FileName()) ||
+			wrappedOnly && len(state.callSites(source)[name]) == 0
 	})
+	group.exceptions = nil
 	group.testsExcluded = true
 	state.callerIndexes[name] = group
 	return group.sources
@@ -459,10 +496,11 @@ type siblingMatch struct {
 
 func siblingMatchesForName(context *rule.Context, declaration *ast.Node, name string) []siblingMatch {
 	var byEntry []siblingMatch
+	unindexed := !jskit.IsASCII(name)
 	for _, entry := range siblingConfigs(context, declaration) {
 		var matched []string
 		for _, file := range entry.Files {
-			if file.Names.Has(name) {
+			if file.Names.Has(name) || unindexed && strings.Contains(file.Text, name) {
 				matched = append(matched, file.FileName)
 			}
 		}
@@ -545,11 +583,46 @@ func (state *hotPathState) searchCallers(context *rule.Context, functionNode *as
 			calls = append(calls, call)
 		}
 	}
+	if main.capped && !crossConfig && len(calls) < maxCallSites {
+		calls = state.laterLocalCallers(context, files, name, declaration, calls)
+	}
 	if main.capped || len(byEntry) == 0 {
 		return callerSearch{calls: calls, complete: !main.capped && !main.unresolved}
 	}
 	sibling := state.collectSiblingCallers(context, declaration, name, byEntry, &candidates)
 	return callerSearch{calls: append(calls, sibling.calls...), complete: !sibling.capped && !main.unresolved && !sibling.unresolved}
+}
+
+// An unrelated method with the same name may fill the first batch. Look
+// past it only for positive local evidence. An exhaustive count still
+// treats the original cap as incomplete, even if we find more callers.
+func (state *hotPathState) laterLocalCallers(context *rule.Context, files []*ast.SourceFile, name string, declaration *ast.Node, calls []*ast.Node) []*ast.Node {
+	inspected := 0
+	for _, file := range files {
+		for _, call := range state.callSites(file)[name] {
+			inspected++
+			if inspected <= maxCallSites {
+				continue
+			}
+			if inspected > maxLocalCandidates {
+				return calls
+			}
+			// Only accept one exact declaration here. A same-file require
+			// can name an export that also happens to be a method name.
+			symbol := context.Checker.GetSymbolAtLocation(calleeNameNode(call))
+			if symbol != nil && symbol.Flags&ast.SymbolFlagsAlias != 0 {
+				symbol = context.Checker.GetAliasedSymbol(symbol)
+			}
+			if symbol == nil || len(symbol.Declarations) != 1 || symbol.Declarations[0] != declaration {
+				continue
+			}
+			calls = append(calls, call)
+			if len(calls) == maxCallSites {
+				return calls
+			}
+		}
+	}
+	return calls
 }
 
 func resolvesCallee(call *ast.Node, typeChecker *checker.Checker) bool {
@@ -558,7 +631,32 @@ func resolvesCallee(call *ast.Node, typeChecker *checker.Checker) bool {
 		return false
 	}
 	symbol := typeChecker.GetSymbolAtLocation(nameNode)
-	return symbol != nil && len(symbol.Declarations) > 0
+	if symbol == nil {
+		return false
+	}
+	// A getter can return the function we're counting, and an interface
+	// member describes the call without identifying its implementation.
+	// Keep exact matches but don't claim the caller list is exhaustive.
+	hasNonSignature := false
+	for _, declaration := range symbol.Declarations {
+		switch declaration.Kind {
+		case ast.KindGetAccessor, ast.KindShorthandPropertyAssignment:
+			return false
+		case ast.KindPropertyAssignment:
+			// Both { load } and { load: load } resolve to the property, hiding
+			// the original function from callsDeclaration.
+			value := ast.SkipOuterExpressions(tsx.Unreparse(declaration.Initializer()), ast.OEKAll)
+			if ast.IsIdentifier(value) && value.Text() == nameNode.Text() {
+				return false
+			}
+			hasNonSignature = true
+		case ast.KindMethodSignature, ast.KindPropertySignature:
+			continue
+		default:
+			hasNonSignature = true
+		}
+	}
+	return hasNonSignature
 }
 
 func CallersOf(context *rule.Context, functionNode *ast.Node) []*ast.Node {
@@ -572,12 +670,13 @@ func renamedPattern(name string) *jsre.Regexp {
 		"\\{[^}]*(?<![\\w$])['\"`]?"+escaped+"['\"`]?\\s*\\]?\\s*:\\s*[A-Za-z_$][\\w$]*[^}]*\\}\\s*=\\s*require\\s*\\(|"+
 		// A computed key read from a variable can name any export.
 		"\\{[^}]*\\[[^\\]'\"`]*\\]\\s*:[^}]*\\}\\s*=\\s*require\\s*\\(|"+
-		// A direct alias, typed or after other declarators: the whole initializer is the bare name, not a
-		// call or a member access. A trailing comment may follow, and a next line that starts with `(`, `.`
+		// Parentheses, non-null assertions and satisfies preserve a function reference.
+		// Check for satisfies before any call arguments. A next line starting with `(`, `.`
 		// or an operator (`/` outside a comment, `in`, `instanceof`) continues the expression instead.
 		"(?:const|let|var)\\s+(?:[A-Za-z_$][\\w$]*\\s*=[^;,\\n]*,\\s*)*(?!"+escaped+"\\s*[:=])[A-Za-z_$][\\w$]*"+
-		"(?:\\s*:(?:[^=;]|=>)*)?\\s*=\\s*"+escaped+"[ \\t]*(?:\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/[ \\t]*)?"+
-		"(?:[;,]|\\r?\\n(?![ \\t\\r\\n]*(?:[(.[`?+\\-*%&|^<>=]|\\/(?![/*])|(?:instanceof|in)(?![\\w$])))|$)|"+
+		"(?:\\s*:(?:[^=;]|=>)*)?\\s*=\\s*(?:\\(\\s*)*"+escaped+
+		"[ \\t]*(?:(?:!|(?:[\\r\\n][ \\t\\r\\n]*)?\\)|/\\*(?:[^*]|\\*(?!/))*\\*/)[ \\t]*)*(?://[^\\n]*)?"+
+		"(?:(?<![\\w$])satisfies(?![\\w$])|[;,]|\\r?\\n(?![ \\t\\r\\n]*(?:[().[`?+\\-*%&|^<>=]|\\/(?![/*])|(?:instanceof|in)(?![\\w$])))|$)|"+
 		"exports\\.[A-Za-z_$][\\w$]*\\s*=\\s*"+escaped+"(?![\\w$])|"+
 		"module\\.exports\\s*=\\s*\\{[^}]*:\\s*"+escaped+"(?![\\w$])", "")
 }
@@ -589,27 +688,129 @@ func mayBeRenamed(context *rule.Context, declaration *ast.Node) bool {
 		return true
 	}
 	name, hasName := declarationName(declaration)
-	if !hasName {
+	if !hasName || name == "" {
 		return true
 	}
 	renamed := renamedPattern(name)
 	aliasesMember := coresyntaxast.MemberAliasMatcher(name)
-	mayRename := func(text string) bool {
-		return strings.Contains(text, name) && (renamed.Test(text) || aliasesMember(text))
+	mayRename := func(text, path string, source *ast.SourceFile) bool {
+		if !strings.Contains(text, name) {
+			return false
+		}
+		if renamed.Test(text) || aliasesMember(text) {
+			return true
+		}
+		if !possibleAliasWithComment(text, name) {
+			return false
+		}
+		if source == nil {
+			options := ast.SourceFileParseOptions{FileName: path, Path: tspath.Path(path)}
+			source = parser.ParseSourceFile(options, text, core.GetScriptKindFromFileName(path))
+		}
+		return hasNamedAlias(source, name)
 	}
 	for _, source := range ProjectSources(context) {
-		if mayRename(source.Text()) {
+		if mayRename(source.Text(), source.FileName(), source) {
 			return true
 		}
 	}
 	for _, entry := range siblingConfigs(context, declaration) {
 		for _, file := range entry.Files {
-			if mayRename(file.Text) {
+			if mayRename(file.Text, file.FileName, nil) {
 				return true
 			}
 		}
 	}
+	return escapedCallerNames.InProgram(context.Program, func() map[string]bool {
+		names := make(map[string]bool)
+		for _, source := range ProjectSources(context) {
+			if strings.Contains(source.Text(), `\u`) {
+				collectEscapedNames(source, names)
+			}
+		}
+		for _, entry := range siblingConfigs(context, declaration) {
+			for _, file := range entry.Files {
+				if strings.Contains(file.Text, `\u`) {
+					options := ast.SourceFileParseOptions{FileName: file.FileName, Path: tspath.Path(file.FileName)}
+					collectEscapedNames(parser.ParseSourceFile(options, file.Text, core.GetScriptKindFromFileName(file.FileName)), names)
+				}
+			}
+		}
+		return names
+	})[name]
+}
+
+// The ordinary alias pattern accepts whitespace but not intervening comments.
+// Only parse a sibling file if the token after the comment could be "as".
+func possibleAliasWithComment(text, name string) bool {
+	if !strings.Contains(text, "/") || !strings.Contains(text, "as") {
+		return false
+	}
+	for {
+		start := strings.Index(text, name)
+		if start < 0 {
+			return false
+		}
+		text = text[start+len(name):]
+		// Avoid rescanning a long comment for each occurrence of the name in it.
+		const lookahead = 512
+		next := scanner.SkipTrivia(text[:min(len(text), lookahead)], 0)
+		if len(text) > lookahead && next >= lookahead-utf8.UTFMax {
+			return true
+		}
+		if strings.HasPrefix(text[next:], "as") && strings.Contains(text[:next], "/") {
+			return true
+		}
+	}
+}
+
+func hasNamedAlias(source *ast.SourceFile, name string) bool {
+	for _, statement := range source.Statements.Nodes {
+		if !ast.IsImportDeclaration(statement) && !ast.IsExportDeclaration(statement) {
+			continue
+		}
+		found := false
+		tsx.ForEachDescendant(statement, func(node *ast.Node) {
+			var original *ast.Node
+			switch node.Kind {
+			case ast.KindImportSpecifier:
+				original = node.AsImportSpecifier().PropertyName
+			case ast.KindExportSpecifier:
+				original = node.AsExportSpecifier().PropertyName
+			}
+			if original != nil && original.Text() == name && node.Name().Text() != name && !node.IsTypeOnly() {
+				found = true
+			}
+		})
+		if found {
+			return true
+		}
+	}
 	return false
+}
+
+// The text inventory cannot match an escaped spelling to its decoded name.
+// Check actual identifiers once per program, only for exhaustive caller counts.
+var escapedCallerNames = rule.NewKey[map[string]bool](unitID + ".escapedCallerNames")
+
+func collectEscapedNames(source *ast.SourceFile, names map[string]bool) {
+	tsx.ForEachDescendant(source.AsNode(), func(node *ast.Node) {
+		if !ast.IsIdentifier(node) || !strings.Contains(tsx.Text(source, node), `\u`) {
+			return
+		}
+		parent := tsx.Parent(node)
+		// An assignment pattern can extract a function under a different binding.
+		if ast.IsPropertyAssignment(parent) && parent.Name() == node && !ast.IsAssignmentTarget(tsx.Parent(parent)) {
+			return
+		}
+		if ast.IsParameterDeclaration(parent) && parent.Name() == node && parent.Modifiers() == nil {
+			parameter := parent.AsParameterDeclaration()
+			if parameter.DotDotDotToken == nil && parameter.QuestionToken == nil && parameter.Initializer == nil {
+				return
+			}
+		}
+		names[node.Text()] = true
+	})
 }
 
 // AllProjectCallers returns every call outside tests or ok=false for a common name, too many

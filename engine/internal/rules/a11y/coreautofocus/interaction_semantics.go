@@ -244,6 +244,8 @@ func RoleMissingChecked(element *template.MarkupElement, context *RuleContext) [
 var nonInteractiveTags = map[string]bool{
 	"div":     true,
 	"span":    true,
+	"strong":  true,
+	"code":    true,
 	"p":       true,
 	"li":      true,
 	"ul":      true,
@@ -258,6 +260,7 @@ var nonInteractiveTags = map[string]bool{
 	"td":      true,
 	"tr":      true,
 	"img":     true,
+	"svg":     true,
 	"h1":      true,
 	"h2":      true,
 	"h3":      true,
@@ -571,8 +574,16 @@ func customButtonFindings(element *template.MarkupElement, document *template.Ma
 		}
 	}
 	focus := template.AttributeNamed(element, "tabindex")
-	if (focus != nil && focus.Value.Kind == template.MarkupValueDynamic) || template.HasAttribute(element, "contenteditable") {
+	if focus != nil && focus.Value.Kind == template.MarkupValueDynamic {
 		return []*rule.Finding{}
+	}
+	// Only an explicit false overrides an editable parent. An invalid token
+	// (including a padded " false ") inherits the parent's editing state.
+	for _, attribute := range element.Attributes {
+		if attribute.Name == "contenteditable" &&
+			(attribute.Value.Kind != template.MarkupValueStatic || jskit.ToLowerCase(attribute.Value.Text) != "false") {
+			return []*rule.Finding{}
+		}
 	}
 	hasTabStop := focus != nil && focus.Value.Kind == template.MarkupValueStatic && hasNonnegativeTabindex(focus.Value.Text)
 	// A negative tabindex may be intentional for a roving focus pattern.

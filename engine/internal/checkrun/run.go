@@ -22,6 +22,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/nodepath"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	regexp "github.com/loadwise-dev/loadwise/engine/internal/lazyregexp"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
@@ -45,6 +46,8 @@ type Options struct {
 	StdoutTTY, StderrTTY bool
 	// StdoutColumns is process.stdout.columns when stdout is a terminal (0 uses the default width).
 	StdoutColumns int
+	// Functions optionally shares function facts across the check's programs.
+	Functions *functioncache.Index `json:"-"`
 	// reuseSession is set only for a read-only second pass of the same check.
 	reuseSession *engine.Session
 	// Only tests set these, to fail a part of a run: answers changes what the engine answers, finishing runs before a
@@ -362,7 +365,7 @@ type scanSetup struct {
 func newScanContext(options Options, getenv func(string) string) scanSetup {
 	session := options.reuseSession
 	if session == nil {
-		session = engine.NewSession()
+		session = engine.NewSessionWithFunctions(options.Functions)
 		session.SetOmitInputs(true)
 	}
 	var engineMutex sync.Mutex

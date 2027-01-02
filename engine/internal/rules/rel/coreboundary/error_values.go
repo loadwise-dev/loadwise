@@ -2,6 +2,7 @@ package coreboundary
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -125,7 +126,10 @@ func builtInErrorConstructed(thrown *ast.Node, typeChecker *checker.Checker) str
 	if !ast.IsNewExpression(expression) && !ast.IsCallExpression(expression) {
 		return ""
 	}
-	callee := sharedmisc.UnwrapExpression(expression.Expression())
+	return builtInErrorName(sharedmisc.UnwrapExpression(expression.Expression()), typeChecker)
+}
+
+func builtInErrorName(callee *ast.Node, typeChecker *checker.Checker) string {
 	if ast.IsIdentifier(callee) {
 		if builtInError.Test(callee.Text()) && isGlobalErrorConstructor(callee, typeChecker) {
 			return callee.Text()
@@ -143,6 +147,44 @@ func builtInErrorConstructed(thrown *ast.Node, typeChecker *checker.Checker) str
 		return name
 	}
 	return ""
+}
+
+var firstGlobalErrorWrite = rule.NewKey[int]("coreboundary.first-global-error-write")
+
+// A write outside straight-line module code may run before any statement, for
+// example inside a hoisted function called earlier in the file.
+func possibleErrorWriteStart(target *ast.Node) int {
+	assignment := tsx.Parent(target)
+	if ast.IsBinaryExpression(assignment) && assignment.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+		statement := tsx.Parent(assignment)
+		if ast.IsExpressionStatement(statement) && ast.IsSourceFile(tsx.Parent(statement)) {
+			return statement.Pos()
+		}
+	}
+	return 0
+}
+
+// The checker still resolves the global symbol after a runtime reassignment.
+// Neither Error(message) nor new Error(message) then proves the built-in semantics.
+func replacesGlobalError(context *rule.Context, clause *ast.Node) bool {
+	source := context.File.AsNode()
+	firstWrite := firstGlobalErrorWrite.InFile(context, func() int {
+		start := source.End()
+		relmisc.WalkNodes(source, func(node *ast.Node) bool {
+			if !ast.IsIdentifier(node) && !ast.IsPropertyAccessExpression(node) && !ast.IsElementAccessExpression(node) {
+				return false
+			}
+			target := sharedmisc.OutermostExpression(node)
+			if (ast.IsAssignmentTarget(target) || ast.IsDeleteExpression(tsx.Parent(target))) && builtInErrorName(node, context.Checker) == "Error" {
+				start = min(start, possibleErrorWriteStart(target))
+			}
+			return start == 0
+		}, nil)
+		return start
+	})
+	// A nested catch can run later in a callback or on a subsequent iteration.
+	attempt := tsx.Parent(clause)
+	return firstWrite < source.End() && (tsx.Parent(attempt) != source || attempt.End() > firstWrite)
 }
 
 // new Error('x', { cause: previous }) already keeps a cause, just not the caught one.
@@ -200,9 +242,54 @@ func readsFallibleResult(node *ast.Node, typeChecker *checker.Checker) bool {
 
 // canLoseCause reports a try whose failure says more than the replacement: it reads a result or a file, or it cleans up
 // after an earlier failure, where the dropped error is the only record of why the cleanup failed.
-func canLoseCause(attempt *ast.Node, typeChecker *checker.Checker) bool {
+func canLoseCause(attempt, replacement *ast.Node, typeChecker *checker.Checker) bool {
 	block := attempt.AsTryStatement().TryBlock
-	return readsFallibleResult(block, typeChecker) || readsFile(block) || tsx.FindAncestor(attempt, ast.IsCatchClause) != nil
+	if !readsFallibleResult(block, typeChecker) && !readsFile(block) && tsx.FindAncestor(attempt, ast.IsCatchClause) == nil {
+		return false
+	}
+	// A rejected result and a failed read can deliberately share a public message.
+	// Preserve the review finding without claiming that the translation was unintended.
+	message := sharedmisc.UnwrapExpression(replacement)
+	return !ast.IsStringLiteralLike(message) || !throwsSameError(block, message.Text(), typeChecker)
+}
+
+func throwsSameError(block *ast.Node, message string, typeChecker *checker.Checker) bool {
+	for _, statement := range tsx.Statements(block) {
+		if !ast.IsIfStatement(statement) {
+			continue
+		}
+		guard := statement.AsIfStatement()
+		rejection := guard.ThenStatement
+		if ast.IsBlock(rejection) && len(tsx.Statements(rejection)) == 1 {
+			rejection = tsx.Statements(rejection)[0]
+		}
+		if !ast.IsThrowStatement(rejection) || rejection.Expression() == nil {
+			continue
+		}
+		expression := sharedmisc.UnwrapExpression(rejection.Expression())
+		if builtInErrorConstructed(expression, typeChecker) != "Error" || len(tsx.Arguments(expression)) != 1 {
+			continue
+		}
+		value := sharedmisc.UnwrapExpression(tsx.Arguments(expression)[0])
+		if ast.IsStringLiteralLike(value) && value.Text() == message && guardsReadResult(guard.Expression, block, typeChecker) {
+			return true
+		}
+	}
+	return false
+}
+
+func guardsReadResult(node, block *ast.Node, typeChecker *checker.Checker) bool {
+	if ast.IsFunctionLike(node) {
+		return false
+	}
+	if ast.IsIdentifier(node) {
+		initializer := sharedmisc.ConstInitializer(node, typeChecker)
+		return initializer != nil && initializer.Pos() > block.Pos() && initializer.End() < node.Pos() &&
+			ast.GetSourceFileOfNode(initializer) == ast.GetSourceFileOfNode(block) && ast.IsAwaitExpression(initializer)
+	}
+	return ast.IsAwaitExpression(node) || tsx.ForEachChildUntil(node, func(child *ast.Node) bool {
+		return guardsReadResult(child, block, typeChecker)
+	})
 }
 
 // readsFile reports `await readFile(path)` whose content is unused: it can fail for more reasons than a missing file.
@@ -236,14 +323,15 @@ func checkRethrowWithoutCause(clause *ast.Node, context *rule.Context, file stri
 		return nil
 	}
 	created := builtInErrorConstructed(thrown, context.Checker)
-	if created == "" || mayCarryCause(thrown, created) {
+	if created == "" || mayCarryCause(thrown, created) || (created == "Error" && context.Checker != nil && replacesGlobalError(context, clause)) {
 		return nil
 	}
 	finding := coreresource.FindingAt(context.File, file, statement, "error-rethrown-without-cause",
 		"This throws a new "+created+" from a catch block without the caught error, so the original message and stack are lost. Pass it as `{ cause: "+caught.name+" }`.")
 	constructor := sharedmisc.UnwrapExpression(thrown)
-	if created == "Error" && context.Checker != nil && caught.symbol != nil && ast.IsNewExpression(constructor) &&
-		len(tsx.Arguments(constructor)) == 1 && canLoseCause(tsx.Parent(clause), context.Checker) {
+	arguments := tsx.Arguments(constructor)
+	if created == "Error" && context.Checker != nil && caught.symbol != nil &&
+		len(arguments) == 1 && canLoseCause(tsx.Parent(clause), arguments[0], context.Checker) {
 		finding.Set("confidence", "confirmed").Set("confidenceReason", evidence.DiscardedCause)
 	}
 	if created == "Error" && supportsErrorOptions && context.Checker != nil {
@@ -761,6 +849,145 @@ func containsCaughtRead(node, clause *ast.Node, caught *caughtErrorBinding, type
 	})
 }
 
+// A leading rethrow under a separate flag cannot preserve the error on the
+// path that reaches the log. A guard on the error itself can select an expected failure.
+func rethrowsUnderFlag(statement, clause *ast.Node, caught *caughtErrorBinding, typeChecker *checker.Checker) bool {
+	if !ast.IsIfStatement(statement) {
+		return false
+	}
+	branch := statement.AsIfStatement()
+	if branch.ElseStatement != nil || containsCaughtRead(branch.Expression, clause, caught, typeChecker) {
+		return false
+	}
+	condition := sharedmisc.UnwrapExpression(branch.Expression)
+	if ast.IsBinaryExpression(condition) {
+		binary := condition.AsBinaryExpression()
+		if binary.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken && binary.OperatorToken.Kind != ast.KindExclamationEqualsEqualsToken {
+			return false
+		}
+		if !ast.IsStringLiteralLike(binary.Right) && !ast.IsBooleanLiteral(binary.Right) {
+			return false
+		}
+		condition = sharedmisc.UnwrapExpression(binary.Left)
+	}
+	if !ast.IsIdentifier(condition) && !ast.IsPropertyAccessExpression(condition) {
+		return false
+	}
+	body := branch.ThenStatement
+	if ast.IsBlock(body) && len(tsx.Statements(body)) == 1 {
+		body = tsx.Statements(body)[0]
+	}
+	return ast.IsThrowStatement(body) && readsCaughtError(sharedmisc.UnwrapExpression(body.Expression()), caught, clause, typeChecker)
+}
+
+func awaitedAssignmentTarget(statement *ast.Node, typeChecker *checker.Checker) *ast.Symbol {
+	if !ast.IsExpressionStatement(statement) || !ast.IsBinaryExpression(statement.Expression()) {
+		return nil
+	}
+	assignment := statement.Expression().AsBinaryExpression()
+	if assignment.OperatorToken.Kind != ast.KindEqualsToken || !ast.IsIdentifier(assignment.Left) || awaitedCall(assignment.Right) == nil {
+		return nil
+	}
+	return sharedmisc.SymbolOf(assignment.Left, typeChecker)
+}
+
+// The inner catch handles the first call, but its own awaited replacement can
+// still reject into the outer catch. Require both calls to fill the same binding.
+func hasAwaitedReplacement(statement *ast.Node, typeChecker *checker.Checker) bool {
+	attempt := statement.AsTryStatement()
+	if typeChecker == nil || attempt.CatchClause == nil || attempt.FinallyBlock != nil {
+		return false
+	}
+	primary := tsx.Statements(attempt.TryBlock)
+	fallback := tsx.Statements(attempt.CatchClause.AsCatchClause().Block)
+	if len(primary) != 1 || len(fallback) == 0 {
+		return false
+	}
+	for _, step := range fallback[:len(fallback)-1] {
+		if !ast.IsExpressionStatement(step) || !ast.IsCallExpression(step.Expression()) {
+			return false
+		}
+		method, known := coresyntaxast.StaticMemberName(step.Expression().Expression())
+		if !known || (method != "error" && method != "warn") {
+			return false
+		}
+	}
+	target := awaitedAssignmentTarget(primary[0], typeChecker)
+	return target != nil && target == awaitedAssignmentTarget(fallback[len(fallback)-1], typeChecker)
+}
+
+func retryLiteral(node *ast.Node) (uint64, bool) {
+	if node == nil || !ast.IsNumericLiteral(node) {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(node.Text(), 10, 32)
+	return value, err == nil
+}
+
+// Prove the log runs on the last pass of a bounded retry loop. Requiring
+// a local counter and a single use in the body excludes resets and shadowing.
+func finalRetryGuard(body, condition *ast.Node) bool {
+	if !ast.IsBlock(body) || len(tsx.Statements(body)) != 1 || !ast.IsForStatement(body.Parent) || !ast.IsBinaryExpression(condition) {
+		return false
+	}
+	loop := body.Parent.AsForStatement()
+	if loop.Initializer == nil || !ast.IsVariableDeclarationList(loop.Initializer) || loop.Initializer.LoadFlags()&ast.NodeFlagsLet == 0 ||
+		loop.Condition == nil || !ast.IsBinaryExpression(loop.Condition) || loop.Incrementor == nil || !ast.IsPostfixUnaryExpression(loop.Incrementor) {
+		return false
+	}
+	declarations := loop.Initializer.AsVariableDeclarationList().Declarations.Nodes
+	if len(declarations) != 1 || !ast.IsIdentifier(declarations[0].Name()) {
+		return false
+	}
+	counter := declarations[0].Name().Text()
+	isCounter := func(node *ast.Node) bool { return ast.IsIdentifier(node) && node.Text() == counter }
+	bound, guard, step := loop.Condition.AsBinaryExpression(), condition.AsBinaryExpression(), loop.Incrementor.AsPostfixUnaryExpression()
+	if !isCounter(bound.Left) || !isCounter(guard.Left) || !isCounter(step.Operand) ||
+		guard.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || step.Operator != ast.KindPlusPlusToken {
+		return false
+	}
+	start, startOK := retryLiteral(declarations[0].Initializer())
+	limit, limitOK := retryLiteral(bound.Right)
+	last, lastOK := retryLiteral(guard.Right)
+	if !startOK || !limitOK || !lastOK || start >= last {
+		return false
+	}
+	lastPass := bound.OperatorToken.Kind == ast.KindLessThanToken && last+1 == limit ||
+		bound.OperatorToken.Kind == ast.KindLessThanEqualsToken && last == limit
+	if !lastPass {
+		return false
+	}
+	var otherUse func(*ast.Node) bool
+	otherUse = func(node *ast.Node) bool {
+		return node != guard.Left && isCounter(node) || tsx.ForEachChildUntil(node, otherUse)
+	}
+	return !otherUse(body)
+}
+
+// A delay between attempts cannot recover a failure on the path that
+// logs and returns. Both success and the final failure must leave immediately.
+func logsFinalRetry(clause, logged *ast.Node) bool {
+	failure := tsx.Statements(clause.AsCatchClause().Block)
+	if len(failure) == 0 || len(failure) > 2 || !ast.IsIfStatement(failure[0]) ||
+		len(failure) == 2 && (!ast.IsExpressionStatement(failure[1]) || awaitedCall(failure[1].Expression()) == nil) {
+		return false
+	}
+	branch := failure[0].AsIfStatement()
+	if branch.ElseStatement != nil || !ast.IsBlock(branch.ThenStatement) {
+		return false
+	}
+	success := tsx.Statements(clause.Parent.AsTryStatement().TryBlock)
+	terminal := tsx.Statements(branch.ThenStatement)
+	for _, path := range [][]*ast.Node{success, terminal} {
+		if len(path) != 2 || !ast.IsExpressionStatement(path[0]) || !ast.IsReturnStatement(path[1]) || path[1].Expression() != nil {
+			return false
+		}
+	}
+	call := awaitedCall(success[0].Expression())
+	return call != nil && !ast.IsOptionalChain(call) && terminal[0].Expression() == logged &&
+		finalRetryGuard(clause.Parent.Parent, branch.Expression)
+}
+
 // Keep deliberate validation failures, recovery logic and script output contextual. A catch that only logs the
 // message of an awaited operation's failure drops the error for good.
 func dropsStackAfterAwait(clause, logged *ast.Node, caught *caughtErrorBinding, context *rule.Context, file string) bool {
@@ -768,9 +995,13 @@ func dropsStackAfterAwait(clause, logged *ast.Node, caught *caughtErrorBinding, 
 	if attempt.FinallyBlock != nil || !errorLogReceiver(logged, context, file) {
 		return false
 	}
-	if slices.ContainsFunc(tsx.Statements(clause.AsCatchClause().Block), func(statement *ast.Node) bool {
+	statements := tsx.Statements(clause.AsCatchClause().Block)
+	if len(statements) > 1 && rethrowsUnderFlag(statements[0], clause, caught, context.Checker) {
+		statements = statements[1:]
+	}
+	if slices.ContainsFunc(statements, func(statement *ast.Node) bool {
 		return !onlyLogsAndLeaves(statement, clause, caught, context)
-	}) {
+	}) && (!logsFinalRetry(clause, logged) || scriptFile.Test(system.NormalizeSlashes(file))) {
 		return false
 	}
 	awaited := false
@@ -780,7 +1011,8 @@ func dropsStackAfterAwait(clause, logged *ast.Node, caught *caughtErrorBinding, 
 			return false
 		}
 		// The code's own throw carries a message written to be logged alone.
-		if ast.IsThrowStatement(node) || ast.IsTryStatement(node) {
+		if ast.IsThrowStatement(node) || ast.IsTryStatement(node) &&
+			(tsx.Parent(node) != attempt.TryBlock || !hasAwaitedReplacement(node, context.Checker)) {
 			return true
 		}
 		if call := awaitedCall(node); call != nil {
@@ -1127,6 +1359,10 @@ func checkPinoArgumentOrder(clause *ast.Node, context *rule.Context, file string
 // Without a checker, names stand for their globals and catch-variable references are matched by name.
 func CheckErrorValues(context *rule.Context, file string, supportsErrorOptions bool, withProgram bool) []*rule.Finding {
 	if coreresource.IsIgnoredSource(context.FS(), context.File, file) || looseFolder.Test(system.NormalizeSlashes(file)) {
+		return []*rule.Finding{}
+	}
+	// Keep escaped keywords on the normal path for parser recovery.
+	if !strings.Contains(context.Text, "catch") && !strings.Contains(context.Text, "throw") && !strings.Contains(context.Text, "\\") {
 		return []*rule.Finding{}
 	}
 	findings := []*rule.Finding{}

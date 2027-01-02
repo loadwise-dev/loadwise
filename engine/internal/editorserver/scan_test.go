@@ -150,6 +150,38 @@ func TestOnlyTheFirstSaveOfAnInputKindWalksTheTreeAgain(t *testing.T) {
 	}
 }
 
+// Cancel immediately after the loop checks for stale work, before the caller can launch the probe.
+type cancelAfterSelectionCheck struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (ctx cancelAfterSelectionCheck) Err() error {
+	err := ctx.Context.Err()
+	ctx.cancel()
+	return err
+}
+
+func TestCancelledSelectionReleasesOnlyItsOwnProbe(t *testing.T) {
+	session := &scanSession{loop: newLoop(), disposed: t.Context()}
+	go session.loop.run()
+	t.Cleanup(session.loop.stop)
+	for _, busy := range []bool{false, true} {
+		session.loop.do(func() { session.readingSelection = busy })
+		ctx, cancel := context.WithCancel(t.Context())
+		_, ok := session.readSelection(cancelAfterSelectionCheck{ctx, cancel})
+		cancel()
+		if ok {
+			t.Error("a cancelled selection returned a stamp")
+		}
+		session.loop.do(func() {
+			if session.readingSelection != busy {
+				t.Errorf("probe occupancy changed from %v to %v", busy, session.readingSelection)
+			}
+		})
+	}
+}
+
 func TestStalledPolyglotSelectionDoesNotDelayScans(t *testing.T) {
 	release := make(chan struct{})
 	probes := make(chan struct{}, 10)

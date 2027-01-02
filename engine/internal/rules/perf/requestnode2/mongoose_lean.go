@@ -661,6 +661,8 @@ func checkMongooseMissingLean(call *ast.Node, sourceFile *ast.SourceFile, contex
 			details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.HydratedProjection)
 		} else if onlyProof {
 			return
+		} else if reason == "" && repositoryRead != nil {
+			reason = "Review the query inside the repository before changing hydration. The wrapper converts documents with toObject(), which may apply custom serialization."
 		}
 		context.Report(call, "mongoose-missing-lean", "Mongoose read query is returned or serialized without .lean(), paying full Document hydration overhead.", reason, details)
 	}

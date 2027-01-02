@@ -136,9 +136,6 @@ func (p nodePath) resolve(paths ...string) string {
 		switch {
 		case index >= 0:
 			path = paths[index]
-			if path == "" {
-				continue
-			}
 		case resolvedDevice == "":
 			path = p.cwd
 			if len(paths) == 0 || len(paths) == 1 && (paths[0] == "" || paths[0] == ".") && path != "" && p.isSeparator(path[0]) {
@@ -150,6 +147,9 @@ func (p nodePath) resolve(paths ...string) string {
 			if jskit.ToLowerCase(jskit.Slice(path, 0, 2)) != jskit.ToLowerCase(resolvedDevice) && len(path) > 2 && path[2] == '\\' {
 				path = resolvedDevice + `\`
 			}
+		}
+		if path == "" {
+			continue
 		}
 		device, rootEnd, absolute := p.splitRoot(path)
 		if device != "" {

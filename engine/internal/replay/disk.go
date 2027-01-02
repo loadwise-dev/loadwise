@@ -47,13 +47,17 @@ const stampSize = 1 + 4 + 7*8
 
 func (value *stamp) write(digest hash.Hash) {
 	var encoded [stampSize]byte
+	value.encodeInto(&encoded)
+	digest.Write(encoded[:])
+}
+
+func (value *stamp) encodeInto(encoded *[stampSize]byte) {
 	encoded[0] = byte(value.kind)
 	binary.LittleEndian.PutUint32(encoded[1:], value.mode)
 	for index, field := range [...]uint64{value.owner, uint64(value.size), uint64(value.modified), uint64(value.changed),
 		uint64(value.born), value.id, value.device} {
 		binary.LittleEndian.PutUint64(encoded[5+8*index:], field)
 	}
-	digest.Write(encoded[:])
 }
 
 // node is one entry of a directory.

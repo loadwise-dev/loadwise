@@ -385,10 +385,16 @@ func (fileSystem *scanFS) listingOf(directory string) *directoryListing {
 	return listing
 }
 
-// mayHideEntries is whether a folder that lists nothing can still hold something. A folder looks empty when the user may
-// enter it but not list it, and on Windows while another program has it open for deletion.
-func (listing *directoryListing) mayHideEntries() bool {
-	return listing.exists && len(listing.files) == 0 && len(listing.directories) == 0
+// A folder can look empty when the user may enter it but not list it. Even a readable
+// listing omits alternate spellings such as Windows short names.
+func (listing *directoryListing) mayHideEntry(name string) bool {
+	if !listing.exists {
+		return false
+	}
+	if len(listing.files) == 0 && len(listing.directories) == 0 {
+		return true
+	}
+	return name != "." && name != ".." && !hasOneSpelling(name)
 }
 
 func (fileSystem *scanFS) isDirectory(directory string) bool {
@@ -491,7 +497,7 @@ func (fileSystem *scanFS) FileExists(path string) bool {
 	listing := fileSystem.listingOf(directory)
 	key := fileSystem.entryName(name)
 	_, found := listing.files[key]
-	if !found && listing.mayHideEntries() {
+	if !found && listing.mayHideEntry(name) {
 		found = fileSystem.FS.FileExists(path)
 	}
 	observed.File(path, found)
@@ -515,7 +521,7 @@ func (fileSystem *scanFS) DirectoryExists(path string) bool {
 	}
 	listing := fileSystem.listingOf(directory)
 	_, found := listing.directories[fileSystem.entryName(name)]
-	if !found && listing.mayHideEntries() {
+	if !found && listing.mayHideEntry(name) {
 		found = fileSystem.FS.DirectoryExists(path)
 	}
 	if name == ".." && !found {

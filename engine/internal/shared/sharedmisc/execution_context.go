@@ -767,6 +767,11 @@ func HasUseClientDirective(sourceFile *ast.SourceFile) bool {
 	return hasDirective(sourceFile, "use client")
 }
 
+// HasUseServerDirective reports whether the file declares server actions.
+func HasUseServerDirective(sourceFile *ast.SourceFile) bool {
+	return hasDirective(sourceFile, "use server")
+}
+
 func hasDirective(sourceFile *ast.SourceFile, directive string) bool {
 	for _, statement := range tsx.Statements(sourceFile.AsNode()) {
 		if statement.Kind != ast.KindExpressionStatement {

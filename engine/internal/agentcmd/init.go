@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	installedSchema = "./node_modules/loadwise/schema/loadwise.config.schema.json"
 	publishedSchema = "https://raw.githubusercontent.com/loadwise-dev/loadwise/main/schema/loadwise.config.schema.json"
 	initUsage       = "Usage: loadwise agent init [--mode ask|auto] [--hook [block|warn|off]]\n" +
 		"       [--edit-hooks off | --no-edit-hooks] [--mcp off | --no-mcp] [--tools gemini,codex,cursor,devin,copilot,cline] [--global]\n" +
@@ -199,9 +198,9 @@ func writeInstructions(directory, mode string) ([]string, error) {
 }
 
 func starterConfig(directory string, write bool, say func(string)) error {
-	schema := publishedSchema
-	if agentinit.PathExists(filepath.Join(directory, installedSchema)) {
-		schema = installedSchema
+	schema := agentinit.InstalledSchema(directory)
+	if schema == "" {
+		schema = publishedSchema
 	}
 	starter := jsv.MustStringify(jsv.NewObject(
 		jsv.Member{Key: "$schema", Value: schema}, jsv.Member{Key: "rules", Value: jsv.NewObject()}), 2)

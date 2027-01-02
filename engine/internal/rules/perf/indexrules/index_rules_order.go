@@ -13,8 +13,9 @@ import (
 
 // An index with its key columns in lower case.
 type orderableIndex struct {
-	index perfmisc.IndexSummary
-	keys  []string
+	index       perfmisc.IndexSummary
+	keys        []string
+	replaceable bool
 }
 
 // A limited, sorted read that no index serves. Replaced is nil and NarrowedBy is "" when undefined.
@@ -43,6 +44,15 @@ func allKeysDefined(keys []string) bool {
 	return !slices.Contains(keys, "")
 }
 
+// The suggested index uses plain ascending keys. A specialized index can
+// still serve this query without being safe to replace for other lookups.
+func plainOrderPrefix(index *model.SchemaIndex) bool {
+	return !index.Unique && !index.Primary && !index.Constraint && index.Predicate == "" &&
+		!slices.ContainsFunc(index.Keys, func(key model.SchemaIndexKey) bool {
+			return key.Expression != "" || key.Opclass != "" || (key.Direction != "" && key.Direction != "asc")
+		})
+}
+
 // Btree indexes from the model or snapshot plus those migrations create, as lower-case key names.
 // Partial ones are included because the query might imply their predicate, which is not checked.
 func orderableIndexes(info *perfmisc.TableInfo) []orderableIndex {
@@ -54,7 +64,7 @@ func orderableIndexes(info *perfmisc.TableInfo) []orderableIndex {
 			keys = append(keys, jskit.ToLowerCase(key.Column))
 		}
 		if index.Method == "btree" && allKeysDefined(keys) {
-			declared = append(declared, orderableIndex{index: indexSummaryOf(index), keys: keys})
+			declared = append(declared, orderableIndex{index: indexSummaryOf(index), keys: keys, replaceable: plainOrderPrefix(index)})
 		}
 	}
 	// Migration indexes read as plain btree are never partial; the others carry their own `partial`
@@ -80,6 +90,8 @@ func plainMigrationIndexes(migration *model.MigrationTableEntry) []orderableInde
 		if allKeysDefined(keys) {
 			summary := indexSummaryOf(index)
 			summary.Predicate = ""
+			// Migration summaries preserve key coverage but discard ordering,
+			// collation and INCLUDE columns. They cannot justify dropping an index.
 			plain = append(plain, orderableIndex{index: summary, keys: keys})
 		}
 	}
@@ -154,14 +166,13 @@ func redundantIndex(info *perfmisc.TableInfo, indexes []orderableIndex, equality
 	if len(equalityColumns) == 0 {
 		return nil
 	}
-	prefix := namesOf(info.Table, equalityColumns)
+	// Equality filters can use either order, but an existing (b, a) index
+	// also supports b alone. The proposed (a, b, sort) index cannot replace it.
 	for position := range indexes {
 		candidate := &indexes[position]
-		if candidate.index.Unique || candidate.index.Primary || candidate.index.Predicate != "" ||
-			len(candidate.keys) != len(equalityColumns) {
-			continue
-		}
-		if allIn(candidate.keys, prefix) {
+		if candidate.replaceable && slices.EqualFunc(candidate.keys, equalityColumns, func(key, column string) bool {
+			return perfmisc.LowerNames(info.Table, column).Has(key)
+		}) {
 			return &candidate.index
 		}
 	}

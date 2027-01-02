@@ -224,6 +224,87 @@ func TestChangedRangesKeepNearbyEditsApart(t *testing.T) {
 	}
 }
 
+func TestChangedRangesIgnoreRenameSettings(t *testing.T) {
+	root := newRepository(t)
+	write(t, root, ".gitattributes", "*.ts diff\n")
+	write(t, root, "original.ts", fourLines)
+	write(t, root, "before.ts", "export const moved = true;\n")
+	commitAll(t, root)
+	write(t, root, "original.ts", strings.Replace(fourLines, "one = 1", "one = 10", 1))
+	write(t, root, "copy.ts", fourLines)
+	git(t, root, "mv", "before.ts", "moved.ts")
+	git(t, root, "add", ".")
+	edits := map[string][]LineRange{"original.ts": lines([2]int{1, 1}), "copy.ts": WholeFile()}
+	for _, setting := range []string{"false", "copies"} {
+		git(t, root, "config", "diff.renames", setting)
+		for _, reader := range rangeReaders {
+			got, err := reader.read(root, Selection{Staged: true})
+			assertRanges(t, reader.name+" diff.renames="+setting, got, err, reader.expected(root, edits, reader.movedFile))
+		}
+	}
+}
+
+func TestChangedRangesAcrossExtensionRenames(t *testing.T) {
+	root := newRepository(t)
+	git(t, root, "config", "diff.renameLimit", "100")
+	write(t, root, ".gitattributes", "*.ts diff\n*.txt diff\n")
+	write(t, root, "café draft.txt", "export const moved = true;\n")
+	write(t, root, "draft.txt", fourLines)
+	write(t, root, "original.txt", "export const copied = true;\n")
+	retired := strings.ReplaceAll(fourLines, "export const", "export let")
+	write(t, root, "retired.ts", retired)
+	commitAll(t, root)
+
+	git(t, root, "mv", "café draft.txt", "moved.ts")
+	git(t, root, "mv", "draft.txt", "edited.ts")
+	write(t, root, "edited.ts", strings.Replace(fourLines, "two = 2", "two = 20", 1))
+	// The exact move to a non-source file wins over a similar source file.
+	git(t, root, "mv", "retired.ts", "retired.txt")
+	write(t, root, "added.ts", strings.Replace(retired, "one = 1", "one = 10", 1))
+	write(t, root, "copy.ts", "export const copied = true;\n")
+	write(t, root, "empty.ts", "")
+	git(t, root, "add", ".")
+
+	want := map[string][]LineRange{"edited.ts": lines([2]int{2, 2}), "copy.ts": WholeFile(), "added.ts": WholeFile()}
+	maintWant := rangeReader{}.expected(root, want, map[string][]LineRange{"moved.ts": {}, "empty.ts": {}})
+	for _, selection := range []Selection{{Staged: true}, {Since: "HEAD"}} {
+		all, err := sourceRanges(root, SourceChangeOptions{Staged: selection.Staged, Ref: selection.Since, AllFiles: true})
+		assertRanges(t, "all files", all, err, want)
+		source, err := sourceRanges(root, SourceChangeOptions{Staged: selection.Staged, Ref: selection.Since})
+		assertRanges(t, "source", source, err, want)
+		maint, err := maintRanges(root, selection)
+		assertRanges(t, "maint", maint, err, maintWant)
+	}
+}
+
+func TestTrackedDestinationsMatchGitPathspecs(t *testing.T) {
+	root := newRepository(t)
+	for _, file := range []string{
+		"app/UPPER.TS", "app/main.mtsx", "app/page.Vue", "app/main.rs", "empty.md", "main.ts/other.txt",
+		"TsConfig.base.JSON", "app/JSconfig.build.json", "app/other.json", "tsconfig-files/other.json",
+	} {
+		write(t, root, file, "content\n")
+	}
+	git(t, root, "add", ".")
+	for _, scope := range []struct {
+		specs []string
+		match func(string) bool
+	}{{sourcePathspecs, sourceDestination}, {maintPathspecs, maintDestination}} {
+		args := append([]string{"ls-files", "-z", "--"}, scope.specs...)
+		want := git(t, root, args...)
+		var got strings.Builder
+		for _, file := range strings.Split(git(t, root, "ls-files", "-z"), "\x00") {
+			if scope.match(file) {
+				got.WriteString(file)
+				got.WriteByte(0)
+			}
+		}
+		if got.String() != want {
+			t.Errorf("%v: selected %q, Git selected %q", scope.specs, got.String(), want)
+		}
+	}
+}
+
 func TestChangedRangesIgnoreDiffPrefixSettings(t *testing.T) {
 	for _, setting := range []string{"", "diff.mnemonicPrefix", "diff.noprefix"} {
 		for _, file := range []string{"b/orders.ts", "orders.ts", "tsconfig.json", "packages/app/tsconfig.build.json"} {

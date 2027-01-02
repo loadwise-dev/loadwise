@@ -24,6 +24,11 @@ func TestMongooseRepositoryHydrationProof(t *testing.T) {
 		{"injected model", "filter", "", "", false, "constructor(private model: Model<Row>) {}", ""},
 		{"schema virtual", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.virtual('full');"},
 		{"schema transform", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.set('toObject', { transform: redact });"},
+		{"assigned schema options", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.options.toObject = { transform: redact };"},
+		{"assigned transform", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema['options']['toObject'].transform = redact;"},
+		{"assigned getters", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.options.toObject.getters = true;"},
+		{"JSON only transform", "filter", "", "", true, "private model: Model<Row> = RowModel;", "schema.options.toJSON = { transform: redact };"},
+		{"read schema options", "filter", "", "", true, "private model: Model<Row> = RowModel;", "const configured = schema.options.toObject === options;"},
 		{"shared schema options", "filter", "", "", false, "private model: Model<Row> = RowModel;", "export const options = { toObject: { virtuals: true } };"},
 		{"schema plugin", "filter", "", "", false, "private model: Model<Row> = RowModel;", "schema.plugin(audit);"},
 	} {
@@ -73,6 +78,12 @@ class Repository {
 				details.String("confidenceReason") == evidence.HydratedProjection
 			if confirmed != example.confirmed {
 				t.Fatalf("expected confirmed=%v, got %+v", example.confirmed, details)
+			}
+			// The fix builder skips confirmed repository conversions and contextual
+			// findings. A wrapper returning a promise must never get a .lean() edit.
+			wantContext := !example.confirmed
+			if (reports[0].ContextualReason != "") != wantContext {
+				t.Fatalf("expected only unconfirmed repository calls to be contextual, got %+v", reports[0])
 			}
 			reports = nil
 			context.Scan.ProofOnlyRules = map[string]bool{"mongoose-missing-lean": true}

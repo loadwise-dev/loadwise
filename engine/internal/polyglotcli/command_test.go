@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
+	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/maint/polyglot"
 )
 
@@ -182,6 +183,34 @@ func TestAMissingBinarySkipsTheInputs(t *testing.T) {
 		want := expectation{Code: 2, Findings: []map[string]any{}, Skipped: []string{"clean.py: " + unavailableReason}}
 		if !reflect.DeepEqual(got, want) || !strings.Contains(output.Stderr, "npm install --include=optional") {
 			t.Errorf("%s: %+v\n%s\n%s", pillar, got, output.Stdout, output.Stderr)
+		}
+	}
+}
+
+func TestDirectoryInputsAvoidUnnecessaryWalks(t *testing.T) {
+	// Stop at binary lookup to distinguish the CLI's directory reads from the parser's.
+	t.Setenv("LOADWISE_AST_GREP_DIR", "")
+	directory := project(t, map[string]string{
+		"generated/nested/README.md": "No sources here.",
+		"ignored.json":               `{"ignore":["generated"]}`,
+		"empty.json":                 `{"ignore":[]}`,
+	})
+	for _, test := range []struct {
+		config   string
+		wantCode int
+	}{
+		{"empty.json", 2},
+		{"ignored.json", 0},
+	} {
+		observed.Start()
+		output := Execute(Invocation{Pillar: Performance, Cwd: directory, PackageRoot: directory,
+			Args: []string{"generated", "--json", "--loadwise-config", test.config}, Getenv: func(string) string { return "" }})
+		record := observed.Stop()
+		if output.Code != test.wantCode || output.Threw {
+			t.Errorf("%s: %+v", test.config, output)
+		}
+		if record.Paths[filepath.Join(directory, "generated")]&observed.Content != 0 {
+			t.Errorf("%s: listed the input directory", test.config)
 		}
 	}
 }

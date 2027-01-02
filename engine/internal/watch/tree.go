@@ -110,10 +110,15 @@ func prunedFolder(root, parent, name string) bool {
 		(parent == root && system.IsBuildOutputFolder(observed.FS(), filepath.ToSlash(root), name))
 }
 
-type folderEvent struct {
+type folderRegistration struct {
+	fswatch.Watch
 	folder string
-	path   string
-	err    error
+}
+
+type folderEvent struct {
+	*folderRegistration
+	path string
+	err  error
 }
 
 // folderWatch holds one watch for each folder. Its events are handled on its own goroutine, which alone changes the
@@ -122,7 +127,7 @@ type folderWatch struct {
 	root     string
 	backend  fswatch.Watcher
 	listener treeListener
-	watches  map[string]fswatch.Watch
+	watches  map[string]*folderRegistration
 	// fallback replaces the watches once the system has none left.
 	fallback treeWatch
 
@@ -134,7 +139,7 @@ type folderWatch struct {
 }
 
 func watchFolders(root string, backend fswatch.Watcher, listener treeListener) (treeWatch, error) {
-	watch := &folderWatch{root: root, backend: backend, listener: listener, watches: map[string]fswatch.Watch{},
+	watch := &folderWatch{root: root, backend: backend, listener: listener, watches: map[string]*folderRegistration{},
 		wake: make(chan struct{}, 1), stop: make(chan struct{}), closed: make(chan struct{})}
 	if err := watch.add(root); err != nil {
 		watch.remove(root)
@@ -188,7 +193,8 @@ func (w *folderWatch) run() {
 }
 
 func (w *folderWatch) handle(event folderEvent) {
-	if w.fallback != nil {
+	// A deletion can reinstall a recreated folder before the old watch's termination reaches the queue.
+	if w.fallback != nil || w.watches[event.folder] != event.folderRegistration {
 		return
 	}
 	switch {
@@ -283,18 +289,20 @@ func (w *folderWatch) appendSubfolders(pending []string, folder string, entries 
 }
 
 func (w *folderWatch) watchFolder(folder string) ([]fs.DirEntry, error) {
+	registration := &folderRegistration{folder: folder}
 	watch, err := w.backend.WatchDirectory(folder, func(events []fswatch.Event, err error) {
 		for _, event := range events {
-			w.enqueue(folderEvent{folder: folder, path: event.Path})
+			w.enqueue(folderEvent{folderRegistration: registration, path: event.Path})
 		}
 		if err != nil {
-			w.enqueue(folderEvent{folder: folder, err: err})
+			w.enqueue(folderEvent{folderRegistration: registration, err: err})
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
-	w.watches[folder] = watch
+	registration.Watch = watch
+	w.watches[folder] = registration
 	return observed.ReadDir(folder)
 }
 

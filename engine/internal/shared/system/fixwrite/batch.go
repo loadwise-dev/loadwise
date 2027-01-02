@@ -77,8 +77,10 @@ func WriteBatch(edits []Edit, hooks BatchHooks) error {
 		return &UnrestoredError{err, unrestored}
 	}
 	if hooks.OnRestored != nil {
-		// The failure that stopped the write is the one to report.
-		_ = hooks.OnRestored()
+		if cleanupErr := hooks.OnRestored(); cleanupErr != nil {
+			// Only the original error determines the command's exit code.
+			return fmt.Errorf("%w\nFiles restored, but updating the reversal receipt failed (%v).", err, cleanupErr)
+		}
 	}
 	return err
 }

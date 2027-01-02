@@ -14,7 +14,6 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
-	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/locale"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/tsoptions"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/vfs"
 )
@@ -276,6 +275,10 @@ var (
 	declarationFileName = jsre.MustCompile(`\.d\.[cm]?ts$`, "i")
 )
 
+func isImplementationSource(file string) bool {
+	return sourceFileName.Test(file) && !declarationFileName.Test(file)
+}
+
 // configParseHost is the host of getParsedCommandLineOfConfigFile: the program's file system, and a working directory
 // that only the (absolute) config path could make a difference to.
 type configParseHost struct {
@@ -299,7 +302,7 @@ func includesSourceUnder(fileSystem vfs.FS, config string, directory string) boo
 		return false
 	}
 	for _, file := range parsed.FileNames() {
-		if sourceFileName.Test(file) && !declarationFileName.Test(file) && system.IsPathInsideOrEqual(directory, file) {
+		if isImplementationSource(file) && system.IsPathInsideOrEqual(directory, file) {
 			return true
 		}
 	}
@@ -328,8 +331,6 @@ func CoveringConfig(fileSystem vfs.FS, directory string) (string, bool) {
 	}
 	return "", false
 }
-
-var implementationSource = jsre.MustCompile(`(?<!\.d)\.[cm]?[jt]sx?$`, "i")
 
 // nestedConfigLookup returns, for a file, the nearest sub-folder of the package holding a source with its own
 // tsconfig.json or jsconfig.json, found on disk so a git-ignored config counts too; ok is false where TypeScript
@@ -393,7 +394,7 @@ func UnconfiguredFolderSources(fileSystem vfs.FS, directory string, isExtraSourc
 	nestedConfig := nestedConfigLookup(fileSystem, directory)
 	sources := []string{}
 	for _, file := range listFilesInventory(fileSystem)(directory, nil) {
-		if !implementationSource.Test(file) && !isExtraSource(file) {
+		if !isImplementationSource(file) && !isExtraSource(file) {
 			continue
 		}
 		if _, nested := nestedConfig(file); !nested {
@@ -408,24 +409,7 @@ const (
 	unreadableFileCode = 5083
 )
 
-var (
-	quotedName       = jsre.MustCompile(`'([^']+)'`, "")
-	relativeOrRooted = jsre.MustCompile(`^(?:\.|\/|[a-z]:)`, "i")
-)
-
-// flattenDiagnosticMessageText is ts.flattenDiagnosticMessageText(diagnostic.messageText, ' '): the message, then each
-// chained message after a separator and two spaces of indent per level.
-func flattenDiagnosticMessageText(diagnostic *ast.Diagnostic, newLine string, indent int) string {
-	result := ""
-	if indent > 0 {
-		result += newLine + strings.Repeat("  ", indent)
-	}
-	result += diagnostic.Localize(locale.Default)
-	for _, next := range diagnostic.MessageChain() {
-		result += flattenDiagnosticMessageText(next, newLine, indent+1)
-	}
-	return result
-}
+var relativeOrRooted = jsre.MustCompile(`^(?:\.|\/|[a-z]:)`, "i")
 
 // MissingPackageBase is the base config a diagnostic names when a check goes on without it: an uninstalled package,
 // or a config not generated yet, seen from fromFolder, the folder of the config that was read.
@@ -433,11 +417,12 @@ func flattenDiagnosticMessageText(diagnostic *ast.Diagnostic, newLine string, in
 // A missing non-relative tsconfig base (`"extends": "@org/tsconfig/base.json"`) is a package that is not installed;
 // any other missing base outside a generated folder costs that config its content.
 func MissingPackageBase(diagnostic *ast.Diagnostic, fromFolder string) (string, bool) {
-	match := quotedName.Exec(flattenDiagnosticMessageText(diagnostic, " ", 0))
-	if match == nil {
+	// Both diagnostics take the file name as their first argument. A quoted message can contain apostrophes.
+	arguments := diagnostic.MessageArgs()
+	if len(arguments) == 0 || arguments[0] == "" {
 		return "", false
 	}
-	missing, _ := match.Group(1)
+	missing := arguments[0]
 	switch diagnostic.Code() {
 	case unreadableFileCode:
 		if tsconfig.IsGenerated(fromFolder, missing) {

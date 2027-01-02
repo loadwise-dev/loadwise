@@ -95,9 +95,24 @@ func (s *attributeScanner) readAttribute(index int, parsed *parsedAttributes, ta
 	if s.onAttribute != nil {
 		s.onAttribute(rawName, index, next, tagName)
 	}
+	// A native image loses its alt attribute when the binding evaluates to null.
+	// A plain alt="null" is text, and a component can interpret null itself.
+	if tagName == "img" && s.isImageAltBinding(rawName, isBraced) && jskit.Trim(value) == "null" {
+		return next
+	}
 	s.recordScopeNames(parsed, index, rawName, value, hasValue)
 	s.record(parsed, index, normalizeAttribute(s.dialect, rawName, value, isBraced))
 	return next
+}
+
+func (s *attributeScanner) isImageAltBinding(rawName string, isBraced bool) bool {
+	if s.dialect == DialectVue {
+		switch rawName {
+		case ":alt", "v-bind:alt", ":alt.attr", "v-bind:alt.attr":
+			return true
+		}
+	}
+	return s.dialect == DialectSvelte && rawName == "alt" && isBraced
 }
 
 func (s *attributeScanner) readAttributeName(index int) (rawName string, nameEnd int) {

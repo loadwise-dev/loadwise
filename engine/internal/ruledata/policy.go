@@ -12,6 +12,7 @@ type PolicyData struct {
 	SecretRules                []string          `json:"secretRules"`
 	DependencyRule             string            `json:"dependencyRule"`
 	ShownWhenConfirmed         map[string]string `json:"shownWhenConfirmed"`
+	AdditionalConfirmation     map[string]string `json:"additionalConfirmation"`
 	UndismissableRules         []string          `json:"undismissableRules"`
 	RulePagesURL               string            `json:"rulePagesUrl"`
 	UndocumentedRules          []string          `json:"undocumentedRules"`

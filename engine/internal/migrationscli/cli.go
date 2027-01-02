@@ -277,7 +277,8 @@ func changedFilesSince(ref string, cwd string) (map[string]bool, error) {
 		return nil, withoutCommit(err)
 	}
 	base := strings.TrimSpace(baseOut)
-	diffOut, err := runGitStrict(top, []string{"diff", "--name-status", "-z", "--diff-filter=ACMRT", "--end-of-options", base})
+	// A pure move must still produce R100 when local git config disables rename detection.
+	diffOut, err := runGitStrict(top, []string{"diff", "--find-renames", "--name-status", "-z", "--diff-filter=ACMRT", "--end-of-options", base})
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +368,7 @@ func formatText(scannedFiles int, findings []*jsv.Object, contextualCount int, i
 	text.PrintFindingSections(findings, includeContextual, printGroup, printLine)
 	out.WriteString(fmt.Sprintf("%d migration file(s) checked, %d finding(s).\n", scannedFiles, len(findings)))
 	if contextualCount > 0 && !includeContextual {
-		out.WriteString(text.HiddenFindingsLine(float64(contextualCount), false))
+		out.WriteString(text.HiddenFindingsLine(float64(contextualCount)))
 		out.WriteByte('\n')
 	}
 	return out.String()

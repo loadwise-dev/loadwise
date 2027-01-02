@@ -11,6 +11,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/model"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
+	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
 )
 
@@ -44,6 +45,99 @@ func TestAwaitedRemoteRequestEvidenceRequiresServer(t *testing.T) {
 	}
 	if got := confirmedURLs(t, "import 'node:fs';"+source); !slices.Equal(got, []string{"https://api.example.org/data"}) {
 		t.Errorf("missing server confirmation, got %q", got)
+	}
+}
+
+func TestWorkerFetchEntrypointShowsServerCode(t *testing.T) {
+	const entry = `export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return discover(env.issuer);
+  }
+};`
+	const helper = `
+async function discover(issuer: string) {
+  const response = await fetch(` + "`${issuer}/metadata`" + `);
+  await fetch("https://api.example.org/timed", { signal: AbortSignal.timeout(1000) });
+  return Response.json(await response.json());
+}`
+	worker := func(options *core.CompilerOptions) { options.Types = []string{"@cloudflare/workers-types"} }
+	const manifest = `{
+		// The package lives below a root tsconfig without Worker types.
+		"name": "metadata",
+		"compatibility_date": "2025-04-01",
+		"main": "./src/routes.ts",
+	}`
+	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsWithFiles(t, entry+helper, proofOnly, nil, worker); !slices.Equal(got, []string{""}) {
+			t.Errorf("proofOnly=%v: missing worker request, got %q", proofOnly, got)
+		}
+		if got := confirmedURLsForMode(t, entry+helper, proofOnly); len(got) != 0 {
+			t.Errorf("confirmed a lookalike without worker types: %q", got)
+		}
+		wrangler := map[string]string{"wrangler.jsonc": manifest}
+		if got := confirmedURLsWithFiles(t, entry+helper, proofOnly, wrangler); !slices.Equal(got, []string{""}) {
+			t.Errorf("proofOnly=%v: missing Wrangler entry request, got %q", proofOnly, got)
+		}
+		for _, files := range []map[string]string{
+			{"wrangler.jsonc": strings.Replace(manifest, "routes.ts", "worker.ts", 1)},
+			{"wrangler.jsonc": strings.Replace(manifest, "./src", "other/../src", 1)},
+			{"wrangler.jsonc": strings.TrimSuffix(manifest, "}")},
+			{"wrangler.jsonc": manifest, "wrangler.toml": "main = 'other.ts'"},
+			{"wrangler.jsonc": manifest, "src/package.json": `{"name":"nested"}`},
+		} {
+			if got := confirmedURLsWithFiles(t, entry+helper, proofOnly, files); len(got) != 0 {
+				t.Errorf("proofOnly=%v: confirmed unrelated Wrangler config %v", proofOnly, files)
+			}
+		}
+		for _, prefix := range []string{
+			"", "'use client';" + entry, "setGlobalDispatcher(agent);" + entry,
+			"interface Request {}\n" + entry,
+			strings.Replace(entry, "fetch(", "scheduled(", 1),
+			strings.Replace(entry, "};", "...customHandlers };", 1),
+			strings.Replace(entry, "export default", "const other =", 1),
+		} {
+			if got := confirmedURLsWithFiles(t, prefix+helper, proofOnly, nil, worker); len(got) != 0 {
+				t.Errorf("proofOnly=%v: unexpected confirmation %q for %q", proofOnly, got, prefix)
+			}
+			if got := confirmedURLsWithFiles(t, prefix+helper, proofOnly, wrangler); len(got) != 0 {
+				t.Errorf("proofOnly=%v: unexpected Wrangler confirmation %q for %q", proofOnly, got, prefix)
+			}
+		}
+	}
+}
+
+func TestDeadlineProofRecognizesTopLevelCoreRequires(t *testing.T) {
+	const source = `
+async function exchange({ url, authorization }) {
+  const response = await fetch(url, { method: "POST", headers: { Authorization: authorization } });
+  return response.text();
+}
+async function bounded() {
+  await fetch("https://example.com/timed", {signal: AbortSignal.timeout(500)});
+  await fetch("https://example.com/upload", {method: "POST", body: stream, duplex: "half"});
+}
+async function passthrough() { return fetch("https://example.com/raw"); }`
+	const core = `const crypto = require("node:crypto");`
+	for _, prefix := range []string{core, `const { readFile } = require("fs/promises");`, `require("node:tls");`} {
+		for _, proofOnly := range []bool{false, true} {
+			if got := confirmedURLsForMode(t, prefix+source, proofOnly); !slices.Equal(got, []string{""}) {
+				t.Errorf("prefix %q, proofOnly=%v: expected only the configured URL, got %q", prefix, proofOnly, got)
+			}
+		}
+	}
+	for _, prefix := range []string{
+		`const require = (name) => ({}); ` + core,
+		`const crypto = require("./node:crypto");`,
+		`const fs = require("./fs");`,
+		`const fs = require("@types/fs");`,
+		`const crypto = require("crypto");`,
+		`function optional() { require("node:fs"); }`,
+		`"use client"; ` + core,
+		core + `globalThis.fetch = wrappedFetch;`,
+	} {
+		if got := confirmedURLs(t, prefix+source); len(got) != 0 {
+			t.Errorf("unexpected confirmation with %q: %q", prefix, got)
+		}
 	}
 }
 
@@ -120,11 +214,11 @@ func confirmedURLsForMode(t *testing.T, source string, proofOnly bool) []string 
 	return confirmedURLsWithFiles(t, source, proofOnly, nil)
 }
 
-func confirmedURLsWithFiles(t *testing.T, source string, proofOnly bool, extra map[string]string) []string {
+func confirmedURLsWithFiles(t *testing.T, source string, proofOnly bool, extra map[string]string, adjust ...func(*core.CompilerOptions)) []string {
 	t.Helper()
 	files := map[string]string{"package.json": `{"name":"app","private":true}`, "src/routes.ts": source}
 	maps.Copy(files, extra)
-	project := testprogram.New(t, files)
+	project := testprogram.New(t, files, adjust...)
 	project.Engine.Scan.ProofOnlyRules = map[string]bool{httpTimeoutsRule: proofOnly}
 	project.Engine.FS = scannedFiles{project.FS, project.Engine.Scan}
 	file := project.File(t, "src/routes.ts")
@@ -132,7 +226,11 @@ func confirmedURLsWithFiles(t *testing.T, source string, proofOnly bool, extra m
 	var confirmed []string
 	context.Reporter = func(_ *rule.Context, report rule.Report) {
 		if report.Details != nil && report.Details.String("confidenceReason") == evidence.NoDeadline {
-			confirmed = append(confirmed, firstUrlText(report.Node))
+			address := firstUrlText(report.Node)
+			if url := axiosLiteralURL(tsx.Arguments(report.Node)[0]); url != nil {
+				address = url.Text()
+			}
+			confirmed = append(confirmed, address)
 		}
 	}
 	for _, node := range tsx.Preorder(file) {
@@ -227,11 +325,15 @@ func TestProjectWideLimitIsNoProof(t *testing.T) {
 app.get("/", async (req: any, res: any) => { await axios.get("https://example.com/axios"); await fetch("https://example.com/fetch"); res.end() });
 `
 	axios := map[string]string{
+		"src/clients.ts":                  "export { default as axios } from 'axios';",
 		"node_modules/axios/package.json": `{"name":"axios","types":"index.d.ts"}`,
 		"node_modules/axios/index.d.ts":   "declare const axios: any; export default axios;",
 	}
 	for setup, want := range map[string][]string{
-		"export {};": {"axios", "fetch"},
+		"import * as clients from './clients'; clients.axios.defaults.timeout = 5000;":   {"fetch"},
+		"const help = 'axios.defaults.timeout = 5000';":                                  {"axios", "fetch"},
+		"/* setGlobalDispatcher(agent) */":                                               {"axios", "fetch"},
+		"export {};":                                                                     {"axios", "fetch"},
 		"import axios from 'axios'; axios.defaults.timeout = 5000;":                      {"fetch"},
 		"declare const setGlobalDispatcher: any, agent: any; setGlobalDispatcher(agent)": {"axios"},
 	} {
@@ -267,6 +369,56 @@ func TestDeadlineProofReadsPrivateVariablesAsServerCode(t *testing.T) {
 	for name, want := range map[string]int{"API_KEY": 1, "NEXT_PUBLIC_KEY": 0} {
 		if got := confirmedURLs(t, strings.Replace(call, "%s", name, 1)); len(got) != want {
 			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestDeadlineProofRequiresRuntimeUseOfServerOnlyImport(t *testing.T) {
+	const source = `import { key as credential } from "./settings";
+import type { Settings } from "./settings";
+export async function load() {
+  await fetch("https://api.example.org/server", {headers: {"api-key": credential}});
+  await fetch("https://api.example.org/unused");
+  await fetch("https://api.example.org/type", {} as Settings);
+  await fetch("https://api.example.org/limited", {headers: {"api-key": credential}, signal: AbortSignal.timeout(100)});
+}
+export async function other(credential: string) {
+  await fetch("https://api.example.org/shadow", {headers: {"api-key": credential}});
+}`
+	const settings = `export const key = "example"; export type Settings = RequestInit;`
+	for _, proofOnly := range []bool{false, true} {
+		for _, marker := range []string{"", "import 'server-only';"} {
+			files := map[string]string{"src/settings.ts": marker + settings}
+			got := confirmedURLsWithFiles(t, source, proofOnly, files)
+			var want []string
+			if marker != "" {
+				want = []string{"https://api.example.org/server"}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("proofOnly=%v marker=%q: got %q, want %q", proofOnly, marker, got, want)
+			}
+		}
+	}
+}
+
+func TestDeadlineProofDistinguishesServerSettingsFromServerActions(t *testing.T) {
+	const source = `import { key } from "./settings";
+import { getKey } from "./actions";
+import { getInlineKey } from "./inline";
+export async function load() {
+  await fetch("https://api.example.org/settings", {headers: {key}});
+  await fetch("https://api.example.org/action", {headers: {key: await getKey()}});
+  await fetch("https://api.example.org/inline", {headers: {key: await getInlineKey()}});
+}`
+	files := map[string]string{
+		"src/settings.ts": `import "server-only"; export const key = process.env.API_KEY;`,
+		"src/actions.ts":  `"use strict"; "use server"; import "server-only"; export async function getKey() { return "example" }`,
+		"src/inline.ts":   `import "server-only"; export const getInlineKey = async () => { "use server"; return "example" };`,
+	}
+	for _, proofOnly := range []bool{false, true} {
+		got := confirmedURLsWithFiles(t, source, proofOnly, files)
+		if want := []string{"https://api.example.org/settings"}; !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
 		}
 	}
 }
@@ -317,6 +469,32 @@ export async function buffered() { return axios.get("https://api.example.org/buf
 export async function caller() { return new Response((await opened()).body) }`
 	want := []string{"https://api.example.org/parsed", "https://api.example.org/text", "https://api.example.org/buffered"}
 	for _, proofOnly := range []bool{false, true} {
+		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
+			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
+		}
+	}
+}
+
+func TestDeadlineProofForPlainAxiosConfigURLs(t *testing.T) {
+	const source = `import "server-only";
+import axios from "axios";
+declare const options: any, host: string;
+export async function load() {
+  await axios({url: "https://api.example.org/one", method: "GET"});
+  await axios.request({url: "https://localhost.example.org/two", headers: {}});
+  await axios({url: "http://localhost:8080/test"});
+  await axios({url: "/relative"});
+  await axios({url: host});
+  await axios({url: "https://api.example.org/first", url: "https://api.example.org/second"});
+  await axios({url: "https://api.example.org/spread", ...options});
+  await axios({url: "https://api.example.org/limited", timeout: 500});
+  await axios({url: "https://api.example.org/cancelled", signal: options.signal});
+  await axios({url: "https://api.example.org/adapter", adapter: options.adapter});
+  await axios({url: "https://api.example.org/stream", responseType: "stream"});
+  axios({url: "https://api.example.org/background"});
+}`
+	for _, proofOnly := range []bool{false, true} {
+		want := []string{"https://api.example.org/one", "https://localhost.example.org/two"}
 		if got := confirmedURLsForMode(t, source, proofOnly); !slices.Equal(got, want) {
 			t.Errorf("proofOnly=%v: got %q, want %q", proofOnly, got, want)
 		}

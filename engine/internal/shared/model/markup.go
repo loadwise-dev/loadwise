@@ -152,8 +152,10 @@ type FormContext struct {
 	FormsByID *jskit.Map[string, *MarkupElement]
 	// Ancestors are the enclosing elements, outermost first.
 	Ancestors []*MarkupElement
-	// LabelledIds are the static ids that a label's `for` points at.
+	// LabelledIds excludes targets whose only labels are known to be empty.
 	LabelledIds *jskit.Set[string]
+	// HasStaticLabelFor records explicit targets even when the label supplies no name.
+	HasStaticLabelFor bool
 	// HasDynamicLabelFor: a label with a computed `for` may point at any control.
 	HasDynamicLabelFor bool
 	// HasOpaqueLabels: an opaque subtree may render a label with an out-of-line target.

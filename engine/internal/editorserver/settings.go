@@ -85,7 +85,7 @@ func mergedSettings(layers ...settingsLayer) settings {
 
 // scanKey holds only what changes the checkers' reports; severity and code lenses only change how they are shown.
 func (s settings) scanKey() string {
-	encoded, err := json.Marshal([]any{s.enabled, strings.ToValidUTF8(s.project, "\uFFFD"), s.cli, s.useProjectCheckers})
+	encoded, err := json.Marshal([]any{s.enabled, strings.ToValidUTF8(s.project, "\uFFFD"), s.cli, s.cliFromProject, s.useProjectCheckers})
 	if err != nil {
 		return ""
 	}

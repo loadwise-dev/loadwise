@@ -70,23 +70,35 @@ func HotPathOrder(finding *jsv.Object) int {
 // SortByImpactWithinFiles is sortByImpactWithinFiles: most severe first within each run of findings from one file,
 // then the hottest code; equal ranks and the files keep their order.
 func SortByImpactWithinFiles(findings []*jsv.Object) []*jsv.Object {
+	return sortByImpactWithinFiles(findings, nil)
+}
+
+func sortByImpactWithinFiles(findings []*jsv.Object, omit func(*jsv.Object) bool) []*jsv.Object {
 	sorted := make([]*jsv.Object, len(findings))
 	copy(sorted, findings)
+	kept := sorted[:0]
 	for start := 0; start < len(sorted); {
 		file := sorted[start].Get("file")
 		end := start + 1
 		for end < len(sorted) && strictEquals(sorted[end].Get("file"), file) {
 			end++
 		}
-		slices.SortStableFunc(sorted[start:end], func(left, right *jsv.Object) int {
+		// A fully hidden file must still separate two runs of the same file.
+		run := sorted[start:end]
+		if omit != nil {
+			run = slices.DeleteFunc(run, omit)
+		}
+		slices.SortStableFunc(run, func(left, right *jsv.Object) int {
 			if difference := ImpactRank(right.Get("impactLevel")) - ImpactRank(left.Get("impactLevel")); difference != 0 {
 				return difference
 			}
 			return HotPathOrder(left) - HotPathOrder(right)
 		})
+		kept = append(kept, run...)
 		start = end
 	}
-	return sorted
+	clear(sorted[len(kept):])
+	return kept
 }
 
 // strictEquals is === for the primitive values finding fields hold; objects compare by identity.

@@ -38,11 +38,13 @@ func (run *sourceRun) programRequest(jobs []*programJob) (*protocol.Request, []*
 	policyJSON := jskit.JSONStringify(policy)
 	// The standalone security checker never requests fixes that need review.
 	fix := run.check.Standalone != nil && run.check.Standalone.Fix
+	// The engine still counts files after an analyzer fails. Keep skips per analyzer
+	// so even a single checker can subtract them. Preserve the legacy plan dump.
 	request := &protocol.Request{
 		Version: engineProtocolVersion, Concurrency: max(1, workers), OmitInputs: true,
 		CurrentDirectory: run.cwd, CheckedDirectory: run.check.Directory, Pillars: append([]string{}, run.pillars...),
 		ReviewFixes:            (run.check.Format != "text" || fix) && !run.securityAlone(),
-		SeparatesAnalyzerSkips: run.sharedPillars,
+		SeparatesAnalyzerSkips: run.options.Engine != nil || run.sharedPillars,
 		SQLParser:              true, PackageRoot: run.options.PackageRoot, Only: onlyFilter(run.getenv),
 		SkipRules: run.skipRules(),
 	}

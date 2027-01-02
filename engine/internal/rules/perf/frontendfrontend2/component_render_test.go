@@ -52,3 +52,29 @@ func TestInlinePropsInsideReactMemo(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoPropOverwrittenByLiteralSpread(t *testing.T) {
+	for _, sample := range []struct {
+		element string
+		want    bool
+	}{
+		{`<Child options={{}} {...{options: stable}} />`, false},
+		{`<Child items={[]} {...{['items']: list}} />`, false},
+		{`<Child onClick={() => null} {...{onClick}} />`, false},
+		{`<Child {...{options: stable}} options={{}} />`, true},
+		{`<Child options={{}} {...{items: list}} />`, true},
+		{`<Child options={{}} {...props} />`, true},
+		{`<Child options={{}} {...{options: stable}} {...{options: {}}} />`, true},
+		{`<Child options={{}} {...{options: {}}} {...{options: stable}} />`, false},
+		{`<Compared options={{}} {...{items: list}} />`, false},
+	} {
+		source := `import { memo } from "react";
+        const Child = memo(View), Compared = memo(View, compare);
+        const stable = {}, list = [], onClick = () => null;
+        const once = <Child options={{}} {...{items: list}} />;
+        export function Panel(props) { return ` + sample.element + `; }`
+		if got := findingState(t, "Panel.tsx", source, "react-inline-object-in-jsx-prop") != noFinding; got != sample.want {
+			t.Errorf("%s: got %t, want %t", sample.element, got, sample.want)
+		}
+	}
+}

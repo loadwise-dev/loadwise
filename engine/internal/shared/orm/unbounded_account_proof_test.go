@@ -1,6 +1,7 @@
 package orm
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
@@ -18,6 +19,63 @@ type programFS struct {
 
 func (files programFS) LoadwiseProgram() *rule.Program { return files.program }
 func (files programFS) LoadwiseScan() *rule.Scan       { return files.program.Scan }
+
+func TestWholeSequelizeAccountTableProof(t *testing.T) {
+	const model = `import { Model } from "sequelize";
+		class User extends Model {}
+		export const setup = (sequelize: object) => {
+			User.init({email: {unique: true}}, {sequelize, tableName: "Users"});
+			User.addHook("afterValidate", () => {});
+		};
+		export { User as UserModel };`
+	const handler = `import { UserModel as Accounts } from "../../model";
+		export default async function handler(req: any, res: any) {
+			const users = await Accounts.findAll(OPTIONS);
+			res.json(users);
+		}`
+	for _, example := range []struct {
+		name, before, after, options string
+		reported, confirmed          bool
+	}{
+		{"aliased model", "", "", "", true, true},
+		{"nonunique email", "unique: true", "unique: false", "", true, false},
+		{"default scope", "tableName:", "defaultScope: { limit: 5 }, tableName:", "", true, false},
+		{"spread", "tableName:", "...defaults, tableName:", "", true, false},
+		{"find hook", "afterValidate", "beforeFind", "", true, false},
+		{"filter", "", "", "{where: {active: true}}", true, false},
+		{"limit", "", "", "{limit: 10}", false, false},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			project := testprogram.New(t, map[string]string{
+				"node_modules/sequelize/index.d.ts": `export class Model {
+					static init(columns: object, options: object): void;
+					static addHook(event: string, fn: Function): void;
+					static findAll(options?: object): Promise<Model[]>;
+				}`,
+				"model.ts":          strings.Replace(model, example.before, example.after, 1),
+				"pages/api/list.ts": strings.Replace(handler, "OPTIONS", example.options, 1),
+			})
+			project.Engine.FS = programFS{project.FS, project.Engine}
+			project.Engine.Scan.FS = project.Engine.FS
+			file := project.File(t, "pages/api/list.ts")
+			for _, proofOnly := range []bool{false, true} {
+				project.Engine.Scan.ProofOnlyRules = map[string]bool{"unbounded-list-query": proofOnly}
+				context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+				reported, confirmed := false, false
+				context.Reporter = func(_ *rule.Context, report rule.Report) {
+					if report.RuleID == "unbounded-list-query" {
+						reported = true
+						confirmed = report.Details != nil && report.Details.String("confidenceReason") == evidence.EveryAccountListed
+					}
+				}
+				UnboundedListQueriesCheck(context, testprogram.Find(file, ast.IsCallExpression))
+				if (!proofOnly && reported != example.reported) || confirmed != example.confirmed {
+					t.Errorf("proofOnly=%t: reported=%t, confirmed=%t", proofOnly, reported, confirmed)
+				}
+			}
+		})
+	}
+}
 
 func TestWholeAccountTableProof(t *testing.T) {
 	const schema = `datasource db {

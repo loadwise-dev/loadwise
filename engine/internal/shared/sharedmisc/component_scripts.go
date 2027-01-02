@@ -288,6 +288,23 @@ func parseTemplateScripts(filename string, text string, dialect template.Templat
 	return scripts, nil
 }
 
+// OnlyInVueSetup excludes module-level scripts and names used outside the
+// setup block, where the virtual TypeScript file cannot show their uses.
+func OnlyInVueSetup(files vfs.FS, component, name string) bool {
+	text, ok := files.ReadFile(component)
+	if !ok {
+		return false
+	}
+	scripts, err := parseTemplateScripts(component, text, template.DialectVue)
+	if err != nil || len(scripts) != 1 {
+		return false
+	}
+	script := scripts[0]
+	setup, present := staticAttribute(script.attributes, "setup")
+	return present && setup != dynamicAttributeValue &&
+		!strings.Contains(text[:script.start], name) && !strings.Contains(text[script.end:], name)
+}
+
 // scriptBlocks: the parser's offsets distinguish live scripts from identical bodies inside comments.
 func scriptBlocks(filename string, text string) ([]scriptBlock, error) {
 	dialect := template.DialectVue

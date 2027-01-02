@@ -50,19 +50,85 @@ func cleanupMethod(block *ast.Node) string {
 	return method
 }
 
-func afterAwaitUsing(block, child *ast.Node) bool {
+func usingCleanup(block, child, call *ast.Node, context *rule.Context) string {
 	if block.SubtreeFacts()&ast.SubtreeContainsUsing == 0 {
-		return false
+		return ""
 	}
+	cleanup := ""
 	for _, step := range tsx.Statements(block) {
 		if step == child {
 			break
 		}
-		if ast.IsVariableStatement(step) && ast.IsVarAwaitUsing(step.AsVariableStatement().DeclarationList) {
+		if !ast.IsVariableStatement(step) {
+			continue
+		}
+		list := step.AsVariableStatement().DeclarationList
+		if ast.IsVarAwaitUsing(list) {
+			return "await using"
+		}
+		if list.LoadFlags()&ast.NodeFlagsUsing != 0 && !context.Scan.ProofOnly(promiseReturnRuleID) &&
+			callsScopedResource(call, list, context) {
+			cleanup = "using"
+		}
+	}
+	return cleanup
+}
+
+// A synchronous disposer runs before a suspended method resumes. A nearby
+// resource alone says nothing about whether the returned call depends on it.
+func callsScopedResource(call, list *ast.Node, context *rule.Context) bool {
+	access, ok := coresyntaxast.MemberAccess(skipOuterExpressions(expressionOf(call)))
+	if !ok || ast.IsOptionalChain(call) {
+		return false
+	}
+	receiver := skipOuterExpressions(access.Receiver)
+	if !ast.IsIdentifier(receiver) {
+		return false
+	}
+	symbol := context.Checker.GetSymbolAtLocation(receiver)
+	if symbol == nil || symbol.ValueDeclaration == nil || tsx.Parent(symbol.ValueDeclaration) != list {
+		return false
+	}
+	signature := context.Checker.GetResolvedSignature(call)
+	if signature == nil {
+		return false
+	}
+	method := signature.Declaration()
+	if method == nil || !ast.IsMethodDeclaration(method) || method.Body() == nil || !coresyntaxast.IsAsyncFunction(method) {
+		return false
+	}
+	// Only count a later statement. In `await this.read()` the receiver is
+	// accessed before suspension, and another method may just forward a promise.
+	suspended := false
+	for _, step := range tsx.Statements(method.Body()) {
+		if suspended && usesResourceReceiver(step) {
 			return true
+		}
+		if ast.IsReturnStatement(step) || ast.IsThrowStatement(step) {
+			return false
+		}
+		if ast.IsExpressionStatement(step) && ast.IsAwaitExpression(skipOuterExpressions(expressionOf(step))) {
+			suspended = true
+		} else if !suspended && ast.IsVariableStatement(step) {
+			declarations := step.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+			if len(declarations) == 1 && declarations[0].Initializer() != nil {
+				suspended = ast.IsAwaitExpression(skipOuterExpressions(declarations[0].Initializer()))
+			}
 		}
 	}
 	return false
+}
+
+func usesResourceReceiver(node *ast.Node) bool {
+	if ast.IsFunctionLike(node) || ast.IsClassLike(node) {
+		return false
+	}
+	if ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node) {
+		if skipOuterExpressions(expressionOf(node)).Kind == ast.KindThisKeyword {
+			return true
+		}
+	}
+	return tsx.ForEachChildUntil(node, usesResourceReceiver)
 }
 
 // A catch that immediately throws the same error leaves rejection handling to the caller either way.
@@ -76,17 +142,19 @@ func onlyRethrowsCaughtError(clause *ast.Node) bool {
 	if len(statements) != 1 || !ast.IsThrowStatement(statements[0]) || statements[0].Expression() == nil {
 		return false
 	}
-	thrown := coresyntaxast.SkipParentheses(expressionOf(statements[0]))
+	thrown := skipOuterExpressions(expressionOf(statements[0]))
 	return ast.IsIdentifier(thrown) && thrown.Text() == binding.Name().Text()
 }
 
 // A catch retains the existing rejection advice. Cleanup-only findings require
 // a fresh call, since a returned identifier may already have settled.
-func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup string) {
+func returnGuards(statement, value *ast.Node, context *rule.Context) (caught bool, cleanup string) {
+	freshCall := ast.IsCallExpression(value)
 	owner := tsx.FindAncestor(statement, ast.IsFunctionLike)
 	if owner == nil || hasAsteriskToken(owner) || !coresyntaxast.IsAsyncFunction(owner) {
 		return false, ""
 	}
+	scoped := false
 	child := statement
 	for parent := tsx.Parent(child); parent != owner; child, parent = parent, tsx.Parent(parent) {
 		if ast.IsTryStatement(parent) {
@@ -97,9 +165,17 @@ func returnGuards(statement *ast.Node, freshCall bool) (caught bool, cleanup str
 			if freshCall && cleanup == "" && guard.FinallyBlock != nil && child != guard.FinallyBlock {
 				cleanup = cleanupMethod(guard.FinallyBlock)
 			}
-		} else if freshCall && cleanup == "" && ast.IsBlock(parent) && afterAwaitUsing(parent, child) {
-			cleanup = "await using"
+		} else if freshCall && cleanup == "" && ast.IsBlock(parent) {
+			cleanup = usingCleanup(parent, child, value, context)
+			if cleanup == "using" {
+				scoped = true
+				cleanup = ""
+			}
 		}
+	}
+	// Existing catch and explicit cleanup advice takes precedence.
+	if scoped && !caught && cleanup == "" {
+		cleanup = "using"
 	}
 	return caught, cleanup
 }
@@ -155,10 +231,10 @@ func isExplicitRejection(value *ast.Node, context *rule.Context) bool {
 		return false
 	}
 	access := skipOuterExpressions(expressionOf(value))
-	if access.Kind != ast.KindPropertyAccessExpression || access.Name().Text() != "reject" {
+	if name, ok := coresyntaxast.StaticMemberName(access); !ok || name != "reject" {
 		return false
 	}
-	receiver := expressionOf(access)
+	receiver := skipOuterExpressions(expressionOf(access))
 	return receiver.Kind == ast.KindIdentifier && receiver.Text() == "Promise" && isGlobalPromiseConstructor(receiver, context)
 }
 
@@ -488,16 +564,46 @@ func escapingRejection(value, helper *ast.Node, context *rule.Context) bool {
 	if callee.Kind == ast.KindImportKeyword || discardedRejection(value, helper, context) {
 		return true
 	}
-	if name, ok := coresyntaxast.StaticMemberName(callee); !ok || name != "json" {
+	return nativeBodyJSON(value, callee, context)
+}
+
+// Only the platform Body.json contract establishes a rejection on invalid JSON.
+func nativeBodyJSON(call, callee *ast.Node, context *rule.Context) bool {
+	if name, ok := coresyntaxast.StaticMemberName(callee); !ok || name != "json" || context.Checker == nil || ast.IsOptionalChain(call) {
 		return false
 	}
-	signature := context.Checker.GetResolvedSignature(value)
+	signature := context.Checker.GetResolvedSignature(call)
 	if signature == nil || signature.Declaration() == nil {
 		return false
 	}
 	owner := tsx.Parent(signature.Declaration())
-	return owner != nil && ast.IsInterfaceDeclaration(owner) && owner.Name() != nil && owner.Name().Text() == "Body" &&
-		reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(owner))
+	if owner == nil || !ast.IsInterfaceDeclaration(owner) || owner.Name() == nil || owner.Name().Text() != "Body" ||
+		!reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(owner)) {
+		return false
+	}
+	return nativeBodyReceiver(context.Checker.GetTypeAtLocation(expressionOf(callee)), context)
+}
+
+// A custom object can borrow Body["json"] without ever parsing a response.
+func nativeBodyReceiver(typ *checker.Type, context *rule.Context) bool {
+	if typ.IsUnion() {
+		for _, member := range typ.Types() {
+			if !nativeBodyReceiver(member, context) {
+				return false
+			}
+		}
+		return true
+	}
+	receiver := typ.Symbol()
+	if receiver == nil || (receiver.Name != "Response" && receiver.Name != "Request" && receiver.Name != "Body") {
+		return false
+	}
+	for _, declaration := range receiver.Declarations {
+		if ast.IsInterfaceDeclaration(declaration) && reportcontextunit.IsDefaultLibrary(context, ast.GetSourceFileOfNode(declaration)) {
+			return true
+		}
+	}
+	return false
 }
 
 const earlierFailureReason = "The catch reports a failed parse or decode of an earlier step, so awaiting here would report this operation's failure as that one."
@@ -559,11 +665,12 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	if value.Kind == ast.KindAwaitExpression {
 		return
 	}
-	caught, cleanup := returnGuards(statement, ast.IsCallExpression(value))
+	caught, cleanup := returnGuards(statement, value, context)
 	if !caught && cleanup == "" {
 		return
 	}
-	if context.Scan.ProofOnly(promiseReturnRuleID) && (!caught ||
+	committed := caught && ast.IsIdentifier(value) && streamReturnedAfterCommit(statement, value, context)
+	if context.Scan.ProofOnly(promiseReturnRuleID) && !committed && (!caught ||
 		(!ast.IsCallExpression(value) && !ast.IsNewExpression(value) && !ast.IsConditionalExpression(value))) {
 		return
 	}
@@ -582,8 +689,8 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 	reason := ""
 	if !caught || (handled && cleanup != "") {
 		action := "The finally block can call `" + cleanup + "()`"
-		if cleanup == "await using" {
-			action = "Disposal of the `await using` resource can start"
+		if cleanup == "await using" || cleanup == "using" {
+			action = "Disposal of the `" + cleanup + "` resource can start"
 		}
 		if cleanup != "release" && cleanup != "unlock" {
 			reason = "Check whether this work depends on the resource and whether cleanup waits for pending operations."
@@ -605,8 +712,13 @@ func CheckPromiseReturnEscapesCatch(statement *ast.Node, context *rule.Context) 
 		reason = "The returned helper catches its own awaited failures. Check whether recovery itself can reject before changing the caller."
 	}
 	var details *rule.Object
-	if reason == "" && escapingRejection(value, helper, context) {
+	if reason == "" && (committed || escapingRejection(value, helper, context)) {
 		details = rule.NewObject().Set("confidence", "confirmed").Set("confidenceReason", evidence.EscapedRejection)
+	}
+	if committed {
+		context.Report(statement, promiseReturnRuleID,
+			"The query runner can commit before its stream opens. A rejection then bypasses the rollback handler. Await stream creation before committing the transaction.", reason, details)
+		return
 	}
 	context.Report(
 		statement,

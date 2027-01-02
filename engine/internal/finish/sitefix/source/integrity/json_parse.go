@@ -121,6 +121,11 @@ func answerBadRequest(input sitefix.Input) *sitefix.Result {
 	if handler == nil || tsx.DeclaredType(handler) != nil || !requestsources.IsRequestHandler(handler) || ast.IsMethodDeclaration(handler) {
 		return nil
 	}
+	// Wrappers and export aliases can pass Next.js route context as the
+	// second argument even when the handler itself isn't exported by name.
+	if requestsources.HasNextRouteExport(source) {
+		return nil
+	}
 	body := handler.Body()
 	params := tsx.Parameters(handler)
 	if body == nil || len(params) < 2 {

@@ -70,12 +70,21 @@ func anyAttribute(element *template.MarkupElement, names ...string) bool {
 	return false
 }
 
+func preservesNativeRole(element *template.MarkupElement, nativeRole string) bool {
+	attribute := template.AttributeNamed(element, "role")
+	if attribute == nil {
+		return true
+	}
+	role, _ := template.ResolveRole(attribute)
+	return role == nativeRole
+}
+
 func dataTableMissingHeaders(table *template.MarkupElement, context *RuleContext) []*rule.Finding {
 	document, ancestors := context.Document, context.Ancestors
 	if table.TagName != "table" || !context.IsStaticHtml || context.IncludesOtherTemplates {
 		return nil
 	}
-	if anyAttribute(table, "role", "aria-labelledby", "aria-describedby") ||
+	if !preservesNativeRole(table, "table") || anyAttribute(table, "aria-labelledby", "aria-describedby") ||
 		someElement(ancestors, func(ancestor *template.MarkupElement) bool {
 			return ancestor.TagName == "table" || uncertainTableMarkup(ancestor) || template.IsPossiblyHidden(ancestor)
 		}) {
@@ -128,7 +137,7 @@ func dataTableMissingHeaders(table *template.MarkupElement, context *RuleContext
 			return nil
 		}
 		for _, cell := range row.Children {
-			if cell.TagName != "td" || anyAttribute(cell, "headers", "colspan", "rowspan", "role") {
+			if cell.TagName != "td" || !preservesNativeRole(cell, "cell") || anyAttribute(cell, "headers", "colspan", "rowspan") {
 				return nil
 			}
 			if everyCellHasControl && !cellHasControl(cell) {

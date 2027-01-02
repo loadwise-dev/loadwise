@@ -22,9 +22,14 @@ type tsconfigResult struct {
 }
 
 func tsconfig(input tsconfigInput) (any, error) {
-	fileName := normalized(input.Config)
+	result, _ := readTsconfig(input.Config, newDiskFS())
+	return result, nil
+}
+
+func readTsconfig(config string, disk *diskFS) (tsconfigResult, *tsoptions.ParsedCommandLine) {
+	fileName := normalized(config)
 	var sources sourceCache
-	configHost := newHost(newOverlayFS(newDiskFS(), nil), tspath.GetDirectoryPath(fileName), &sources)
+	configHost := newHost(newOverlayFS(disk, nil), tspath.GetDirectoryPath(fileName), &sources)
 	result := tsconfigResult{ExtendedFiles: []string{}}
 	parsed, _ := tsoptions.GetParsedCommandLineOfConfigFile(fileName, &core.CompilerOptions{}, nil, configHost, nil)
 	if parsed == nil {
@@ -33,5 +38,5 @@ func tsconfig(input tsconfigInput) (any, error) {
 	result.Files = append([]string{}, parsed.FileNames()...)
 	result.ExtendedFiles = append(result.ExtendedFiles, parsed.ExtendedSourceFiles()...)
 	result.HasReferences = len(parsed.ProjectReferences()) > 0
-	return result, nil
+	return result, parsed
 }

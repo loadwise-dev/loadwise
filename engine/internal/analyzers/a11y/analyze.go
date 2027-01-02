@@ -36,8 +36,8 @@ var (
 	documents           = rule.NewKey[*[]any]("a11y.documents")
 )
 
-// HasJsx is `hasJsx` of analyzeFile: mayHoldJsx(sourceFile). The text test keeps JavaScript files without any closing
-// tag from paying for a JSX walk.
+// JSX allows whitespace between / and >. Check for an opening angle before
+// asking the parser for subtree facts, which also exclude markup in strings.
 func HasJsx(context *rule.Context) bool {
 	return hasJsx.InFile(context, func() bool {
 		fileName := context.FileName()
@@ -45,7 +45,7 @@ func HasJsx(context *rule.Context) bool {
 			return true
 		}
 		return javaScriptExtension.MatchString(fileName) &&
-			(strings.Contains(context.Text, "</") || strings.Contains(context.Text, "/>")) &&
+			strings.Contains(context.Text, "<") &&
 			context.File.AsNode().SubtreeFacts()&ast.SubtreeContainsJsx != 0
 	})
 }

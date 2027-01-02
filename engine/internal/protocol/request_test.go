@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,34 @@ import (
 	"testing"
 	"testing/iotest"
 )
+
+func TestDecodeRequestRejectsMalformedJobPairs(t *testing.T) {
+	for _, field := range []string{"workspacePackages", "virtualScripts"} {
+		for _, row := range []string{`null`, `[]`, `["path"]`, `["path","value","extra"]`, `[null,"value"]`, `["path",null]`, `["path",1]`} {
+			body := fmt.Sprintf(`{"version":%d,"jobs":[{"%s":[["first","valid"],%s]}]}`, Version, field, row)
+			if _, err := DecodeRequest(strings.NewReader(body), false); err == nil {
+				t.Errorf("accepted %s row %s", field, row)
+			}
+		}
+	}
+}
+
+func TestJobPairsKeepWireFormat(t *testing.T) {
+	const fields = `"workspacePackages":[["pkg","/src"]],"virtualScripts":[["/empty.ts",""],["/view.ts","const title = \"é\";\n"]]`
+	body := fmt.Sprintf(`{"version":%d,"jobs":[{%s},{}]}`, Version, fields)
+	request, err := DecodeRequest(strings.NewReader(body), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(request.Jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), fields) || strings.Count(string(encoded), `"workspacePackages"`) != 1 ||
+		strings.Count(string(encoded), `"virtualScripts"`) != 1 {
+		t.Fatalf("unexpected job pair encoding: %s", encoded)
+	}
+}
 
 func TestDecodeRequest(t *testing.T) {
 	for version := OldestVersion; version <= Version; version++ {

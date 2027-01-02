@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/checkrun"
+	"github.com/loadwise-dev/loadwise/engine/internal/functioncache"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan"
 	"github.com/loadwise-dev/loadwise/engine/internal/plan/lwconfig"
+	"github.com/loadwise-dev/loadwise/engine/internal/protocol"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 )
 
@@ -74,6 +76,9 @@ func runCheckArguments(argv []string) {
 	if stored := attempt.Stored(); stored != nil {
 		printStored(options, stored, started)
 	}
+	if attempt != nil {
+		options.Functions = functioncache.New(attempt.PreviousFacts())
+	}
 	stopProgress := startCheckProgress(options, os.Stderr, 2*time.Second)
 	result, err := recovered(checkrun.Run, options)
 	stopProgress()
@@ -89,14 +94,36 @@ func runCheckArguments(argv []string) {
 	writeReport(result.Stdout)
 	writeStderr(result.Stderr)
 	result.Launcher.Send(os.Getenv)
+	if options.Functions != nil {
+		attempt.SetFacts(options.Functions.Encode())
+	}
 	storeReplay(attempt, result)
 	if file := os.Getenv(timingsVariable); file != "" {
 		appendTimings(file, result.Timings.String()+fmt.Sprintf(", process %v", time.Since(started)))
-		if work, err := json.Marshal(result.Timings.Work); err == nil {
+		if work, err := marshalTimingWork(result.Timings.Work, options.Functions); err == nil {
 			appendTimings(file, string(work))
 		}
 	}
 	exit(result.Code)
+}
+
+// Counts describe this check's syntax facts, not whether the replay store
+// committed them. A whole-result hit exits before any compiler work is done.
+func marshalTimingWork(work protocol.Timings, functions *functioncache.Index) ([]byte, error) {
+	if functions == nil {
+		return json.Marshal(work)
+	}
+	metrics := struct {
+		protocol.Timings
+		FunctionFacts struct {
+			Previous int `json:"previous"`
+			Reused   int `json:"reused"`
+			Recorded int `json:"recorded"`
+		} `json:"functionFacts"`
+	}{Timings: work}
+	facts := &metrics.FunctionFacts
+	facts.Previous, facts.Reused, facts.Recorded = functions.Stats()
+	return json.Marshal(metrics)
 }
 
 // failUnexpectedly prints a failure Loadwise does not expect, asks the launcher to report it when argv opted in, and

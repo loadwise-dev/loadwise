@@ -843,7 +843,8 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 	if site.hook == nil && site.loop == nil && site.handler == nil {
 		return
 	}
-	proven := provesUnreleasedListener(site, context.Checker)
+	late := lateVueSubscription(site, context)
+	proven := late || provesUnreleasedListener(site, context.Checker)
 	if onlyProof && !proven {
 		return
 	}
@@ -860,7 +861,9 @@ func checkNodeEventListenerLeak(call *ast.Node, context *rule.Context) {
 	} else {
 		reason = leakReviewReason(site, context.Checker)
 	}
-	context.Report(call, "node-event-listener-leak",
-		"Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time.",
-		reason, details)
+	message := "Event listener registered inside a repeated or per-request context without matching cleanup leaks listeners over time."
+	if late {
+		message = "If Vue unmounts while this mount hook is awaiting work, cleanup runs before the listener is registered. Check that the component is still mounted before subscribing."
+	}
+	context.Report(call, "node-event-listener-leak", message, reason, details)
 }

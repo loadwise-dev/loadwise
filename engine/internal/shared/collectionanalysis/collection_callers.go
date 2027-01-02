@@ -55,17 +55,12 @@ func ReturnedExpressions(fn *ast.Node) []*ast.Node {
 		return []*ast.Node{body}
 	}
 	returned := []*ast.Node{}
-	var visit func(node *ast.Node)
-	visit = func(node *ast.Node) {
-		if node != body && ast.IsFunctionLike(node) {
-			return
+	ast.ForEachReturnStatement(body, func(statement *ast.Node) bool {
+		if value := statement.Expression(); value != nil {
+			returned = append(returned, value)
 		}
-		if ast.IsReturnStatement(node) && node.Expression() != nil {
-			returned = append(returned, node.Expression())
-		}
-		tsx.ForEachChild(node, visit)
-	}
-	visit(body)
+		return false
+	})
 	return returned
 }
 
@@ -231,19 +226,6 @@ func exportListNames(declaration *ast.Node, name *ast.Node) bool {
 	return false
 }
 
-func filesThatCanCall(fn *ast.Node, name *ast.Node, program *compiler.Program) []*ast.SourceFile {
-	if isModulePrivate(fn, name) {
-		return []*ast.SourceFile{ast.GetSourceFileOfNode(fn)}
-	}
-	files := []*ast.SourceFile{}
-	for _, file := range program.GetSourceFiles() {
-		if isProjectSource(file) {
-			files = append(files, file)
-		}
-	}
-	return files
-}
-
 // Adds the calls to `name` in `file` to `callers`; false when a use hands the function on as a value
 // or the callers pass the limit.
 type callerSearch struct {
@@ -295,11 +277,23 @@ func collectCallers(fn *ast.Node, name *ast.Node, program *compiler.Program, res
 		targets: map[*ast.Node]bool{fn: true, tsx.Parent(name): true},
 		callers: []*ast.Node{},
 	}
+	if isModulePrivate(fn, name) {
+		if !collectCallersInFile(ast.GetSourceFileOfNode(fn), search, program, resolve) {
+			return nil, false
+		}
+		return search.callers, true
+	}
 	// Tests call production code with small fixtures, which say nothing about the sizes it really gets.
 	fileSystem := rule.ProgramOf(program).FS
 	testCallersCount := requestnode.IsTestSource(fileSystem, ast.GetSourceFileOfNode(fn).FileName())
-	for _, file := range filesThatCanCall(fn, name, program) {
-		if !strings.Contains(file.Text(), name.Text()) {
+	text := name.Text()
+	for _, file := range program.GetSourceFiles() {
+		// The parser interns identifier text after decoding escapes. The table
+		// can rule a file out without scanning its text or building a node index.
+		if file.IsDeclarationFile || (file.Identifiers != nil && text != "" && file.Identifiers[text] == "") {
+			continue
+		}
+		if !isProjectSource(file) {
 			continue
 		}
 		if !testCallersCount && requestnode.IsTestSource(fileSystem, file.FileName()) {

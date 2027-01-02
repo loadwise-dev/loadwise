@@ -2,10 +2,12 @@ package collectionsdatastores
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/testprogram"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -217,6 +219,38 @@ func TestComparisonDirection(t *testing.T) {
 	}
 }
 
+func TestNumericSortExtremeSliceCopy(t *testing.T) {
+	const source = `
+		declare const groups: number[][], scores: readonly number[], prices: number[];
+		declare const custom: {slice(): number[]}, labels: string[];
+		const minima = groups.map(values => values.slice().sort((left, right) => left - right)[0]);
+		const maximum = scores.slice().sort((left, right) => right - left)[0];
+		const partial = prices.slice(1).sort((left, right) => left - right)[0];
+		const page = prices.slice(0, 10).sort((left, right) => left - right)[0];
+		const inPlace = prices.sort((left, right) => left - right)[0];
+		const local = custom.slice().sort((left, right) => left - right)[0];
+		const sorted = prices.slice().sort((left, right) => left - right);
+		const second = prices.slice().sort((left, right) => left - right)[1];
+		const alphabetical = labels.slice().sort((left, right) => left.localeCompare(right))[0];
+	`
+	const fileName = "prices.ts"
+	project := testprogram.New(t, map[string]string{fileName: source})
+	file := project.File(t, fileName)
+	context := rule.NewContext(project.Engine.Scan, project.Engine, file, "performance")
+	var reported []string
+	context.Reporter = func(_ *rule.Context, report rule.Report) {
+		reported = append(reported, report.Details.String("verifiedArraySource"))
+	}
+	for _, node := range tsx.Preorder(file) {
+		if ast.IsCallExpression(node) {
+			CheckSortExtreme(node, context)
+		}
+	}
+	if want := []string{"values", "scores"}; !slices.Equal(reported, want) {
+		t.Errorf("slice copies reported = %v, want %v", reported, want)
+	}
+}
+
 func TestUsedEndpoint(t *testing.T) {
 	cases := []struct {
 		source string
@@ -284,6 +318,64 @@ func TestExportedName(t *testing.T) {
 	}
 	if _, ok := exportedName(nil, driver); ok {
 		t.Error("no export is not a creator")
+	}
+}
+
+func TestMayLoadDriver(t *testing.T) {
+	for _, sample := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"unrelated", `import { join } from 'node:path';`, false},
+		{"unquoted and partial names", `const pg = require("pg-format"); const redisKey = "redis-cache";`, false},
+		{"later exact match", `const pg = require("pg-format"); const pool = require('pg');`, true},
+		{"multiple drivers", `import 'mysql2/promise'; import "@redis/client";`, true},
+		{"double quotes", `import "drizzle-orm/node-postgres";`, true},
+		{"template literal", "const pool = require(`pg`);", true},
+		{"cooked driver", `import "p\x67";`, true},
+		{"cooked near miss", `import "p\x67-format";`, false},
+		{"generated client", `const db = new PrismaClient();`, true},
+	} {
+		context := rule.NewContext(nil, nil, parseSource(sample.source), "performance")
+		if got := mayLoadDriver(context); got != sample.want {
+			t.Errorf("%s: got %t, want %t", sample.name, got, sample.want)
+		}
+	}
+}
+
+func BenchmarkMayLoadDriver(b *testing.B) {
+	const block = `
+	for (const item of rows) {
+		if (item.status === "pending" && item.category !== 'archived') {
+			totals.set(item.id, (totals.get(item.id) ?? 0) + item.amount);
+		}
+	}
+`
+	const blocks = 512
+	large := "export function summarize(rows: Row[]) { const totals = new Map<string, number>();" +
+		strings.Repeat(block, blocks) + "return totals; }\n"
+	const imports = `import "pg"; import 'mysql2'; import 'mongoose'; import "redis";
+		import 'knex'; import "typeorm"; import 'postgres'; import "@redis/client";`
+	for _, sample := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"small-negative", block, false},
+		{"large-negative", large, false},
+		{"sparse", large + `export const load = () => import("mysql2/promise");`, true},
+		{"dense", imports + block, true},
+	} {
+		b.Run(sample.name, func(b *testing.B) {
+			file := parseSource(sample.source)
+			b.ReportAllocs()
+			for b.Loop() {
+				// Only the first check per file searches its text.
+				context := rule.NewContext(nil, nil, file, "performance")
+				if got := mayLoadDriver(context); got != sample.want {
+					b.Fatalf("got %t, want %t", got, sample.want)
+				}
+			}
+		})
 	}
 }
 

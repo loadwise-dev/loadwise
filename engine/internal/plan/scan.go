@@ -42,14 +42,14 @@ func (run *sourceRun) scan(configRoots []string, options *tsconfig.Object, analy
 	} else {
 		packages = run.commonWorkspace()
 	}
-	allInputs := jskit.NewSet[string]()
-	for _, input := range inputs {
-		allInputs.Add(input)
-	}
 	batches := [][]string{inputs}
-	var retainedFacts *jskit.Set[string]
+	var allInputs, retainedFacts *jskit.Set[string]
 	if config != "" {
-		batches, retainedFacts = run.batchedInputs(roots, inputs, allInputs, config)
+		limit := run.batchSourceBytes()
+		if run.exceedsBatchLimit(roots, limit) {
+			allInputs = jskit.NewSet(inputs...)
+			batches, retainedFacts = run.batchedInputs(roots, inputs, allInputs, config, limit)
+		}
 	}
 	if len(batches) > 1 {
 		run.sharedLibs = true
@@ -149,24 +149,29 @@ func (run *sourceRun) virtualScriptsOf(roots []string) [][2]string {
 	return scripts
 }
 
-// batchedInputs splits a config too large for one program.
-func (run *sourceRun) batchedInputs(roots, inputs []string, allInputs *jskit.Set[string], config string) ([][]string, *jskit.Set[string]) {
-	limit := run.batchSourceBytes()
+// Inputs are a subset of the normalized roots, so the sum over all roots
+// bounds the distinct inputs plus non-inputs. Use the planner's disk sizes
+// here. Virtual script text is charged separately when sizing the worker job.
+func (run *sourceRun) exceedsBatchLimit(roots []string, remaining int) bool {
 	prefetch(roots, func(file string) { run.sizeOf(file) })
-	total := 0
 	for _, file := range roots {
-		total += run.sizeOf(file)
+		size := run.sizeOf(file)
+		if size < 0 || size > remaining {
+			return true
+		}
+		remaining -= size
 	}
-	var isFactFile func(file string) bool
-	if total > limit {
-		// Only an over-budget config reads its inputs, for the project-wide fact files.
-		read := time.Now()
-		isFactFile = run.factFileMatcher(inputs)
-		elapsed := time.Since(read)
-		run.timings.FactFiles += elapsed
-		// scan adds its whole time to Batching.
-		run.timings.Batching -= elapsed
-	}
+	return false
+}
+
+// batchedInputs splits a config too large for one program.
+func (run *sourceRun) batchedInputs(roots, inputs []string, allInputs *jskit.Set[string], config string, limit int) ([][]string, *jskit.Set[string]) {
+	read := time.Now()
+	isFactFile := run.factFileMatcher(inputs)
+	elapsed := time.Since(read)
+	run.timings.FactFiles += elapsed
+	// scan adds its whole time to Batching.
+	run.timings.Batching -= elapsed
 	planned := perfcore.PlanConfigBatches(nil, perfcore.ConfigBatchPlanInput{
 		Roots:      roots,
 		Inputs:     inputs,

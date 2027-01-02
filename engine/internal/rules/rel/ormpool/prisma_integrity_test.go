@@ -52,12 +52,13 @@ export default function express(): Express;`,
 import * as runtime from "@prisma/client/runtime/client";
 export interface PostDelegate {
  findUnique(options: object): {views: number};
+ findUniqueOrThrow(options: object): {views: number};
  update(options: object): void;
  create(options: object): void;
 }
 export class PrismaClient {
  post: PostDelegate;
- $transaction(fn: (tx: PrismaClient) => unknown): unknown;
+ $transaction(fn: (tx: PrismaClient) => unknown, options?: object): unknown;
 }`,
 		filename: `
 import connect, {postgresServerless} from "@prisma/orm-postgres/runtime";
@@ -115,6 +116,15 @@ func TestPrismaIntegrityAndPools(t *testing.T) {
 		{"inside", `db.transaction(async tx=>{ await tx.orm.public.Post.create({}); return () => db.orm.public.Post.create({}) })`, nil},
 		{"unlocked", `db.transaction(async tx=>{ const post=await tx.orm.public.Post.first({id}); if(!post) return; await tx.orm.public.Post.where({id}).updateFirst({views:post.views+1}) })`, []string{stale + "/8"}},
 		{"bracket read", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post['views'] + 1}})}`, []string{stale}},
+		{"literal update", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post['update']({where:{id},data:{views:post.views+1}})}`, []string{stale}},
+		{"literal read", `async function count(){const post=await prisma.post['findUnique']({where:{id}}); await prisma.post.update({where:{id},data:{views:post.views+1}})}`, []string{stale}},
+		{"aliased client", `async function count(){const client=prisma; const post=await client.post['findUniqueOrThrow']({where:{id}}); await client.post['update']({where:{id},data:{views:post['views']+1}})}`, []string{stale}},
+		{"atomic update", `async function count(){const post=await prisma.post['findUnique']({where:{id}}); await prisma.post['update']({where:{id},data:{views:{increment:1}}})}`, nil},
+		{"calculated method", `async function count(key:'update'){const post=await prisma.post.findUnique({where:{id}}); await prisma.post[key]({where:{id},data:{views:post.views+1}})}`, nil},
+		{"unknown delegate", `async function count(other:{post:{findUnique(options:object):{views:number}, update(options:object):void}}){const post=await other.post['findUnique']({where:{id}}); await other.post['update']({where:{id},data:{views:post.views+1}})}`, nil},
+		{"different clients", `async function count(other:PrismaClient){const post=await prisma.post['findUnique']({where:{id}}); await other.post['update']({where:{id},data:{views:post.views+1}})}`, nil},
+		{"default isolation literal methods", `prisma['$transaction'](async tx=>{const post=await tx.post['findUnique']({where:{id}}); await tx.post['update']({where:{id},data:{views:post.views+1}})})`, []string{stale}},
+		{"serializable literal methods", `prisma['$transaction'](async tx=>{const post=await tx.post['findUnique']({where:{id}}); await tx.post['update']({where:{id},data:{views:post.views+1}})}, {isolationLevel:"Serializable"})`, nil},
 		{"quoted field", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{"views": post['views'] + 1}})}`, []string{stale}},
 		{"dynamic read", `async function count(key: string){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post[key] + 1}})}`, nil},
 		{"other field", `async function count(){const post=await prisma.post.findUnique({where:{id}}); await prisma.post.update({where:{id},data:{views: post['other'] + 1}})}`, nil},

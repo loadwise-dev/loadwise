@@ -482,13 +482,22 @@ func (s *scanner) posixDirectory(file string) string {
 	return system.ToPosixPath(s.request.Env.Path.Dirname(s.request.Env.Resolve(file)))
 }
 
-var railsApp = jsre.MustCompile(`^(.*\/app)\/.*$`, "")
+func railsAppDirectory(directory string) string {
+	if index := strings.LastIndex(directory, "/app/"); index >= 0 {
+		return directory[:index+len("/app")]
+	}
+	return directory
+}
 
 // addRubyModel makes the model visible to its siblings and, from app/models, to the rest of its Rails app.
 func addRubyModel(models map[string]bool, directory, name string) {
 	models[directory+"/"+name] = true
-	if parent, isModels := strings.CutSuffix(directory, "/app/models"); isModels {
-		models[parent+"/app/"+name] = true
+	app := railsAppDirectory(directory)
+	modelsDirectory := app + "/models"
+	// A nested folder alone cannot establish a namespace. Keep the full constant declared by the class.
+	nestedModel := strings.HasPrefix(directory, modelsDirectory+"/") && strings.Contains(name, "::")
+	if directory == modelsDirectory || nestedModel {
+		models[app+"/"+name] = true
 	}
 }
 
@@ -518,10 +527,7 @@ func (s *scanner) rubyLookups(replaced map[string]bool) []Finding {
 	var findings []Finding
 	for _, found := range candidates {
 		directory := s.posixDirectory(found.file)
-		app := directory
-		if match := railsApp.Exec(directory); match != nil {
-			app, _ = match.Group(1)
-		}
+		app := railsAppDirectory(directory)
 		if models[directory+"/"+found.item.external] || models[app+"/"+found.item.external] {
 			match := found.item.match
 			findings = append(findings, newFinding(found.file, match.RuleID, match.Message, match.Range.Start.Line,

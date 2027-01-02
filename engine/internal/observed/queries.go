@@ -3,8 +3,22 @@ package observed
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"hash/maphash"
 	"sync"
 )
+
+// RecordingID lets a lookup cache share answers only within the same recording.
+type RecordingID struct{ seed maphash.Seed }
+
+func CurrentRecording() RecordingID {
+	if current := currentRecording.Load(); current != nil {
+		return RecordingID{current.seed}
+	}
+	return RecordingID{}
+}
+
+// MissingGitRunner rechecks failed Windows PATH probes without listing parent directories.
+const MissingGitRunner = "missing-git-executables"
 
 // Answer is what a child process returned.
 type Answer struct {

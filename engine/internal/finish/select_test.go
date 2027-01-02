@@ -1,11 +1,88 @@
 package finish
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/golden"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish/jsv"
+	"github.com/loadwise-dev/loadwise/engine/internal/finish/text"
 )
+
+func TestChangedLinesCountOnlyScopedContextualFindings(t *testing.T) {
+	env := dismissalEnv(t, "app.ts", "first()\nsecond()\nthird()")
+	for _, pillar := range []string{"performance", "security"} {
+		finishReport := env.FinishSourcePillar
+		if pillar == "security" {
+			finishReport = env.FinishSecurity
+		}
+		for _, all := range []bool{false, true} {
+			for _, scope := range []struct{ firstChanged, wantCount int }{{0, 2}, {2, 1}, {3, 0}} {
+				report := jsv.NewObject()
+				first := dismissalSite("app.ts", "example", 1)
+				second := dismissalSite("app.ts", "example", 2)
+				third := dismissalSite("app.ts", "example", 3)
+				first.Set("contextualReason", "Outside the change")
+				second.Set("contextualReason", "Needs review")
+				sites := []*jsv.Object{first, second, third}
+				SetFindings(report, sites)
+				run := SourceRun{Pillar: pillar, Result: report, IncludeContextual: &all, Output: text.SourceOptions{Format: "json"}}
+				if scope.firstChanged > 0 {
+					run.ChangedLines = true
+					run.FilterFindings = func(findings []*jsv.Object) []*jsv.Object {
+						return slices.DeleteFunc(findings, func(finding *jsv.Object) bool {
+							return finding.Get("line").(float64) < float64(scope.firstChanged)
+						})
+					}
+				}
+				outcome := finishReport(run)
+				want := []*jsv.Object{third}
+				if all {
+					want = sites[max(0, scope.firstChanged-1):]
+				}
+				count, present := report.Get("contextualFindingCount").(float64)
+				if count != float64(scope.wantCount) || present != (scope.wantCount > 0) || !slices.Equal(Findings(report), want) || outcome.Code != 1 {
+					t.Errorf("%s all=%t scope=%+v: %+v", pillar, all, scope, outcome)
+				}
+			}
+		}
+	}
+}
+
+func TestContextualCountRespectsMinimumImpact(t *testing.T) {
+	env := dismissalEnv(t, "app.ts", "first()\nsecond()")
+	for _, pillar := range []string{"performance", "security"} {
+		finishReport := env.FinishSourcePillar
+		if pillar == "security" {
+			finishReport = env.FinishSecurity
+		}
+		for _, all := range []bool{false, true} {
+			for _, threshold := range []struct {
+				level string
+				count int
+			}{{"high", 1}, {"critical", 0}} {
+				report := jsv.NewObject()
+				low := dismissalSite("app.ts", "example", 1)
+				high := dismissalSite("app.ts", "example", 2)
+				low.Set("impactLevel", "low")
+				high.Set("impactLevel", "high")
+				low.Set("contextualReason", "Needs review")
+				high.Set("contextualReason", "Needs review")
+				SetFindings(report, []*jsv.Object{low, high})
+				finishReport(SourceRun{Pillar: pillar, Result: report, IncludeContextual: &all,
+					MinImpact: threshold.level, Output: text.SourceOptions{Format: "json"}})
+				var want []*jsv.Object
+				if all && threshold.count > 0 {
+					want = []*jsv.Object{high}
+				}
+				count, present := report.Get("contextualFindingCount").(float64)
+				if count != float64(threshold.count) || present != (threshold.count > 0) || !slices.Equal(Findings(report), want) {
+					t.Errorf("%s all=%t minimum=%s: %s", pillar, all, threshold.level, jsv.MustStringify(report, 0))
+				}
+			}
+		}
+	}
+}
 
 func TestSettingsApplyMatchesRecordings(t *testing.T) {
 	eachRecordedCall(t, "shared/config.js#settings.apply", func(t *testing.T, call recorded) {

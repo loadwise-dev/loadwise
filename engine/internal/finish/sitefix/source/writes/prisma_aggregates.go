@@ -12,6 +12,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/observed"
 	"github.com/loadwise-dev/loadwise/engine/internal/rule"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/schema"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/core"
@@ -40,6 +41,7 @@ var (
 	schemaFolder   = filepath.Join("prisma", "schema")
 
 	prismaFieldRe     = jsre.MustCompile(`^\s*(\w+)\s+(\w+)(\[\])?\??`, "")
+	citextAttributeRe = jsre.MustCompile(`"(?:[^"\\]|\\.)*"|//.*|(@\w+\.Citext\b)`, "g")
 	relationAttrRe    = jsre.MustCompile(`@relation\(([^)]*)\)`, "")
 	fieldsListRe      = jsre.MustCompile(`fields\s*:\s*\[([^\]]*)\]`, "")
 	referencesListRe  = jsre.MustCompile(`references\s*:\s*\[([^\]]*)\]`, "")
@@ -276,6 +278,8 @@ type modelField struct {
 	name     string
 	typ      string
 	list     bool
+	nullable bool
+	citext   bool
 	relation *relationAttribute
 }
 
@@ -303,17 +307,34 @@ type batchRows struct {
 	keyword   string
 }
 
-func parsePrismaField(line string) (name, typ string, list bool, attributes string, ok bool) {
+func parsePrismaField(line string) (modelField, bool) {
 	code := fixkit.WithoutPrismaComment(line)
 	match := prismaFieldRe.Exec(code)
 	if match == nil {
-		return "", "", false, "", false
+		return modelField{}, false
 	}
-	name = match.Groups[1]
-	typ = match.Groups[2]
-	list = match.Matched[3]
-	attributes = code[match.End():]
-	return name, typ, list, attributes, true
+	return modelField{
+		name:     match.Groups[1],
+		typ:      match.Groups[2],
+		list:     match.Matched[3],
+		nullable: strings.HasSuffix(code[:match.End()], "?"),
+		citext:   match.Groups[2] == "String" && hasCitextAttribute(line),
+		relation: parseRelationAttr(code[match.End():]),
+	}, true
+}
+
+// The datasource name varies. Ignore quoted defaults and comments, including
+// a URL containing // before the actual native type attribute.
+func hasCitextAttribute(line string) bool {
+	if !strings.Contains(line, ".Citext") {
+		return false
+	}
+	for _, match := range citextAttributeRe.All(line) {
+		if match.Matched[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func extractRelationList(pattern *jsre.Regexp, text string) []string {
@@ -398,16 +419,9 @@ func parsePrismaModels(text string) map[string][]modelField {
 		body := block[match.End():]
 		var fields []modelField
 		for _, line := range strings.Split(body, "\n") {
-			name, typ, list, attrs, ok := parsePrismaField(line)
-			if !ok {
-				continue
+			if field, ok := parsePrismaField(line); ok {
+				fields = append(fields, field)
 			}
-			fields = append(fields, modelField{
-				name:     name,
-				typ:      typ,
-				list:     list,
-				relation: parseRelationAttr(attrs),
-			})
 		}
 		models[modelName] = fields
 	}
@@ -456,7 +470,13 @@ func foreignKeyOf(models map[string][]modelField, modelName string, relationName
 			break
 		}
 	}
-	if reference == nil || fk == nil || reference.list || fk.list || reference.typ != fk.typ || !primitiveRelationKeys[reference.typ] {
+	// An optional parent key could put null in the generated IN filter.
+	// An optional child key is fine: only parent values populate that list.
+	if reference == nil || fk == nil || reference.nullable || reference.list || fk.list || reference.typ != fk.typ || !primitiveRelationKeys[reference.typ] {
+		return nil
+	}
+	// SQL can match differently cased keys that the generated Map treats as distinct.
+	if reference.citext || fk.citext {
 		return nil
 	}
 	return &foreignKeyInfo{
@@ -474,7 +494,60 @@ func accessorOf(modelName string) string {
 	return jskit.ToLowerCase(first) + modelName[len(first):]
 }
 
-func countFilter(source *ast.SourceFile, property *ast.Node) (string, bool) {
+// The groupBy evaluates its filter after the page resolves. Moving even a
+// const reference across that await could observe mutations to the object.
+func literalCountFilter(value *ast.Node) bool {
+	if value == nil {
+		return false
+	}
+	if ast.IsArrayLiteralExpression(value) {
+		for _, item := range value.AsArrayLiteralExpression().Elements.Nodes {
+			if !literalCountFilter(item) {
+				return false
+			}
+		}
+		return true
+	}
+	if !ast.IsObjectLiteralExpression(value) {
+		return isLiteralNode(value)
+	}
+	if !plainCountOptions(value) {
+		return false
+	}
+	for _, property := range value.Properties() {
+		if !literalCountFilter(propertyValue(property)) {
+			return false
+		}
+	}
+	return true
+}
+
+// A required boolean passed by value cannot change across the await if
+// this field is its only use. Reject shadowing and indirect parameter writes.
+func singleBooleanCountFilter(call, filter *ast.Node) bool {
+	if !ast.IsAwaitExpression(tsx.Parent(call)) || len(filter.Properties()) != 1 {
+		return false
+	}
+	field := filter.Properties()[0]
+	if _, ok := astkit.PropertyKey(field); !ok || !ast.IsPropertyAssignment(field) || !ast.IsIdentifier(field.Initializer()) {
+		return false
+	}
+	value := field.Initializer()
+	owner := tsx.FindAncestor(call, ast.IsFunctionLike)
+	if owner == nil || fixkit.MentionsIdentifier(owner, "arguments") || fixkit.MentionsIdentifier(owner, "eval") {
+		return false
+	}
+	for _, parameter := range tsx.Parameters(owner) {
+		if ast.IsIdentifier(parameter.Name()) && parameter.Name().Text() == value.Text() {
+			return parameter.Type() != nil && parameter.Type().Kind == ast.KindBooleanKeyword &&
+				parameter.Initializer() == nil && tsx.QuestionToken(parameter) == nil &&
+				parameter.AsParameterDeclaration().DotDotDotToken == nil && !usedElsewhere(owner, parameter.Name(), value)
+		}
+	}
+	return false
+}
+
+func countFilter(source *ast.SourceFile, call, property *ast.Node) (string, bool) {
 	value := propertyValue(property)
 	if value != nil && value.Kind == ast.KindTrueKeyword {
 		return "", true
@@ -484,6 +557,10 @@ func countFilter(source *ast.SourceFile, property *ast.Node) (string, bool) {
 	}
 	where := optionProperty(value, "where")
 	if where != nil && ast.IsPropertyAssignment(where) {
+		filter := propertyValue(where)
+		if !ast.IsObjectLiteralExpression(filter) || (!literalCountFilter(filter) && !singleBooleanCountFilter(call, filter)) {
+			return "", false
+		}
 		return fixkit.TextOf(source, where.Initializer()), true
 	}
 	return "", false
@@ -553,25 +630,33 @@ func batchRowsBinding(be *batchElement) *batchRows {
 	if stmt == nil || !ast.IsVariableStatement(stmt) || tsx.Parent(stmt) == nil || !ast.IsBlock(tsx.Parent(stmt)) {
 		return nil
 	}
-	idx := slices.Index(be.array.AsArrayLiteralExpression().Elements.Nodes, be.expression)
+	queries := be.array.AsArrayLiteralExpression().Elements.Nodes
+	idx := slices.Index(queries, be.expression)
 	elems := decl.Name().AsBindingPattern().Elements.Nodes
-	if idx < 0 || idx >= len(elems) {
+	// A spread before this query can shift its position in the result tuple.
+	if idx < 0 || idx >= len(elems) || slices.ContainsFunc(queries[:idx], ast.IsSpreadElement) {
 		return nil
 	}
-	elem := elems[idx]
-	// A hole of an array pattern is a binding element without a name.
-	if elem.Name() == nil || !ast.IsIdentifier(elem.Name()) {
-		return nil
-	}
-	belem := elem.AsBindingElement()
-	if belem.Initializer != nil || belem.DotDotDotToken != nil || belem.PropertyName != nil {
-		return nil
+	// The original row binding moves after the destructuring statement. A
+	// sibling default or computed key could read it before it is initialized.
+	for position, elem := range elems {
+		// An omitted sibling binds nothing and cannot read the moved rows.
+		if position != idx && (ast.IsOmittedExpression(elem) || (ast.IsBindingElement(elem) && elem.Name() == nil)) {
+			continue
+		}
+		if !ast.IsBindingElement(elem) || elem.Name() == nil || !ast.IsIdentifier(elem.Name()) {
+			return nil
+		}
+		binding := elem.AsBindingElement()
+		if binding.Initializer != nil || binding.DotDotDotToken != nil || binding.PropertyName != nil {
+			return nil
+		}
 	}
 	kw := "let"
 	if list.Flags&ast.NodeFlagsConst != 0 {
 		kw = "const"
 	}
-	return &batchRows{name: elem.Name(), statement: stmt, keyword: kw}
+	return &batchRows{name: elems[idx].Name(), statement: stmt, keyword: kw}
 }
 
 func countLines(source *ast.SourceFile, client string, relations []relationCount, reference string, rows string) []string {
@@ -626,6 +711,89 @@ func countLines(source *ast.SourceFile, client string, relations []relationCount
 	return lines
 }
 
+// The edit removes one property by source range. A spread, computed key
+// or duplicate could leave a different selection in effect.
+func plainCountOptions(object *ast.Node) bool {
+	if object == nil || !ast.IsObjectLiteralExpression(object) {
+		return false
+	}
+	seen := make(map[string]bool)
+	for _, property := range object.Properties() {
+		name, ok := astkit.PropertyKey(property)
+		if !ok || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
+}
+
+// Appending .then converts a lazy PrismaPromise to an ordinary promise.
+// A saved or forwarded query may still be needed by a batch transaction.
+func consumesPageQuery(call *ast.Node) bool {
+	expression := outsideParentheses(call)
+	parent := tsx.Parent(expression)
+	if ast.IsAwaitExpression(parent) {
+		return true
+	}
+	if !ast.IsReturnStatement(parent) && !(ast.IsArrowFunction(parent) && parent.Body() == expression) {
+		return false
+	}
+	owner := tsx.FindAncestor(parent, ast.IsFunctionLike)
+	return owner != nil && tsx.HasModifier(owner, ast.KindAsyncKeyword)
+}
+
+// Compare one property at a time. A dynamic key can replace any public
+// member at that level, but cannot change the root or match a private name.
+func matchesCountTarget(target, receiver *ast.Node) bool {
+	target = ast.SkipOuterExpressions(target, ast.OEKAll)
+	if ast.IsIdentifier(receiver) {
+		return ast.IsIdentifier(target) && target.Text() == receiver.Text()
+	}
+	if receiver.Kind == ast.KindThisKeyword {
+		return target.Kind == ast.KindThisKeyword
+	}
+	switch {
+	case ast.IsPropertyAccessExpression(target):
+		if target.Name().Text() != receiver.Name().Text() {
+			return false
+		}
+	case ast.IsElementAccessExpression(target):
+		if key, known := coresyntaxast.StaticMemberName(target); ast.IsPrivateIdentifier(receiver.Name()) || known && key != receiver.Name().Text() {
+			return false
+		}
+	default:
+		return false
+	}
+	return matchesCountTarget(target.Expression(), tsx.Unreparse(receiver.Expression()))
+}
+
+// A direct write to the client or its owner could switch the follow-up
+// query to another connection. Without symbols, also skip shadowed writes.
+func reassignsCountClient(source *ast.SourceFile, client *ast.Node) bool {
+	var writes func(*ast.Node) bool
+	writes = func(node *ast.Node) bool {
+		var target *ast.Node
+		if ast.IsDeleteExpression(node) {
+			target = node.AsDeleteExpression().Expression
+		} else if (ast.IsIdentifier(node) || ast.IsPropertyAccessExpression(node) || ast.IsElementAccessExpression(node)) && ast.IsAssignmentTarget(node) {
+			target = node
+		}
+		if target != nil {
+			for receiver := client; ; receiver = tsx.Unreparse(receiver.Expression()) {
+				if matchesCountTarget(target, receiver) {
+					return true
+				}
+				if !ast.IsPropertyAccessExpression(receiver) {
+					break
+				}
+			}
+		}
+		return tsx.ForEachChildUntil(node, writes)
+	}
+	return writes(source.AsNode())
+}
+
 func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Result {
 	node := input.Node
 	if node == nil || input.File == nil || input.File.Source == nil {
@@ -646,7 +814,15 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 	if !ast.IsPropertyAccessExpression(delegate) || !ast.IsPropertyAccessExpression(delegate.Expression()) {
 		return nil
 	}
-	client := fixkit.TextOf(source, delegate.Expression().Expression())
+	// Each groupBy reuses the receiver, so do not run a client factory again.
+	receiver := delegate.Expression().Expression()
+	if !fixkit.IsPlainReference(receiver) {
+		return nil
+	}
+	client := fixkit.TextOf(source, receiver)
+	if reassignsCountClient(source, receiver) {
+		return nil
+	}
 	batch := batchTransactionElement(call)
 	var rowsInfo *batchRows
 	if batch != nil {
@@ -654,9 +830,11 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 		if rowsInfo == nil {
 			return nil
 		}
+	} else if !consumesPageQuery(call) {
+		return nil
 	}
 	options := ast.SkipOuterExpressions(call.Arguments()[0], ast.OEKAll)
-	if !ast.IsObjectLiteralExpression(options) {
+	if !plainCountOptions(options) {
 		return nil
 	}
 	projectionKey := ""
@@ -676,7 +854,7 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 	}
 	projectionProp := optionProperty(options, projectionKey)
 	projection := propertyValue(projectionProp)
-	if projection == nil || !ast.IsObjectLiteralExpression(projection) {
+	if !plainCountOptions(projection) {
 		return nil
 	}
 	countProp := optionProperty(projection, "_count")
@@ -692,7 +870,7 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 		return nil
 	}
 	countedValue := propertyValue(countedProp)
-	if countedValue == nil || !ast.IsObjectLiteralExpression(countedValue) {
+	if !plainCountOptions(countedValue) {
 		return nil
 	}
 	propertyToRemove := countProp
@@ -710,7 +888,7 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 		if !ok {
 			return nil
 		}
-		where, ok := countFilter(source, prop)
+		where, ok := countFilter(source, call, prop)
 		if !ok {
 			return nil
 		}
@@ -724,6 +902,17 @@ func relationCountFix(input sitefix.Input, schemas *projectSchemas) *sitefix.Res
 	for _, rel := range relations[1:] {
 		if rel.reference != reference {
 			return nil
+		}
+	}
+	if omit := optionProperty(options, "omit"); omit != nil {
+		omitted := propertyValue(omit)
+		if !plainCountOptions(omitted) {
+			return nil
+		}
+		if key := optionProperty(omitted, reference); key != nil {
+			if value := propertyValue(key); value == nil || value.Kind != ast.KindFalseKeyword {
+				return nil
+			}
 		}
 	}
 	selected := optionProperty(projection, reference)

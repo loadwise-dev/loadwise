@@ -36,8 +36,8 @@ func isFactualConfirmation(finding *jsv.Object) bool {
 		return true
 	}
 	reason := finding.Get("confidenceReason")
-	if evidence := ruleproof.ShownWhenConfirmed[ruleID]; evidence != "" {
-		return reason == evidence
+	if ruleproof.ShownWhenConfirmed[ruleID] != "" {
+		return ruleproof.Matches(ruleID, finding.Str("confidenceReason"))
 	}
 	return slices.Contains(tables.SecretRules, ruleID) &&
 		(reason == tables.ProviderTokenEvidence || reason == tables.CompletePrivateKeyEvidence)

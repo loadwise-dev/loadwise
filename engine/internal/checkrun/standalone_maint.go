@@ -49,14 +49,23 @@ func (s *standaloneRun) maint() (*Result, error) {
 			return nil, err
 		}
 	}
+	if config := args.value("config"); config != nil {
+		check.Standalone.PolicyFile = s.resolve(*config)
+	}
 	if empty {
 		if check.Settings != nil {
 			s.note(check.Settings.Notes...)
 		}
+		if filename := check.Standalone.PolicyFile; filename != "" {
+			policy, err := lwconfig.ReadPolicyFile(filename)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := lwconfig.PolicyFromConfig(policy); err != nil {
+				return nil, commandError(err.Error())
+			}
+		}
 		return s.maintWithoutChangedFiles(root)
-	}
-	if config := args.value("config"); config != nil {
-		check.Standalone.PolicyFile = s.resolve(*config)
 	}
 	c.Plan = &plan.Plan{Check: check, Directory: check.Directory, ChangedLines: scope}
 	var child plan.Child

@@ -58,14 +58,16 @@ func cgroupMemory(mount fs.FS, membership string) (limit, headroom uint64) {
 // kills, and a scan's own source reads fill them.
 func groupMemory(mount fs.FS, directory string, files cgroupFiles) (limit, headroom uint64) {
 	limit, ok := readBytes(mount, path.Join(directory, files.limit))
-	if !ok || limit == 0 {
+	// In v2 only "max" means unlimited. A numeric zero leaves no headroom.
+	if !ok || files == cgroupV1 && limit == 0 {
 		return unlimited, unlimited
 	}
 	usage, ok := readBytes(mount, path.Join(directory, files.usage))
 	if !ok {
-		return limit, unlimited
+		return limit, limit
 	}
-	usage -= min(usage, statValue(mount, path.Join(directory, "memory.stat"), files.inactiveFile))
+	inactive, _ := statValue(mount, path.Join(directory, "memory.stat"), files.inactiveFile)
+	usage -= min(usage, inactive)
 	return limit, limit - min(limit, usage)
 }
 
@@ -79,18 +81,36 @@ func readBytes(mount fs.FS, file string) (uint64, bool) {
 	return value, err == nil
 }
 
-// statValue is the value of a "name value" line of a file, 0 when absent.
-func statValue(mount fs.FS, file, name string) uint64 {
+func statValue(mount fs.FS, file, name string) (uint64, bool) {
 	data, err := fs.ReadFile(mount, file)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		if value, found := strings.CutPrefix(line, name+" "); found {
 			// meminfo pads the value and appends its unit.
-			number, _ := strconv.ParseUint(strings.Fields(value + " 0")[0], 10, 64)
-			return number
+			fields := strings.Fields(value)
+			if len(fields) == 0 {
+				break
+			}
+			number, err := strconv.ParseUint(fields[0], 10, 64)
+			if err == nil {
+				return number, true
+			}
+			break
 		}
 	}
-	return 0
+	return 0, false
+}
+
+func linuxFreeMemory(proc fs.FS, headroom uint64) uint64 {
+	const kibibyte = 1024
+	available, known := statValue(proc, "meminfo", "MemAvailable:")
+	if known {
+		headroom = min(headroom, available*kibibyte)
+	} else if headroom == unlimited {
+		return 0
+	}
+	// Callers reserve zero for unknown capacity, even when the machine is full.
+	return max(1, headroom)
 }

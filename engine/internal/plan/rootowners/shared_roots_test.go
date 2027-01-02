@@ -20,6 +20,49 @@ func TestMappedSpecifierRequiresDisjointPrefixAndSuffix(t *testing.T) {
 	}
 }
 
+func TestNestedProjectsKeepSharedRootsWithDifferentImportTargets(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	if err := os.Mkdir(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range []string{root, app} {
+		if err := os.WriteFile(filepath.Join(directory, "service.ts"), []byte("export const value = 1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outer, inner := filepath.Join(root, "tsconfig.json"), filepath.Join(app, "tsconfig.json")
+	shared := filepath.Join(app, "shared.ts")
+	entries := []workspace.ScanEntry{{Config: outer}, {Config: inner}}
+	for _, test := range []struct {
+		name, source, innerTarget string
+		keepOuter                 bool
+	}{
+		{"dot alias", "import { value } from '.generated/api'", "./service.ts", true},
+		{"chunk hint", "export const load = () => import(/* webpackChunkName: 'api' */ '@svc/runtime')", "./service.ts", true},
+		{"hint after marker", `const marker = "import(//"; export const load = () => import(/* lazy */ '@svc/runtime')`, "./service.ts", true},
+		{"same target", "export const load = () => import(/* lazy */ '@svc/runtime')", "../service.ts", false},
+		{"relative", "import { value } from './service'", "./service.ts", false},
+	} {
+		analyzes := New(entries, func(config string) (*tsconfig.Parsed, error) {
+			target := "./service.ts"
+			if config == inner {
+				target = test.innerTarget
+			}
+			paths := tsconfig.NewObject()
+			paths.Set("*", []any{target})
+			options := tsconfig.NewObject()
+			options.Set("types", []any{})
+			options.Set("paths", paths)
+			options.Set("pathsBasePath", filepath.ToSlash(filepath.Dir(config)))
+			return &tsconfig.Parsed{FileNames: []string{shared}, Options: options}, nil
+		}, func(file string) (string, bool) { return test.source, file == shared })
+		if !analyzes(inner, shared) || analyzes(outer, shared) != test.keepOuter {
+			t.Errorf("%s: expected inner analysis and outer analysis = %v", test.name, test.keepOuter)
+		}
+	}
+}
+
 func TestInnermostConfigFolderOwnsASharedRootAndUnownedRootsStayWithEveryConfig(t *testing.T) {
 	repository := t.TempDir()
 	at := func(name string) string { return filepath.Join(repository, filepath.FromSlash(name)) }

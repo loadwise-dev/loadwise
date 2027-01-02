@@ -191,7 +191,7 @@ func (c *command) target(v values, cwd string) error {
 	if len(directories) > 1 {
 		return usage("fix accepts at most one project directory.")
 	}
-	c.scope = Scope{Directory: fixwrite.Resolve(cwd, "."), Workspaces: v.Multiples["workspace"], Staged: v.on("staged")}
+	c.scope = Scope{Caller: cwd, Directory: fixwrite.Resolve(cwd, "."), Workspaces: v.Multiples["workspace"], Staged: v.on("staged")}
 	if len(directories) == 1 {
 		c.scope.Directory = fixwrite.Resolve(cwd, directories[0])
 		if strings.HasPrefix(directories[0], "-") {
@@ -266,7 +266,7 @@ func applyCommandOf(args []string, namesFixes bool) string {
 		switch {
 		case options && slices.Contains([]string{"--apply", "--yes", "--dry-run"}, argument):
 			continue
-		case argument == "--include-contextual":
+		case options && argument == "--include-contextual":
 			// The launcher hands `--all-findings` on under its older name; the printed command uses the current one.
 			argument = "--all-findings"
 		}

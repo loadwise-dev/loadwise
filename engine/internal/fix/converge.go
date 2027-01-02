@@ -26,6 +26,7 @@ type Options struct {
 	// VerifyTypes refuses fixes that add type errors.
 	VerifyTypes bool
 	// RequireAll fails, with no file changed, unless every fix can be applied.
+	// A refused selection returns the refusal report alongside the error.
 	RequireAll bool
 	// Format formats the edited lines; nil leaves them as the fixes wrote them. A dry run never formats.
 	Format Formatter
@@ -77,28 +78,54 @@ func Apply(findings []*jsv.Object, options Options) (*Written, error) {
 		_, err = r.text(real)
 		return "", err
 	})
+	refusals := slices.Concat(unapproved, readable.Refused)
+	if options.RequireAll && len(readable.Skipped) > 0 {
+		// The entire selection is blocked before staging. Keep the skipped files and account for the other IDs too.
+		for _, candidate := range Candidates(readable.Findings) {
+			refusals = append(refusals, Refusal{candidate.Finding, "Another selected fix targets a file with invalid UTF-8. No files changed."})
+		}
+		return &Written{Refused: refusals, Skipped: readable.Skipped}, selectionError(readable.Refused)
+	}
 	applied, refused, err := r.converge(Candidates(readable.Findings), options)
 	if err != nil {
 		return nil, err
 	}
-	if options.RequireAll && len(refused)+len(unapproved) > 0 {
-		var reasons []string
-		for _, entry := range unapproved {
-			reasons = append(reasons, "#"+entry.Finding.Str("id")+": "+entry.Reason)
-		}
-		for _, entry := range refused {
-			reasons = append(reasons, "#"+entry.candidate.ID()+": "+entry.reason)
-		}
-		return nil, fixwrite.UsageError("Selected fixes could not all be applied. No files changed. " + strings.Join(reasons, "\n"))
+	for _, entry := range refused {
+		refusals = append(refusals, Refusal{entry.candidate.Finding, entry.reason})
 	}
-	written := &Written{Refused: slices.Concat(unapproved, readable.Refused), Skipped: readable.Skipped, Updates: r.finalUpdates()}
+	if options.RequireAll && len(refusals) > 0 {
+		return refusedSelection(refusals, applied), selectionError(refusals)
+	}
+	written := &Written{Refused: refusals, Skipped: readable.Skipped, Updates: r.finalUpdates()}
 	for _, candidate := range applied {
 		written.Applied = append(written.Applied, candidate.Object())
 	}
-	for _, entry := range refused {
-		written.Refused = append(written.Refused, Refusal{entry.candidate.Finding, entry.reason})
-	}
 	return written, r.finish(applied, written, options)
+}
+
+// A failed all-or-nothing selection also blocks the otherwise eligible fixes.
+func refusedSelection(refusals []Refusal, blocked []*Candidate) *Written {
+	for _, candidate := range blocked {
+		refusals = append(refusals, Refusal{candidate.Finding, "Another selected fix was refused. No files changed."})
+	}
+	return &Written{Refused: refusals}
+}
+
+// A batch validation failure before the first write invalidates every proposed change.
+func batchRefusals(findings []*jsv.Object, reason string) []Refusal {
+	var refusals []Refusal
+	for _, finding := range findings {
+		refusals = append(refusals, Refusal{finding, "Selected batch blocked by " + reason})
+	}
+	return refusals
+}
+
+func selectionError(refusals []Refusal) error {
+	var reasons []string
+	for _, entry := range refusals {
+		reasons = append(reasons, "#"+entry.Finding.Str("id")+": "+entry.Reason)
+	}
+	return fixwrite.UsageError("Selected fixes could not all be applied. No files changed. " + strings.Join(reasons, "\n"))
 }
 
 func (r *run) converge(candidates []*Candidate, options Options) (applied []*Candidate, refused []refusedCandidate, err error) {
@@ -159,12 +186,19 @@ func (r *run) finish(applied []*Candidate, written *Written, options Options) er
 	if options.VerifyTypes {
 		note(r.typeCheckSkippedNote(updates))
 	}
+	validateSnapshots := func() error {
+		err := r.validateSourceSnapshots(applied)
+		if _, refused := err.(fixwrite.UsageError); refused && options.RequireAll {
+			*written = Written{Refused: batchRefusals(written.Applied, err.Error())}
+		}
+		return err
+	}
 	if options.DryRun {
-		return r.validateSourceSnapshots(applied)
+		return validateSnapshots()
 	}
 	note(leftoverTemporaryNote(updates))
 	beforeWrite := func() error {
-		if err := r.validateSourceSnapshots(applied); err != nil {
+		if err := validateSnapshots(); err != nil {
 			return err
 		}
 		// The index or selected ref can change while the replacement files are staged.

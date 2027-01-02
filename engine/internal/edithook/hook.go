@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,9 +241,13 @@ type editResult struct {
 	oversized, partial        []string
 }
 
-// hasNodeModules reports whether the path of file below root passes through node_modules.
-func hasNodeModules(root, file string) bool {
-	return slices.Contains(strings.Split(relative(root, file), string(filepath.Separator)), "node_modules")
+func hasNodeModules(relativePath string) bool {
+	for segment := range strings.SplitSeq(relativePath, string(filepath.Separator)) {
+		if segment == "node_modules" || runtime.GOOS == "windows" && strings.EqualFold(segment, "node_modules") {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *hook) checkEditedFile(file, cwd string, cwdUsable bool, deadline time.Time,
@@ -252,7 +257,7 @@ func (h *hook) checkEditedFile(file, cwd string, cwdUsable bool, deadline time.T
 	}
 	suppliedRoot := h.absolute(cwd)
 	suppliedFile := resolve(suppliedRoot, file)
-	if hasNodeModules(suppliedRoot, suppliedFile) {
+	if hasNodeModules(relative(suppliedRoot, suppliedFile)) {
 		return nil, nil
 	}
 	// The client can send the folder and the edited file through different spellings of one path.
@@ -264,7 +269,7 @@ func (h *hook) checkEditedFile(file, cwd string, cwdUsable bool, deadline time.T
 	if err != nil {
 		return nil, err
 	}
-	if hasNodeModules(workspaceRoot, absoluteFile) {
+	if hasNodeModules(relative(workspaceRoot, absoluteFile)) {
 		return nil, nil
 	}
 	boundary := findProjectBoundary(workspaceRoot)
@@ -277,7 +282,15 @@ func (h *hook) checkEditedFile(file, cwd string, cwdUsable bool, deadline time.T
 		return nil, nil
 	}
 	relativeFile := relative(local.projectRoot, absoluteFile)
-	if outsideRoot(relativeFile) || slices.Contains(strings.Split(relativeFile, string(filepath.Separator)), "node_modules") {
+	if outsideRoot(relativeFile) || hasNodeModules(relativeFile) {
+		return nil, nil
+	}
+	// A directory with a source extension would turn a single edit into a directory scan.
+	info, err := observed.Lstat(absoluteFile)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
 		return nil, nil
 	}
 	// The session can start inside migrations/ or test/. Classify from the same root as the checker.
@@ -287,7 +300,7 @@ func (h *hook) checkEditedFile(file, cwd string, cwdUsable bool, deadline time.T
 		return nil, nil
 	}
 	// Edits without a runnable checker must stay eligible when another hook retries them.
-	if !time.Now().Before(deadline) || h.isRepeatedEdit(absoluteFile) {
+	if !time.Now().Before(deadline) || h.isRepeatedEdit(absoluteFile, info.Size()) {
 		return nil, nil
 	}
 	checks := checksForEdit(file, absoluteFile, relativeFile, isMigration)

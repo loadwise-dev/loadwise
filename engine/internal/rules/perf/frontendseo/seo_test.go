@@ -30,6 +30,12 @@ func TestNextDocumentMetadata(t *testing.T) {
 		want   bool
 	}{
 		{"export const metadata = { robots: {index: false} } as const", true},
+		{"export const metadata = { robots: {index: false, ...{index: true}} }", false},
+		{"export const metadata = { robots: {index: true, ...{index: false}} }", true},
+		{"export const metadata = { robots: 'none', robots: 'index' }", false},
+		{"export const metadata = { robots: 'none', ...{robots: 'index'} }", false},
+		{"export const metadata = { robots: 'index', ...{robots: 'none'} }", true},
+		{"export const metadata = { robots: 'none', ...{robots: 'index', title: 'Home'} }", true},
 		{"export const metadata = { robots: 'max-image-preview:none' }", false},
 		{"export const metadata = {openGraph: {title:'share'}}", false},
 		{"export const metadata = {['title']:'computed'}", false},
@@ -50,18 +56,35 @@ func TestNextDocumentMetadata(t *testing.T) {
 	}
 }
 
+func TestNextRobotsUsesEffectiveMetadata(t *testing.T) {
+	for _, test := range []struct {
+		properties string
+		noindex    bool
+	}{
+		{"robots: 'none', robots: 'index'", false},
+		{"robots: 'none', ...{robots: 'index'}", false},
+		{"robots: 'index', ...{robots: 'noindex'}", true},
+		{"robots: 'none', ...overrides", false},
+		{"...defaults, robots: 'none'", true},
+		{"robots: {index: false, ...{index: true}}", false},
+		{"robots: {index: true, ...{index: false}}", true},
+		{"robots: {index: false, ...overrides}", false},
+		{"robots: {...defaults, index: false}", true},
+	} {
+		file := parseComponentSource("/app/layout.tsx", "export const metadata = {"+test.properties+"}")
+		if got := metadataRobots(file) != nil; got != test.noindex {
+			t.Errorf("%q: got noindex %v, want %v", test.properties, got, test.noindex)
+		}
+	}
+}
+
 func TestRobotsMetaTagsInDocumentOrder(t *testing.T) {
 	file := parseComponentSource("/app/layout.tsx", `
- export const metadata = {robots: 'none', robots: 'index'};
  const head = <>
  <meta name="robots" content="noindex" />
  {enabled && <meta name="robots" content="none" />}
  <meta name={'GoOgLeBoT'} content={'nofollow, NONE'}></meta>
  </>`)
-	robots := metadataRobots(file)
-	if robots == nil || robots.Text() != "none" {
-		t.Fatal("expected the first robots assignment")
-	}
 	tags := sitewideNoindexRobotsMetaTags(file)
 	if len(tags) != 2 || tags[0].Pos() >= tags[1].Pos() || !ast.IsJsxOpeningElement(tags[1]) {
 		t.Fatalf("unconditional tags: %v", tags)

@@ -47,6 +47,66 @@ func TestSQLServerDirectReplay(t *testing.T) {
 	}
 }
 
+func TestSQLServerIndexAfterRename(t *testing.T) {
+	const create = "CREATE TABLE dbo.Staging (id int);\n"
+	const rename = "EXEC sp_rename N'[dbo].[Staging]', N'Orders';\n"
+	const index = "CREATE INDEX ix ON dbo.Orders(id);"
+	const offline = "sqlserver-offline-index"
+	for _, sample := range []struct {
+		name, script string
+		want         []string
+	}{
+		{"created table", create + rename + index, nil},
+		{"existing table", rename + index, []string{"2:" + offline}},
+		{"other schema", create + rename + "CREATE INDEX ix ON archive.Orders(id);", []string{"3:" + offline}},
+		{"conditional rename", create + "IF @ready = 1 " + rename + index, []string{"3:" + offline}},
+		{"conditional block", create + "IF @ready = 1 BEGIN PRINT 'ready';\n" + rename + "END;\n" + index, []string{"5:" + offline}},
+		{"reused source name", create + rename + "EXEC sp_rename 'dbo.Existing', 'Staging';\nCREATE INDEX ix ON dbo.Staging(id);", []string{"4:" + offline}},
+		{"rollback", create + "BEGIN TRAN;\n" + rename + "ROLLBACK;\nCREATE INDEX original ON dbo.Staging(id);\n" + index, []string{"6:" + offline}},
+	} {
+		if got := checkFolder(t, "sqlserver", map[string]string{"1.sql": sample.script}); !slices.Equal(got, sample.want) {
+			t.Errorf("%s: got %q, want %q", sample.name, got, sample.want)
+		}
+	}
+}
+
+func TestSQLServerRenameDropEvidence(t *testing.T) {
+	const rename = "EXEC sp_rename 'dbo.Staging', 'Orders';\n"
+	const drop = "DROP TABLE dbo.Orders;\n"
+	const create = "CREATE TABLE dbo.Staging (id int);\n"
+	const earlierIf = "IF @copy = 1 INSERT INTO dbo.Staging SELECT id FROM dbo.Orders;\n"
+	for _, sample := range []struct {
+		name, script string
+		reasons      []any
+	}{
+		{"unconditional", rename + drop, nil},
+		{"independent condition", earlierIf + rename + drop, nil},
+		{"conditional", "IF @ready = 1 " + rename + drop, []any{nil}},
+		{"conditional block", "IF @ready = 1 BEGIN PRINT 'ready';\n" + rename + "END;\n" + drop, []any{nil}},
+		{"unrelated schema", rename + "DROP TABLE archive.Orders;", []any{nil}},
+		{"transaction rollback", "BEGIN TRAN;\n" + rename + "ROLLBACK;\n" + drop, []any{nil}},
+		{"savepoint rollback", "BEGIN TRAN; SAVE TRAN guard;\n" + rename + "ROLLBACK TRAN guard; COMMIT;\n" + drop, []any{nil}},
+		{"committed", "BEGIN TRAN;\n" + rename + "COMMIT;\n" + drop, nil},
+		{"independent condition before rebuild", create + earlierIf + drop + rename, []any{swappedTableReason}},
+		{"conditional replacement", create + drop + "IF @ready = 1 " + rename, []any{nil}},
+		{"undone replacement", create + drop + "BEGIN TRAN;\n" + rename + "ROLLBACK;", []any{nil}},
+	} {
+		extracted, err := extractSQLText(sample.script, "sqlserver", "rename.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		annotateUnit(extracted.operations, false, "sqlserver")
+		var reasons []any
+		for _, finding := range checkSqlServerUnit(&unit{framework: "sql", dialect: "sqlserver", operations: extracted.operations}) {
+			reason, _ := finding.Get("contextualReason")
+			reasons = append(reasons, reason)
+		}
+		if !slices.Equal(reasons, sample.reasons) {
+			t.Errorf("%s: got %v, want %v", sample.name, reasons, sample.reasons)
+		}
+	}
+}
+
 func TestSQLServerSemicolonlessMigrations(t *testing.T) {
 	// The unknown database invalidates early. Rolling back the distributed transaction
 	// must invalidate u while leaving the earlier t and the later committed w intact.

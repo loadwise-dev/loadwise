@@ -21,6 +21,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/frontendlifecycle"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/perfanalysis"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/requestsql"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/checker"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -460,6 +461,43 @@ func reportSetupLeaks(setup *ast.Node, hook string, framework cleanupFramework, 
 	})
 }
 
+type mountSetup struct {
+	body      *ast.Node
+	framework cleanupFramework
+}
+
+var namedMountSetups = rule.NewKey[map[mountSetup]bool]("frontendjsx.named-mount-setups")
+
+func namedMountSetup(reference *ast.Node, framework cleanupFramework, context *rule.Context) *ast.Node {
+	body := frontendlifecycle.CleanupBody(reference, context.Checker).Node
+	if body == nil {
+		return nil
+	}
+	setup := tsx.Parent(body)
+	// Calling a generator only creates an iterator. Neither framework advances it.
+	if function := setup.BodyData(); function != nil && function.AsteriskToken != nil {
+		return nil
+	}
+	symbol := sharedmisc.SymbolOf(reference, context.Checker)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return nil
+	}
+	binding := &handle{kind: handleBinding, symbol: symbol}
+	for _, use := range usesIn(context.File.AsNode(), context.Checker).references(binding, context.Checker) {
+		if ast.IsAssignmentTarget(sharedmisc.OutermostExpression(use)) {
+			return nil
+		}
+	}
+	// Multiple hooks can register one setup, but the leak has just one source location.
+	seen := namedMountSetups.InFile(context, func() map[mountSetup]bool { return map[mountSetup]bool{} })
+	key := mountSetup{body: body, framework: framework}
+	if seen[key] {
+		return nil
+	}
+	seen[key] = true
+	return setup
+}
+
 // `onMount(() => ...)` from svelte or solid-js, Solid's effects and Svelte's `$effect` rune.
 func CheckMountHookCleanup(call *ast.Node, context *rule.Context) {
 	arguments := tsx.Arguments(call)
@@ -467,7 +505,11 @@ func CheckMountHookCleanup(call *ast.Node, context *rule.Context) {
 		return
 	}
 	callback := callsyntax.SkipOuterExpressions(arguments[0])
-	if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
+	if ast.IsIdentifier(callback) {
+		if !requestsql.MayImport(context.File, "solid-js", context.Checker) && !requestsql.MayImport(context.File, "svelte", context.Checker) {
+			return
+		}
+	} else if !ast.IsArrowFunction(callback) && !ast.IsFunctionExpression(callback) {
 		return
 	}
 	var framework cleanupFramework
@@ -481,6 +523,15 @@ func CheckMountHookCleanup(call *ast.Node, context *rule.Context) {
 	}
 	if framework == "" || hook == "" {
 		return
+	}
+	if ast.IsIdentifier(callback) {
+		if framework != cleanupFrameworkSolid && hook != "onMount" {
+			return
+		}
+		callback = namedMountSetup(callback, framework, context)
+		if callback == nil {
+			return
+		}
 	}
 	reportSetupLeaks(callback, hook, framework, releaseScope{scopes: []*ast.Node{ast.GetSourceFileOfNode(call).AsNode()}, unknownBase: false}, context)
 }

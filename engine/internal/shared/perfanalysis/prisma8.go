@@ -3,6 +3,7 @@ package perfanalysis
 import (
 	"strings"
 
+	"github.com/loadwise-dev/loadwise/engine/internal/rule"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/queryloopsquery"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/sharedmisc"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
@@ -74,7 +75,50 @@ func prisma8Consumes(expression *ast.Node, typeChecker *checker.Checker) bool {
 	return false
 }
 
+// A full path walk costs more than resolving a handful of calls in a large
+// program. Amortize it across eligible calls, including in sparse shards.
+const prismaFilesPerCall = 128
+
+type prismaDeclarationProbe struct {
+	remaining int
+	checked   bool
+	found     bool
+}
+
+var prisma8SQLDeclarations = rule.NewKey[*prismaDeclarationProbe]("perfanalysis.prisma8SQLDeclarations")
+
+// prisma8Member requires a declaration in this package. Check the actual
+// program, including transitive dependencies, without consulting the disk.
+func mayHavePrisma8SQL(program *rule.Program) bool {
+	probe := prisma8SQLDeclarations.InProgram(program, func() *prismaDeclarationProbe {
+		return &prismaDeclarationProbe{remaining: len(program.TS.SourceFiles()) / prismaFilesPerCall}
+	})
+	if probe.remaining > 0 {
+		probe.remaining--
+		return true
+	}
+	if !probe.checked {
+		probe.checked = true
+		for _, file := range program.TS.SourceFiles() {
+			if strings.Contains(tspath.NormalizeSlashes(file.FileName()), "/node_modules/@prisma/orm-family-sql") {
+				probe.found = true
+				break
+			}
+		}
+	}
+	return probe.found
+}
+
 func Prisma8Call(call *ast.Node, typeChecker *checker.Checker) (Prisma8Query, bool) {
+	return prisma8Call(call, typeChecker, nil)
+}
+
+// Prisma8CallInContext can skip symbol resolution when the program is known.
+func Prisma8CallInContext(call *ast.Node, context *rule.Context) (Prisma8Query, bool) {
+	return prisma8Call(call, context.Checker, context.Program)
+}
+
+func prisma8Call(call *ast.Node, typeChecker *checker.Checker, program *rule.Program) (Prisma8Query, bool) {
 	access := tsx.Unreparse(call.Expression())
 	if !ast.IsPropertyAccessExpression(access) {
 		return Prisma8Query{}, false
@@ -88,6 +132,9 @@ func Prisma8Call(call *ast.Node, typeChecker *checker.Checker) (Prisma8Query, bo
 	case "build":
 		expected = "WithBuild"
 	default:
+		return Prisma8Query{}, false
+	}
+	if program != nil && program.TS != nil && program.Checker == typeChecker && !mayHavePrisma8SQL(program) {
 		return Prisma8Query{}, false
 	}
 	owner, pkg := prisma8Member(access.Name(), typeChecker)

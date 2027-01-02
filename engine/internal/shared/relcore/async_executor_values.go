@@ -63,9 +63,36 @@ func EvaluatesSafely(expression *ast.Node, checkerInstance *checker.Checker) boo
 
 var promiseTimerModules = map[string]bool{"node:timers/promises": true, "timers/promises": true}
 
-// Numeric arithmetic on initialized numeric parameters cannot invoke user-defined coercion.
+// A hoisted function can run before a preceding const is initialized.
+// Follow only literal initializers in an enclosing statement list.
+func numericDelayConstant(value *ast.Node, checkerInstance *checker.Checker) bool {
+	symbol := checkerInstance.GetSymbolAtLocation(value)
+	if symbol == nil || len(symbol.Declarations) != 1 {
+		return false
+	}
+	declaration := symbol.Declarations[0]
+	if !ast.IsVariableDeclaration(declaration) || !coresyntaxast.IsConstDeclaration(declaration) ||
+		declaration.Initializer() == nil || !ast.IsNumericLiteral(sharedmisc.UnwrapExpression(declaration.Initializer())) {
+		return false
+	}
+	statement := declaration.Parent.Parent
+	if !ast.IsVariableStatement(statement) || statement.End() > value.Pos() ||
+		(!ast.IsBlock(statement.Parent) && !ast.IsSourceFile(statement.Parent)) {
+		return false
+	}
+	for parent := value.Parent; parent != nil && !ast.IsFunctionDeclaration(parent); parent = parent.Parent {
+		if parent == statement.Parent {
+			return true
+		}
+	}
+	return false
+}
+
+// A numeric annotation does not prevent a parameter from receiving a string
+// through a cast or reassignment. Addition can concatenate that string.
 func numericDelay(expression *ast.Node, checkerInstance *checker.Checker) bool {
 	pending := []*ast.Node{expression}
+	var hasAddition, reliesOnType bool
 	for len(pending) > 0 {
 		item := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -74,17 +101,27 @@ func numericDelay(expression *ast.Node, checkerInstance *checker.Checker) bool {
 			continue
 		}
 		if ast.IsIdentifier(value) {
+			if numericDelayConstant(value, checkerInstance) {
+				continue
+			}
 			if !initializedIdentifier(value, checkerInstance) || checkerInstance.GetTypeAtLocation(value).Flags()&checker.TypeFlagsNumberLike == 0 {
 				return false
 			}
+			reliesOnType = true
 			continue
 		}
-		if !ast.IsBinaryExpression(value) || value.AsBinaryExpression().OperatorToken.Kind != ast.KindAsteriskToken {
+		if !ast.IsBinaryExpression(value) {
+			return false
+		}
+		operator := value.AsBinaryExpression().OperatorToken.Kind
+		if operator == ast.KindPlusToken {
+			hasAddition = true
+		} else if operator != ast.KindAsteriskToken {
 			return false
 		}
 		pending = append(pending, value.AsBinaryExpression().Left, value.AsBinaryExpression().Right)
 	}
-	return true
+	return !hasAddition || !reliesOnType
 }
 
 func harmlessDelayOptions(expression *ast.Node, checkerInstance *checker.Checker) bool {

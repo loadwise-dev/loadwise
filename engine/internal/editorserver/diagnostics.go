@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/engine"
 	"github.com/loadwise-dev/loadwise/engine/internal/finish"
@@ -105,24 +107,45 @@ type workspaceFix struct {
 }
 
 type anchor struct {
-	source, ruleID      string
-	line, column        int
-	message             string
-	suggestion, related any
-	comparison          any
-	fix                 *workspaceFix
-	suggestedRecipe     string
-	dismissal           dismissalEntry
+	source, ruleID  string
+	line, column    int
+	message         string
+	suggestion      any
+	comparison      any
+	fix             *workspaceFix
+	suggestedRecipe string
+	dismissal       dismissalEntry
 }
 
 type publishedFinding struct {
 	filename, uri string
 	diagnostic    diagnostic
 	anchor        *anchor
+	pool          *poolReview
 	// original is the saved text the site was reported for, when the file is open.
 	original *savedSource
 	// applied is set while the unsaved buffer holds the fix, which hides the finding.
 	applied bool
+}
+
+const poolBoundaryLabel = "Other boundary of this transaction"
+
+type poolReview struct {
+	root, key string
+	lines     []int
+	showRoot  bool
+}
+
+// A parent and a nested root spell the same edit with different relative paths.
+// Hash the resolved change and the exact saved source it was built against.
+func poolReviewKey(fix *workspaceFix) string {
+	changes := make([]any, 0, len(fix.Changes))
+	for _, edit := range fix.Changes {
+		changes = append(changes, []any{fileKey(edit.Filename), edit.Line, edit.Create, edit.Before, edit.After})
+	}
+	encoded, _ := jsonMarshal([]any{changes, fix.SavedHashes})
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:])
 }
 
 func (p *publishedFinding) docsHref() string {
@@ -165,13 +188,17 @@ var ruleAdvice = map[string]string{
 }
 
 // utf16Column: ast-grep counts Unicode code points; editor positions and TypeScript use UTF-16.
-func utf16Column(document *editorDocument, line, codePoints int) int {
+func utf16Column(text string, index indexedLine, codePoints int) int {
+	if len(text) > shortLineBytes {
+		extra, _ := slices.BinarySearch(index.supplementary, codePoints)
+		return min(codePoints+extra, len(index.units))
+	}
 	column := 0
-	for _, character := range document.line(line) {
+	for _, character := range text {
 		if codePoints == 0 {
 			break
 		}
-		column += jskit.Length(string(character))
+		column += utf16.RuneLen(character)
 		codePoints--
 	}
 	return column
@@ -179,31 +206,37 @@ func utf16Column(document *editorDocument, line, codePoints int) int {
 
 func sourceRange(line1, column1 int, document *editorDocument) textRange {
 	line, column := line1-1, column1-1
-	if document != nil && slices.Contains(polyglotLanguages, document.languageID) && line < document.lineCount() && column > 0 {
-		column = utf16Column(document, line, column)
+	if document == nil {
+		return textRange{position{line, column}, position{line, column + 1}}
 	}
-	text := ""
-	if document != nil && line >= 0 && line < document.lineCount() {
-		text = document.line(line)
+	var scratch [shortLineBytes]uint16
+	last := document.lineCount() - 1
+	index := document.lineIndex(max(0, min(line, last)), &scratch)
+	units := index.units
+	if line > last {
+		end := position{last, len(units)}
+		return textRange{end, end}
 	}
-	astral := func(offset int) bool {
-		// A position inside a pair is its second half, which is never above the basic plane.
-		character, found := runeAt(text, offset)
-		return found && character > 0xffff && jskit.Length(text[:byteAt(text, offset)]) == offset
+	if line < 0 {
+		line, column = 0, -1
+	} else if column > 0 && slices.Contains(polyglotLanguages, document.languageID) {
+		column = utf16Column(document.line(line), index, column)
 	}
-	if column > 0 && astral(column-1) {
+	pairAt := func(offset int) bool {
+		return offset >= 0 && offset < len(units)-1 && utf16.DecodeRune(rune(units[offset]), rune(units[offset+1])) != utf8.RuneError
+	}
+	if column > 0 && pairAt(column-1) {
 		column--
 	}
 	width := 1
-	if astral(column) {
+	if pairAt(column) {
 		width = 2
 	}
-	anchored := textRange{position{line, column}, position{line, column + width}}
-	if document == nil {
-		return anchored
+	clamp := func(offset int) position {
+		return position{line, max(0, min(offset, len(units)))}
 	}
-	clamped := textRange{clampPosition(document, anchored.Start), clampPosition(document, anchored.End)}
-	if word, found := wordRangeAt(document, clamped.Start); found && word.Start == clamped.Start {
+	clamped := textRange{clamp(column), clamp(column + width)}
+	if word, found := wordRangeIn(units, clamped.Start); found && word.Start == clamped.Start {
 		return word
 	}
 	return clamped
@@ -364,6 +397,17 @@ func mayHaveMovedToLine(entry *publishedFinding, document *editorDocument, edito
 	return !found || current == editorLine+1
 }
 
+func columnAfterIndentChange(column int, originalText, currentText string) (int, bool) {
+	if originalText == currentText {
+		return column, true
+	}
+	if jskit.Trim(originalText) != jskit.Trim(currentText) {
+		return column, false
+	}
+	adjusted := column + jskit.Length(indentOf(currentText)) - jskit.Length(indentOf(originalText))
+	return adjusted, adjusted >= 1
+}
+
 func currentIssueRange(document *editorDocument, entry *publishedFinding, root string, atLine *int) (textRange, bool) {
 	original := entry.original
 	if !document.isDirty && (original == nil || original.document == document) {
@@ -380,12 +424,8 @@ func currentIssueRange(document *editorDocument, entry *publishedFinding, root s
 	if !found || atLine != nil && line != *atLine+1 {
 		return textRange{}, false
 	}
-	currentText := document.line(line - 1)
-	if jskit.Trim(originalText) != jskit.Trim(currentText) {
-		return textRange{}, false
-	}
-	column := entry.anchor.column + jskit.Length(indentOf(currentText)) - jskit.Length(indentOf(originalText))
-	if column < 1 {
+	column, matched := columnAfterIndentChange(entry.anchor.column, originalText, document.line(line-1))
+	if !matched {
 		return textRange{}, false
 	}
 	return sourceRange(line, column, document), true
@@ -490,7 +530,13 @@ func (p *publisher) location(value any, reported *finding, index int, synthetic 
 	if !found {
 		return fileLocation{}, false
 	}
-	return fileLocation{filename, uri, sourceRange(line, at.column, document), original}, true
+	column := at.column
+	if original != nil && document != nil && original.document != document {
+		if adjusted, matched := columnAfterIndentChange(column, original.document.line(at.line-1), document.line(line-1)); matched {
+			column = adjusted
+		}
+	}
+	return fileLocation{filename, uri, sourceRange(line, column, document), original}, true
 }
 
 // resolveWorkspaceFix resolves each change inside the folder; a path outside it, also through a link, drops the whole
@@ -698,7 +744,7 @@ func (p *publisher) flaggedLineText(filename string, line int) string {
 	return jskit.Trim(snapshot.line(line - 1))
 }
 
-func (p *publisher) relatedInformation(reported *finding) *[]relatedInformation {
+func (p *publisher) relatedInformation(reported *finding, primary *publishedFinding) *[]relatedInformation {
 	items, ok := reported.raw["related"].([]any)
 	if !ok {
 		return nil
@@ -706,11 +752,17 @@ func (p *publisher) relatedInformation(reported *finding) *[]relatedInformation 
 	label := "Matching implementation"
 	if reported.raw["ruleId"] == "dependency-cycle" {
 		label = "Import in this cycle"
+	} else if reported.raw["ruleId"] == "pg-transaction-on-pool" {
+		label = poolBoundaryLabel
 	}
 	links := []relatedInformation{}
 	for index, item := range items {
 		if link, found := p.location(item, reported, index+1, true); found {
 			links = append(links, relatedInformation{locationLink{link.uri, link.at}, label})
+			if primary.pool != nil && link.uri == primary.uri {
+				at, _ := locatedSite(item)
+				primary.pool.lines = append(primary.pool.lines, at.line)
+			}
 		}
 	}
 	return &links
@@ -780,14 +832,20 @@ func (p *publisher) publish(reported *finding) *publishedFinding {
 		lineValue = *dismissal.lineText
 	}
 	identity := jsv.MustStringify([]jsv.Value{float64(anchored.line), float64(anchored.column), lineValue, anchored.message}, 0)
+	var pool *poolReview
+	if ruleID == "pg-transaction-on-pool" && anchored.fix != nil && len(anchored.fix.Changes) > 0 {
+		pool = &poolReview{root: p.root, key: poolReviewKey(anchored.fix)}
+		identity += pool.key
+	}
 	digest := sha256.Sum256([]byte(identity))
 	result := diagnostic{Range: found.at, Message: summary, Severity: severityOf(reported, p.severityFor(found.filename)),
 		Source: anchored.source, Code: ruleID, Data: hex.EncodeToString(digest[:])}
 	if documentation := ruleDocURL(ruleID); documentation != "" {
 		result.CodeDescription = &codeDescription{documentation}
 	}
-	result.RelatedInformation = p.relatedInformation(reported)
-	return &publishedFinding{filename: found.filename, uri: found.uri, diagnostic: result, anchor: anchored, original: found.original}
+	entry := &publishedFinding{filename: found.filename, uri: found.uri, diagnostic: result, anchor: anchored, original: found.original, pool: pool}
+	entry.diagnostic.RelatedInformation = p.relatedInformation(reported, entry)
+	return entry
 }
 
 type scopeAt func(line, column int) []string

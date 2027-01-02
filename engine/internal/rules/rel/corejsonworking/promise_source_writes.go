@@ -25,6 +25,8 @@ type sourceWrites struct {
 	bindings map[*ast.Symbol]bool
 	// arrayMembers is keyed by a Node or a Symbol.
 	arrayMembers          map[any]map[string]bool
+	arrayFilterPatched    bool
+	promiseAllPatched     bool
 	globalPromiseProperty bool
 	raceWritten           bool
 	timerWritten          bool
@@ -131,6 +133,16 @@ func arrayMemberIdentity(expression *ast.Node, name string, typeChecker *checker
 
 // recordPromiseWrite: hasName is false where the TS name is undefined.
 func recordPromiseWrite(writes *sourceWrites, receiver *ast.Node, name string, hasName bool, typeChecker *checker.Checker) {
+	if !hasName || name == "filter" {
+		target := constAliasTarget(receiver, typeChecker)
+		if member, _ := coresyntaxast.StaticMemberName(target); member == "prototype" &&
+			coresyntaxast.IsUnshadowedGlobal(constAliasTarget(expressionOf(target), typeChecker), "Array", typeChecker) {
+			writes.arrayFilterPatched = true
+		}
+	}
+	if (!hasName || name == "all") && coresyntaxast.IsUnshadowedGlobal(constAliasTarget(receiver, typeChecker), "Promise", typeChecker) {
+		writes.promiseAllPatched = true
+	}
 	if !hasName {
 		return
 	}
@@ -183,6 +195,7 @@ func recordPropertyCall(call *ast.Node, writes *sourceWrites, typeChecker *check
 	if method == "assign" && coresyntaxast.IsUnshadowedGlobal(receiver, "Object", typeChecker) {
 		for _, source := range arguments[1:] {
 			if !ast.IsObjectLiteralExpression(source) {
+				recordPromiseWrite(writes, arguments[0], "", false, typeChecker)
 				continue
 			}
 			for _, property := range source.Properties() {
@@ -240,8 +253,8 @@ func sourceWriteLookup(typeChecker *checker.Checker) getSourceWrites {
 				if !hasName || name == "" || !ast.IsAssignmentTarget(node) {
 					return false
 				}
+				recordPromiseWrite(writes, expressionOf(node), name, true, typeChecker)
 				if !predicates[name] {
-					recordPromiseWrite(writes, expressionOf(node), name, true, typeChecker)
 					return false
 				}
 				key := arrayMemberIdentity(expressionOf(node), name, typeChecker)

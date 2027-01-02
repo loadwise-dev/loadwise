@@ -35,6 +35,7 @@ type WorkingTree struct {
 
 	mu          sync.Mutex
 	directories *Directories
+	probes      map[string]func() (gitResult, gitResult)
 	listings    map[string]*listing
 	dirs        map[string]*dirListing
 	stats       map[string]kind
@@ -58,6 +59,7 @@ type dirListing struct {
 func NewWorkingTree() *WorkingTree {
 	return &WorkingTree{
 		directories: NewDirectories(),
+		probes:      map[string]func() (gitResult, gitResult){},
 		listings:    map[string]*listing{},
 		dirs:        map[string]*dirListing{},
 		stats:       map[string]kind{},

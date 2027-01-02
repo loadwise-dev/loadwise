@@ -75,6 +75,21 @@ func TestManyFiles(t *testing.T) {
 	}
 }
 
+func TestExplicitDirectoryHonorsLaterIncludes(t *testing.T) {
+	requireAstGrep(t)
+	directory := project(t, map[string]string{
+		"generated/keep.py":    growingList,
+		"generated/broken.py":  "from (\n",
+		"loadwise.config.json": `{"showUnprovenRules":true,"ignore":["generated",{"include":"generated/keep.py"}]}`,
+	})
+	for _, input := range []string{".", "generated"} {
+		got, output := scanJSON(t, directory, input)
+		if output.Code != 1 || got.ScannedFiles != 1 || len(got.Findings) != 1 || got.Findings[0].File != "generated/keep.py" {
+			t.Errorf("%s: %+v %s", input, got, output.Stderr)
+		}
+	}
+}
+
 func TestSourcesThatAreNotUTF8(t *testing.T) {
 	requireAstGrep(t)
 	directory := project(t, map[string]string{"latin.py": "# caf\xe9\n" + growingList, "plain.py": growingList,

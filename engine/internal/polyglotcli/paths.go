@@ -171,6 +171,9 @@ func applyIgnoreFilter(request ScanRequest, resolved inputs, budget int) (filter
 			}
 			continue
 		}
+		if request.IsIgnored(input, true) {
+			continue
+		}
 		found, err := collectNonIgnored(request, input)
 		if err != nil {
 			return filtered{}, err

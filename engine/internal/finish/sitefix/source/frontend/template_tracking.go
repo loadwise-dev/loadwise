@@ -14,6 +14,7 @@ import (
 	"github.com/loadwise-dev/loadwise/engine/internal/jsre"
 	"github.com/loadwise-dev/loadwise/engine/internal/rules/a11y/coreautofocustemplate"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/coresyntaxast"
+	"github.com/loadwise-dev/loadwise/engine/internal/shared/system"
 	"github.com/loadwise-dev/loadwise/engine/internal/shared/template"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsgo/ast"
 	"github.com/loadwise-dev/loadwise/engine/internal/tsx"
@@ -309,7 +310,7 @@ func collectVueLoops(doc *template.MarkupDocument, elements []*template.MarkupEl
 }
 
 func vueTrackingFix(input sitefix.Input) *sitefix.Result {
-	if input.Finding == nil || input.File == nil {
+	if input.Finding == nil || input.File == nil || len(input.File.Text) > system.MaxComponentSourceBytes {
 		return nil
 	}
 	file, ok := input.Finding.Get("file").(string)

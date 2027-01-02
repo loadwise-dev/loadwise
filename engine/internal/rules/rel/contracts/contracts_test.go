@@ -74,6 +74,52 @@ func TestCompareOpenApiMatchesHeadersCaseInsensitively(t *testing.T) {
 	}
 }
 
+func TestCompareOpenApiIgnoresReservedHeaderParameters(t *testing.T) {
+	const before = `{"openapi":"3.0.3","paths":{"/orders":{"get":{"parameters":[],"responses":{"200":{"description":"ok"}}}}}}`
+	const parameters = `[
+		{"in":"header","name":"Accept","required":true,"schema":{"type":"string"}},
+		{"in":"header","name":"CONTENT-TYPE","required":true,"schema":{"type":"string"}},
+		{"in":"header","name":"authorization","required":true,"schema":{"type":"string"}},
+		{"in":"query","name":"Authorization","required":true,"schema":{"type":"string"}}
+	]`
+	after := strings.Replace(before, "[]", parameters, 1)
+	findings, err := compareOpenApi(before, after, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || findings[0].RuleID() != "api-required-input" ||
+		!strings.Contains(findings[0].String("message"), `query parameter "Authorization"`) {
+		t.Fatalf("expected only the required query parameter, got %s", findingsJSON(findings))
+	}
+}
+
+func TestCompareOpenApiDistinguishesPathExtensionsFromWebhookNames(t *testing.T) {
+	const before = `{"openapi":"3.1.0","paths":{
+		"x-metadata":{"get":{"description":"metadata"}},
+		"/x-metadata":{"get":{"responses":{"200":{"description":"ok"}}}}
+	},"webhooks":{
+		"constructor":{"post":{"responses":{"200":{"description":"ok"}}}},
+		"x-metadata":{"post":{"responses":{"200":{"description":"ok"}}}},
+		"toString":{"post":{"responses":{"200":{"description":"ok"}}}}
+	}}`
+	const after = `{"openapi":"3.1.0","paths":{},"webhooks":{
+		"toString":{"post":{"responses":{"200":{"description":"ok"}}}}
+	}}`
+	findings, err := compareOpenApi(before, after, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Operation GET /x-metadata", "Webhook POST constructor", "Webhook POST x-metadata"}
+	if len(findings) != len(want) {
+		t.Fatalf("expected %v, got %s", want, findingsJSON(findings))
+	}
+	for index, prefix := range want {
+		if findings[index].RuleID() != "api-removed-operation" || !strings.HasPrefix(findings[index].String("message"), prefix) {
+			t.Errorf("expected %q, got %s", prefix, findingsJSON(findings))
+		}
+	}
+}
+
 func TestCompareOpenApiReadsReferencedFiles(t *testing.T) {
 	entry := `{"openapi":"3.1.0","webhooks":{"userCreated":{"$ref":"hooks.json#/userCreated"}}}`
 	options := &referenceOptions{entryFile: "api/openapi.json", readDocument: func(side string, file string) (string, bool) {

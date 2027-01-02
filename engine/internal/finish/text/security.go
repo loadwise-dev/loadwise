@@ -42,7 +42,7 @@ func printSecuritySummary(result *jsv.Object, findings []*jsv.Object, options So
 	PrintFindingSections(findings, options.IncludeContextual, func(shown []*jsv.Object) {
 		printFindings(shown, options.FixCommand, print)
 	}, print)
-	print(checkedSummary(result, findings, options.FailOn))
+	print(checkedSummary(result, findings, options))
 	printReportNotes(result, options.IncludeContextual, print)
 	printFixAll(findings, options.FixCommand, needsFixReview, print)
 }

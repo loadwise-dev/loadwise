@@ -214,8 +214,10 @@ func entityLiteral(argument *ast.Node) *ast.Node {
 	return value
 }
 
-func creationOf(call *ast.Node, context *rule.Context) *creationSite {
-	if creation := ormCreationOf(call, context); creation != nil {
+func creationOf(call *ast.Node, context *rule.Context, proofOnly bool) *creationSite {
+	// Only Prisma can satisfy provenRace. Other libraries still handle
+	// calls such as Model.create({ name }) in the full report.
+	if creation := ormCreationOf(call, context); creation != nil || proofOnly {
 		return creation
 	}
 	if creation := modelCreationOf(call, context); creation != nil {
@@ -234,9 +236,13 @@ func ormCreationOf(call *ast.Node, context *rule.Context) *creationSite {
 	access := tsx.Unreparse(call.Expression())
 	method := access.Name().Text()
 	if method == "create" {
+		data := optionProperty(firstArgument(call), "data")
+		if data == nil || !ast.IsObjectLiteralExpression(data) || len(data.Properties()) == 0 {
+			return nil
+		}
 		target := prismaTarget(call, context)
 		if target != nil {
-			if fields := objectFields(optionProperty(firstArgument(call), "data"), plainValue); fields != nil {
+			if fields := objectFields(data, plainValue); fields != nil {
 				return &creationSite{library: libraryPrisma, model: target.model, table: target.table, node: access.Name(), method: method, fields: fields}
 			}
 		}
@@ -740,7 +746,7 @@ func Check(call *ast.Node, context *rule.Context) {
 	if proofOnly && !mayProveRace(call) {
 		return
 	}
-	creation := creationOf(call, context)
+	creation := creationOf(call, context, proofOnly)
 	if creation == nil {
 		return
 	}

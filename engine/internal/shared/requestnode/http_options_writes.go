@@ -37,6 +37,7 @@ type limitVisited struct {
 // and the uses of each declaration by name and position. Both are kept because every request that shares a helper asks
 // again. They live as long as the program the checker belongs to.
 type bindingUseTables struct {
+	pending         map[*ast.SourceFile][]*ast.Node
 	identifierNames map[*ast.SourceFile]map[string][]*ast.Node
 	declarationUses map[*ast.SourceFile]map[string]map[int][]*ast.Node
 }
@@ -44,16 +45,39 @@ type bindingUseTables struct {
 var bindingUseTablesKey = rule.NewKey[*bindingUseTables]("requestnode.bindingUseTables")
 
 func identifiersNamed(tables *bindingUseTables, sourceFile *ast.SourceFile, name string) []*ast.Node {
-	names, known := tables.identifierNames[sourceFile]
-	if !known {
-		names = map[string][]*ast.Node{}
+	if names, known := tables.identifierNames[sourceFile]; known {
+		return names[name]
+	}
+	// The first lookup only needs one name. Keep identifiers in traversal
+	// order so a second distinct lookup can index them without revisiting the AST.
+	identifiers, pending := tables.pending[sourceFile]
+	if !pending {
+		if tables.pending == nil {
+			tables.pending = make(map[*ast.SourceFile][]*ast.Node)
+		}
+		// The parser's intern table is only a capacity hint. In particular it
+		// can contain many keys that are not identifiers in the final tree.
+		const maxInitialIdentifiers = 1024
+		identifiers = make([]*ast.Node, 0, min(len(sourceFile.Identifiers), maxInitialIdentifiers))
+		var matches []*ast.Node
 		tsx.ForEachDescendant(sourceFile.AsNode(), func(node *ast.Node) {
 			if ast.IsIdentifier(node) {
-				names[node.Text()] = append(names[node.Text()], node)
+				identifiers = append(identifiers, node)
+				if node.Text() == name {
+					matches = append(matches, node)
+				}
 			}
 		})
-		tables.identifierNames[sourceFile] = names
+		tables.pending[sourceFile] = identifiers
+		return matches
 	}
+	delete(tables.pending, sourceFile)
+	names := make(map[string][]*ast.Node, min(len(identifiers), len(sourceFile.Identifiers)))
+	for _, identifier := range identifiers {
+		key := identifier.Text()
+		names[key] = append(names[key], identifier)
+	}
+	tables.identifierNames[sourceFile] = names
 	return names[name]
 }
 

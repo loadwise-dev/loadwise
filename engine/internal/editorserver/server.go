@@ -95,16 +95,22 @@ func capabilitiesFrom(value any) clientCapabilities {
 type openDocument struct {
 	uri, languageID, text string
 	version               int
+	// An external change can precede the editor's reload, which sends no save.
+	diskChanged bool
+	reloadText  *string
 	// snapshot is the last editorDocument made of it.
 	snapshot *editorDocument
 }
 
 type settingsRequest struct {
-	done chan struct{}
-	once sync.Once
+	done     chan struct{}
+	complete func()
 }
 
-func (r *settingsRequest) resolve() { r.once.Do(func() { close(r.done) }) }
+func (r *settingsRequest) resolve() {
+	close(r.done)
+	r.complete()
+}
 
 type server struct {
 	options    Options
@@ -118,10 +124,7 @@ type server struct {
 	openURIs          map[string][]string
 	savedVersions     map[string]int
 	pendingDiskChecks map[string]int
-	// changedOnDisk holds open files changed on disk. A reload by the editor sends no save, so the buffer is compared
-	// with the file again.
-	changedOnDisk  map[string]bool
-	existingOnOpen map[string]chan bool
+	existingOnOpen    map[string]chan bool
 
 	configurationVersion int
 	previousScanSettings map[*folderState]string
@@ -140,11 +143,12 @@ type server struct {
 	initialFolders    []workspaceFolder
 	clientName        string
 
-	progressToken    string
-	progressStarting bool
-	disposed         bool
-	shutdownReceived bool
-	exitCode         int
+	progressToken      string
+	progressStarting   bool
+	disposed           bool
+	initializeReceived bool
+	shutdownReceived   bool
+	exitCode           int
 
 	nested         []*nestedStore
 	published      map[string]*publication
@@ -168,7 +172,7 @@ func newServer(options Options) *server {
 	s := &server{options: options, loop: newLoop(), fixer: editFixer{},
 		defaultCli: filepath.Join(options.PackageRoot, "dist", "bin", "loadwise.js"),
 		documents:  map[string]*openDocument{}, openURIs: map[string][]string{}, savedVersions: map[string]int{},
-		pendingDiskChecks: map[string]int{}, changedOnDisk: map[string]bool{}, existingOnOpen: map[string]chan bool{},
+		pendingDiskChecks: map[string]int{}, existingOnOpen: map[string]chan bool{},
 		previousScanSettings: map[*folderState]string{}, settingsRequests: map[*folderState]*settingsRequest{},
 		inherited: map[*folderState]map[string]*struct{ _ byte }{}, notified: map[string]bool{}, gapNotified: map[string]bool{},
 		initialSettings: settingsLayer{}, pushedSettings: settingsLayer{},
@@ -322,14 +326,21 @@ func (s *server) openFor(filename string) *openDocument {
 	return s.documents[uris[len(uris)-1]]
 }
 
-// savedMatches reads the saved file of an open one inside its folder and compares it.
-func (s *server) savedMatches(filename, diskFile, text string) bool {
+func (s *server) savedForOpenBuffer(filename, diskFile string) *editorDocument {
 	owner := s.folderFor(filename)
 	if owner == nil || !isRealPathInside(owner.root, filename) {
-		return false
+		return nil
 	}
-	saved := s.readDisk(diskFile)
-	return saved != nil && saved.text == strings.TrimPrefix(text, byteOrderMark)
+	return s.readDisk(diskFile)
+}
+
+func (s *server) recheckOpenBuffers(key string) {
+	for _, uri := range s.openURIs[key] {
+		open := s.documents[uri]
+		open.diskChanged = true
+		open.reloadText = nil
+		s.pendingDiskChecks[uri] = open.version
+	}
 }
 
 func (s *server) documentFor(filename, diskFile string) *editorDocument {
@@ -337,29 +348,32 @@ func (s *server) documentFor(filename, diskFile string) *editorDocument {
 	if open == nil {
 		return s.readDisk(diskFile)
 	}
-	key := fileKey(filename)
-	saved := func() bool {
-		version, known := s.savedVersions[open.uri]
-		return known && version == open.version
-	}
-	// The watcher can report the change before the editor sends the reloaded text, so keep looking until they match.
-	if s.changedOnDisk[key] && !saved() && s.savedMatches(filename, diskFile, open.text) {
-		s.savedVersions[open.uri] = open.version
-		delete(s.changedOnDisk, key)
-	}
-	dirty := !saved()
 	previous := open.snapshot
+	initial, pending := s.pendingDiskChecks[open.uri]
+	if pending {
+		delete(s.pendingDiskChecks, open.uri)
+	}
+	if pending && (initial == open.version || open.diskChanged) {
+		saved := s.savedForOpenBuffer(filename, diskFile)
+		if saved != nil && saved.text == strings.TrimPrefix(open.text, byteOrderMark) {
+			s.savedVersions[open.uri] = open.version
+		} else {
+			delete(s.savedVersions, open.uri)
+			if open.diskChanged && saved != nil {
+				// Keep just the text so unrelated keystrokes need no filesystem reads.
+				text := saved.text
+				open.reloadText = &text
+			}
+		}
+		open.diskChanged = false
+	}
+	savedVersion, known := s.savedVersions[open.uri]
+	dirty := !known || savedVersion != open.version
 	if previous != nil && *previous.version == open.version && previous.isDirty == dirty {
 		return previous
 	}
-	if initial, pending := s.pendingDiskChecks[open.uri]; pending {
-		delete(s.pendingDiskChecks, open.uri)
-		if initial == open.version && s.savedMatches(filename, diskFile, open.text) {
-			s.savedVersions[open.uri] = initial
-		}
-	}
 	version := open.version
-	open.snapshot = newDocument(filename, open.text, open.languageID, &version, !saved())
+	open.snapshot = newDocument(filename, open.text, open.languageID, &version, dirty)
 	return open.snapshot
 }
 
@@ -430,34 +444,34 @@ func (s *server) endProgress() {
 	s.progressToken = ""
 }
 
-// pullSettings asks for the folder's own settings; done runs on the loop once the answer, or its failure, is in.
+// Removing or superseding a request must also release any configuration change waiting for it.
 func (s *server) pullSettings(folder *folderState, done func()) {
 	if !s.capabilities.configuration {
 		done()
 		return
 	}
-	if previous := s.settingsRequests[folder]; previous != nil {
+	previous := s.settingsRequests[folder]
+	pending := &settingsRequest{done: make(chan struct{}), complete: done}
+	s.settingsRequests[folder] = pending
+	if previous != nil {
 		previous.resolve()
 	}
-	pending := &settingsRequest{done: make(chan struct{})}
-	s.settingsRequests[folder] = pending
 	s.connection.request("workspace/configuration", map[string]any{"items": []any{map[string]any{"scopeUri": folder.uri, "section": "loadwise"}}},
 		func(result json.RawMessage, failure error) {
+			if s.settingsRequests[folder] != pending {
+				return
+			}
+			delete(s.settingsRequests, folder)
 			var answers []any
 			if failure == nil {
 				failure = json.Unmarshal(result, &answers)
 			}
-			// The latest request per folder counts; an older answer arriving later is dropped.
 			if failure != nil {
 				s.logError("Could not read the loadwise settings: " + failure.Error())
-			} else if s.settingsRequests[folder] == pending && len(answers) > 0 {
+			} else if len(answers) > 0 {
 				folder.folderSettings = settingsFrom(answers[0])
 			}
-			if s.settingsRequests[folder] == pending {
-				delete(s.settingsRequests, folder)
-			}
 			pending.resolve()
-			done()
 		})
 }
 
@@ -613,16 +627,27 @@ func (s *server) addFolder(added workspaceFolder) {
 		onReports:     func() { s.republish(folder) },
 		onStatus:      s.updateProgress,
 	})
-	s.folders = append(s.folders, folder)
-	s.pullSettings(folder, func() {
-		if !slices.Contains(s.folders, folder) {
-			return
+	// Open buffers can outlive a removed workspace and miss disk changes while it was unwatched.
+	for key := range s.openURIs {
+		if insideOrEqual(root, key) && s.folderFor(key) == nil {
+			s.recheckOpenBuffers(key)
 		}
-		s.updateProjectWatch(folder)
-		// A nested folder takes over settings for its files. Ancestor dismissals still apply.
-		s.republishAll(true)
-		folder.session.schedule(scheduleOptions{})
-	})
+	}
+	s.folders = append(s.folders, folder)
+	folder.awaitingInitialSettings = true
+	s.pullSettings(folder, func() { s.startFolderWhenReady(folder) })
+}
+
+// A settings change can supersede the initial request. Only the latest reply starts the folder.
+func (s *server) startFolderWhenReady(folder *folderState) {
+	if !folder.awaitingInitialSettings || s.settingsRequests[folder] != nil || !slices.Contains(s.folders, folder) {
+		return
+	}
+	folder.awaitingInitialSettings = false
+	s.updateProjectWatch(folder)
+	// A nested folder takes over settings for its files. Ancestor dismissals still apply.
+	s.republishAll(true)
+	folder.session.schedule(scheduleOptions{})
 }
 
 func (s *server) removeFolder(removed workspaceFolder) {
@@ -641,8 +666,8 @@ func (s *server) removeFolder(removed workspaceFolder) {
 	s.updateInheritedPolicyWatches(folder, nil)
 	s.folders = slices.DeleteFunc(s.folders, func(other *folderState) bool { return other == folder })
 	if pending := s.settingsRequests[folder]; pending != nil {
-		pending.resolve()
 		delete(s.settingsRequests, folder)
+		pending.resolve()
 	}
 	delete(s.previousScanSettings, folder)
 	// The enclosing folders own its files again. Nested dismissal files still apply.
@@ -727,7 +752,6 @@ func (s *server) documentClosed(uri string) {
 		s.openURIs[key] = remaining
 	} else {
 		delete(s.openURIs, key)
-		delete(s.changedOnDisk, key)
 	}
 	delete(s.pendingDiskChecks, uri)
 	delete(s.existingOnOpen, uri)
@@ -745,6 +769,14 @@ func (s *server) contentChanged(uri string) {
 	if uris := s.openURIs[fileKey(filename)]; len(uris) == 0 || uris[len(uris)-1] != uri {
 		return
 	}
+	open := s.documents[uri]
+	if open.reloadText != nil && strings.TrimPrefix(open.text, byteOrderMark) == *open.reloadText {
+		open.reloadText = nil
+		s.savedVersions[uri] = open.version
+		// The previous buffer may have hidden every finding, including ones with no fix.
+		s.republishDocument(filename)
+		return
+	}
 	s.refreshAppliedFixes(filename)
 }
 
@@ -758,6 +790,8 @@ func (s *server) documentSaved(document *openDocument) {
 		if alias != document.uri {
 			delete(s.pendingDiskChecks, alias)
 			delete(s.savedVersions, alias)
+			s.documents[alias].diskChanged = false
+			s.documents[alias].reloadText = nil
 		}
 	}
 	existing := s.existingOnOpen[document.uri]
@@ -765,7 +799,8 @@ func (s *server) documentSaved(document *openDocument) {
 	_, previouslySaved := s.savedVersions[document.uri]
 	delete(s.pendingDiskChecks, document.uri)
 	s.savedVersions[document.uri] = document.version
-	delete(s.changedOnDisk, fileKey(filename))
+	document.diskChanged = false
+	document.reloadText = nil
 	changed := func(known bool) {
 		if !s.disposed {
 			s.filesChanged([]fileEvent{{filename, fileChanged}}, &known)
@@ -871,6 +906,7 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 	if request.ProcessID != nil && *request.ProcessID > 0 {
 		s.watchParent(jsonNumber(*request.ProcessID))
 	}
+	s.initializeReceived = true
 	return map[string]any{"capabilities": s.serverCapabilities(),
 		"serverInfo": map[string]any{"name": "loadwise", "version": s.version}}, nil
 }
@@ -888,12 +924,13 @@ func (s *server) register(id, method string, options any, what string) {
 func (s *server) initialized() {
 	// A client that advertises dynamic registration can still refuse it; the folders are scanned either way.
 	if s.capabilities.watchRegistration {
+		const watchCreate, watchChange, watchDelete = 1, 2, 4
 		watchers := []any{}
 		for _, pattern := range watchPatternsFor(s.clientName) {
-			watchers = append(watchers, map[string]any{"globPattern": pattern})
+			watchers = append(watchers, map[string]any{"globPattern": pattern, "kind": watchChange})
 		}
-		const watchDelete = 4
-		watchers = append(watchers, map[string]any{"globPattern": "**/*", "kind": watchDelete})
+		// Moving a directory between folders can produce just one delete and one create.
+		watchers = append(watchers, map[string]any{"globPattern": "**/*", "kind": watchCreate | watchDelete})
 		s.register(newUUID(), watchMethod, map[string]any{"watchers": watchers}, "watch files")
 	}
 	if s.capabilities.configurationRegistration {
@@ -909,7 +946,7 @@ func (s *server) configurationChanged(pushed any) {
 	version := s.configurationVersion
 	// Changes can overlap while the client resolves folder settings. Compare with the last applied configuration.
 	for _, folder := range s.folders {
-		if _, known := s.previousScanSettings[folder]; !known {
+		if _, known := s.previousScanSettings[folder]; !known && !folder.awaitingInitialSettings {
 			s.previousScanSettings[folder] = s.settingsFor(folder).scanKey()
 		}
 	}
@@ -937,6 +974,7 @@ func (s *server) configurationChanged(pushed any) {
 	}
 	for _, folder := range slices.Clone(s.folders) {
 		s.pullSettings(folder, func() {
+			s.startFolderWhenReady(folder)
 			if waiting--; waiting == 0 {
 				finish()
 			}
@@ -975,7 +1013,7 @@ func (s *server) completionFix(params *positionParams) *inlineFix {
 	}
 	saved, isSaved := s.savedVersions[open.uri]
 	pending, isPending := s.pendingDiskChecks[open.uri]
-	if !(isSaved && saved == open.version) && !(isPending && pending == open.version) {
+	if !open.diskChanged && !(isSaved && saved == open.version) && !(isPending && pending == open.version) {
 		return nil
 	}
 	findings := s.entriesFor(params.TextDocument.URI)
@@ -1139,7 +1177,8 @@ func (s *server) notification(method string, raw json.RawMessage) {
 			s.contentChanged(uri)
 		case open == nil:
 		case method == "textDocument/didChange":
-			if len(document.Changes) == 0 {
+			// Replaying an incremental edit would change the buffer behind a cached document version.
+			if len(document.Changes) == 0 || document.TextDocument.Version <= open.version {
 				return
 			}
 			for _, made := range document.Changes {
@@ -1167,9 +1206,7 @@ func (s *server) notification(method string, raw json.RawMessage) {
 		for _, made := range params.Changes {
 			if filename, ok := filenameOf(made.URI); ok {
 				events = append(events, fileEvent{filename, made.Type})
-				if len(s.openURIs[fileKey(filename)]) > 0 {
-					s.changedOnDisk[fileKey(filename)] = true
-				}
+				s.recheckOpenBuffers(fileKey(filename))
 			}
 		}
 		s.filesChanged(events, nil)
@@ -1214,7 +1251,15 @@ func (s *server) handle(incoming message) {
 	case incoming.Method == "" && incoming.ID != nil:
 		s.connection.resolve(incoming)
 	case incoming.ID == nil:
-		s.notification(incoming.Method, incoming.Params)
+		if incoming.Method == "exit" || s.initializeReceived && !s.shutdownReceived {
+			s.notification(incoming.Method, incoming.Params)
+		}
+	case s.shutdownReceived:
+		s.connection.answer(*incoming.ID, nil, &responseError{invalidRequest, "Server is shutting down"})
+	case !s.initializeReceived && incoming.Method != "initialize":
+		s.connection.answer(*incoming.ID, nil, &responseError{serverNotInitialized, "Server is not initialized"})
+	case s.initializeReceived && incoming.Method == "initialize":
+		s.connection.answer(*incoming.ID, nil, &responseError{invalidRequest, "Server is already initialized"})
 	case incoming.Method == "shutdown":
 		id := *incoming.ID
 		s.shutdownReceived = true

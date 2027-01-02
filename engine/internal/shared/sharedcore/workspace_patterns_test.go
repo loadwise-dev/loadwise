@@ -15,6 +15,14 @@ func thrownMessage(body func()) (message string) {
 	return ""
 }
 
+func TestPnpmQuotedPackagesKeys(t *testing.T) {
+	for _, manifest := range []string{"'packages':\n  - apps/*", `"packages": [apps/*]`} {
+		if got := pnpmPatterns(manifest, "f"); !reflect.DeepEqual(got, []string{"apps/*"}) {
+			t.Errorf("%q: got %v", manifest, got)
+		}
+	}
+}
+
 func TestPnpmPatternsBlock(t *testing.T) {
 	text := "# comment\npackages:\n  - 'apps/*'\n  - \"libs/**\" # trailing\n  - tools/x  # c\n  - '!tools/skip'\nother:\n  - ignored\n"
 	got := pnpmPatterns(text, "pnpm-workspace.yaml")
@@ -55,6 +63,7 @@ func TestPnpmPatternsErrors(t *testing.T) {
 		"packages:\n  - true\n":     "Invalid unquoted workspace glob in f",
 		"packages:\n  - ''\n":       "Invalid quoted workspace glob in f",
 		"packages: {a: 1}\n":        unsupported,
+		"'packages': apps/*":        unsupported,
 		"packages:\n  - 'a' junk\n": "Invalid quoted workspace glob in f",
 
 		"packages:\n  nested:\n    - apps/*": unsupported,
