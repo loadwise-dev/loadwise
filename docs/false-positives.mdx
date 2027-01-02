@@ -20,7 +20,7 @@ The finding's `Why` line says what Loadwise saw. The rule page lists what the ru
 Loadwise splits its output in two.
 
 - **Default findings** are shown every time. They are the ones Loadwise expects you to act on.
-- **Contextual findings** are hidden. Loadwise saw the pattern but found a reason it may be harmless, or it could not confirm that it matters. The summary says how many are hidden, for example `Security: 2 lower-confidence findings hidden: add --all-findings to show them, or run loadwise agent triage to have them checked.`
+- **Contextual findings** are hidden. Loadwise saw the pattern but found a reason it may be harmless, or it could not confirm that it matters. The summary says how many are hidden, for example `Security: 2 lower-confidence findings hidden: add --all-findings to show them.`
 
 Show the hidden findings and their reasons with `--all-findings` (the older name `--include-contextual` still works). Text output lists them after the default findings, under a "Needs review (lower confidence)" heading.
 
@@ -36,7 +36,7 @@ The performance, reliability and security checkers use a strict default. Their d
 
 - findings of rules that labelled evidence has **admitted**,
 - dependency advisories whose affected versions hold the exact locked version,
-- `stream-pipe-unhandled-error` findings marked `confirmed`: a request handler pipes a file or network stream and nothing handles its error, so one failed stream crashes the program,
+- confirmed [`stream-pipe-unhandled-error`](/rules/reliability/stream-pipe-unhandled-error) findings for file or network streams in request handlers and, in the development build, certain database cursor streams,
 - specific performance findings where the code proves the cost, such as a loop that searches the same data array by key on each iteration, an append that copies the accumulated array, a React provider that passes a new value although nothing it is built from changed, a synchronous call that moves file contents while the server handles a request, an account table read with no filter or limit, or a foreign key to account rows with no index,
 - specific reliability findings where the code proves the failure, such as a discarded promise with a known rejection path, a socket message parsed with no `try`, a child process with no `error` listener, an `uncaughtException` handler that at most logs, or a server request awaited with no deadline or cancellation signal. The page of each such rule states its exception, and
 - secrets in a known provider token format (for example `AKIA`, `ghp_`, `sk_live_`, `xox`, `AIza`, `npm_` or `sk-proj-`; a Twilio API key SID is an identifier and is reported but never confirmed) and private key blocks whose body decodes to a complete key under a name that is not a placeholder name, outside example, demo, sample, test and fixture paths.
@@ -55,7 +55,9 @@ A rule is admitted when labelled sites from projects Loadwise was not tuned on s
 - a precision of at least 60%;
 - a Wilson 95% lower bound on that precision of at least 35%.
 
-`npm run bench:rule-admission` recomputes the evidence into `bench/corpus/rule-admission.json`, and a test keeps that file, the label files and the allowlist in Loadwise equal. A rule joins the default output only when new labels admit it. Rules admitted today:
+`npm run bench:rule-admission` recomputes the evidence into `bench/corpus/rule-admission.json`, and a test keeps that file, the label files and the allowlist in Loadwise equal. These criteria apply to the whole rule. An individual finding can still appear by default when the code provides the specific evidence described on its rule page.
+
+The table lists the rules that meet all three criteria.
 
 | Checker     | Rule                                                                                              | Right / labelled sites | Projects |
 | ----------- | ------------------------------------------------------------------------------------------------- | ---------------------- | -------- |
@@ -83,8 +85,8 @@ Some rules mark a site `confidence: "confirmed"` when they see the evidence that
 | [`open-redirect`](/rules/security/open-redirect)                                   | Request data a link or cross-site form sets decides the redirect's site, not only a path after a stored value.                                                                                                                                                    |
 | [`unbounded-promise-all`](/rules/reliability/unbounded-promise-all)                | The input maps database rows or request input with no limit, and every item starts async work. Uploaded files are not confirmed, since the upload middleware caps them.                                                                                           |
 | [`node-sync-fs-in-async`](/rules/performance/node-sync-fs-in-async)                | The call runs inside a request handler or within a few calls of one. It shows by default only when it moves file or directory contents in the handler or a function it calls directly.                                                                            |
-| [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop)                  | The loop walks database rows or request input, outside operator tooling such as data migration scripts.                                                                                                                                                           |
-| [`stream-pipe-unhandled-error`](/rules/reliability/stream-pipe-unhandled-error)    | A request handler pipes a file or network stream and nothing handles its error, so one failure crashes the program (shown by default).                                                                                                                            |
+| [`prisma-query-in-loop`](/rules/performance/prisma-query-in-loop)                  | Outside tooling, loops over database rows or request input can qualify. Default findings include specific serial reads. The development build also covers a tRPC input array mapped to dependent `create` and `createMany` calls in an awaited `Promise.all`.     |
+| [`stream-pipe-unhandled-error`](/rules/reliability/stream-pipe-unhandled-error)    | A request handler leaves a file or network stream error unhandled. The development build also recognizes a source created with `Readable.from` over a Kysely cursor. Both patterns appear by default.                                                             |
 | [`swallowed-error`](/rules/reliability/swallowed-error)                            | The variable the `try` block should set stays undefined, and the next use reads a property of it.                                                                                                                                                                 |
 | [`http-call-without-timeout`](/rules/reliability/http-call-without-timeout)        | A request handler waits for the call. It shows by default only when Loadwise also confirms that the awaited request to a remote or configured address passes no deadline or cancellation signal.                                                                  |
 | [`react-missing-cleanup`](/rules/performance/react-missing-cleanup)                | Nothing can clear the interval or remove the listener.                                                                                                                                                                                                            |
@@ -103,7 +105,7 @@ To show a rule by default, set it to `"warn"` or `"error"` under `rules` in your
 
 To see every hidden finding once, run `npx loadwise check --all-findings`. Coding agents can review them with project context: `npx loadwise agent triage --include-review-first` lists them with a decision checklist, and verdicts the agent saves are remembered. See [Agent triage](/agent-triage).
 
-To fix a hidden finding, use `npx loadwise fix --all-findings`, or name it with `--id` (or its rule with `--rule`). See [Fixes](/commands#fixes).
+Preview edits for hidden findings with `npx loadwise fix --all-findings` or select a rule with `npx loadwise fix --rule <rule-id>`. Add `--apply` to write eligible safe edits. Selecting a finding with `--id <id>` applies it immediately, so include `--dry-run` to preview it first. See [Fixes](/commands#fixes).
 
 ## Share editor dismissals
 

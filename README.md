@@ -7,24 +7,65 @@
 
 [![npm](https://img.shields.io/npm/v/loadwise)](https://www.npmjs.com/package/loadwise) [![check](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml/badge.svg)](https://github.com/loadwise-dev/loadwise/actions/workflows/check.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/loadwise-dev/loadwise/badge)](https://scorecard.dev/viewer/?uri=github.com/loadwise-dev/loadwise) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17450/badge)](https://www.bestpractices.dev/projects/17450) [![license](https://img.shields.io/npm/l/loadwise?cacheSeconds=3600)](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE)
 
-**[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
+**[Quick start](#quick-start)** · **[npm package](https://www.npmjs.com/package/loadwise)** · **[Documentation](https://loadwise.mintlify.app/)** · **[Accuracy](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.14.0.md)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
-Loadwise checks TypeScript and JavaScript projects for performance, reliability, maintainability, security and accessibility problems. It runs locally without a config file or an API key. Source scans keep your code on your machine by default.
+**Find database and async bugs across TypeScript and JavaScript files.** Loadwise traces N+1 queries from a loop in one file to a database call in another, spots broken transactions and flags failures that can escape an async handler. It runs locally without a config file or API key.
 
-If `report.ts` loops over orders and calls `loadOrder()`, each call might run a database query in `orders.ts`. Loadwise follows the import and points to both locations. This rule is [hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default), so add `--all-findings` to see it.
+A PostgreSQL transfer can typecheck and still debit one account without crediting the other. Each `pool.query()` can use a different connection, so the updates can run outside the transaction.
 
-```text
-report.ts:6:43 [service-query-in-loop #683b1ea79177] high
-  Why: `loadOrder()` can run a database call while processing an item (pool.query in orders.ts:4).
+```ts
+// transfer.ts
+import type { Pool } from 'pg';
+
+export async function transfer(pool: Pool, fromId: string, toId: string, amount: number) {
+  await pool.query('BEGIN');
+  await pool.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2', [amount, fromId]);
+  await pool.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2', [amount, toId]);
+  await pool.query('COMMIT');
+}
 ```
 
-See [the two files and a batched rewrite](#why-use-it-alongside-an-ai-reviewer) or try the [bundled exercise](#try-it-on-a-bundled-example) without your own project code.
+Try it in a TypeScript project whose `tsconfig.json` includes `transfer.ts`. No running database is needed.
+
+```sh
+npm install pg
+npm install --save-dev @types/pg loadwise@0.14.0
+npx loadwise check --only rel
+```
+
+Loadwise flags this transaction by default. The development build groups the two statements into one finding when they share a repair. The published 0.14.0 CLI lists both `BEGIN` and `COMMIT` for the same bug, as shown in this excerpt.
+
+```text
+Scope: . (all files)
+Checkers: rel
+
+== Reliability ==
+[pg-transaction-on-pool] critical (2 findings)
+  Why: Each pool.query() can run on a different connection, so BEGIN and COMMIT do not share one
+       transaction. Use `const client = await pool.connect()`, run every statement on `client`, and
+       call `client.release()` in finally.
+  transfer.ts:5:14 #245ca194d514
+```
+
+Use one checked-out client for the entire transfer. Preview the edit with the first ID from your report.
+
+```sh
+npx loadwise fix --only rel --id 245ca194d514 --dry-run
+```
+
+Review the diff. If every query uses the same client and the client is released in `finally`, apply the edit once.
+
+```sh
+npx loadwise fix --only rel --id 245ca194d514
+```
+
+Rerun `npx loadwise check --only rel` to verify the transaction warning is gone.
 
 [Quick Start](#quick-start) · [Checkers](#what-it-checks) · [Fixes](#how-fixes-work) · [Editors](#editors) · [AI Agents](#ai-coding-agents) · [GitHub Action](#github-action) · [Commands](#command-reference) · [Rule Reference](#full-rule--checker-reference)
 
 > **Pre-1.0.** Rule IDs, CLI flags, the JSON report and the config schema can change in a minor release (see [CHANGELOG.md](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md)). False-positive reports are the most useful feedback: [open one](https://github.com/loadwise-dev/loadwise/issues/new?template=false-positive.yml).
 
-> **Coming from 0.12?** This README describes Loadwise 0.13. If `npx loadwise --version` reports 0.12, upgrade to 0.13 once npm offers it, or [build from source](CONTRIBUTING.md#prerequisites) to try it before then. Read [Upgrade to 0.13](https://loadwise.mintlify.app/guides/upgrade-0.13) before upgrading.
+> **Upgrading?** Run `npm install --save-dev loadwise@latest`, then `npx loadwise --version`. See the [changelog](https://github.com/loadwise-dev/loadwise/blob/main/CHANGELOG.md) for changes since your version.
 
 ## Quick start
 
@@ -32,7 +73,7 @@ Use **Node.js 22.24.0 or later**. Run these read-only commands from your project
 
 ```sh
 npx loadwise check                             # scan the project
-npx loadwise explain service-query-in-loop     # understand the example above
+npx loadwise explain service-query-in-loop     # explore cross-file N+1 queries
 npx loadwise explain --list --checker perf     # browse rule IDs
 npx loadwise fix                               # preview automatic edits
 ```
@@ -41,10 +82,8 @@ To pin an exact version in the project, run `npm install --save-dev --save-exact
 
 Use `npx loadwise check --uncommitted` to limit findings to locally changed lines. Opt-in crash reporting stays off unless you run `npx loadwise --report-crashes check`, set `LOADWISE_CRASH_REPORTS=1` or configure a valid `LOADWISE_SENTRY_DSN`.
 
-The [browser demo](https://loadwise.192-248-182-211.sslip.io/) includes a saved Loadwise 0.9.0 sample. Current versions can report differently, so compare with `npx loadwise check` on your machine.
-
 <details>
-<summary><b>See the CLI workflow in four screenshots</b></summary>
+<summary><b>See a separate performance fix in four screenshots (0.13 preview)</b></summary>
 
 ![Step 1 of 4: loadwise check --only perf,rel --all-findings reports one performance finding, array-repeated-membership in products.ts, and zero reliability findings](https://raw.githubusercontent.com/loadwise-dev/loadwise/refs/heads/main/docs/assets/cli-workflow-1-check.png)
 
@@ -66,44 +105,6 @@ _These excerpts use a local 0.13.0-rc.1 build and one sample project. The `--all
 - Outline's OAuth flow called `scryptSync` on the request path, blocking the Node.js event loop. The maintainer switched the session hash to HMAC, which uses high-entropy key material. [Loadwise report](https://github.com/outline/outline/issues/14899) · [Merged fix](https://github.com/outline/outline/pull/14901)
 - With Node's `--unhandled-rejections=warn` setting, Playwright's CLI could exit with status 0 and no server endpoint when the config file was missing. Playwright independently reproduced the failure and merged a fix. [Case study and reproduction](https://loadwise.mintlify.app/case-studies/playwright-launch-server) · [Merged fix](https://github.com/microsoft/playwright/pull/44451)
 
-### Example
-
-Use a TypeScript project with a `tsconfig.json` that includes `transfer.ts`, plus `pg` and `@types/pg`. The example typechecks, but each `pool.query()` can run on a different connection. The two updates may run outside the transaction.
-
-```ts
-// transfer.ts
-import type { Pool } from 'pg';
-
-export async function transfer(pool: Pool, fromId: string, toId: string, amount: number) {
-  await pool.query('BEGIN');
-  await pool.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2', [amount, fromId]);
-  await pool.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2', [amount, toId]);
-  await pool.query('COMMIT');
-}
-```
-
-```text
-$ npx loadwise check --only rel
-Scope: . (all files)
-Checkers: rel
-
-== Reliability ==
-[pg-transaction-on-pool] critical (2 findings)
-  Why: Each pool.query() can run on a different connection, so BEGIN and COMMIT do not share one
-       transaction. Use `const client = await pool.connect()`, run every statement on `client`, and
-       call `client.release()` in finally.
-  transfer.ts:5:14 #245ca194d514
-```
-
-Both findings point to the same review-marked fix. Use the first ID in your report to preview the edit. After reviewing the diff, apply it.
-
-```sh
-npx loadwise fix --only rel --id 245ca194d514 --dry-run
-npx loadwise fix --only rel --id 245ca194d514
-```
-
-In this example, rerunning `npx loadwise check --only rel` clears both findings. Loadwise skips accessibility on projects without frontend sources.
-
 ### Try it on a bundled example
 
 From a project with `loadwise` installed, copy an example to a disposable file and scan it:
@@ -119,7 +120,7 @@ The example reports three findings. The confirmed `reduce-copy-accumulator` find
 
 An AI reviewer reads the diff and whatever context fits in its window. An expensive pattern often spans files: the loop is in the changed file, and the query is in a helper it imports. Loadwise loads the whole project with TypeScript's Go compiler, built into its engine, and follows calls between files, so it can report the loop even when the diff never shows the query. Each finding identifies a rule and location. Some also include a proposed edit. A reviewer still needs to check assumptions against callers and tests.
 
-Include both files in the same `tsconfig.json` and install `pg` and `@types/pg`.
+Include both files in the same `tsconfig.json` and install `pg` and `@types/pg`. This example uses `--all-findings` because the helper can run a query, but Loadwise cannot establish how many orders each caller supplies.
 
 `orders.ts`:
 
@@ -176,21 +177,26 @@ export async function loadOrders(pool: Pool, ids: string[]) {
 
 ## What it checks
 
-Loadwise is deepest on backend and database code, and also covers React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Angular, Solid and Lit frontends. Each checker has its own command and a docs page.
+Start with performance and reliability for database and async bugs. Loadwise also checks React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Angular, Solid and Lit frontends. Each checker has its own command and a docs page.
 
 - **[Performance](https://loadwise.mintlify.app/checkers/performance)** (`loadwise perf`): N+1 queries, ORM and SQL query integrity, blocking sync calls, quadratic collection loops, framework render and cleanup issues, schema-aware indexes, OpenTelemetry traces, and optional read-only database inspection.
 - **[Reliability](https://loadwise.mintlify.app/checkers/reliability)** (`loadwise rel`): transaction-client escapes and unfiltered writes across ORMs and SQL drivers, unreleased checkouts, unhandled rejections and swallowed errors, missing HTTP and pool timeouts, idempotency keys, migration lock risks, and breaking OpenAPI changes.
+
+Additional checks cover code structure, security and accessibility.
+
 - **[Maintainability](https://loadwise.mintlify.app/checkers/maintainability)** (`loadwise maint`): deep nesting, branch complexity, duplicate implementations, dependency cycles, and declared architecture boundaries.
 - **[Security](https://loadwise.mintlify.app/checkers/security)** (`loadwise sec`): request-to-sink injection, auth and crypto flaws, exposed secrets (including client bundles), unsafe HTML and URLs, Docker and Compose checks, row-scope verification, and optional `--online` advisories.
 - **[Accessibility](https://loadwise.mintlify.app/checkers/accessibility)** (`loadwise a11y`): missing alt text, unlabelled controls, non-interactive click handlers, invalid ARIA, and missing page language in JSX, HTML, Vue, Svelte and Angular templates.
 
-Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands; see the [rule reference](#full-rule--checker-reference). The [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) lists measured precision and recall across 31 pinned open-source repositories, and [docs/rules](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules) documents each rule.
+Some performance and reliability rules also cover Python, Go, Java, C#, Rust, Ruby, PHP and Kotlin through `polyglot` subcommands. See the [rule reference](#full-rule--checker-reference) and [individual guides](https://github.com/loadwise-dev/loadwise/tree/main/docs/rules).
+
+**Accuracy on reviewed examples.** Across 31 development repositories, Loadwise 0.14.0 found 950 of 1,361 known problems. Of 985 default findings matched to reviewed cases, 35 were false positives. That gives 96.45% precision and 69.80% recall across performance, reliability, maintainability and accessibility. The [per-rule report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.14.0.md) shows where coverage is thin. Security was not rescored.
 
 Every finding has an impact level (`critical`, `high`, `medium` or `low`). Filter with `--min-impact <level>`; the [impact levels](https://loadwise.mintlify.app/configuration#impact-levels) section defines them.
 
 ## How fixes work
 
-Review the diff before writing and run your tests afterwards. A plain `fix` proposes no fix for a [hidden rule](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default); add `--all-findings`, or name the finding with `--id` or the rule with `--rule`. The following modes apply to the combined `fix` command.
+Review the diff before writing and run your tests afterwards. A plain `fix` previews automatic fixes for findings shown by default. To preview fixes for [hidden findings](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default), use `--all-findings` or preview one fix with `--id FINDING_ID --dry-run`. Use `--rule` on its own to include findings hidden only by the default rule policy. Exclusions for tests, reviewed lines, saved verdicts and other reasons for doubt still apply. The following modes apply to the combined `fix` command.
 
 | Command                                    | Eligible edits                                                                                               |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -263,7 +269,7 @@ jobs:
           fail-on: contract
 ```
 
-Set `strict-coverage: true` to fail with exit code 2 and withhold SARIF when a selected checker lacks a valid report. A checker explicitly marked `not-applicable` counts as covered. The `coverage` output reports `complete` or `incomplete`.
+Set `strict-coverage: true` to fail with exit code 2 and withhold SARIF when a selected checker returns no report or leaves selected files unchecked. A checker explicitly marked `not-applicable` counts as covered. The `coverage` output reports `complete` or `incomplete`.
 
 Inputs are `checkers`, `path`, `scope`, `count-existing`, `strict-coverage`, `changed-only`, `base-sha`, `fail-on`, `upload-sarif`, `annotations`, `config`, `baseline`, `workspaces`, `skip`, `min-impact`, `ignore`, `include-contextual` and `online`. Defaults and details are in the [GitHub Action guide](https://loadwise.mintlify.app/github-action). Outside GitHub, `check --format` also writes `sarif`, `gitlab`, `junit`, `checkstyle`, `markdown` and `html` reports.
 
@@ -297,7 +303,7 @@ Run `loadwise <command> --help` for the options of each command. `loadwise` with
 - `--concurrency <n|auto|off>` scans independent TypeScript programs in parallel (default `auto`).
 - `--min-impact <level>` filters by impact. `--fail-on contract|all` sets the exit threshold. `--ignore <rule-id>` turns a rule off for one run. `--all-findings` (older name: `--include-contextual`) also shows lower-priority findings with their reasons.
 - Performance, reliability and security use a strict default: they show only the rules that labelled sites from projects Loadwise was not tuned on admit, plus dependency advisories that match the exact locked version and secrets in a known provider token format or complete private keys outside example, demo and test paths. A `stream-pipe-unhandled-error` finding marked confirmed also shows, because a failed stream would crash the program. Some performance and reliability rules also show individual findings when the code demonstrates a specific behavior, such as copying the entire accumulated array on each append. Other findings remain contextual and never fail the run. Set a rule to `"warn"` or `"error"` to show it. A default `check` does not run the rules whose findings it would all hide; `--all-findings` does. See [Rules hidden by default](https://loadwise.mintlify.app/false-positives#rules-hidden-by-default).
-- `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--all-findings` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** count exceeds a source limit, **likely** means a rule matched, and **possible** indicates a contextual finding. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
+- `loadwise check --confidence` emits JSON with `confidence`, `confidenceReason` and a suggested `verify` step. Use `--all-findings` to see uncertain cases too. The Node API accepts `scan({ confidence: true, includeContextual: true })`. A **confirmed** finding has direct evidence, such as a count over a limit or a database read keyed by the current loop item. **Likely** means a rule matched. **Possible** indicates a contextual finding. A confirmed finding can still be hidden by the default policy. These categories describe the evidence available to the checker. They do not predict a defect probability, guarantee a safe fix or change the exit status.
 - `--write-baseline [file]` records current findings and `--baseline [file]` reports only new ones. The default file is `loadwise-baseline.json`.
 - `loadwise baseline prune [--dry-run]` removes baseline entries that no longer match a finding.
 - `--report-unused-dismissals` reports `// loadwise-reviewed` comments and entries in `.loadwise/dismissed.json` that no longer match a finding (full scan only).
@@ -490,7 +496,7 @@ Database inspection is read-only by default. Use `--measure --i-understand-this-
 
 ## Source rules
 
-Some rules moved here from the performance and maintainability checkers and kept their ids, so existing `// loadwise-reviewed` comments, `--ignore` flags and config `rules` entries keep working. `csharp-async-void` and the `python-`, `go-`, `java-`, `csharp-` and `rust-` rules come from `loadwise rel polyglot`, which needs the optional ast-grep executable.
+Some rules moved here from the performance and maintainability checkers and kept their ids, so existing `// loadwise-reviewed` comments, `--ignore` flags and config `rules` entries keep working. `csharp-async-void` and the `python-`, `go-`, `java-`, `csharp-`, `kotlin-` and `rust-` rules come from `loadwise rel polyglot`, which needs the optional ast-grep executable.
 
 <!-- loadwise:rules:start checker=reliability group=source-rules -->
 
@@ -692,7 +698,7 @@ npx loadwise a11y --fix --only <id>   # apply one generated fix
 
 # Verification and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) the measured precision and recall for each checker. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.14.0 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.14.0.md) reports precision, recall and label coverage for four checkers. To develop Loadwise itself, see [CONTRIBUTING.md](https://github.com/loadwise-dev/loadwise/blob/main/CONTRIBUTING.md).
 
 # Sponsors
 
@@ -702,6 +708,6 @@ Pull requests get free AI code review from **[CodeRabbit](https://coderabbit.ai)
 
 # License
 
-Licensed under the [Apache License 2.0](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE). Copyright © 2026 Ibrahim Hafez.
+Licensed under the [Apache License 2.0](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE). Copyright © 2026-2027 Ibrahim Hafez.
 
 [Open Source Alternative](https://opensourcealternative.dev/)

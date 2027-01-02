@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "ruleId": "index-missing-foreign-key",
+      "pillar": "perf",
+      "highImpact": true,
+      "projects": ["detection-prisma-foreign-key"]
+    }
+  ]
+}

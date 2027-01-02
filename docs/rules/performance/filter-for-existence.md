@@ -13,21 +13,29 @@ related: [reduce-copy-accumulator, loop-copy-accumulator]
 
 A `filter(...).length` that only answers whether any element matches. `filter` visits every element and builds an array of all matches, which the code then throws away. The rule reports the length compared with `0` or `1` (`> 0`, `!== 0`, `>= 1`, `=== 0`, `< 1` and the mirrored forms) and the length used directly as a condition, such as `if (items.filter(p).length)`, `!items.filter(p).length` or `Boolean(items.filter(p).length)`.
 
-Flagged:
+Flagged by default
 
 ```typescript
-const hasAdmin = users.filter((user) => user.role === 'admin').length > 0;
+type Group = { users: { role: string }[] };
+
+function hasAdmin(groups: Group[]) {
+  return groups.some((group) => group.users.filter((user) => user.role === 'admin').length > 0);
+}
 ```
 
-Not flagged:
+Equivalent check that stops at the first match
 
 ```typescript
-const hasAdmin = users.some((user) => user.role === 'admin');
+function hasAdmin(groups: Group[]) {
+  return groups.some((group) => group.users.some((user) => user.role === 'admin'));
+}
 ```
 
-Only callbacks whose body is a simple test are reported: comparisons, `!`, `&&` and `||` over names, literals, property reads and the built-in array or string `includes`. A callback that calls a function, reads a getter or changes state is left alone, because `some()` would run it fewer times.
+The rule recognizes simple tests using comparisons, `!`, `&&` and `||` over names, literals, property reads and the built-in array or string `includes`. It also recognizes `values.filter(Boolean).length > 0` when `Boolean` resolves to the built-in. Use `values.some(Boolean)` to stop at the first truthy value.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+A callback that calls another function, reads a getter or changes state is left alone because `some()` would run it fewer times.
+
+This rule is hidden by default except when Loadwise confirms the following behavior. An array callback filters a child array or repeatedly filters another input array by the current record's key only to check for a match. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

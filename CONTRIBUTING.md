@@ -60,7 +60,7 @@ Baseline fingerprints come from the text of each finding's line, so a refactor t
 
 ### Workflow tests and Windows troubleshooting
 
-Run `npm run test:workflows` with Bash on your PATH. The release-resume tests execute shell fragments. If Windows selects the WSL launcher without a working distribution, point `LOADWISE_TEST_BASH` at Git for Windows. Verify the executable first.
+Run `npm run test:workflows` with Bash installed. On Windows, the tests prefer `C:\Program Files\Git\bin\bash.exe` when available, then try `bash` on your PATH. Set `LOADWISE_TEST_BASH` to override both choices, for example if Git for Windows is installed elsewhere. Verify the executable first.
 
 ```powershell
 $env:LOADWISE_TEST_BASH = 'C:\Program Files\Git\bin\bash.exe'
@@ -93,7 +93,7 @@ The `coverage` workflow measures statement coverage nightly at 04:17 UTC, on man
 
 - Write ES `import`/`export`, with imports at the top of the file. Oxlint rejects `require()`. Where startup cost forbids a top-level import, load lazily in an async function with `await import()`. `bin/go-check.ts` imports only `node:` built-ins and small modules, so that a scan starts quickly.
 - No `any` and no `as` assertions (`as const` is fine) in new code. Narrow with type guards, give a function a precise type, or use overloads. A deliberate exception needs a lint-disable comment that says why.
-- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/security/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
+- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
 - TypeScript comments wrap at 100 columns, and Prettier formats the TypeScript and documentation files.
 
 ## Where files belong

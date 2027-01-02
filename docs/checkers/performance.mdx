@@ -63,7 +63,7 @@ The ast-grep binary (`@ast-grep/cli-<platform>`) is also an optional package. If
 - [`array-repeated-find`](/rules/performance/array-repeated-find) (medium): An array is searched with find or findIndex repeatedly where a Map lookup would do.
 - [`array-repeated-membership`](/rules/performance/array-repeated-membership) (medium): An array is tested with includes or indexOf repeatedly where a Set would do.
 - [`array-shift-in-fifo-drain`](/rules/performance/array-shift-in-fifo-drain) (low): A FIFO drain repeatedly removes the first array element.
-- [`dom-layout-thrashing`](/rules/performance/dom-layout-thrashing) (medium): A loop reads layout metrics and mutates DOM styles or classes, forcing a reflow on each iteration.
+- [`dom-layout-thrashing`](/rules/performance/dom-layout-thrashing) (medium): Mixing DOM layout reads and style or class changes in a loop can cause repeated synchronous reflows.
 - [`dom-listener-without-cleanup`](/rules/performance/dom-listener-without-cleanup) (low): A window or document listener uses an inline function with no AbortSignal or once, so it can never be removed.
 - [`dom-unthrottled-scroll-resize`](/rules/performance/dom-unthrottled-scroll-resize) (low): A scroll, resize, mousemove, wheel or touch listener runs unthrottled work (or is non-passive) on the main thread.
 - [`express-missing-compression`](/rules/performance/express-missing-compression) (low): A Node server (Express, NestJS, Fastify, Koa or Hono) registers no response compression middleware.
@@ -165,7 +165,7 @@ Covered libraries: Prisma, Drizzle ORM (PostgreSQL, MySQL and SQLite core APIs),
 - [`orm-top-k-materialization`](/rules/performance/orm-top-k-materialization) (medium): An ORM, query builder or MongoDB query loads all rows that JavaScript then sorts and truncates.
 - [`orm-transaction-in-loop`](/rules/performance/orm-transaction-in-loop) (high): A loop calls a helper that opens one database transaction per item.
 - [`prisma-distinct-in-memory`](/rules/performance/prisma-distinct-in-memory) (medium): Prisma findMany with distinct reads every matching row and de-duplicates in memory.
-- [`prisma-relation-count-in-list`](/rules/performance/prisma-relation-count-in-list) (medium): A paged Prisma findMany selects a relation \_count computed over the whole related table.
+- [`prisma-relation-count-in-list`](/rules/performance/prisma-relation-count-in-list) (medium): A paged Prisma findMany selects a relation \_count that may require processing rows beyond the page.
 - [`typeorm-existence-materialization`](/rules/performance/typeorm-existence-materialization) (medium): A TypeORM entity is loaded only to check whether it exists.
 - [`typeorm-load-then-save`](/rules/performance/typeorm-load-then-save) (high): A TypeORM entity is loaded only to change a few fields and save it back.
 - [`typeorm-transaction-in-loop`](/rules/performance/typeorm-transaction-in-loop) (high): A loop calls a helper that starts one TypeORM transaction per item.
@@ -313,3 +313,5 @@ For a local SQLite file, use `loadwise perf db --engine sqlite --sqlite-file app
 **`--measure` blocks writes to the table until rollback.** Use it only on a PostgreSQL staging database. For each suggested index, Loadwise opens a read-write transaction, builds the index, switches to read-only mode, times the queries and rolls back the transaction. The lock timeout is 2 s and the statement timeout is 30 s per statement. The table can stay locked for longer than 30 s across multiple statements.
 
 Measurement requires the long confirmation flag and refuses a connection variable or database name matching `/prod/i` or a replica. It skips tables of unknown size and tables over 5,000,000 estimated rows. With the HypoPG extension, suggested indexes are also checked hypothetically. Output labels every figure as _measured_ (timed on your database) or _estimated_ (planner statistics, a model or HypoPG).
+
+For PostgreSQL sequential scans, Loadwise suggests `CREATE INDEX` only when the measured median execution time falls or, if no timing is available, when the planner selects the hypothetical index and its estimated plan cost falls. Otherwise, it reports `db-slow-query-plan` without an index recommendation.

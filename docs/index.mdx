@@ -1,13 +1,41 @@
 ---
 title: "Loadwise"
-description: "One CLI that checks a TypeScript or JavaScript project for performance, reliability, maintainability, security and accessibility problems before it ships."
+description: "Trace N+1 queries, broken transactions and unhandled async failures across TypeScript and JavaScript files."
 ---
 
 import { StepViewer } from '/snippets/step-viewer.jsx';
 
-**[npm package](https://www.npmjs.com/package/loadwise)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
+**[Quick start](/quickstart)** · **[npm package](https://www.npmjs.com/package/loadwise)** · **[Sponsor](https://github.com/sponsors/IbrahimHafez1)**
 
-Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest coverage is backend and database code, and it also checks React, Next.js, Vue, Nuxt, Svelte, SvelteKit, Angular, Solid and Lit frontends.
+Loadwise follows calls across TypeScript and JavaScript files to find N+1 queries, broken transactions and unhandled async failures.
+
+## Try a PostgreSQL transfer
+
+Each `pool.query()` can use a different connection. If the credit fails, the debit may already have committed. Save this example as `transfer.ts` in a TypeScript project that includes it in `tsconfig.json`. No running database is needed.
+
+```ts
+// transfer.ts
+import type { Pool } from 'pg';
+
+export async function transfer(pool: Pool, fromId: string, toId: string, amount: number) {
+  await pool.query('BEGIN');
+  await pool.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2', [amount, fromId]);
+  await pool.query('UPDATE accounts SET balance = balance + $1 WHERE id = $2', [amount, toId]);
+  await pool.query('COMMIT');
+}
+```
+
+```sh
+npm install pg
+npm install --save-dev @types/pg loadwise@0.14.0
+npx loadwise check --only rel
+```
+
+The published 0.14.0 CLI flags [`pg-transaction-on-pool`](/rules/reliability/pg-transaction-on-pool) by default at both `BEGIN` and `COMMIT`. The development build groups statements that share a proposed edit. [Preview the repair](/commands#fixes) with `npx loadwise fix --only rel --id FINDING_ID --dry-run`, replacing `FINDING_ID` with the first ID from your report. Check that every statement uses the same client and that the code releases it in `finally`.
+
+## Review a performance fix
+
+These screenshots use a separate sample project and a local 0.13.0-rc.1 build. The `--all-findings` flag includes the contextual membership check. Before applying the fix, verify that the allowed list stays unchanged during the loop.
 
 <StepViewer
   steps={[
@@ -34,9 +62,11 @@ Loadwise checks a TypeScript or JavaScript project before it ships. Its deepest 
   ]}
 />
 
-These excerpts use a local 0.13.0-rc.1 build and one sample project. The `--all-findings` flag includes the lower-confidence membership check. Before applying the fix, verify that the allowed list stays unchanged during the loop. Coming from 0.12? Read [Upgrade to 0.13](/guides/upgrade-0.13).
+Coming from 0.12? Read [Upgrade to 0.13](/guides/upgrade-0.13).
 
-One CLI runs five checkers:
+## What Loadwise checks
+
+Start with performance and reliability for backend code. The same CLI can also check maintainability, security and accessibility.
 
 - **Performance** (`loadwise perf`): repeated database work, ORM and query integrity, blocking calls, collection complexity, React, Next.js, Vue, Nuxt, Svelte, SvelteKit and Angular rendering and route checks, lifecycle cleanup in React, Vue, Angular, Svelte, Solid and Lit, schema-aware indexes, OpenTelemetry traces, executed query plans and an optional read-only database inspection.
 - **Reliability** (`loadwise rel`): unhandled rejections and swallowed errors, races and transaction-client escapes, missing timeouts and idempotency keys, React effect and state bugs, migration safety and breaking API changes.
@@ -52,8 +82,8 @@ See the [Playwright case study](/case-studies/playwright-launch-server) for a Lo
 
 ## Measurements and development
 
-[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.13 candidate accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.13-candidate.md) the measured precision and recall for each checker. To develop Loadwise itself, see [Contributing](/contributing).
+[PERFORMANCE.md](https://github.com/loadwise-dev/loadwise/blob/main/PERFORMANCE.md) has scan-time and memory measurements, and the [0.14.0 accuracy report](https://github.com/loadwise-dev/loadwise/blob/main/bench/corpus/reviews/0.14.0.md) reports precision, recall and label coverage for four checkers. To develop Loadwise itself, see [Contributing](/contributing).
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE). Copyright © 2026 Ibrahim Hafez.
+Licensed under the [Apache License 2.0](https://github.com/loadwise-dev/loadwise/blob/main/LICENSE). Copyright © 2026-2027 Ibrahim Hafez.

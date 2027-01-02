@@ -12,6 +12,10 @@ fixable: inline
 
 An intrinsic `<button>` inside a form or with a `form` attribute is reported when it has an explicit click handler (such as `onClick`, `onclick` or Vue `@click`) and no `type`. Its default submit behavior can run alongside the handler. A written type that names no button type, such as `type=""` or a misspelled `type="buton"`, is reported too, because the browser treats it as `submit`; correct it by hand. The checker skips buttons with spread attributes or a static `disabled` attribute.
 
+A statically disabled `<fieldset>` also disables its buttons, except those inside its first `<legend>` child. A computed disabled state or `aria-disabled="true"` alone does not rule out submission.
+
+An explicit `form=""` disconnects the button from any surrounding form, so the checker skips it. A computed form ID may still identify a form.
+
 A handler that always cancels the default action is not reported, because the button then never submits the form: an inline JSX handler whose `event.preventDefault()` call comes before any branch, return or `await`, Vue `.prevent`, Svelte `|preventDefault`, and an Angular or Vue inline handler with `$event.preventDefault()` as the first statement.
 
 When the button calls a function of the page's script or of its Angular component class that always cancels the default action, the finding is only shown with `--all-findings`.

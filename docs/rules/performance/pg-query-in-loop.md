@@ -11,7 +11,7 @@ related: [prisma-query-in-loop]
 
 ## What it flags
 
-A node-postgres or postgres.js query runs once for every loop item.
+Loadwise flags repeated node-postgres `query()` calls. For postgres.js, it checks directly awaited tagged `SELECT` queries with a single equality filter that uses the loop item or one of its fields. The tagged query check skips batch reads, locks and unexecuted query fragments.
 
 This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 

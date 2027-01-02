@@ -22,7 +22,7 @@ npx loadwise agent triage --include-review-first --json > triage.json
 | `--staged`, `--uncommitted`, `--changed-since <git-ref>` | Limit the scan to changed lines, as with `check`.                                                                                                   |
 | `--outcomes <outcomes.json>`                             | Include false-positive outcomes from this session when suggesting `security.models` entries.                                                        |
 
-The report lists every current finding of the selected checkers. On a fresh holdout of labelled projects, agent verdicts raised precision for every checker (security from 49% to 91%, accessibility from 74% to 97%, maintainability from 65% to 92%), so all five are judged by default. With `--include-review-first`, it also lists the findings of hidden rules from every selected checker. Findings a rule marks `confidence: "confirmed"` come first. Each item has its id, checker, rule, `file:line`, message, the code 8 lines either side, and a checklist:
+The report starts with the default findings of the selected checkers. On a fresh holdout of labelled projects, agent verdicts raised precision for every checker (security from 49% to 91%, accessibility from 74% to 97%, maintainability from 65% to 92%), so all five are judged by default. With `--include-review-first`, it also lists findings hidden solely by the default rule policy. To see findings with their own contextual reason, run `npx loadwise check --all-findings` with the same scope. Findings a rule marks `confidence: "confirmed"` come first. Each item has its id, checker, rule, `file:line`, message, the code 8 lines either side, and a checklist:
 
 ```json
 {

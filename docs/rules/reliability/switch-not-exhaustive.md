@@ -16,7 +16,7 @@ For an unexported top-level `function` declaration in a module, direct calls can
 
 A function whose declared return type admits `undefined` or `void`, such as `string | undefined`, may fall off the end on purpose, and an unset variable rendered only as a JSX child (`<p>{note}</p>`) renders nothing; neither is reported.
 
-This rule is hidden by default: its precision on projects Loadwise was not tuned on is not yet proven. Its findings appear with `--all-findings` and in `loadwise agent triage --include-review-first`, which lists findings the rule marks `confidence: "confirmed"` first. Set it to `"warn"` or `"error"` under `rules` in the Loadwise config to show it by default. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
+This rule is hidden by default except when Loadwise confirms the following behavior. A directly called function can return a value this switch omits. The next statement passes an uninitialized result to another function. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## How to review or fix
 

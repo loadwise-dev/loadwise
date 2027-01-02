@@ -4,7 +4,7 @@ import type { DataSource } from 'typeorm';
 export async function archiveEntries(pool: Pool): Promise<void> {
   await pool.query('BEGIN'); // expect: pg-transaction-on-pool
   await pool.query('UPDATE entries SET archived = true WHERE settled');
-  await pool.query('COMMIT'); // expect: pg-transaction-on-pool
+  await pool.query('COMMIT'); // The BEGIN finding already covers this transaction.
 }
 
 export async function archiveOnConnection(client: Client): Promise<void> {
@@ -53,4 +53,8 @@ export async function listBalancesAndRelease(source: DataSource): Promise<unknow
   } finally {
     await runner.release();
   }
+}
+
+export async function commitOnPool(pool: Pool): Promise<void> {
+  await pool.query('COMMIT'); // expect: pg-transaction-on-pool
 }

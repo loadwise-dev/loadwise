@@ -63,7 +63,7 @@ Follow the [rule and fix walkthrough](#walkthrough-from-a-rule-to-a-verified-fix
 
 ### Workflow tests and Windows troubleshooting
 
-Run `npm run test:workflows` with Bash on your PATH. The release-resume tests execute shell fragments. If Windows selects the WSL launcher without a working distribution, point `LOADWISE_TEST_BASH` at Git for Windows. Verify the executable first.
+Run `npm run test:workflows` with Bash installed. On Windows, the tests prefer `C:\Program Files\Git\bin\bash.exe` when available, then try `bash` on your PATH. Set `LOADWISE_TEST_BASH` to override both choices, for example if Git for Windows is installed elsewhere. Verify the executable first.
 
 ```powershell
 $env:LOADWISE_TEST_BASH = 'C:\Program Files\Git\bin\bash.exe'
@@ -96,7 +96,7 @@ The `coverage` workflow measures statement coverage nightly at 04:17 UTC, on man
 
 - Write ES `import`/`export`, with imports at the top of the file. Oxlint rejects `require()`. Where startup cost forbids a top-level import, load lazily in an async function with `await import()`. `bin/go-check.ts` imports only `node:` built-ins and small modules, so that a scan starts quickly.
 - No `any` and no `as` assertions (`as const` is fine) in new code. Narrow with type guards, give a function a precise type, or use overloads. A deliberate exception needs a lint-disable comment that says why.
-- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/security/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
+- Types shared by two or more files live in the `types/` folder of their area (`lib/performance/types/`, `lib/shared/types/`, `test/types/`), one topic per file. Cross-pillar types are in `lib/shared/types.ts`. A type used by one file stays in that file.
 - TypeScript comments wrap at 100 columns, and Prettier formats the TypeScript and documentation files.
 
 ## Where files belong
@@ -275,7 +275,9 @@ In the pinned Immich checkout, [`session.service.ts:59`](https://github.com/immi
 }
 ```
 
-The scorer joins review labels to default-level findings by checker, rule ID, repository-relative file and line. A matching `tp` counts toward precision and recall. A matching `fp` records a warning the reviewer judged incorrect. A `missed` label records an independently identified location that remains a recall miss until the checker reports it. A detection without an exact label stays unreviewed and contributes to neither precision nor recall.
+The scorer first matches review labels to default findings by checker, rule ID, repository-relative file and line. With source at the pinned commit, it can also match a moved line by its content hash within the same rule and file. Each finding can satisfy one label. The scorer excludes ambiguous matches with conflicting verdicts.
+
+A matched `tp` or `missed` label counts as a true positive. An unmatched positive counts as a miss. A matched `fp` records a warning the reviewer judged incorrect. Unreviewed findings and absent negatives contribute to neither precision nor recall.
 
 When maintainability or reliability reports specific parser skips and the rest of the scan completes, the scorer excludes the findings and labels for those files. Partial maintainability scans also omit rules that depend on the whole project. Reliability scans with only verified standalone findings score `swallowed-error` alone. The report lists skipped files under `partial`, and saving these scores requires `--allow-partial`. Failed scans with unknown coverage are excluded entirely.
 

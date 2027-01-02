@@ -1,10 +1,18 @@
 # Checker performance
 
-Loadwise 0.13 scans with an engine written in Go. The measurements from [version 0.11.0](#version-0110-development-measurements) on were taken before 0.13 and use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` and `bench:traces` scripts named in those sections no longer exist.
+Loadwise has used the Go scan engine since 0.13. The measurements from [version 0.11.0](#version-0110-development-measurements) on were taken before 0.13 and use the JavaScript or native TypeScript engines. The `--engine js`, `--engine native` and `--native` options and the `bench:security` and `bench:traces` scripts named in those sections no longer exist.
 
-## Measuring a 0.13 check
+## Measuring a local scan
 
-Time `loadwise check` from a local installation to include the Node.js launcher and engine startup. Set `LOADWISE_NO_CACHE=1` to keep result replay off. When comparing versions, use the same checkout, configuration, output format and machine. Alternate the versions and report the median of several runs. Record peak memory for the launcher and engine separately.
+Time `loadwise check` from a local installation to include the Node.js launcher and engine startup. Keep the project revision, checker selection, configuration, output format, worker count and machine fixed. Alternate the order of the versions. Report paired changes and variability for each project. Measure elapsed time, CPU time and peak memory, keeping launcher and engine resource use separate.
+
+- **Cold scan.** Start a new process with `LOADWISE_NO_CACHE=1`. This disables result replay. The operating system can still cache file contents.
+- **Unchanged project.** In a fresh shell, set `LOADWISE_REPLAY=1` and point `LOADWISE_CHECK_TIMINGS` to a file outside the checkout. Run the check once to populate the cache, repeat the same command and look for `replayed` in the second run’s timing record. A fresh scan after a cache miss belongs in a separate result.
+- **After an edit.** Populate the cache on the original checkout, make one edit and time the next check. Compare its output with a clean scan of the edited code. Restore the starting files between trials.
+
+Check for skipped files, changed findings and differences in coverage before interpreting the timing. A faster result can reflect less work if a checker skipped a file or the default visibility changed.
+
+### Measuring a 0.13 check
 
 Compare the default runs first. Check coverage notes and findings alongside the times. The [0.13 defaults](docs/guides/upgrade-0.13.mdx#why-you-see-fewer-findings) skip some rules that ran in 0.12.3. Time a separate `loadwise check --all-findings` run on 0.13 to see the cost of including those rules. The 0.12.3 CLI lacks this option.
 
@@ -176,7 +184,7 @@ The multi-project scanner shares parsed copies of the compiler's bundled declara
 
 Both engines returned the 72 exact expected findings on all twelve runs. The workload includes many typed query sites and 72 deliberate per-item queries. At the time, `npm run bench:scan -- --large --native` ran the native variant.
 
-To reproduce the corpus, run `npm run bench:scan -- --large` from the source folder. The small `npm run bench:scan` benchmark separates compiler setup and rule analysis. In an initial small workload of 52 app modules they took 91.4 ms and 4.4 ms respectively, excluding Node startup and compiler module loading.
+To reproduce the corpus, run `npm run bench:scan -- --large` from the source folder. The small `npm run bench:scan` benchmark compares a single project with six referenced projects. It reports the median and range of wall times for five fresh CLI processes per configuration, including Node startup, with a warm filesystem cache.
 
 In the final 22-rule watch test, six alternating edits added and cleared a finding in the 3,200-file project. Each complete snapshot contained the expected 72 or 73 findings. Edit-to-result time was a median of 344 ms (335–368 ms), including TypeScript's 250 ms event debounce. Initial watch startup was 5.53 s and peak RSS was 310 MiB.
 

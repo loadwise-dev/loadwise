@@ -334,10 +334,11 @@ function scan(root: string, cacheRoot: string, flags: readonly string[], scratch
   return { ms, peakRssMiB: peakNodeMiB(rssDirectory) };
 }
 
-function summarize(results: readonly RunResult[]): ScenarioMeasurement {
+export function summarize(results: readonly RunResult[]): ScenarioMeasurement {
+  // Keep the measured precision for comparisons and future baselines. Round only the human-readable table.
   return {
-    medianMs: Math.round(median(results.map((result) => result.ms))),
-    peakRssMiB: Number(median(results.map((result) => result.peakRssMiB)).toFixed(1)),
+    medianMs: median(results.map((result) => result.ms)),
+    peakRssMiB: median(results.map((result) => result.peakRssMiB)),
   };
 }
 
@@ -402,10 +403,10 @@ function formatTable(comparisons: readonly Comparison[]): string {
   const header = ['scenario', 'median ms', 'base ms', 'Node peak RSS MiB', 'base MiB', 'status'];
   const rows = comparisons.map(({ scenario, measured, baseline, timeRegressed, rssRegressed }) => [
     scenario,
-    String(measured.medianMs),
-    baseline ? String(baseline.medianMs) : '-',
-    String(measured.peakRssMiB),
-    baseline ? String(baseline.peakRssMiB) : '-',
+    measured.medianMs.toFixed(2),
+    baseline ? baseline.medianMs.toFixed(2) : '-',
+    measured.peakRssMiB.toFixed(2),
+    baseline ? baseline.peakRssMiB.toFixed(2) : '-',
     !baseline
       ? 'no baseline'
       : timeRegressed || rssRegressed

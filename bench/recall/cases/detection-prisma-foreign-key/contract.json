@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "targetFamily": "sql",
+  "target": "postgres",
+  "domain": {
+    "namespaces": {
+      "public": {
+        "models": {
+          "Post": {
+            "storage": {
+              "namespaceId": "public",
+              "table": "posts",
+              "fields": { "authorId": { "column": "author_id" } }
+            }
+          },
+          "Reply": {
+            "storage": {
+              "namespaceId": "public",
+              "table": "replies",
+              "fields": { "authorId": { "column": "author_id" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "storage": {
+    "namespaces": {
+      "public": {
+        "entries": {
+          "table": {
+            "posts": {
+              "columns": { "author_id": { "dataType": "pg/int4" } },
+              "foreignKeys": [
+                { "source": { "columns": ["author_id"] }, "target": { "tableName": "User", "columns": ["id"] } }
+              ]
+            },
+            "replies": {
+              "columns": { "author_id": { "dataType": "pg/int4" } },
+              "foreignKeys": [
+                { "source": { "columns": ["author_id"] }, "target": { "tableName": "User", "columns": ["id"] } }
+              ],
+              "indexes": [{ "columns": ["author_id"], "name": "by_author", "where": null }]
+            }
+          }
+        }
+      }
+    }
+  }
+}

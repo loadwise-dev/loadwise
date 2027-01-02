@@ -12,6 +12,8 @@ fixable: inline
 
 An outgoing HTTP call lacks a way to stop waiting if the upstream hangs. Some clients abort the request when a timeout expires. In Node's `http` and `https` clients, the `timeout` option only emits an event. Supply an abort signal or have the timeout handler destroy the request.
 
+Loadwise can also recognize a server request inside a shared helper. In one supported pattern, a caller in the same file checks a private environment setting and stops if it is missing. It then awaits a helper that uses the setting in a remote `fetch` and awaits `response.json()` or `response.text()`. Check the deadline on the request itself.
+
 This rule is hidden by default except when Loadwise confirms the following behavior. This server code awaits an HTTP request to a remote or configured address without passing a deadline or cancellation signal. Other findings appear with `--all-findings`. See [Rules hidden by default](/false-positives#rules-hidden-by-default).
 
 ## Libraries
