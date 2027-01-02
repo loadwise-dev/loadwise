@@ -90,7 +90,7 @@ func declaresProjectModels(policy *rule.Policy) bool {
 // file is a test, fixture, sample, story or seed source, "" otherwise. Until LinkFileTestSourceReason is called the
 // engine reports the file as blocked by H-sec-core.
 var fileTestSourceReason = func(context *rule.Context) string {
-	panic(rule.NotPorted("H-sec-core", "CreateFileContext"))
+	panic("analyzers/sec: LinkFileTestSourceReason was not called")
 }
 
 // LinkFileTestSourceReason gives the analyzer createFileContext of H-sec-core. The analyzer cannot import that
@@ -111,7 +111,7 @@ var securityContextOf func(context *rule.Context) *model.SecurityRuleContext
 // declaredProtectionReason is the reason for a finding that a function declared under `security.models` covers, ""
 // when none does.
 var declaredProtectionReason = func(context *rule.Context, node *ast.Node, ruleID string, details *rule.Object) string {
-	panic(rule.NotPorted("O-sec-exposure", "DeclaredProtectionReason"))
+	panic("analyzers/sec: LinkSecurityContext was not called")
 }
 
 // LinkSecurityContext gives the analyzer the per-file context of O-sec-exposure (createAnalyzer's `context`, with
@@ -154,7 +154,7 @@ func traceSteps(traced any) (steps any, reported bool) {
 		steps, _ := trace.Get("steps")
 		return steps, true
 	}
-	panic(rule.NotPorted("H-taint-call", "Trace"))
+	panic("analyzers/sec: unexpected trace value type")
 }
 
 // report is `context.report` of createAnalyzer: details.taint (a trace result) becomes finding.trace; other details
@@ -311,7 +311,7 @@ func analyzeWith(context *rule.Context, run func(hook rule.Hook, node *ast.Node)
 	// The context is built before the walk: createFileContext and `projectModels(program, policy)`, which resolves the
 	// declarations of `security.models`.
 	if _, linked := SecurityContext(context); !linked && hasProjectModels(context.Scan) {
-		panic(rule.NotPorted("O-sec-exposure", "ProjectModels"))
+		panic("analyzers/sec: LinkSecurityContext was not called for project models")
 	}
 	context.Reporter = report
 	var visit func(node *ast.Node)

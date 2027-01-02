@@ -59,9 +59,9 @@ func TestFileMentionsConcurrent(test *testing.T) {
 	group.Wait()
 }
 
-// More files than slots, so some share one and replace each other.
+// Exercise many distinct files with identical filenames.
 func TestFileMentionsWithSharedSlots(test *testing.T) {
-	files := make([]*ast.SourceFile, 4*len(recentMentions))
+	files := make([]*ast.SourceFile, 512)
 	for index := range files {
 		files[index] = parseForMentions("/slots.ts", fmt.Sprintf("export const name%04d = 1;", index))
 	}

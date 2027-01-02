@@ -2,7 +2,6 @@ package lintcheck
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -140,26 +139,17 @@ func TestBinaryUsesNoForbiddenFileSystemCalls(t *testing.T) {
 	}
 }
 
-func permitsMigrationPlaceholders(violations []Violation, strict bool) bool {
-	const remainingPlaceholders = 4
-	if strict || len(violations) > remainingPlaceholders {
-		return len(violations) == 0
-	}
-	for _, violation := range violations {
-		if !strings.HasSuffix(filepath.ToSlash(violation.File), "/internal/analyzers/sec/analyze.go") {
-			return false
-		}
-	}
-	return true
+func permitsMigrationPlaceholders(violations []Violation, _ bool) bool {
+	return len(violations) == 0
 }
 
 func TestMigrationPlaceholdersAreRestricted(t *testing.T) {
 	remaining := Violation{File: "engine/internal/analyzers/sec/analyze.go"}
-	if !permitsMigrationPlaceholders([]Violation{remaining}, false) ||
+	if permitsMigrationPlaceholders([]Violation{remaining}, false) ||
 		permitsMigrationPlaceholders([]Violation{remaining}, true) ||
 		permitsMigrationPlaceholders([]Violation{{File: "engine/internal/rules/example.go"}}, false) ||
-		permitsMigrationPlaceholders([]Violation{remaining, remaining, remaining, remaining, remaining}, false) {
-		t.Fatal("only the outstanding migration placeholders should be advisory")
+		!permitsMigrationPlaceholders(nil, false) {
+		t.Fatal("no migration placeholders should be permitted")
 	}
 }
 

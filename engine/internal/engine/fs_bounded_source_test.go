@@ -30,8 +30,12 @@ func TestAnOversizedSourceIsReadOnlyUntilTheParserRefusesIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		content := newDiskScanFS().content(file)
-		if !content.ok || len(content.raw) != test.read || content.info.Size() != size {
-			t.Errorf("%s: read %d bytes (%v), want %d", name, len(content.raw), content.ok, test.read)
+		readBytes := len(content.raw)
+		if content.raw == nil {
+			readBytes = len(content.text)
+		}
+		if !content.ok || readBytes != test.read || content.info.Size() != size {
+			t.Errorf("%s: read %d bytes (%v), want %d", name, readBytes, content.ok, test.read)
 		}
 		if test.read == size {
 			continue

@@ -74,8 +74,13 @@ func importedType(expression *ast.Node, checkerInstance *checker.Checker) *model
 	return nil
 }
 
+var knexPackageTypeKey rule.Key[func(node *ast.Node, packages []string, typeNames []string) bool]
+
 func isKnexConnection(expression *ast.Node, context *rule.Context) bool {
-	if perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)(expression, []string{"knex"}, KnexDatabaseTypes) {
+	isPackageType := knexPackageTypeKey.InFile(context, func() func(node *ast.Node, packages []string, typeNames []string) bool {
+		return perfanalysis.CreatePackageTypeChecker(context.FS(), context.Checker)
+	})
+	if isPackageType(expression, []string{"knex"}, KnexDatabaseTypes) {
 		return true
 	}
 	imported := importedType(expression, context.Checker)
