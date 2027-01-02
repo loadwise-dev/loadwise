@@ -630,7 +630,7 @@ export async function runRotation({
         await save();
       }
 
-      const askable = enabled.filter((reviewer) => canRequestReviewer(reviewer, pull, now()));
+      const askable = enabled.filter((reviewer) => canRequestReviewer(reviewer, pull));
       const next = nextReviewer(prNumber, state.attempts, askable, state.askLast);
       if (waitingForOtherReview && now() < deadline) {
         if (singlePass) return save();

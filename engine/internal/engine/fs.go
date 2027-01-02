@@ -309,11 +309,7 @@ func (content *fileContent) readDisk(path string, limit int64) {
 		content.failure = rule.FailureCode(read.err)
 		return
 	}
-	// Avoid retaining raw bytes when text already holds the exact valid UTF-8 source
-	// (and the read was not capped by maxParsedSourceRead, which raw_text.go checks via len(raw)).
-	if len(read.raw) == maxParsedSourceRead || string(read.raw) != content.text || !content.isValidUTF8() {
-		content.raw = read.raw
-	}
+	content.raw = read.raw
 	content.info = read.info
 }
 

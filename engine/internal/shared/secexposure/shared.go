@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 	"weak"
 
 	"github.com/loadwise-dev/loadwise/engine/internal/jskit"
@@ -58,12 +59,33 @@ func (m *fileMentions) contains(fragment string) bool {
 	}
 }
 
+// recentMentions finds the files being checked now without a weak key, whose creation takes a lock. The answers depend
+// on the text alone, so a slot is matched by the text it holds, and it keeps at most that text alive.
+var recentMentions [128]atomic.Pointer[fileMentions]
+
+func recentSlot(text string) *atomic.Pointer[fileMentions] {
+	const pageShift, cacheLineShift = 12, 6
+	address := uintptr(unsafe.Pointer(unsafe.StringData(text)))
+	return &recentMentions[(address>>pageShift^address>>cacheLineShift)%uintptr(len(recentMentions))]
+}
+
+func isSameText(first string, second string) bool {
+	return len(first) == len(second) && unsafe.StringData(first) == unsafe.StringData(second)
+}
+
 // mentionsByFile is keyed weakly and each entry is deleted once its file is collected, so the table holds only the
 // files still alive in the scan. A weak key never equals the key of a later file at the same address.
 var mentionsByFile sync.Map // weak.Pointer[ast.SourceFile] -> *fileMentions
 
 func mentionsOf(sourceFile *ast.SourceFile) *fileMentions {
-	return storedMentionsOf(sourceFile)
+	text := sourceFile.Text()
+	slot := recentSlot(text)
+	if recent := slot.Load(); recent != nil && isSameText(recent.text, text) {
+		return recent
+	}
+	mentions := storedMentionsOf(sourceFile)
+	slot.Store(mentions)
+	return mentions
 }
 
 func storedMentionsOf(sourceFile *ast.SourceFile) *fileMentions {
