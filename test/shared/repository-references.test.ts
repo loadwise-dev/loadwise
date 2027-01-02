@@ -19,7 +19,7 @@ const allowedReferences: AllowedReference[] = [
     reason: 'This guard names the old account to find it.',
   },
   {
-    path: /^CHANGELOG\.md$/,
+    path: /^(CHANGELOG\.md|docs\/changelog\/0\.1-0\.12\.md)$/,
     reason: 'Historic release notes keep the links they were published with.',
   },
   {

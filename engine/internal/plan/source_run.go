@@ -441,11 +441,6 @@ func (run *sourceRun) supportedScripts(files []string) []string {
 	})
 }
 
-func isEligibleOutside(lookup projectLookup, root, file string) bool {
-	_, eligible := lookup(root, file)
-	return eligible
-}
-
 // standaloneFindings is standaloneReliabilityFindings of projects.ts with standaloneFindings of
 // standalone-sources.ts, the files checked in one engine request.
 func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*rule.Finding {
@@ -460,7 +455,6 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 	// A carrier that is its own program's file system, so that every file shares one cache of project roots.
 	paths := run.newCarrier()
 	paths.program.FS = paths
-	lookup := run.projectLookup()
 	var files []string
 	for _, root := range run.standaloneRoots.Values() {
 		for _, relative := range filesIn(root) {
@@ -474,8 +468,7 @@ func (run *sourceRun) standaloneFindings(coverage *model.StandaloneCoverage) []*
 			}
 			checked[key] = true
 			if (run.onlyFiles != nil && !run.onlyFiles(absolute)) ||
-				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(paths, absolute, false)) ||
-				(lookup != nil && !isEligibleOutside(lookup, root, absolute)) {
+				sharedmisc.IsGeneratedPath(requestnode.RelativeToProject(paths, absolute, false)) {
 				coverage.Excluded++
 				continue
 			}
